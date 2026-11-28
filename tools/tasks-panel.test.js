@@ -43,10 +43,12 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], idle = true, identity } = {}) {
-  const log = { notices: [], editors: [], sent: [], pasted: [], mounts: 0, screens: [] };
+function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened } = {}) {
+  const log = { notices: [], editors: [], sent: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
+  const selects = selectAnswers.slice();
+  const inputs = inputAnswers.slice();
   const ctx = {
     cwd: dir,
     isIdle: () => idle,
@@ -58,6 +60,15 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity } = {
         return answers.shift();
       },
       pasteToEditor: (text) => log.pasted.push(text),
+      select: async (title, options) => {
+        log.selects.push({ title, options });
+        const answer = selects.shift();
+        return typeof answer === 'function' ? answer(options) : answer;
+      },
+      input: async (title) => {
+        log.inputs.push(title);
+        return inputs.shift();
+      },
       custom: (factory) => new Promise((resolve) => {
         log.mounts += 1;
         const tui = { terminal: { rows: 24 }, requestRender: () => {} };
@@ -82,6 +93,14 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity } = {
     terminalRows: () => 24,
     repaint: () => {},
     closeOverlay: (_tui, done) => (value) => done(value),
+    listPullRequests: async () => {
+      if (prs === 'unavailable') return { ok: false, error: 'gh CLI not installed' };
+      return { ok: true, rows: prs || [] };
+    },
+    openPullRequest: async (_cwd, number) => {
+      log.opened.push(number);
+      return opened || { ok: true };
+    },
   };
   return { ctx, pi, seams, log };
 }
@@ -157,6 +176,99 @@ describe('the form loop', () => {
     await openTasksPanel({ ctx, pi, seams });
     assert.equal(log.editors[0].prefill, 'Old\n\nbody');
     assert.equal(tasks()[0].title, 'New title');
+  });
+});
+
+describe('linking a pull request (S9)', () => {
+  const PRS = [
+    { number: 12, title: 'Add the board', state: 'MERGED' },
+    { number: 14, title: 'Fix the card', state: 'OPEN' },
+  ];
+  const press = (key) => (view) => view.handleInput(key);
+  const escape = press('escape');
+
+  test('p lists the project pull requests, open and closed; picking one closes the task with it', async () => {
+    await seed({ title: 'T' });
+    const { ctx, pi, seams, log } = harness({
+      prs: PRS,
+      selectAnswers: [(options) => options.find((line) => line.includes('#12'))],
+      scripts: [press('p'), escape],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    const options = log.selects[0].options;
+    assert.match(options.find((line) => line.includes('#12')), /merged/i);
+    assert.match(options.find((line) => line.includes('#14')), /open/i);
+    assert.equal(tasks()[0].status, 'done');
+    assert.equal(tasks()[0].prNumber, 12);
+    assert.equal(log.mounts, 2);
+  });
+
+  test('"Type a PR number" asks for one and accepts #n or a URL', async () => {
+    await seed({ title: 'T' });
+    const { ctx, pi, seams, log } = harness({
+      prs: PRS,
+      selectAnswers: [(options) => options[0]],
+      inputAnswers: ['https://github.com/o/r/pull/99'],
+      scripts: [press('p'), escape],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.inputs.length, 1);
+    assert.equal(tasks()[0].prNumber, 99);
+  });
+
+  test('without gh the number is asked directly and the board still works', async () => {
+    await seed({ title: 'T' });
+    const { ctx, pi, seams, log } = harness({
+      prs: 'unavailable',
+      inputAnswers: ['#7'],
+      scripts: [press('p'), escape],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.selects.length, 0);
+    assert.equal(tasks()[0].prNumber, 7);
+    assert.match(log.notices.map((entry) => entry.text).join('\n'), /gh CLI not installed/);
+  });
+
+  test('a typed text that is no pull request is refused and nothing changes', async () => {
+    await seed({ title: 'T' });
+    const { ctx, pi, seams, log } = harness({ prs: 'unavailable', inputAnswers: ['banana'], scripts: [press('p'), escape] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].prNumber, null);
+    assert.equal(log.notices.at(-1).level, 'error');
+  });
+
+  test('a linked task offers to remove the PR, and cancelling changes nothing', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 5));
+    const cancel = harness({ prs: PRS, selectAnswers: [undefined], scripts: [(view) => { view.handleInput('right'); view.handleInput('right'); view.handleInput('p'); }, escape] });
+    await openTasksPanel({ ctx: cancel.ctx, pi: cancel.pi, seams: cancel.seams });
+    assert.match(cancel.log.selects[0].options.join('\n'), /Remove the linked PR \(#31\)/);
+    assert.equal(tasks()[0].prNumber, 31);
+    const remove = harness({
+      prs: PRS,
+      selectAnswers: [(options) => options.find((line) => line.startsWith('Remove'))],
+      scripts: [(view) => { view.handleInput('right'); view.handleInput('right'); view.handleInput('p'); }, escape],
+    });
+    await openTasksPanel({ ctx: remove.ctx, pi: remove.pi, seams: remove.seams });
+    assert.equal(tasks()[0].prNumber, null);
+    assert.equal(tasks()[0].status, 'done');
+  });
+
+  test('o opens the task\'s PR through the seam and keeps the card open', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 5));
+    const { ctx, pi, seams, log } = harness({
+      scripts: [async (view, done) => {
+        view.handleInput('right');
+        view.handleInput('right');
+        view.handleInput('o');
+        await sleep(40);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.opened, [31]);
+    assert.equal(log.mounts, 1);
   });
 });
 

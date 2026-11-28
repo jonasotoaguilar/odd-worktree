@@ -139,6 +139,36 @@ test('opening the board writes nothing; the file appears with the first task', a
   assert.equal(fs.existsSync(boardFileOf(dir)), false);
 });
 
+test('a bash result that opened a PR closes the one task this session has in progress (S5)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T' }, 1));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-pr', now: 2 }));
+  const notices = [];
+  const ctx = {
+    cwd: dir,
+    sessionManager: { getSessionId: () => 'sess-pr' },
+    ui: { notify: (text, level) => notices.push([level, text]) },
+  };
+  const handlers = loaded.hooks.filter(([name]) => name === 'tool_result').map(([, handler]) => handler);
+  const result = (command, text, isError = false) => ({
+    type: 'tool_result', toolName: 'bash', input: { command }, content: [{ type: 'text', text }], isError,
+  });
+  const fire = async (event) => {
+    for (const handler of handlers) handler(event, ctx);
+    await sleep(200);
+  };
+  await fire(result('gh pr view 5', 'https://github.com/o/r/pull/5'));
+  await fire(result('gh pr create --fill', 'https://github.com/o/r/pull/6', true));
+  assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress', 'a view and a failed create close nothing');
+  await fire(result('git push && gh pr create --fill', 'Creating pull request\n\nhttps://github.com/o/r/pull/7\n'));
+  const task = store.readBoard(file).board.tasks[0];
+  assert.equal(task.status, 'done');
+  assert.equal(task.prNumber, 7);
+  assert.match(notices.at(-1)[1], /PR #7/);
+});
+
 test('a task pasted into a busy agent moves when the next turn starts with exactly that text', async () => {
   const { loaded } = await load();
   const dir = gitCheckout();

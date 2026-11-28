@@ -165,6 +165,78 @@ describe('moves, claim and delete', () => {
   });
 });
 
+describe('onPullRequestCreated (S5)', () => {
+  async function inProgress(sessionId, ...titles) {
+    await seed(...titles.map((title) => ({ title })));
+    for (const task of store.readBoard(file).board.tasks) {
+      await store.updateBoard(file, (current) => board.moveTask(current, task.id, 'in_progress', { sessionId, now: 5 }));
+    }
+  }
+
+  test('the one task this session works moves to done with the PR', async () => {
+    await inProgress('sess-current', 'A');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'] });
+    const result = await controller.onPullRequestCreated(12, env);
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).prNumber, 12);
+    assert.equal(taskOf(1).sessionId, 'sess-current');
+    assert.equal(result.board.tasks[0].status, 'done');
+    assert.match(calls.notices.at(-1).text, /PR #12/);
+  });
+
+  test('a PR from a session that owns nothing changes nothing and says nothing', async () => {
+    await inProgress('someone-else', 'A');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'] });
+    await controller.onPullRequestCreated(12, env);
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.deepEqual(calls.notices, []);
+  });
+
+  test('a session that owns two tasks in progress closes neither and says how to link', async () => {
+    await inProgress('sess-current', 'A', 'B');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'] });
+    await controller.onPullRequestCreated(12, env);
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(2).status, 'in_progress');
+    assert.match(calls.notices.at(-1).text, /several/i);
+  });
+});
+
+describe('linkPr and parsePrNumber (S9)', () => {
+  test('parsePrNumber reads a number, #number or a pull request URL, and nothing else', () => {
+    assert.equal(controller.parsePrNumber('12'), 12);
+    assert.equal(controller.parsePrNumber(' #12 '), 12);
+    assert.equal(controller.parsePrNumber('https://github.com/o/r/pull/12'), 12);
+    for (const text of ['', 'abc', '0', '-3', '1.5', '12 13', undefined]) assert.equal(controller.parsePrNumber(text), null, String(text));
+  });
+
+  test('linking a PR closes the task; null unlinks it and leaves the column', async () => {
+    await seed({ title: 'T' });
+    const { env } = envOf();
+    await controller.linkPr(1, 31, env);
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).prNumber, 31);
+    await controller.linkPr(1, null, env);
+    assert.equal(taskOf(1).prNumber, null);
+    assert.equal(taskOf(1).status, 'done');
+  });
+});
+
+describe('open-pr', () => {
+  test('opens the task\'s PR through the seam, and tells a failure', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 5));
+    const opened = [];
+    const { env, calls } = envOf({ openPr: async (number) => { opened.push(number); return { ok: true }; } });
+    await controller.apply({ type: 'open-pr', task: taskOf(1) }, env);
+    assert.deepEqual(opened, [31]);
+    const failing = envOf({ openPr: async () => ({ ok: false, error: 'gh is not installed' }) });
+    await controller.apply({ type: 'open-pr', task: taskOf(1) }, failing.env);
+    assert.deepEqual(failing.calls.notices.at(-1), { text: 'gh is not installed', level: 'error' });
+    assert.deepEqual(calls.notices, []);
+  });
+});
+
 describe('intents and saved text', () => {
   test('new, edit and link-pr hand back an intent and change nothing', async () => {
     await seed({ title: 'T' });

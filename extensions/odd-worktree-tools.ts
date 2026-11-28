@@ -8163,7 +8163,31 @@ async function tasksSeams() {
     terminalRows: filesTerminalRows,
     repaint: filesRepaint,
     closeOverlay: filesCloseOverlay,
+    // The two `gh` reads of the board (the PR picker and `o`): fixed argv, bounded,
+    // and an absent CLI is an answer, never a throw — the board works without gh.
+    listPullRequests: (cwd) => tasksGh(git, cwd, ['pr', 'list', '--state', 'all', '--limit', '30', '--json', 'number,title,state'], 20000)
+      .then((res) => {
+        if (!res.ok) return res;
+        try {
+          const rows = JSON.parse(res.stdout);
+          return Array.isArray(rows) ? { ok: true, rows } : { ok: false, error: 'gh answered an unexpected list' };
+        } catch {
+          return { ok: false, error: 'gh answered an unreadable list' };
+        }
+      }),
+    openPullRequest: (cwd, number) => tasksGh(git, cwd, ['pr', 'view', String(number), '--web'], 30000),
   };
+}
+
+async function tasksGh(git, cwd, argv, timeoutMs) {
+  const gh = libRequire('gh-issues.js');
+  if (typeof gh.ghCliPresent === 'function' && !gh.ghCliPresent()) return { ok: false, error: 'gh CLI not installed' };
+  const res = await git.runArgvAsync(typeof gh.ghBinary === 'function' ? gh.ghBinary({}) : 'gh', argv, { cwd, timeoutMs });
+  if (!res || res.error) return { ok: false, error: (res && res.error) || 'gh could not run' };
+  if (typeof res.status === 'number' && res.status !== 0) {
+    return { ok: false, error: String(res.stderr || '').trim().split('\n')[0] || `gh exited with status ${res.status}` };
+  }
+  return { ok: true, stdout: String(res.stdout || '') };
 }
 
 function registerTasksCommand(pi) {
@@ -8238,6 +8262,40 @@ function observeTasksPrompt(event, ctx, pi) {
     })();
   } catch {
     // Same: the turn goes on.
+  }
+}
+
+// S5: a finished `bash` call that ran `gh pr create` and printed the new pull
+// request closes the one task this session has in progress. Text only, behind a
+// cheap check, and fire-and-forget like the rest of the board's bookkeeping.
+function observeTasksPullRequest(event, ctx) {
+  try {
+    if (oddToolNameOf(event) !== 'bash') return;
+    const args = oddArgsOf(event);
+    const command = args && typeof args === 'object' ? args.command : undefined;
+    if (typeof command !== 'string' || !command.includes('pr')) return;
+    const text = Array.isArray(event.content)
+      ? event.content.map((part) => (part && typeof part.text === 'string' ? part.text : '')).join('\n')
+      : '';
+    const number = libRequire('tasks-pr-capture.js').pullRequestNumberFromResult({ command, text, isError: event.isError === true });
+    if (number === null) return;
+    void (async () => {
+      try {
+        const git = libRequire('worktree-git.js');
+        const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+        const sessionId = ctx.sessionManager.getSessionId();
+        await libRequire('tasks-controller.js').onPullRequestCreated(number, {
+          file: libRequire('tasks-board-store.js').boardFileIn(repo.commonDir),
+          sessionIds: [sessionId],
+          now: () => Date.now(),
+          notify: (message, level) => ctx.ui.notify(message, level),
+        });
+      } catch {
+        // Bookkeeping: a failure here never touches the result it rides on.
+      }
+    })();
+  } catch {
+    // Same: the call's result is untouched.
   }
 }
 
@@ -12370,6 +12428,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // is even loaded — and it is separate from the naming handler because the two
   // answer different questions about the same event.
   pi.on("tool_result", (event, ctx) => forceIssuesSidebarRefreshForBash(event, ctx));
+  pi.on("tool_result", (event, ctx) => observeTasksPullRequest(event, ctx));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for
   // EVERY tool of the session, not only this package's.
   if (oddModules.worktrees) {

@@ -2725,6 +2725,31 @@ function appendOddTouchEntry(pi, entry) {
 
 // The `tool_result` observation (S8): never throws, never patches the result, and does
 // nothing at all when the worktree module left no record.
+// S1 (odd-auto-identity): the ODD this session just wrote to names the session, ONCE,
+// and only while it has no name. `pi.setSessionName` is the host's own accessor — Pi
+// persists the name as a session info entry, so no file of ours holds an identity and
+// nothing here reaches the agent's tool set. A declared subject or a human rename always
+// wins: a name that already exists is the latch that keeps every later write from
+// touching it. Naming is bookkeeping, so a host without the accessors, or one that
+// throws, never costs the touch record it rides on.
+function autoNameSessionFromOdd(oddName, pi) {
+  try {
+    const host = pi && typeof pi === "object" ? pi : null;
+    if (host === null || typeof host.setSessionName !== "function") return;
+    // Both accessors or neither: without reading the name there is no way to know whether
+    // an identity already exists, and a guess would replace somebody else's answer — and
+    // then ask again on the next touch, because a guess cannot become a latch.
+    if (typeof host.getSessionName !== "function") return;
+    const lib = libRequire("odd-auto-identity.js");
+    if (!lib || typeof lib.autoIdentityName !== "function") return;
+    const next = lib.autoIdentityName(host.getSessionName(), oddName);
+    if (next === null) return;
+    host.setSessionName(next);
+  } catch {
+    // Never fatal: an unnamed session is the state this hook improves, not one it needs.
+  }
+}
+
 function noteOddSessionTouch(event, ctx, pi) {
   try {
     if (oddSession === null) return;
@@ -2743,6 +2768,9 @@ function noteOddSessionTouch(event, ctx, pi) {
     // path and `at` instead of a second reading of the clock.
     const touch = oddSession.touched()[0];
     if (!touch) return;
+    // S1 (odd-auto-identity): a session with no identity takes this ODD's name; one that
+    // already has a name keeps it.
+    autoNameSessionFromOdd(touch.name, pi);
     // T4 (S2): the live record is association evidence too, so the row can show now.
     for (const recorded of oddSession.touched()) oddAssociated.add(recorded.name);
     appendOddTouchEntry(pi, oddSession.entryOf(touch));

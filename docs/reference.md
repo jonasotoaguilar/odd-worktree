@@ -2222,8 +2222,10 @@ lock file and no second document in its place, so two versions of this package
 can never disagree about a stored row.
 
 ODD touch records and the warp's fork/resume bookkeeping travel in the Pi session
-files the host already owns. This package does not set the session name. The setup logs live under
-the system temp directory (`odd-worktree-setup-*`), one directory per create.
+files the host already owns. The session name belongs to the host's session identity tool, with one
+narrow exception: the first ODD document a session writes names an UNNAMED session after that ODD,
+once, and never replaces a name that already exists (`lib/odd-auto-identity.js`). The setup logs
+live under the system temp directory (`odd-worktree-setup-*`), one directory per create.
 
 One cache document lives outside the checkout and outside the host's session
 files: the issues read cache, `issues-cache.json` under

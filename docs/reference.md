@@ -2111,11 +2111,12 @@ host's `No read-only sample for this choice`.
 
 ## The Claude usage source
 
-The same event carries this package's Anthropic source, under **one provider id**: `anthropic`. The source
-is emitted at load and again at every `session_start`, exactly like the OpenCode Go one, and the panel
-draws a section for that id whenever the session targets it. No other id is served — a bridge provider
-that answers to a different id gets no source, so the panel falls back to the shell's own note for it
-rather than claiming numbers it cannot fetch. The account still answers **once per refresh wave**: the host
+The same event carries this package's Anthropic source, under **two provider ids**: `anthropic` and
+`claude-bridge`, the two names one Claude subscription lists itself under. The source is emitted at load
+and again at every `session_start`, exactly like the OpenCode Go one, and the panel draws a section for
+an id whenever the session or the active profile's routes target it. Without the `claude-bridge` source
+that section would show only the shell's raw header snapshot, with no tier and no peak schedule. No other
+id is served. The account still answers **once per refresh wave**: the host
 hands the same instant to every source it refreshes, and the first read of that account within the wave
 claims it, so a second read in the same wave shows the host's own note instead of a copy of the numbers.
 The claim is a hash of the token, kept in memory as a single entry and never logged, and the next wave is

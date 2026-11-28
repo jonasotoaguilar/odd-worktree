@@ -11203,11 +11203,10 @@ function registerOpenCodeUsageSource(pi) {
 	}
 }
 
-// S1/S4 (claude-usage): the Anthropic side of the same event. One source for the one provider id
-// that serves it — `anthropic` — because the account behind it is one account and the panel lists
-// only the providers the session actually uses: a second id would draw a second row for one
-// subscription. The id comes from the module's own `PROVIDERS`, so another cannot appear here by
-// accident and the same id is emitted once per pass. Re-registering replaces the source, exactly
+// S1/S4 (claude-usage): the Anthropic side of the same event. One source per id the module serves —
+// `anthropic` and `claude-bridge`, the two names one subscription lists itself under — so a bridge
+// row gets the tier and the peak schedule too, and the account still answers once per refresh wave.
+// The ids come from the module's own `PROVIDERS`, so another cannot appear here by accident and the same id is emitted once per pass. Re-registering replaces the source, exactly
 // like the OpenCode Go one, so this is safe at load and at every session start.
 function registerClaudeUsageSources(pi) {
 	try {

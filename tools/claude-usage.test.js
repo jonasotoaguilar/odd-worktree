@@ -692,8 +692,10 @@ describe('the request', () => {
 describe('the source it registers', () => {
   const sourceFor = (providerId, onReadiness) => createUsageSource(providerId, { onReadiness });
 
-  test('one source for the one served provider id, with exactly the four contract keys', () => {
-    assert.deepEqual(PROVIDERS, ['anthropic']);
+  test('one source per served provider id, with exactly the four contract keys', () => {
+    // `claude-bridge` is where a Claude subscription run through the bridge lists itself, so it gets the
+    // same plan and schedule `anthropic` does.
+    assert.deepEqual(PROVIDERS, ['anthropic', 'claude-bridge']);
     assert.equal(USAGE_SOURCE_SCHEMA, 'gentle-pi.usage-source/v1');
     // The served id carries the product's own name, never the provider id the shell lists.
     assert.equal(PENDING_NOTE, 'claude · press r to fetch');
@@ -710,9 +712,6 @@ describe('the source it registers', () => {
   });
 
   test('a provider id this source does not serve gets no source at all', () => {
-    // The bridge is no longer registered: its account is the same account, so a second source
-    // could only draw a second row for one subscription.
-    assert.equal(createUsageSource('claude-bridge'), undefined);
     assert.equal(createUsageSource('openai'), undefined);
     assert.equal(createUsageSource(undefined), undefined);
   });
@@ -738,6 +737,23 @@ describe('the source it registers', () => {
       assert.equal(second, undefined, 'the second read carries none');
       assert.deepEqual(reasons, ['duplicate-account']);
       assert.deepEqual(verdicts, ['ready', 'unknown'], 'a duplicate never reads as unusable');
+    });
+  });
+
+  test('the two served ids share one account: one request per wave, whichever id asks first', async () => {
+    await withCredentials(credentials(), async () => {
+      nextWave();
+      let calls = 0;
+      const counted = async () => {
+        calls++;
+        return response();
+      };
+      const bridge = await sourceFor('claude-bridge').fetch(undefined, counted, NOW);
+      const direct = await sourceFor('anthropic').fetch(undefined, counted, NOW);
+      assert.equal(calls, 1, 'one request for the account');
+      assert.equal(bridge?.provider, 'claude-bridge');
+      assert.equal(bridge?.plan, 'max · peak 5hr', 'the bridge row carries the tier and the schedule');
+      assert.equal(direct, undefined, 'the second id of the same wave carries none');
     });
   });
 
@@ -768,8 +784,8 @@ describe('the source it registers', () => {
           providerId,
         );
       }
-      assert.deepEqual(reasons, ['missing-key']);
-      assert.deepEqual(verdicts, ['missing-key']);
+      assert.deepEqual(reasons, ['missing-key', 'missing-key']);
+      assert.deepEqual(verdicts, ['missing-key', 'missing-key']);
 
       // Nothing was claimed, so the same wave still answers once a token is in reach.
       let calls = 0;
@@ -959,14 +975,14 @@ describe('the extension wiring', () => {
     for (const [name, hook] of hooks) if (name === 'session_start') await hook({}, ctx);
   };
 
-  test('one emission for the served provider id, at load and again at every session start', async () => {
+  test('one emission per served provider id, at load and again at every session start', async () => {
     const { emitted, hooks } = await load();
     await withoutCredentials(async () => {
       const first = claudeSources(emitted);
       assert.deepEqual(
         first.map((payload) => payload.provider).sort(),
-        ['anthropic'],
-        'exactly the one served id',
+        ['anthropic', 'claude-bridge'],
+        'exactly the served ids',
       );
       for (const payload of first) {
         assert.deepEqual(Object.keys(payload).sort(), ['fetch', 'pendingNote', 'provider', 'schema']);
@@ -982,7 +998,7 @@ describe('the extension wiring', () => {
       const second = claudeSources(emitted);
       assert.deepEqual(
         second.map((payload) => payload.provider).sort(),
-        ['anthropic'],
+        ['anthropic', 'claude-bridge'],
         're-registered at the session boundary',
       );
       assert.equal(new Set(second.map((payload) => payload.provider)).size, second.length, 'no id twice in one pass');

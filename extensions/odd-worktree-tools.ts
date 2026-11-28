@@ -8128,6 +8128,120 @@ function registerFilesCommand(pi) {
 }
 
 // ---------------------------------------------------------------------------
+// `/tasks` (tasks-board S1-S13): the per-project kanban board.
+//
+// TRANSVERSAL, like `/files`: it needs only git (the board lives in the clone's
+// git common dir, shared by every worktree and session) and takes no module
+// switch and no `gh`. The body is `lib/tasks-panel.js`; this registration only
+// supplies the host seams, so the panel runs without Pi in its own tests.
+// ---------------------------------------------------------------------------
+
+const TASKS_KEYMAP_ENV = 'GENTLE_PI_TASKS_KEY';
+const TASKS_KEYMAP_DEFAULT = 'alt+t';
+const TASKS_SHORTCUT_DESCRIPTION = 'Open the tasks board: backlog, in progress and done, shared by every session of this project';
+
+let tasksCommandHandler = null;
+
+function tasksShortcutKey() {
+  const configured = process.env[TASKS_KEYMAP_ENV];
+  if (typeof configured === 'string' && configured.trim() !== '') return configured.trim();
+  return TASKS_KEYMAP_DEFAULT;
+}
+
+async function tasksSeams() {
+  const git = libRequire('worktree-git.js');
+  let helpers = {};
+  try {
+    helpers = (await filesTuiLoader()) || {};
+  } catch {
+    helpers = {};
+  }
+  return {
+    helpers,
+    repoIdentity: (cwd) => git.repoIdentityAsync(cwd, { runAsync: libRunner(git) }),
+    notGitLine: notGitRepositoryLine,
+    terminalRows: filesTerminalRows,
+    repaint: filesRepaint,
+    closeOverlay: filesCloseOverlay,
+  };
+}
+
+function registerTasksCommand(pi) {
+  if (typeof pi?.registerCommand !== 'function') return;
+  const handler = async (args, ctx) => {
+    const notify = ctx && ctx.ui && typeof ctx.ui.notify === 'function' ? ctx.ui.notify : undefined;
+    const raw = String(args ?? '').trim();
+    if (raw !== '') {
+      if (typeof notify === 'function') notify(`Unknown option "${raw}". Use /tasks with no argument.`, 'error');
+      return;
+    }
+    try {
+      await libRequire('tasks-panel.js').openTasksPanel({ ctx, pi, seams: await tasksSeams() });
+    } catch (err) {
+      if (typeof notify !== 'function') return;
+      try {
+        notify(`tasks: the board could not open: ${String((err && err.message) || err).split('\n')[0]}`, 'error');
+      } catch {
+        // A dead UI never turns a failed open into a throw.
+      }
+    }
+  };
+  pi.registerCommand('tasks', {
+    description: 'Open the tasks board: backlog, in progress and done, shared by every session of this project; x sends a task to the agent',
+    handler,
+  });
+  tasksCommandHandler = handler;
+}
+
+// Bound ONCE, at load, beside the other two panel keys; the default is a
+// convenience and `/tasks` stays a command with no key at all.
+function bindTasksShortcut(pi) {
+  try {
+    if (typeof pi?.registerShortcut !== 'function' || typeof tasksCommandHandler !== 'function') return;
+    pi.registerShortcut(tasksShortcutKey(), {
+      description: TASKS_SHORTCUT_DESCRIPTION,
+      handler: (...args) => {
+        const ctx = args.length > 0 ? args[args.length - 1] : undefined;
+        try {
+          void tasksCommandHandler('', ctx);
+        } catch {
+          // A key never breaks the host.
+        }
+      },
+    });
+  } catch {
+    // The key is a convenience: a host that refuses it never breaks this extension.
+  }
+}
+
+// A task pasted into a busy agent's input moves to In progress when that exact
+// text is submitted. Fire-and-forget on the turn's start, and only while a paste
+// is waiting, so no turn pays for it otherwise.
+function observeTasksPrompt(event, ctx, pi) {
+  try {
+    const controller = libRequire('tasks-controller.js');
+    if (!controller.hasPendingSend() || !event || event.messageType !== 'user' || typeof event.prompt !== 'string') return;
+    void (async () => {
+      try {
+        const git = libRequire('worktree-git.js');
+        const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+        const file = libRequire('tasks-board-store.js').boardFileIn(repo.commonDir);
+        await controller.onUserPrompt(event.prompt, {
+          file,
+          sessionId: ctx.sessionManager.getSessionId(),
+          now: () => Date.now(),
+          notify: (text, level) => ctx.ui.notify(text, level),
+        });
+      } catch {
+        // Bookkeeping: a failure here never touches the turn.
+      }
+    })();
+  } catch {
+    // Same: the turn goes on.
+  }
+}
+
+// ---------------------------------------------------------------------------
 // `/identity` (identity-command S1/S2/S4): the user's own name.
 //
 // TRANSVERSAL, like `/files` and `/odd`: it is registered wherever the shell API is
@@ -12040,6 +12154,9 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // S36 (files-picker T15): the picker's ONE key, bound directly on the host and
   // bound once — `alt+p` (S41) unless `GENTLE_PI_FILES_KEY` says otherwise.
   bindFilesShortcut(pi);
+  // tasks-board (S1, S2): the board is the seventh command, transversal like the
+  // picker, with its own key bound after the picker's.
+  registerTasksCommand(pi);
   registerIssuesCommand(pi);
   // S1 (prs): the pull-request sibling, behind the SAME `gh` gate and the same
   // session probe — absent `gh` means it is never registered either.
@@ -12048,6 +12165,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // picker's — bound after its command exists, and therefore never when the
   // `gh`-absent gate left that command unregistered.
   bindIssuesShortcut(pi);
+  bindTasksShortcut(pi);
   if (oddModules.worktrees) {
     pi.registerTool(worktreeCreateTool);
     pi.registerTool(worktreeListTool);
@@ -12334,6 +12452,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // T13: and like the turn boundary, it reads only while the section is drawn.
     rememberIssuesSidebarSession(ctx);
     refreshIssuesSidebarIfDrawn();
+    observeTasksPrompt(event, ctx, pi);
     if (oddModules.worktrees) {
       try {
         libRequire("odd-worktrees-prompt.js").appendOddWorktreesSection(event);

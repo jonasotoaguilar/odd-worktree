@@ -182,7 +182,7 @@ test('S41/S5: the shortcuts bind alt+p first and alt+i beside it, and both comma
   const host = installHost();
   const loaded = await loadExtension(host.pi);
 
-  assert.equal(host.shortcuts.length, 2, 'the picker key and the issues key are bound, and nothing else');
+  assert.equal(host.shortcuts.length, 3, 'the picker, issues and tasks keys are bound, and nothing else');
   assert.equal(host.shortcuts[0].key, 'alt+p', 'the picker key is still bound FIRST, at its default (S41)');
   assert.equal(typeof host.shortcuts[0].options.handler, 'function');
   assert.equal(typeof host.shortcuts[0].options.description, 'string');
@@ -205,7 +205,7 @@ test('S41: GENTLE_PI_FILES_KEY overrides the bound key', async () => {
   const host = installHost();
   await loadExtension(host.pi);
 
-  assert.equal(host.shortcuts.length, 2);
+  assert.equal(host.shortcuts.length, 3);
   assert.equal(host.shortcuts[0].key, 'ctrl+shift+f', 'the environment variable wins over the default');
   assert.equal(host.shortcuts[1].key, 'alt+i', 'and the picker\'s override moves no other key');
 });
@@ -216,7 +216,7 @@ test('S41: an empty or blank override falls back to alt+p', async () => {
     process.env.GENTLE_PI_FILES_KEY = value;
     const host = installHost();
     await loadExtension(host.pi);
-    assert.equal(host.shortcuts.length, 2, `the two keys are bound for the override ${JSON.stringify(value)}`);
+    assert.equal(host.shortcuts.length, 3, `the three keys are bound for the override ${JSON.stringify(value)}`);
     assert.equal(host.shortcuts[0].key, 'alt+p', `an empty override is not a key: ${JSON.stringify(value)}`);
     assert.equal(host.shortcuts[1].key, 'alt+i', `and it moves no other key: ${JSON.stringify(value)}`);
   }
@@ -246,7 +246,7 @@ test('S5: alt+i binds at load and its handler opens what /issues opens', async (
   const host = installHost();
   const loaded = await loadExtension(host.pi);
 
-  assert.equal(host.shortcuts.length, 2, 'the issues key is bound beside the picker key');
+  assert.equal(host.shortcuts.length, 3, 'the issues key is bound beside the picker key');
   assert.equal(host.shortcuts[1].key, 'alt+i', 'the default key is alt+i (S5)');
 
   // One directory outside any repository: the key and the command must refuse in
@@ -276,7 +276,7 @@ test('S5: GENTLE_PI_ISSUES_KEY overrides the issues key and moves no other key',
   const host = installHost();
   await loadExtension(host.pi);
 
-  assert.equal(host.shortcuts.length, 2);
+  assert.equal(host.shortcuts.length, 3);
   assert.equal(host.shortcuts[0].key, 'alt+p', 'the picker key is untouched');
   assert.equal(host.shortcuts[1].key, 'ctrl+shift+i', 'the environment variable wins over the default');
 });
@@ -287,7 +287,7 @@ test('S5: an empty or blank issues override falls back to alt+i', async () => {
     process.env.GENTLE_PI_ISSUES_KEY = value;
     const host = installHost();
     await loadExtension(host.pi);
-    assert.equal(host.shortcuts.length, 2, `the two keys are bound for the override ${JSON.stringify(value)}`);
+    assert.equal(host.shortcuts.length, 3, `the three keys are bound for the override ${JSON.stringify(value)}`);
     assert.equal(host.shortcuts[1].key, 'alt+i', `an empty override is not a key: ${JSON.stringify(value)}`);
     delete process.env.GENTLE_PI_ISSUES_KEY;
   }
@@ -299,7 +299,7 @@ test('S5: without the gh CLI no issues key is bound, and the picker key still is
   const loaded = await loadExtension(host.pi, { gh: false });
 
   assert.equal(loaded.commands.has('issues'), false, 'the gate leaves /issues unregistered');
-  assert.deepEqual(host.shortcuts.map((entry) => entry.key), ['alt+p'],
+  assert.deepEqual(host.shortcuts.map((entry) => entry.key), ['alt+p', 'alt+t'],
     'so no dead issues key is bound, and the picker key is unaffected');
 });
 
@@ -317,7 +317,7 @@ test('S36: a complete shell API receives no keymap row and no palette row for fi
   assert.deepEqual(shellApi.keymaps, [], 'and this package contributes no keymap action at all');
   assert.deepEqual(shellApi.commands, [], 'nor any palette row');
   assert.deepEqual(shellApi.resolved, [], 'the shell is never asked to resolve a key');
-  assert.deepEqual(host.shortcuts.map((entry) => entry.key), ['alt+p', 'alt+i'], 'the shortcuts are still bound');
+  assert.deepEqual(host.shortcuts.map((entry) => entry.key), ['alt+p', 'alt+i', 'alt+t'], 'the shortcuts are still bound');
   assert.equal(loaded.commands.has('files'), true);
   assert.equal(loaded.commands.has('issues'), true);
 });
@@ -396,7 +396,7 @@ test('S18/S19: a malformed shell API is no shell API, and a shell API without th
   const partial = installShellApi({ members: { registerKeymap: undefined, registerCommands: undefined } });
   const partialHost = installHost();
   const loaded = await loadExtension(partialHost.pi);
-  assert.deepEqual(partialHost.shortcuts.map((entry) => entry.key), ['alt+p', 'alt+i'],
+  assert.deepEqual(partialHost.shortcuts.map((entry) => entry.key), ['alt+p', 'alt+i', 'alt+t'],
     'the keys come from the host, not from those members');
   assert.deepEqual(partial.keymaps, [], 'nothing is contributed to a member that is absent');
   assert.equal(loaded.commands.has('files'), true, 'the surface still registers');
@@ -453,8 +453,8 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
       },
     },
   });
-  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'issues', 'odd', 'prs', 'warp'],
-    'the six commands arrive with the published shell API');
+  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'],
+    'the seven commands arrive with the published shell API');
   assert.deepEqual([...reloaded.tools.keys()].sort(), ['worktree_create', 'worktree_list'], 'the two tools');
   assert.deepEqual([...reloaded.messageRenderers.keys()], ['worktree-warp'], 'the message renderer');
   assert.deepEqual([...reloaded.entryRenderers.keys()].sort(),
@@ -469,7 +469,7 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
   assert.deepEqual(filesRows(shellApi.keymaps), [], 'the shell API is handed no keymap row');
   assert.deepEqual(filesRows(shellApi.commands), [], 'nor a palette row');
   assert.deepEqual(shellApi.resolved, [], 'and is never asked for a key');
-  assert.deepEqual(nextHost.shortcuts.map((entry) => entry.key), ['alt+p', 'alt+i'],
+  assert.deepEqual(nextHost.shortcuts.map((entry) => entry.key), ['alt+p', 'alt+i', 'alt+t'],
     'the episode binds the picker key and the issues key, once each');
 
   const sink = notifyHost();
@@ -478,9 +478,9 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
 
   // A second announcement is a no-op: nothing registers twice, and no second key.
   for (const entry of nextSubscriptions) entry.handler();
-  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'issues', 'odd', 'prs', 'warp'],
+  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'],
     'a repeated announcement registers no second command');
-  assert.equal(nextHost.shortcuts.length, 2, 'and binds no second key');
+  assert.equal(nextHost.shortcuts.length, 3, 'and binds no second key');
   assert.deepEqual(shellApi.keymaps, [], 'and no second keymap action');
   assert.deepEqual(shellApi.commands, [], 'and no second palette row');
 });
@@ -495,14 +495,14 @@ test('S36: two session starts add no files row and no second key', async () => {
   const host = installHost();
   const loaded = await loadExtension(host.pi);
 
-  assert.equal(host.shortcuts.length, 2);
+  assert.equal(host.shortcuts.length, 3);
 
   const ctx = notifyHost().ctx;
   await fireSessionStart(loaded.hooks, ctx);
   await fireSessionStart(loaded.hooks, ctx);
   assert.deepEqual(filesRows(shellApi.keymaps), [], 'a session start contributes nothing');
   assert.deepEqual(filesRows(shellApi.commands), []);
-  assert.equal(host.shortcuts.length, 2, 'and never stacks a second shortcut');
+  assert.equal(host.shortcuts.length, 3, 'and never stacks a second shortcut');
 
   const sink = notifyHost();
   await host.shortcuts[0].options.handler(sink.ctx);
@@ -530,13 +530,13 @@ test('S18/S19: a shell API whose members throw never breaks the extension', asyn
 
   assert.equal(loaded.commands.has('files'), true, 'the command still registers');
   assert.equal(loaded.tools.has('worktree_list'), false, 'an unreadable store is the default Off: no worktree tools');
-  assert.equal(host.shortcuts.length, 2, 'and the host bound both keys anyway');
+  assert.equal(host.shortcuts.length, 3, 'and the host bound all three keys anyway');
   assert.deepEqual(shellApi.keymaps, [], 'a throwing shell API contributed no row');
   assert.deepEqual(shellApi.commands, []);
 
   await stubGh();
   await fireSessionStart(loaded.hooks, notifyHost().ctx);
-  assert.equal(host.shortcuts.length, 2, 'a session start changes nothing');
+  assert.equal(host.shortcuts.length, 3, 'a session start changes nothing');
 });
 
 // ---------------------------------------------------------------------------
@@ -563,7 +563,7 @@ test('S36/S5: a host that refuses the shortcut says nothing and keeps both comma
       throw new Error('the host refuses the key');
     },
   });
-  assert.deepEqual(attempted, ['alt+p', 'alt+i'],
+  assert.deepEqual(attempted, ['alt+p', 'alt+i', 'alt+t'],
     'both keys are offered to the host, in the order they are bound');
   assert.equal(loaded.commands.has('files'), true, 'the picker command is unaffected');
   assert.equal(loaded.commands.has('issues'), true, 'and so is the issues command');

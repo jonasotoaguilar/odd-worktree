@@ -34,9 +34,9 @@ machine, and the shell's panel therefore reads `fetch failed · r to retry` for 
   keep the served id covered and now assert `createUsageSource('claude-bridge')` returns `undefined`; the
   wave-dedupe test drives the same account twice through one source, so `duplicate-account` stays covered
   without a second served id.
-- **T3** (S4) — done in `716bd6a`. `docs/reference.md` and `README.md` describe one served id and the
+- **T3** (S4) — done in `e3a450b`. `docs/reference.md` and `README.md` describe one served id and the
   nullable reset.
-- **T4** (S5) — done in `cf66d74`. The clause moved out of the sentence slot and a `preview()` was added per value in
+- **T4** (S5) — done in `2c31152`. The clause moved out of the sentence slot and a `preview()` was added per value in
   `lib/alert-rows.js`, with the sample built from the provider's own registry entry (label, windows, zone,
   weekdays) and never from invented copy.
 

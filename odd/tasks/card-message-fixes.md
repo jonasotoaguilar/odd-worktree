@@ -3,7 +3,7 @@ Fixes to the message cards and the card lines of `/gentle:customize` → `Cards`
 Two units: T1 bash card rename (writer), T2 `Card message` design line + assistant card bugs (parent).
 
 ## Specs
-- S1: "para 'Card activity' cambiale el nombre a 'Card status'." The shell API line key `activity` becomes `status` (row `Card status`); the stored choice carries over from the old key; the value label `activity` stays.
+- S1: "Card activity en vez de eso mejor que sea \"Card tool\" pues son varias tools, en la descrip especificas o detallas algunas" (supersedes the earlier "Card status"). The shell API line key `activity` becomes `tool` (row `Card tool`); the stored choice carries over from the old key; the value label `activity` stays; the design's description names some of the covered tools.
 - S2: "cambia el nombre de la bash 'preparing' a 'implementing' mejor, y ponle el icono de lapiz, el mismo que usa edit tool." The bash family `preparing` is named `implementing` everywhere (heading word, family id, docs), and wears the pencil `✎` the edit card uses.
 - S3: "Card message quedo mal, era con la api de diseno y que agregara opcion 'default' y la otra le ponemos 'chat'." `Card message` is a shell-API design line with values `default` and `chat` (not an Off/On row); the old stored On/Off carries over.
 - S4: "no deberia pintar mensaje intermedios" / "tambien esa pintando los thinkings durante su ejecucion, tampoco deberia, es incorrecto, no es mesnaje" / "pinta hasta cuando aborto o corto ejecuccion, no entiendo" — only a FINISHED final answer is a card: not while streaming, not an aborted/errored/truncated one, not an intermediate one, and never the thinking.
@@ -15,7 +15,8 @@ Two units: T1 bash card rename (writer), T2 `Card message` design line + assista
 - [ ] T2 (S3-S6) — parent: card-message design line, assistant card rules, docs
 
 ## Log
-L1: Card message quedo mal, era con la api de diseno y que agregara opcion "default" y la otra le ponemos "chat", para "Card activity" cambiale el nombre a "Card status". Tambien cambia el nombre de la bash "preparing" a "implementing" mejor, y ponle el icono de lapiz, el mismo que usa edit tool. [...] un bug del diseno de meesagee es que a veces mete ese ultimo thinking dentro y no deberia, no es mensaje/output. otro bug es el tiempo, comparalos, el tiempo cambio, nose porque avanza ... Los turno tambien cambian y pinta todos los mensajes, no solo el de turno final ... Tambien te habia dicho si era posible hacer que si tenia agentes corriendo no contara como mensaje final ... si no es posible reportarlo y arregla solo lo anterior.
+L1: Card message quedo mal, era con la api de diseno y que agregara opcion "default" y la otra le ponemos "chat", para "Card activity" cambiale el nombre a "Card status" [L5: later changed to "Card tool"]. Tambien cambia el nombre de la bash "preparing" a "implementing" mejor, y ponle el icono de lapiz, el mismo que usa edit tool. [...] un bug del diseno de meesagee es que a veces mete ese ultimo thinking dentro y no deberia, no es mensaje/output. otro bug es el tiempo, comparalos, el tiempo cambio, nose porque avanza ... Los turno tambien cambian y pinta todos los mensajes, no solo el de turno final ... Tambien te habia dicho si era posible hacer que si tenia agentes corriendo no contara como mensaje final ... si no es posible reportarlo y arregla solo lo anterior.
 L2: no deberia pintar mensaje intermedios
 L3: tambien esa pintando los thinkings durante su ejecucion, tampoco deberia, es incorrecto, no es mesnaje
 L4: y pinta hasta cuando aborto o corto ejecuccion, no entiendo
+L5: Card activity en vez de eso mejor que sea "Card tool" pues son varias tools, en la descrip especificas o detallas algunas

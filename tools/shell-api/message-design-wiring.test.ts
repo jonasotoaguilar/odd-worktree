@@ -72,6 +72,7 @@ const design = (
   customType: TYPE,
   id: "loon.budget",
   label: "budget",
+  preview: () => ({ title: "Messages · budget", sample: "budget  4 of 6 reads" }),
   apply: (lines: readonly string[]) => [...lines],
   ...extra,
 });
@@ -115,6 +116,7 @@ test("S4: resolving no design costs ONE store read per build", () => {
 test("S3: the design receives the host's rows AT the host's width, and returns the rows to draw", () => {
   registerMessageDesign(
     design({
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: (lines: readonly string[], ctx: MessageDesignContext) => [
         ...lines,
         `design ${ctx.customType} ${ctx.width}`,
@@ -135,6 +137,7 @@ test("S3: the design receives the host's rows AT the host's width, and returns t
 test("S3: the design gets a COPY of the host's rows, so a mutation cannot corrupt the frame", () => {
   registerMessageDesign(
     design({
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: (lines: string[]) => {
         lines.push("mutated");
         return lines;
@@ -161,6 +164,7 @@ test("S3: the design gets a COPY of the host's rows, so a mutation cannot corrup
 test("S3: a design that throws leaves the host's rows on screen and is reported", () => {
   registerMessageDesign(
     design({
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: () => {
         throw new Error("kaboom");
       },
@@ -230,6 +234,7 @@ test("S1: the context carries the width, the type, Pi's options and the message 
   let seen: MessageDesignContext | undefined;
   registerMessageDesign(
     design({
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: (lines: readonly string[], ctx: MessageDesignContext) => {
         seen = ctx;
         return [...lines];
@@ -262,6 +267,7 @@ test("S1: `cardStyle` is resolved on access, at most once per pass", () => {
   let second: unknown;
   registerMessageDesign(
     design({
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: (lines: readonly string[], ctx: MessageDesignContext) => {
         first = ctx.cardStyle;
         second = ctx.cardStyle;
@@ -291,6 +297,7 @@ test("S2: a claimed type with NO host renderer is drawn by the design, not by de
       customType: REMINDER,
       id: "loon.reminder",
       label: "reminder",
+      preview: () => ({ title: "Loon design · reminder", sample: "reminder: what this design paints" }),
       apply: () => ["╭─ reminder ─╮", "│ settle    │", "╰───────────╯"],
     }),
   );
@@ -312,6 +319,7 @@ test("S2: a host-less type hands the design the message's own body rows, plainly
       customType: REMINDER,
       id: "loon.reminder",
       label: "reminder",
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: (lines: readonly string[]) => {
         seen.push(lines);
         return ["own box"];
@@ -342,6 +350,7 @@ test("S2: a failing own-the-box design leaves the message body on screen", () =>
       customType: REMINDER,
       id: "loon.reminder",
       label: "reminder",
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: () => {
         throw new Error("boom");
       },

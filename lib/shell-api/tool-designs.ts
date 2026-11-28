@@ -544,6 +544,23 @@ function assertApplyFunction(subject: string, id: string, apply: unknown): void 
   }
 }
 
+/**
+ * S7: the customize preview is how the human sees what a value does before choosing it, so it is a
+ * REQUIRED member and a registration that cannot show one is refused whole — the same place and shape
+ * as the `apply` refusal beside it, and nothing is stored. A preview that later THROWS is not this
+ * case: that design keeps its value and the shell API draws its own picture.
+ */
+function assertPreviewFunction(subject: string, id: string, preview: unknown): void {
+  if (typeof preview !== "function") {
+    throw new Error(
+      `odd-worktree: invalid tool design ${JSON.stringify(id)} for ${subject}: preview must be ` +
+        "a function () => ({ title, sample }) that depicts what this value draws. The customize " +
+        "preview is how the user sees what a value does, so a design that cannot show one is not " +
+        "offered (S7).",
+    );
+  }
+}
+
 /** One registration's normalized line, tools and identity. */
 interface NormalizedRegistration {
   scope: "tool" | "line";
@@ -894,7 +911,8 @@ function recordConflict(conflict: ToolDesignConflict): void {
  *   design's disposer is a no-op instead of removing the replacement, and calling it twice does
  *   nothing the second time;
  * - validation happens BEFORE anything is stored (shape, tool, line, id, label, distinctness,
- *   `apply`, tool ownership), so a refused design never half-registers and never reaches a menu;
+ *   `apply`, `preview`, tool ownership), so a refused design never half-registers and never reaches a
+ *   menu;
  * - the registration is ATTRIBUTED like every other surface (`./plugin-lines.ts`): a plugin that
  *   contributes only designs still gets its one INTEGRATIONS line, its `name` is honoured once for
  *   the identity, and a refused design shows up as a rejection instead of disappearing.
@@ -941,6 +959,7 @@ function registerToolDesignStored(design: ToolDesignRegistration): () => void {
   assertScope(registration, design);
   assertLabel(subjectOf(registration), design.id, design.label);
   assertApplyFunction(subjectOf(registration), design.id, design.apply);
+  assertPreviewFunction(subjectOf(registration), design.id, design.preview);
   assertOneScopePerClaim(registration, design);
   assertToolsAreFree(registration, design);
   assertLabelIsDistinct(registration, design);

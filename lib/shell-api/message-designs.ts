@@ -230,6 +230,22 @@ function assertApply(id: string, apply: unknown): void {
 }
 
 /**
+ * S7: the customize preview is how the human sees what a value does before choosing it, so it is a
+ * REQUIRED member and a registration that cannot show one is refused whole — beside the `apply`
+ * refusal, and nothing is stored. A preview that later THROWS is not this case: that design keeps its
+ * value and the shell API draws its own picture.
+ */
+function assertPreview(id: string, preview: unknown): void {
+  if (typeof preview !== "function") {
+    throw new Error(
+      `odd-worktree: invalid message design ${JSON.stringify(id)}: preview must be a function ` +
+        "`() => ({ title, sample })` that depicts what this value draws. The customize preview is " +
+        "how the user sees what a value does, so a design that cannot show one is not offered (S7).",
+    );
+  }
+}
+
+/**
  * `follows`, when present, is exactly `{ line, id }`: both non-empty, and never the reserved `native`
  * as the id it waits for — `native` means "this line answers nothing", so a design following it could
  * never turn on and would be a switch the user cannot find anywhere.
@@ -352,6 +368,7 @@ function registerStored(design: MessageDesignRegistration): () => void {
   const { scope, line, types } = normalizeRegistration(design.id, design);
   assertLabel(design.id, design.label);
   assertApply(design.id, design.apply);
+  assertPreview(design.id, design.preview);
   if (design.follows !== undefined) assertFollow(design.id, design.follows);
   assertTypesAreFree(scope, line, design.id, types);
 

@@ -72,6 +72,7 @@ const design = (extra: Partial<MessageDesignRegistration> = {}): MessageDesignRe
   customType: BUDGET_TYPE,
   id: "loon.budget",
   label: "budget",
+  preview: () => ({ title: "Messages · budget", sample: "budget  4 of 6 reads" }),
   apply: (lines: readonly string[]) => [...lines],
   ...extra,
 });
@@ -100,6 +101,7 @@ test("S1: a grouped design names a line and its types, and several join ONE line
     types: [BUDGET_TYPE, REMINDER_TYPE],
     id: "loon.reminders",
     label: "reminders",
+    preview: () => ({ title: "Loon design · reminders", sample: "reminders: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   registerMessageDesign({
@@ -107,6 +109,7 @@ test("S1: a grouped design names a line and its types, and several join ONE line
     types: [REMINDER_TYPE],
     id: "loon.reminders-loud",
     label: "loud",
+    preview: () => ({ title: "Loon design · loud", sample: "loud: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
 
@@ -140,6 +143,7 @@ test("S1: mixing the two shapes, or naming neither, is refused before anything i
         types: [],
         id: "loon.empty",
         label: "empty",
+        preview: () => ({ title: "Loon design · empty", sample: "empty: what this design paints" }),
         apply: (lines: readonly string[]) => [...lines],
       }),
     /invalid message design/u,
@@ -248,6 +252,7 @@ test("S1: a grouped line's value covers only the types its own design lists", ()
     types: [BUDGET_TYPE],
     id: "loon.budget-only",
     label: "budget only",
+    preview: () => ({ title: "Loon design · budget only", sample: "budget only: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   // A second VALUE of the SAME line, covering both types: the line claims both, the selected value
@@ -257,6 +262,7 @@ test("S1: a grouped line's value covers only the types its own design lists", ()
     types: [BUDGET_TYPE, REMINDER_TYPE],
     id: "loon.both",
     label: "both",
+    preview: () => ({ title: "Loon design · both", sample: "both: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   setMessageDesignLineSelection("line", "reminders", "loon.budget-only");
@@ -306,6 +312,7 @@ test("S4: one resolve is ONE store read, and it never throws", () => {
 test("S4: a throwing design is isolated and reported, and the resolve still answers", () => {
   registerMessageDesign(
     design({
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: () => {
         throw new Error("kaboom");
       },
@@ -336,4 +343,54 @@ test("S1: MessageDesignContext is the shape a design receives, and message is th
 
   assert.equal(ctx.render.message, message, "forwarded by reference, never cloned");
   assert.equal(ctx.width, 72);
+});
+
+// ---------------------------------------------------------------------------------------------
+// S7 — a design that cannot show what its value does is not offered
+// ---------------------------------------------------------------------------------------------
+
+test("S7: a message design without a preview is refused, and nothing is stored", () => {
+  const before = storedDocument();
+
+  for (const missing of [
+    { customType: BUDGET_TYPE, id: "loon.no-preview", label: "no preview" },
+    { line: "reminders", types: [BUDGET_TYPE], id: "loon.no-preview", label: "no preview" },
+    { customType: BUDGET_TYPE, id: "loon.no-preview", label: "no preview", preview: 42 },
+  ]) {
+    assert.throws(
+      () =>
+        registerMessageDesign({
+          ...missing,
+          apply: (lines: readonly string[]) => [...lines],
+        } as unknown as MessageDesignRegistration),
+      /invalid message design "loon\.no-preview": preview must be a function/u,
+      "the refusal names the design id and the rule",
+    );
+  }
+
+  assert.deepEqual(messageDesignLines(), [], "a refused design never half-registers");
+  assert.deepEqual(
+    resolveMessageDesignSelection(BUDGET_TYPE),
+    { kind: "native" },
+    "the message keeps Pi's own output",
+  );
+  assert.deepEqual(getMessageDesignConflicts(), [], "nothing was stored to report");
+  assert.deepEqual(storedDocument(), before, "the persisted selections are untouched");
+});
+
+test("S7: a preview that throws is not a refused message design", () => {
+  registerMessageDesign(
+    design({
+      preview: () => {
+        throw new Error("preview exploded");
+      },
+    }),
+  );
+
+  assert.equal(messageDesignLines().length, 1, "the design is live: a throw is not a refusal");
+  assert.deepEqual(
+    resolveMessageDesignSelection(BUDGET_TYPE),
+    { kind: "native" },
+    "and no selection is invented for it",
+  );
 });

@@ -82,6 +82,7 @@ const bashFramed: ToolDesignRegistration = {
   tool: "bash",
   id: "loon.bash-framed",
   label: "bash framed",
+  preview: () => ({ title: "Loon design · bash framed", sample: "bash framed: what this design paints" }),
   apply: (lines) => [...lines],
 };
 
@@ -89,6 +90,7 @@ const writeBadge: ToolDesignRegistration = {
   tool: "write",
   id: "loon.write-badge",
   label: "write badge",
+  preview: () => ({ title: "Cards · write badge", sample: "WRITE lib/x.ts" }),
   apply: (lines) => [...lines],
 };
 
@@ -336,6 +338,7 @@ test("S2: picking a design in the menu repaints the card ALREADY on screen", asy
 
   registerToolDesign({
     ...bashHeading,
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines) => lines.map((line) => line.replace("$ ", "bash ")),
   });
   const resolved = toolDesignResolver("bash", () => renderers);
@@ -370,6 +373,7 @@ const grouped = (overrides: Partial<ToolDesignRegistration> = {}): ToolDesignReg
   tools: ["bash", "write"],
   id: "loon.tools-activity",
   label: "activity",
+  preview: () => ({ title: "Cards · tools", sample: "activity  ● ○ ○  bash · write" }),
   apply: (lines) => [...lines],
   ...overrides,
 });
@@ -459,6 +463,7 @@ const unscopedLine: ToolDesignRegistration = {
   tools: ["read"],
   id: "loon.tools-activity",
   label: "activity",
+  preview: () => ({ title: "Loon design · activity", sample: "activity: what this design paints" }),
   apply: (lines) => [...lines],
 };
 
@@ -524,10 +529,7 @@ test("S13/PRESERVE: an unscoped registry's rows are byte-identical to today", ()
     {
       setting: "Card write",
       value: "write badge",
-      preview: {
-        title: "Cards · write badge",
-        sample: "write badge: rewrites the rows write's own card produced",
-      },
+      preview: { title: "Cards · write badge", sample: "WRITE lib/x.ts" },
     },
   ]);
 });
@@ -549,6 +551,7 @@ const toolsLine: ToolDesignRegistration = {
   id: "odd-worktree.tools",
   label: "tools activity",
   scopes: { write: CONSUMER_SCOPE, edit: CONSUMER_SCOPE },
+  preview: () => ({ title: "Loon design · tools activity", sample: "tools activity: what this design paints" }),
   apply: (lines) => [...lines],
 };
 
@@ -558,6 +561,7 @@ const diffLine: ToolDesignRegistration = {
   tools: ["write", "edit"],
   id: "odd-worktree.diff",
   label: "diff card",
+  preview: () => ({ title: "Loon design · diff card", sample: "diff card: what this design paints" }),
   apply: (lines) => [...lines],
 };
 
@@ -603,6 +607,7 @@ test("S19/S13: a line's scopes stay inside ONE preview row, today's text when th
       bash: { description: "bash commands", matches: () => true },
       write: { description: "paths under odd/", matches: () => true },
     },
+    preview: () => ({ title: "Cards · per tool", sample: "per tool  ✎ write odd/x.md" }),
     apply: (lines) => [...lines],
   });
 
@@ -619,9 +624,42 @@ test("S19/S13: a line's scopes stay inside ONE preview row, today's text when th
   assert.ok(designPreview !== undefined);
   assert.equal(
     designPreview.sample,
-    `per tool: rewrites the rows the bash, write cards produced${expected}`,
+    `per tool  ✎ write odd/x.md${expected}`,
     "each scope names the tools it covers, on the same single row",
   );
   assert.doesNotMatch(designPreview.sample, /\n/u, "never a second row");
 });
 
+
+// ---------------------------------------------------------------------------------------------
+// S7 — every row the shell API builds for itself carries a preview
+// ---------------------------------------------------------------------------------------------
+
+test("S7: every Cards row the shell API builds carries a preview, `default` included", () => {
+  registerToolDesign(bashHeading);
+  registerToolDesign(writeBadge);
+  registerToolDesign(grouped({ id: "loon.tools-plain", label: "plain", tools: ["grep", "find"] }));
+
+  const rows = rowsForBuild();
+  assert.equal(rows.length, 2 + 3 + 1, "bash, write and the grouped line, `default` first each time");
+
+  for (const row of rows) {
+    assert.equal(
+      typeof row.preview,
+      "function",
+      `${String(row.choice?.setting)} · ${String(row.choice?.value)} carries a preview`,
+    );
+    const preview = row.preview();
+    assert.equal(typeof preview.title, "string");
+    assert.ok(preview.title.length > 0, "the title names the row");
+    assert.equal(typeof preview.sample, "string");
+    assert.ok(preview.sample.length > 0, "the sample says what the value does");
+    assert.doesNotMatch(preview.sample, /\n/u, "and a Cards value draws ONE row (D5)");
+  }
+
+  const native = rows.filter((row) => row.choice?.value === TOOL_DESIGN_DEFAULT_LABEL);
+  assert.equal(native.length, 3, "the host's own `default` value is one of them, on every line");
+  for (const row of native) {
+    assert.match(row.preview().sample, /own card/u, "and it says the host's own card is untouched");
+  }
+});

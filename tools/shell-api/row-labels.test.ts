@@ -111,13 +111,14 @@ const hostStyleRow = (value: "neon" | "float"): CustomizeRow => ({
     value,
     current: () => value === "float",
   },
+  preview: () => ({ title: `Card style: ${value}`, sample: `${`Card style: ${value}`}: what this row reads` }),
   action: async () => {},
 });
 
 /** A host menu long enough to be captured, with the host's own `Card style` line in `Cards`. */
 const rowsWithHostLine = (): CustomizeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
   hostStyleRow("neon"),
   hostStyleRow("float"),
 ];

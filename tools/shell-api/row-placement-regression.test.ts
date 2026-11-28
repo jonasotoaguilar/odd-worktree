@@ -27,10 +27,10 @@ const page = (rows: readonly CustomizeRow[], category: string): string[] =>
     .map(labelText);
 
 const hostRows = (): CustomizeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
-  { category: "Banner", label: "Banner: builtin", action: () => {} },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Banner", label: "Banner: builtin", preview: () => ({ title: "Banner: builtin", sample: `${"Banner: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 /** A throwing early host: the build appends first, then `afterAppend` mutates, then it throws. */
@@ -84,15 +84,16 @@ test("a row's own category is its block boundary, not the provider's declared ca
   const pair = (label: string, value: string): CustomizeRow => ({
     category: "Cards",
     label,
+    preview: () => ({ title: "Loon row", sample: "what this row reads" }),
     action: () => {},
     choice: { setting: "Pair", value, current: () => value === "first", applyOnMove: false },
   });
   // Cards rows are not contiguous in the host array: the renderer still shows one Cards page.
   const rows: CustomizeRow[] = [
     pair("First value", "first"),
-    { category: "Banner", label: "Host banner", action: () => {} },
+    { category: "Banner", label: "Host banner", preview: () => ({ title: "Host banner", sample: `${"Host banner"}: what this row reads` }), action: () => {} },
     pair("Second value", "second"),
-    { category: "Layout", label: "Host layout", action: () => {} },
+    { category: "Layout", label: "Host layout", preview: () => ({ title: "Host layout", sample: `${"Host layout"}: what this row reads` }), action: () => {} },
   ];
   const host = lateOnlyHost(rows);
   registerRows({
@@ -100,7 +101,7 @@ test("a row's own category is its block boundary, not the provider's declared ca
     // The provider declares Banner, but the row it contributes belongs to Cards.
     category: "Banner",
     placement: "start",
-    rows: () => [{ category: "Cards", label: "Plain row", action: () => {} }],
+    rows: () => [{ category: "Cards", label: "Plain row", preview: () => ({ title: "Plain row", sample: `${"Plain row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -121,12 +122,12 @@ test("a provider that opts into nothing keeps the pre-feature tail append", () =
     id: "loon.top",
     category: "Cards",
     placement: "start",
-    rows: () => [{ label: "Start row", action: () => {} }],
+    rows: () => [{ label: "Start row", preview: () => ({ title: "Start row", sample: `${"Start row"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.plain",
     category: "Cards",
-    rows: () => [{ label: "Plain row", action: () => {} }],
+    rows: () => [{ label: "Plain row", preview: () => ({ title: "Plain row", sample: `${"Plain row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -150,17 +151,17 @@ test("unplaced pages keep their subscription order when another provider opts in
     id: "loon.top",
     category: "Cards",
     placement: "start",
-    rows: () => [{ label: "Top row", action: () => {} }],
+    rows: () => [{ label: "Top row", preview: () => ({ title: "Top row", sample: `${"Top row"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.zeta",
     category: "Zeta page",
-    rows: () => [{ label: "Zeta row", action: () => {} }],
+    rows: () => [{ label: "Zeta row", preview: () => ({ title: "Zeta row", sample: `${"Zeta row"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.alpha",
     category: "Alpha page",
-    rows: () => [{ label: "Alpha row", action: () => {} }],
+    rows: () => [{ label: "Alpha row", preview: () => ({ title: "Alpha row", sample: `${"Alpha row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -181,12 +182,12 @@ test("with no provider opting in, pages keep the pre-feature tail order", () => 
   registerRows({
     id: "loon.zeta",
     category: "Zeta page",
-    rows: () => [{ label: "Zeta row", action: () => {} }],
+    rows: () => [{ label: "Zeta row", preview: () => ({ title: "Zeta row", sample: `${"Zeta row"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.alpha",
     category: "Alpha page",
-    rows: () => [{ label: "Alpha row", action: () => {} }],
+    rows: () => [{ label: "Alpha row", preview: () => ({ title: "Alpha row", sample: `${"Alpha row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -205,14 +206,15 @@ test("rollback restores a host row object that a provider handed back", async ()
   const shared: CustomizeRow = {
     category: "Cards",
     label: "Shared row",
+    preview: () => ({ title: "Shared row", sample: `${"Shared row"}: what this row reads` }),
     action: () => {},
     choice: { setting: "Shared setting", value: "on", current: () => true, applyOnMove: false },
   };
   const rows: CustomizeRow[] = [
     shared,
-    { category: "Cards", label: "Card tail", action: () => {} },
-    { category: "Banner", label: "Banner: builtin", action: () => {} },
-    { category: "Layout", label: "Layout: builtin", action: () => {} },
+    { category: "Cards", label: "Card tail", preview: () => ({ title: "Card tail", sample: `${"Card tail"}: what this row reads` }), action: () => {} },
+    { category: "Banner", label: "Banner: builtin", preview: () => ({ title: "Banner: builtin", sample: `${"Banner: builtin"}: what this row reads` }), action: () => {} },
+    { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
   ];
   const host = createFakeHost({ rows, factoryResult: "promise" });
   registerRows({
@@ -245,7 +247,7 @@ test("a read-only index skips the move instead of half-applying it", () => {
     id: "loon.top",
     category: "Cards",
     placement: "start",
-    rows: () => [{ label: "Placed row", action: () => {} }],
+    rows: () => [{ label: "Placed row", preview: () => ({ title: "Placed row", sample: `${"Placed row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -287,7 +289,7 @@ test("a frozen array after the provisional injection reports the landing it real
     id: "loon.top",
     category: "Layout",
     placement: "start",
-    rows: () => [{ label: "Top row", action: () => {} }],
+    rows: () => [{ label: "Top row", preview: () => ({ title: "Top row", sample: `${"Top row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -313,7 +315,7 @@ test("a recorded landing keeps the resolver's exact fallback reason", () => {
     id: "loon.lost",
     category: "Layout",
     placement: { after: "loon.nope" },
-    rows: () => [{ label: "Lost row", action: () => {} }],
+    rows: () => [{ label: "Lost row", preview: () => ({ title: "Lost row", sample: `${"Lost row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -336,13 +338,13 @@ test("an after anchor naming an unopted provider lands after that provider's tai
     id: "loon.anchor",
     // No placement and no order: this provider keeps the pre-feature tail append.
     category: "Layout",
-    rows: () => [{ label: "Anchor row", action: () => {} }],
+    rows: () => [{ label: "Anchor row", preview: () => ({ title: "Anchor row", sample: `${"Anchor row"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.after",
     category: "Layout",
     placement: { after: "loon.anchor" },
-    rows: () => [{ label: "After row", action: () => {} }],
+    rows: () => [{ label: "After row", preview: () => ({ title: "After row", sample: `${"After row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -361,19 +363,19 @@ test("two after followers of one unopted anchor keep the resolver's order inside
   registerRows({
     id: "loon.anchor",
     category: "Layout",
-    rows: () => [{ label: "Anchor row", action: () => {} }],
+    rows: () => [{ label: "Anchor row", preview: () => ({ title: "Anchor row", sample: `${"Anchor row"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.second",
     category: "Layout",
     placement: { after: "loon.anchor" },
-    rows: () => [{ label: "Second row", action: () => {} }],
+    rows: () => [{ label: "Second row", preview: () => ({ title: "Second row", sample: `${"Second row"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.first",
     category: "Layout",
     placement: { after: "loon.anchor" },
-    rows: () => [{ label: "First row", action: () => {} }],
+    rows: () => [{ label: "First row", preview: () => ({ title: "First row", sample: `${"First row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -412,7 +414,7 @@ test("a throwing rollback removes only its tail append and never writes a retain
   registerRows({
     id: "loon.injected",
     category: "Layout",
-    rows: () => [{ label: "Injected row", action: () => {} }],
+    rows: () => [{ label: "Injected row", preview: () => ({ title: "Injected row", sample: `${"Injected row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -448,7 +450,7 @@ test("a pop'd appended row makes the rollback report what it found and could not
   registerRows({
     id: "loon.injected",
     category: "Layout",
-    rows: () => [{ label: "Injected row", action: () => {} }],
+    rows: () => [{ label: "Injected row", preview: () => ({ title: "Injected row", sample: `${"Injected row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -495,7 +497,7 @@ test("a throwing length descriptor trap never replaces the factory's own error",
   registerRows({
     id: "loon.injected",
     category: "Layout",
-    rows: () => [{ label: "Injected row", action: () => {} }],
+    rows: () => [{ label: "Injected row", preview: () => ({ title: "Injected row", sample: `${"Injected row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -512,9 +514,9 @@ test("a throwing length descriptor trap never replaces the factory's own error",
 
 test("a clean rollback of every appended row emits no notice", () => {
   const scenario = throwingHostAfter([
-    { label: "Injected one", action: () => {} },
-    { label: "Injected two", action: () => {} },
-    { label: "Injected three", action: () => {} },
+    { label: "Injected one", preview: () => ({ title: "Injected one", sample: `${"Injected one"}: what this row reads` }), action: () => {} },
+    { label: "Injected two", preview: () => ({ title: "Injected two", sample: `${"Injected two"}: what this row reads` }), action: () => {} },
+    { label: "Injected three", preview: () => ({ title: "Injected three", sample: `${"Injected three"}: what this row reads` }), action: () => {} },
   ]);
 
   assert.throws(() => scenario.host.build(), (error) => error === scenario.originalError);
@@ -525,9 +527,9 @@ test("a clean rollback of every appended row emits no notice", () => {
 test("a host pop of one of three appended rows reports host and shell API removals truthfully", () => {
   const scenario = throwingHostAfter(
     [
-      { label: "Injected one", action: () => {} },
-      { label: "Injected two", action: () => {} },
-      { label: "Injected three", action: () => {} },
+      { label: "Injected one", preview: () => ({ title: "Injected one", sample: `${"Injected one"}: what this row reads` }), action: () => {} },
+      { label: "Injected two", preview: () => ({ title: "Injected two", sample: `${"Injected two"}: what this row reads` }), action: () => {} },
+      { label: "Injected three", preview: () => ({ title: "Injected three", sample: `${"Injected three"}: what this row reads` }), action: () => {} },
     ],
     (rows) => rows.pop(),
   );
@@ -545,9 +547,9 @@ test("a non-configurable appended index makes the rollback remove nothing", () =
   let injected: CustomizeRow[] = [];
   const scenario = throwingHostAfter(
     [
-      { label: "Injected one", action: () => {} },
-      { label: "Injected two", action: () => {} },
-      { label: "Injected three", action: () => {} },
+      { label: "Injected one", preview: () => ({ title: "Injected one", sample: `${"Injected one"}: what this row reads` }), action: () => {} },
+      { label: "Injected two", preview: () => ({ title: "Injected two", sample: `${"Injected two"}: what this row reads` }), action: () => {} },
+      { label: "Injected three", preview: () => ({ title: "Injected three", sample: `${"Injected three"}: what this row reads` }), action: () => {} },
     ],
     (rows) => {
       injected = rows.slice(rows.length - 3);
@@ -611,7 +613,7 @@ test("a throwing message getter on the rollback error is never inspected", () =>
   registerRows({
     id: "loon.injected",
     category: "Layout",
-    rows: () => [{ label: "Injected row", action: () => {} }],
+    rows: () => [{ label: "Injected row", preview: () => ({ title: "Injected row", sample: `${"Injected row"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -629,9 +631,9 @@ test("a throwing message getter on the rollback error is never inspected", () =>
 test("swapping the last two appended rows removes all three and accounts for them", () => {
   const scenario = throwingHostAfter(
     [
-      { label: "Injected one", action: () => {} },
-      { label: "Injected two", action: () => {} },
-      { label: "Injected three", action: () => {} },
+      { label: "Injected one", preview: () => ({ title: "Injected one", sample: `${"Injected one"}: what this row reads` }), action: () => {} },
+      { label: "Injected two", preview: () => ({ title: "Injected two", sample: `${"Injected two"}: what this row reads` }), action: () => {} },
+      { label: "Injected three", preview: () => ({ title: "Injected three", sample: `${"Injected three"}: what this row reads` }), action: () => {} },
     ],
     (rows) => {
       const first = rows.length - 3;
@@ -663,14 +665,14 @@ test("a locked host row after the append leaves the build array byte-for-byte in
   let buildLeft: CustomizeRow[] = [];
   const scenario = throwingHostAfter(
     [
-      { label: "Injected one", action: () => {} },
-      { label: "Injected two", action: () => {} },
-      { label: "Injected three", action: () => {} },
+      { label: "Injected one", preview: () => ({ title: "Injected one", sample: `${"Injected one"}: what this row reads` }), action: () => {} },
+      { label: "Injected two", preview: () => ({ title: "Injected two", sample: `${"Injected two"}: what this row reads` }), action: () => {} },
+      { label: "Injected three", preview: () => ({ title: "Injected three", sample: `${"Injected three"}: what this row reads` }), action: () => {} },
     ],
     (rows) => {
       rows.push(
-        { label: "Host extra one", action: () => {} },
-        { label: "Host extra two", action: () => {} },
+        { label: "Host extra one", preview: () => ({ title: "Host extra one", sample: `${"Host extra one"}: what this row reads` }), action: () => {} },
+        { label: "Host extra two", preview: () => ({ title: "Host extra two", sample: `${"Host extra two"}: what this row reads` }), action: () => {} },
       );
       Object.defineProperty(rows, String(rows.length - 2), {
         configurable: false,
@@ -701,14 +703,14 @@ test("a getter-only earlier splice target makes the rollback write nothing", () 
   let getterIndex = -1;
   const scenario = throwingHostAfter(
     [
-      { label: "Injected one", action: () => {} },
-      { label: "Injected two", action: () => {} },
-      { label: "Injected three", action: () => {} },
+      { label: "Injected one", preview: () => ({ title: "Injected one", sample: `${"Injected one"}: what this row reads` }), action: () => {} },
+      { label: "Injected two", preview: () => ({ title: "Injected two", sample: `${"Injected two"}: what this row reads` }), action: () => {} },
+      { label: "Injected three", preview: () => ({ title: "Injected three", sample: `${"Injected three"}: what this row reads` }), action: () => {} },
     ],
     (rows) => {
       rows.push(
-        { label: "Host extra one", action: () => {} },
-        { label: "Host extra two", action: () => {} },
+        { label: "Host extra one", preview: () => ({ title: "Host extra one", sample: `${"Host extra one"}: what this row reads` }), action: () => {} },
+        { label: "Host extra two", preview: () => ({ title: "Host extra two", sample: `${"Host extra two"}: what this row reads` }), action: () => {} },
       );
       // The splice writes the host's two later rows into the first two positions it removes.
       // A configurable getter-only accessor at the second target has no `writable` field, so it must
@@ -751,14 +753,14 @@ test("a setter-bearing accessor is refused before any write", () => {
   let setterCalls = 0;
   const scenario = throwingHostAfter(
     [
-      { label: "Injected one", action: () => {} },
-      { label: "Injected two", action: () => {} },
-      { label: "Injected three", action: () => {} },
+      { label: "Injected one", preview: () => ({ title: "Injected one", sample: `${"Injected one"}: what this row reads` }), action: () => {} },
+      { label: "Injected two", preview: () => ({ title: "Injected two", sample: `${"Injected two"}: what this row reads` }), action: () => {} },
+      { label: "Injected three", preview: () => ({ title: "Injected three", sample: `${"Injected three"}: what this row reads` }), action: () => {} },
     ],
     (rows) => {
       rows.push(
-        { label: "Host extra one", action: () => {} },
-        { label: "Host extra two", action: () => {} },
+        { label: "Host extra one", preview: () => ({ title: "Host extra one", sample: `${"Host extra one"}: what this row reads` }), action: () => {} },
+        { label: "Host extra two", preview: () => ({ title: "Host extra two", sample: `${"Host extra two"}: what this row reads` }), action: () => {} },
       );
       // A setter is code, not a verifiable write: this one accepts the assignment syntactically and
       // throws the value away. It must never be reached.

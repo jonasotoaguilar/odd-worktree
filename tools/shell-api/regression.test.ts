@@ -56,15 +56,15 @@ test.afterEach(() => {
 const pristineMap: typeof Array.prototype.map = Array.prototype.map;
 
 const actionRows = (prefix: string): CustomizeRow[] => [
-  { category: "Cards", label: `${prefix} 1`, action: () => {} },
-  { category: "Cards", label: `${prefix} 2`, action: () => {} },
-  { category: "Cards", label: `${prefix} 3`, action: () => {} },
+  { category: "Cards", label: `${prefix} 1`, preview: () => ({ title: `${prefix} 1`, sample: `${`${prefix} 1`}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: `${prefix} 2`, preview: () => ({ title: `${prefix} 2`, sample: `${`${prefix} 2`}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: `${prefix} 3`, preview: () => ({ title: `${prefix} 3`, sample: `${`${prefix} 3`}: what this row reads` }), action: () => {} },
 ];
 
 const labelsProvider = (id: string, category: string, values: string[]): RowProvider => ({
   id,
   category,
-  rows: () => values.map((label) => ({ label, action: () => {} })),
+  rows: () => values.map((label) => ({ label, preview: () => ({ title: "Loon row", sample: "what this row reads" }), action: () => {} })),
 });
 
 const adapter = (counters?: { invalidations: number }) => ({
@@ -149,7 +149,7 @@ test("a provider that opens a nested menu gives that menu its own injection", ()
           return adapter(nestedCounters);
         });
       }
-      return [{ label: "Reentrant row", action: () => {} }];
+      return [{ label: "Reentrant row", preview: () => ({ title: "Reentrant row", sample: `${"Reentrant row"}: what this row reads` }), action: () => {} }];
     },
   });
 

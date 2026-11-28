@@ -34,7 +34,7 @@ test.afterEach(() => {
 const labelsProvider = (id: string, category: string, labels: string[]): RowProvider => ({
   id,
   category,
-  rows: () => labels.map((label) => ({ label, action: () => {} })),
+  rows: () => labels.map((label) => ({ label, preview: () => ({ title: "Loon row", sample: "what this row reads" }), action: () => {} })),
 });
 
 interface FakeApi {

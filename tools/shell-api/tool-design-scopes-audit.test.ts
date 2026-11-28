@@ -161,6 +161,7 @@ test("S19: a validated non-enumerable key is READ too, so one key set serves bot
     scopes,
     id: "acme.hidden-valid",
     label: "hidden valid",
+    preview: () => ({ title: "Cards · hidden valid", sample: "hidden valid: what this design paints" }),
     apply,
   });
   assert.equal(getToolDesignConflicts().length, 0, "nothing was refused");
@@ -175,6 +176,7 @@ test("S19: `scopes` keeps the per-tool wording, naming `scopes` on the ungrouped
     id: "acme.scoped-owner",
     label: "scoped owner",
     scopes: { write: scope },
+    preview: () => ({ title: "Cards · scoped owner", sample: "scoped owner: what this design paints" }),
     apply,
   });
   t.after(dispose);
@@ -186,6 +188,7 @@ test("S19: `scopes` keeps the per-tool wording, naming `scopes` on the ungrouped
         id: "acme.scoped-other",
         label: "scoped other",
         scopes: { write: { ...scope } },
+        preview: () => ({ title: "Cards · scoped other", sample: "scoped other: what this design paints" }),
         apply,
       }),
     /the line already carries a different scope on tool "write"/u,

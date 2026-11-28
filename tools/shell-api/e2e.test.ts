@@ -124,7 +124,7 @@ const armThroughEntry = (ui: unknown): Entry => {
 const labels = (id: string, category: string, values: string[]): RowProvider => ({
   id,
   category,
-  rows: () => values.map((label) => ({ label, action: () => {} })),
+  rows: () => values.map((label) => ({ label, preview: () => ({ title: "Loon row", sample: "what this row reads" }), action: () => {} })),
 });
 
 const armAndBuild = (host: FakeHost): Entry => {
@@ -287,6 +287,7 @@ test("S8 end to end: action persists first and the repaint shows the new bullet"
       value,
       current: () => store.get("bannerSource", "activity") === value,
     },
+    preview: () => ({ title: "Loon row", sample: "what this row reads" }),
     action: () => {
       store.set("bannerSource", value); // persist first
     }, // the view repaints second
@@ -504,13 +505,13 @@ test("row placement survives the real entry: start and after land inside the cat
     id: "loon.top",
     category: "Cards",
     placement: "start",
-    rows: () => [{ label: "Loon top", action: () => {} }],
+    rows: () => [{ label: "Loon top", preview: () => ({ title: "Loon top", sample: `${"Loon top"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.next",
     category: "Cards",
     placement: { after: "loon.top" },
-    rows: () => [{ label: "Loon next", action: () => {} }],
+    rows: () => [{ label: "Loon next", preview: () => ({ title: "Loon next", sample: `${"Loon next"}: what this row reads` }), action: () => {} }],
   });
   const host = createFakeHost();
 
@@ -533,13 +534,13 @@ test("the hook backend orders by S2 and reports that start/after could not be ho
     id: "loon.start",
     category: "Cards",
     placement: "start",
-    rows: () => [{ label: "Loon start", action: () => {} }],
+    rows: () => [{ label: "Loon start", preview: () => ({ title: "Loon start", sample: `${"Loon start"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.first",
     category: "Cards",
     order: 1,
-    rows: () => [{ label: "Loon first", action: () => {} }],
+    rows: () => [{ label: "Loon first", preview: () => ({ title: "Loon first", sample: `${"Loon first"}: what this row reads` }), action: () => {} }],
   });
   const entry = armThroughEntry(createFakeHost().ui);
 

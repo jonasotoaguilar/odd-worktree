@@ -144,6 +144,7 @@ const design = (
   customType: TYPE,
   id: "loon.budget",
   label: "budget",
+  preview: () => ({ title: "Messages · budget", sample: "budget  4 of 6 reads" }),
   apply: (lines: readonly string[]) => [...lines, "design row"],
   ...extra,
 });
@@ -297,6 +298,7 @@ test("S2: the two motivating types are adopted only when a design claims them", 
     types: [TYPE, REMINDER],
     id: "loon.panel",
     label: "panel",
+    preview: () => ({ title: "Loon design · panel", sample: "panel: what this design paints" }),
     apply: () => ["panel"],
   });
 
@@ -317,6 +319,7 @@ test("S2: the design draws the whole box, and `default` gives Pi's own box back 
     customType: REMINDER,
     id: "loon.reminder",
     label: "reminder",
+    preview: () => ({ title: "Loon design · reminder", sample: "reminder: what this design paints" }),
     apply: () => ["╭─ reminder ─╮", "│ settle    │", "╰───────────╯"],
   });
   setMessageDesignSelection(REMINDER, "loon.reminder");
@@ -358,6 +361,7 @@ test("S2: the design reads `ctx.cardStyle`, so the consumer's painter knows whic
     customType: REMINDER,
     id: "loon.reminder",
     label: "reminder",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[], ctx) => {
       seen = ctx.cardStyle;
       return [`painted ${lines.length}`];
@@ -385,6 +389,7 @@ test("S2: own-the-box works for ANY custom type, not just the two Pi ships today
     customType: TYPE,
     id: "loon.note",
     label: "note",
+    preview: () => ({ title: "Loon design · note", sample: "note: what this design paints" }),
     apply: (_lines: readonly string[], ctx) => [
       `╭─ ${ctx.customType} @${ctx.width} ─╮`,
       `│ ${String((ctx.render.message as { content: string }).content)} │`,
@@ -505,6 +510,7 @@ test("S3: a failing design on a HOST-rendered message keeps the host's own frame
   const child = fakeCustomMessage(TYPE, () => ["host frame"]);
   registerMessageDesign(
     design({
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: () => {
         throw new Error("boom");
       },
@@ -582,6 +588,7 @@ test("S2: the fallback box carries the message's CURRENT output padding", () => 
     customType: REMINDER,
     id: "loon.reminder",
     label: "reminder",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: () => {
       throw new Error("boom");
     },

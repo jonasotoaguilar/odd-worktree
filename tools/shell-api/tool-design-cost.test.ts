@@ -110,6 +110,7 @@ const bashHeadingDesign: ToolDesignRegistration = {
   tool: "bash",
   id: "loon.bash-heading",
   label: BASH_HEADING,
+  preview: () => ({ title: "Loon design", sample: "what this design paints" }),
   apply(lines: readonly string[], ctx: ToolDesignContext): string[] {
     applied += 1;
     assert.equal(ctx.tool, "bash");
@@ -481,6 +482,7 @@ test("S9/D6: a grouped line costs the same ONE selection read per card per frame
     tools: ["bash", "write"],
     id: "loon.tools-activity",
     label: BASH_HEADING,
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   setToolDesignLineSelection("line", "tools", "loon.tools-activity");
@@ -508,6 +510,7 @@ const scopedBash = (line: string, id: string, label: string): ToolDesignRegistra
   id,
   label,
   scope: { description: "every bash call", matches: () => true },
+  preview: () => ({ title: "Loon design", sample: "what this design paints" }),
   apply: (lines: readonly string[]) => [...lines],
 });
 
@@ -516,6 +519,7 @@ const unscopedBash: ToolDesignRegistration = {
   tools: ["bash"],
   id: "loon.tools-activity",
   label: "tools activity",
+  preview: () => ({ title: "Loon design · tools activity", sample: "tools activity: what this design paints" }),
   apply: (lines: readonly string[]) => [...lines],
 };
 
@@ -572,6 +576,7 @@ test("S19/S11: a line with per-tool scopes still costs ONE selection read per re
       bash: { description: "every bash call", matches: () => true },
       write: { description: "every write call", matches: () => true },
     },
+    preview: () => ({ title: "Loon design · mixed card", sample: "mixed card: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   registerToolDesign(unscopedBash);

@@ -127,6 +127,7 @@ const hostCardStyleRows = (): CustomizeRow[] =>
       current: () => value === "neon",
       applyOnMove: false,
     },
+    preview: () => ({ title: value, sample: `${value}: what this row reads` }),
     action: () => {},
   }));
 

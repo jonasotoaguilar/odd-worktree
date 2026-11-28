@@ -22,9 +22,19 @@
  * `ROW_NAME_MARKS`: an arrow, a colon, a dot, a pipe, a slash or a bracket. Those are the characters
  * that make a name read as a path, a key or a breadcrumb instead of a name.
  *
+ * ## The required preview (S7)
+ *
+ * A second rule lives here for the same reason the row-name shape does: it needs ONE report. Every row
+ * the shell API puts in the menu carries a `preview()` — the read-only depiction showing what the value
+ * would do — so a provider row that carries none is DROPPED at build time (`./rows.ts`) and recorded
+ * here under the `preview` rule, with the sentence that says why. Its siblings still reach the menu, and the dropped
+ * row is absent from the effective set rather than merely hidden, exactly like a rejected name. A
+ * preview that is present but throws is NOT this case: that row stays and falls back to what the shell
+ * API draws for it.
+ *
  * ## The one reserved category (S15)
  *
- * A second, unrelated rule lives here because it needs the SAME report: `Keymaps` is the host's own
+ * A third, unrelated rule lives here because it needs the SAME report: `Keymaps` is the host's own
  * interaction (key capture, `keymaps.json`, a category footer promising `Enter assign`) and is
  * closed to plugins. A provider registered with that category is refused at registration
  * (`./bus.ts`), and a single row whose own category is that page is dropped at build time
@@ -76,9 +86,9 @@ export const ROW_NAME_MARKS: readonly string[] = [
 
 /**
  * The ways a row can be refused, with `reason` naming it in words: a structural `mark`, the
- * `words` limit, or the `reserved category` rule (S15).
+ * `words` limit, the `preview` a row must carry (S7), or the `reserved category` rule (S15).
  */
-export type RowNameRule = "mark" | "words" | "reserved category";
+export type RowNameRule = "mark" | "words" | "preview" | "reserved category";
 
 export interface RowNameProblem {
   rule: RowNameRule;
@@ -96,10 +106,10 @@ const WORD_RULE = "a row name is one to three plain words";
 export type RowNameSurface = "rows" | "section" | "card style";
 
 /**
- * Which part of a row carried it: `choice.setting`, the row's visible label, or the `category` it
- * asked for (the one reserved-category case).
+ * Which part of a row carried it: `choice.setting`, the row's visible label, the `preview` it must
+ * carry (S7), or the `category` it asked for (the one reserved-category case).
  */
-export type RowNameField = "line name" | "row label" | "category";
+export type RowNameField = "line name" | "row label" | "preview" | "category";
 
 /**
  * The categories the host owns and works differently (S15): `Keymaps` captures keys and writes
@@ -122,6 +132,43 @@ export function reservedCategory(category: unknown): string | undefined {
   if (typeof category !== "string") return undefined;
   const wanted = category.trim().toLowerCase();
   return RESERVED_CATEGORIES.find((reserved) => reserved.toLowerCase() === wanted);
+}
+
+/**
+ * Why a row must carry a preview, quoted by every refusal so the reason stands on its own (S7).
+ */
+export const ROW_PREVIEW_RULE =
+  "a plugin row must carry a preview(): { title, sample } so /gentle:customize shows what the value does instead of a placeholder";
+
+/**
+ * Drop one provider row that carries no `preview` function, and record the refusal (S7). Returns
+ * `true` when the row was refused, so the caller drops exactly that row and keeps its siblings. A row
+ * with a callable preview records nothing and returns `false` — a preview that THROWS is a different
+ * failure, answered at draw time and never by dropping the row.
+ */
+export function rejectRowPreview(providerId: string, preview: unknown): boolean {
+  if (typeof preview === "function") return false;
+  recordRowNameRejection({
+    surface: "rows",
+    id: providerId,
+    field: "preview",
+    // A missing preview is recorded as the value the row carried, read as text: `undefined` when the
+    // author wrote nothing, the written value otherwise. A value whose own text cannot be read still
+    // refuses the row instead of throwing into the build and taking its siblings with it.
+    value: previewText(preview),
+    rule: "preview",
+    reason: `it carries no preview function; ${ROW_PREVIEW_RULE}`,
+  });
+  return true;
+}
+
+/** What the value a row carried reads as, for the record; never a throw. */
+function previewText(preview: unknown): string {
+  try {
+    return String(preview);
+  } catch {
+    return "a value that cannot be read as text";
+  }
 }
 
 /**
@@ -150,7 +197,11 @@ export interface RowNameRejection {
   /** The provider, section or style id the name belonged to. */
   id: string;
   field: RowNameField;
-  /** The offending string, EXACTLY as the author wrote it. Never rewritten. */
+  /**
+   * The offending string, EXACTLY as the author wrote it. Never rewritten. A `preview` refusal has no
+   * authored string to quote, so it records the value the row carried, read as text (`undefined` when
+   * it carried none).
+   */
   value: string;
   rule: RowNameRule;
   reason: string;

@@ -159,6 +159,7 @@ const adoptWithProbe = (): { card: FakeCard; seen: Array<CardStyleSelection | un
     tool: "bash",
     id: DESIGN_ID,
     label: "card style probe",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply(lines: readonly string[], ctx: ToolDesignContext): string[] {
       seen.push(ctx.cardStyle);
       return [...lines];
@@ -224,6 +225,7 @@ test("S22/T43: a design that never reads `cardStyle` draws the same bytes with a
     id: "loon.bash-heading",
     label: "bash heading",
     // The design of §14, unchanged: it rewrites the heading mark and nothing else.
+    preview: () => ({ title: "Loon design · bash heading", sample: "bash heading: what this design paints" }),
     apply: (lines: readonly string[]): string[] =>
       lines.map((line) => (line.includes("$ ") ? line.replace("$ ", "bash ") : line)),
   });
@@ -271,6 +273,7 @@ test("S22/T43: one pass answers ONE style, even if the selection changes mid-pas
     tool: "bash",
     id: DESIGN_ID,
     label: "card style probe",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply(lines: readonly string[], ctx: ToolDesignContext): string[] {
       const first = ctx.cardStyle;
       // A switch landing BETWEEN two reads of the same pass (a row action, a keypress) must not

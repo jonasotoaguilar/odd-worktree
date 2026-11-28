@@ -148,12 +148,14 @@ const sectionLine = (label: string): CustomizeRow[] => [
     category: "Cards",
     label,
     choice: { setting: "Loon banner source", value: "on", current: () => true },
+    preview: () => ({ title: label, sample: `${label}: what this row reads` }),
     action: () => {},
   },
   {
     category: "Cards",
     label,
     choice: { setting: "Loon banner source", value: "off", current: () => false },
+    preview: () => ({ title: label, sample: `${label}: what this row reads` }),
     action: () => {},
   },
 ];

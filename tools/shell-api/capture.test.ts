@@ -20,7 +20,7 @@ test.beforeEach(() => {
 const labelsProvider = (id: string, category: string, labels: string[]): RowProvider => ({
   id,
   category,
-  rows: () => labels.map((label) => ({ label, action: () => {} })),
+  rows: () => labels.map((label) => ({ label, preview: () => ({ title: "Loon row", sample: "what this row reads" }), action: () => {} })),
 });
 
 test("installs on the instance and injects provider rows after the host's own rows", () => {
@@ -120,7 +120,7 @@ test("rows from a provider that throws part-way are all dropped, not half-applie
     id: "partial",
     category: "Cards",
     rows: () => {
-      const rows: CustomizeRow[] = [{ label: "kept?", action: () => {} }];
+      const rows: CustomizeRow[] = [{ label: "kept?", preview: () => ({ title: "kept?", sample: `${"kept?"}: what this row reads` }), action: () => {} }];
       // Building the second row throws: the first must not leak into the menu.
       const explode = (): CustomizeRow => {
         throw new Error("second row exploded");
@@ -141,8 +141,8 @@ test("rows from a provider that throws part-way are all dropped, not half-applie
 
 test("provider.category fills a row's missing category, and the provider's row is not mutated", () => {
   const host = createFakeHost();
-  const ownCategoryRow: CustomizeRow = { category: "Banner", label: "Own category", action: () => {} };
-  const inheritedCategoryRow: CustomizeRow = { label: "Inherited category", action: () => {} };
+  const ownCategoryRow: CustomizeRow = { category: "Banner", label: "Own category", preview: () => ({ title: "Own category", sample: `${"Own category"}: what this row reads` }), action: () => {} };
+  const inheritedCategoryRow: CustomizeRow = { label: "Inherited category", preview: () => ({ title: "Inherited category", sample: `${"Inherited category"}: what this row reads` }), action: () => {} };
   registerRows({
     id: "categories",
     category: "Layout",
@@ -295,9 +295,9 @@ test("a throwing nested custom call neither loses the outer patch nor double-ins
   // captured.
   let outerInvalidations = 0;
   const outerRows: CustomizeRow[] = [
-    { category: "Cards", label: "Outer: builtin one", action: () => {} },
-    { category: "Cards", label: "Outer: builtin two", action: () => {} },
-    { category: "Banner", label: "Outer: builtin three", action: () => {} },
+    { category: "Cards", label: "Outer: builtin one", preview: () => ({ title: "Outer: builtin one", sample: `${"Outer: builtin one"}: what this row reads` }), action: () => {} },
+    { category: "Cards", label: "Outer: builtin two", preview: () => ({ title: "Outer: builtin two", sample: `${"Outer: builtin two"}: what this row reads` }), action: () => {} },
+    { category: "Banner", label: "Outer: builtin three", preview: () => ({ title: "Outer: builtin three", sample: `${"Outer: builtin three"}: what this row reads` }), action: () => {} },
   ];
   const component = host.ui.custom!((_ui, _theme) => {
     try {
@@ -341,7 +341,7 @@ test("providers registering during a build do not disturb the fan-out", () => {
     category: "Cards",
     rows: () => {
       registerRows(labelsProvider("late", "Banner", ["Late: registered during build"]));
-      return [{ label: "Early ok", action: () => {} }];
+      return [{ label: "Early ok", preview: () => ({ title: "Early ok", sample: `${"Early ok"}: what this row reads` }), action: () => {} }];
     },
   });
   installCaptureBackend(host.ui);
@@ -365,10 +365,10 @@ const rowLabels = (rows: readonly CustomizeRow[]): string[] =>
 
 /** The host's own rows: Cards (two), Banner, Layout. */
 const hostRows = (): CustomizeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
-  { category: "Banner", label: "Banner: builtin", action: () => {} },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Banner", label: "Banner: builtin", preview: () => ({ title: "Banner: builtin", sample: `${"Banner: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 /**
@@ -398,7 +398,7 @@ test("a start provider's block is spliced before its category's host rows (late 
     id: "loon.top",
     category: "Layout",
     placement: "start",
-    rows: () => [{ label: "Top", action: () => {} }],
+    rows: () => [{ label: "Top", preview: () => ({ title: "Top", sample: `${"Top"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -425,7 +425,7 @@ test("an explicit end provider's block lands after its category's host rows (lat
     id: "loon.after-banner",
     category: "Banner",
     placement: "end",
-    rows: () => [{ label: "After banner", action: () => {} }],
+    rows: () => [{ label: "After banner", preview: () => ({ title: "After banner", sample: `${"After banner"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -447,13 +447,13 @@ test("an after block follows a provider that is itself at start (late path)", ()
     id: "loon.top",
     category: "Layout",
     placement: "start",
-    rows: () => [{ label: "Top", action: () => {} }],
+    rows: () => [{ label: "Top", preview: () => ({ title: "Top", sample: `${"Top"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.next",
     category: "Layout",
     placement: { after: "loon.top" },
-    rows: () => [{ label: "Next", action: () => {} }],
+    rows: () => [{ label: "Next", preview: () => ({ title: "Next", sample: `${"Next"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -479,7 +479,7 @@ test("two providers in one category keep the S2 order whatever their registratio
         id,
         category: "Layout",
         placement: "end",
-        rows: () => [{ label: id === "loon.z" ? "Zed" : "Alpha", action: () => {} }],
+        rows: () => [{ label: id === "loon.z" ? "Zed" : "Alpha", preview: () => ({ title: id === "loon.z" ? "Zed" : "Alpha", sample: `${id === "loon.z" ? "Zed" : "Alpha"}: what this row reads` }), action: () => {} }],
       });
     }
     installCaptureBackend(host.ui);
@@ -501,7 +501,7 @@ test("a throwing provider loses only its own rows and does not disturb another p
     id: "loon.top",
     category: "Layout",
     placement: "start",
-    rows: () => [{ label: "Top", action: () => {} }],
+    rows: () => [{ label: "Top", preview: () => ({ title: "Top", sample: `${"Top"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "boom",
@@ -515,7 +515,7 @@ test("a throwing provider loses only its own rows and does not disturb another p
     id: "loon.last",
     category: "Layout",
     placement: "end",
-    rows: () => [{ label: "Last", action: () => {} }],
+    rows: () => [{ label: "Last", preview: () => ({ title: "Last", sample: `${"Last"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 
@@ -539,30 +539,32 @@ test("no insertion splits a consumed choice.setting pair", () => {
     {
       category: "Cards",
       label: "Pair on",
+      preview: () => ({ title: "Pair on", sample: `${"Pair on"}: what this row reads` }),
       action: () => {},
       choice: { setting: "Pair", value: "on", current: () => true },
     },
     {
       category: "Cards",
       label: "Pair off",
+      preview: () => ({ title: "Pair off", sample: `${"Pair off"}: what this row reads` }),
       action: () => {},
       choice: { setting: "Pair", value: "off", current: () => false },
     },
-    { category: "Banner", label: "Banner: builtin", action: () => {} },
-    { category: "Layout", label: "Layout: builtin", action: () => {} },
+    { category: "Banner", label: "Banner: builtin", preview: () => ({ title: "Banner: builtin", sample: `${"Banner: builtin"}: what this row reads` }), action: () => {} },
+    { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
   ];
   const host = lateOnlyHost(rows);
   registerRows({
     id: "loon.before",
     category: "Cards",
     placement: "start",
-    rows: () => [{ label: "Before pair", action: () => {} }],
+    rows: () => [{ label: "Before pair", preview: () => ({ title: "Before pair", sample: `${"Before pair"}: what this row reads` }), action: () => {} }],
   });
   registerRows({
     id: "loon.after",
     category: "Cards",
     placement: "end",
-    rows: () => [{ label: "After pair", action: () => {} }],
+    rows: () => [{ label: "After pair", preview: () => ({ title: "After pair", sample: `${"After pair"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 

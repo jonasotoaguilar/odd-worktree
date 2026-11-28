@@ -24,7 +24,13 @@ function message(customType, customRenderer) {
   return child;
 }
 const frame = child => ({ children: [child] });
-const register = (customType, apply) => registerMessageDesign({ customType, id: `regression.${customType}`, label: 'card', apply });
+const register = (customType, apply) => registerMessageDesign({
+  customType,
+  id: `regression.${customType}`,
+  label: 'card',
+  preview: () => ({ title: 'Messages · card', sample: 'card: what this design paints' }),
+  apply,
+});
 const select = customType => setMessageDesignSelection(customType, `regression.${customType}`);
 const host = () => ({ render: () => ['host'] });
 

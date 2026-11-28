@@ -16,7 +16,12 @@ import {
 } from "./bus.ts";
 import { getConfigHome } from "./config.ts";
 import { recordNotice } from "./notices.ts";
-import { clearRowNameRejections, rejectReservedCategory, rejectRowName } from "./row-names.ts";
+import {
+  clearRowNameRejections,
+  rejectReservedCategory,
+  rejectRowName,
+  rejectRowPreview,
+} from "./row-names.ts";
 import type { CustomizeRow, InlineHelpers, RowContext, RowProvider } from "./types.ts";
 
 /** A provider that threw while its rows were built; all of that provider's rows were dropped. */
@@ -206,6 +211,11 @@ function confirmOnEnter(row: CustomizeRow): CustomizeRow {
  * not part of the effective set. The rejection is recorded verbatim for the report; the shell API never
  * rewrites a name it was given.
  *
+ * A row that carries no `preview` function is dropped the same way (S7): the preview is how the human
+ * sees what a value does, so a value that cannot show it is not offered. Its siblings still reach the
+ * menu, and the refusal is recorded under the `preview` rule (`./row-names.ts`). A preview that
+ * THROWS is a different failure and never drops the row: the value keeps the shell API's own drawing.
+ *
  * A row that asks for a RESERVED category is dropped the same way (S15): `Keymaps` is the host's own
  * interaction, so the row is refused and reported while its siblings still reach the menu. A
  * provider whose OWN category is reserved loses every row — including one registered by a copy of
@@ -233,6 +243,8 @@ export function buildRows(ctx: RowContext): RowBuildResult {
       if (!rejectReservedCategory(provider.id, provider.category)) {
         for (const row of provider.rows(ctx)) {
           if (!acceptsRowName(provider.id, row)) continue;
+          // S7: a value nobody can preview is not offered, and the drop is reported like a name rule.
+          if (rejectRowPreview(provider.id, row.preview)) continue;
           const withCategory =
             row.category === undefined ? { ...row, category: provider.category } : row;
           if (rejectReservedCategory(provider.id, withCategory.category)) continue;

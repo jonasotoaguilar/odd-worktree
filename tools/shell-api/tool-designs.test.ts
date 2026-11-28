@@ -27,7 +27,7 @@ import { disableCaptureBackend, resetCaptureStateForTests } from "../../lib/shel
 import gentleShellShellApi, { type ShellExtensionApi } from "../../lib/shell-api/extension.ts";
 import { resetHookStateForTests } from "../../lib/shell-api/hook.ts";
 import { resetNoticesForTests } from "../../lib/shell-api/notices.ts";
-import { resetPluginLinesForTests } from "../../lib/shell-api/plugin-lines.ts";
+import { getPluginLineReport, resetPluginLinesForTests } from "../../lib/shell-api/plugin-lines.ts";
 import { resetRepaintForTests } from "../../lib/shell-api/repaint.ts";
 import { resetRowBuildStateForTests } from "../../lib/shell-api/rows.ts";
 import { createStore, resetStoreStateForTests } from "../../lib/shell-api/store.ts";
@@ -152,6 +152,7 @@ const bashHeadingDesign: ToolDesignRegistration = {
   label: BASH_HEADING,
   description: "heads the card with bash instead of the host's $ prompt",
   preview: () => ({ title: "Cards · bash heading", sample: "bash ls -la" }),
+  preview: () => ({ title: "Loon design", sample: "what this design paints" }),
   apply(lines: readonly string[], ctx: ToolDesignContext): string[] {
     assert.equal(ctx.tool, "bash");
     return lines.map((line) => (line.includes("$ ") ? line.replace("$ ", "bash ") : line));
@@ -162,6 +163,7 @@ const writeBadgeDesign: ToolDesignRegistration = {
   tool: "write",
   id: "loon.write-badge",
   label: "write badge",
+  preview: () => ({ title: "Cards · write badge", sample: "WRITE lib/x.ts" }),
   apply: (lines: readonly string[]): string[] =>
     lines.map((line) => (line.includes("✎") ? line.replace("✎", "WRITE") : line)),
 };
@@ -415,6 +417,7 @@ test("S2: a design selected after the card was drawn applies to the RESULT rende
     tool: "bash",
     id: "loon.bash-result",
     label: "bash result",
+    preview: () => ({ title: "Loon design · bash result", sample: "bash result: what this design paints" }),
     apply: (lines: readonly string[]) => lines.map((line) => line.replace("done", "bash done")),
   });
   const { renderers } = bashRenderers();
@@ -516,6 +519,7 @@ test("T8/T20: the design receives the width the host asked for, its tool, the th
   const seen: ToolDesignContext[] = [];
   registerToolDesign({
     ...bashHeadingDesign,
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[], ctx: ToolDesignContext): string[] => {
       seen.push(ctx);
       return [...lines];
@@ -548,6 +552,7 @@ test("S12: the design reads the host's render context by value, live, for both h
   const seen: ToolDesignContext[] = [];
   registerToolDesign({
     ...bashHeadingDesign,
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[], ctx: ToolDesignContext): string[] => {
       seen.push(ctx);
       return [...lines];
@@ -600,6 +605,7 @@ test("S12 on a grouped LINE: every tool the line paints gets its own ctx.tool an
   registerToolDesign(
     groupedDesign({
       tools: ["bash", "write"],
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: (lines: readonly string[], ctx: ToolDesignContext): string[] => {
         seen.push(ctx);
         return [...lines];
@@ -651,6 +657,7 @@ test("S12: no render context from the host, no `render` on the design's context"
   const seen: ToolDesignContext[] = [];
   registerToolDesign({
     ...bashHeadingDesign,
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[], ctx: ToolDesignContext): string[] => {
       seen.push(ctx);
       return [...lines];
@@ -675,6 +682,7 @@ test("S12: a host context whose accessors throw costs the design its `render`, n
   const seen: ToolDesignContext[] = [];
   registerToolDesign({
     ...bashHeadingDesign,
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[], ctx: ToolDesignContext): string[] => {
       seen.push(ctx);
       return [...lines];
@@ -742,6 +750,7 @@ test("T20/S12: a design that ignores `part` draws exactly the rows it drew befor
     tool: "bash",
     id: "loon.part-blind",
     label: "part blind",
+    preview: () => ({ title: "Loon design · part blind", sample: "part blind: what this design paints" }),
     apply: (lines: readonly string[]): string[] => lines.map((line) => line.replace("bash", "BASH")),
   };
   registerToolDesign(partBlind);
@@ -769,6 +778,7 @@ test("T8: an apply that throws leaves the host's card intact and is reported ONC
   const failing: ToolDesignRegistration = {
     ...bashHeadingDesign,
     id: "loon.thrower",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: () => {
       throw new Error("design exploded");
     },
@@ -793,6 +803,7 @@ test("T8: an apply that returns nonsense is a failure, never a broken card", () 
   registerToolDesign({
     ...bashHeadingDesign,
     id: "loon.nonsense",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (() => [42]) as unknown as ToolDesignRegistration["apply"],
   });
   setToolDesignSelection("bash", "loon.nonsense");
@@ -907,6 +918,7 @@ const groupedDesign = (overrides: Partial<ToolDesignRegistration> = {}): ToolDes
   tools: ["bash", "write", "read"],
   id: "loon.tools-activity",
   label: "activity",
+  preview: () => ({ title: "Cards · tools", sample: "activity  ● ○ ○  bash · write · read" }),
   apply: (lines: readonly string[]) => [...lines],
   ...overrides,
 });
@@ -965,6 +977,7 @@ test("S2: mixing `tool` with `line`/`tools`, an empty tool set and duplicates ar
       tools: ["bash", "bash"],
       id: "loon.dupe",
       label: "dupe",
+      preview: () => ({ title: "Loon design · dupe", sample: "dupe: what this design paints" }),
       apply: groupedDesign().apply,
     },
     { line: "tools", tools: [""], id: "loon.blank", label: "blank", apply: groupedDesign().apply },
@@ -1132,6 +1145,7 @@ test("S6/D4: a grouped design paints only the tools it names; a covered tool out
   registerToolDesign(
     groupedDesign({
       tools: ["bash"],
+      preview: () => ({ title: "Loon design", sample: "what this design paints" }),
       apply: (lines: readonly string[]) => lines.map((line) => line.replace("$ ", "bash ")),
     }),
   );
@@ -1183,6 +1197,7 @@ const scopedWrite = (overrides: Partial<ToolDesignRegistration> = {}): ToolDesig
   label: "diff card",
   description: "draws a write as an IDE diff",
   scope: WRITE_SCOPE,
+  preview: () => ({ title: "Cards · diff card", sample: "╭─ write lib/x.ts ─╮" }),
   apply: (lines: readonly string[]) => lines.map((line) => line.replace("✎", "DIFF")),
   ...overrides,
 });
@@ -1202,6 +1217,7 @@ const scopedLine = (
   id,
   label,
   scope,
+  preview: () => ({ title: `Cards · ${label}`, sample: `${label}: ${scope.description}` }),
   apply: (lines: readonly string[]) => [...lines],
 });
 
@@ -1222,6 +1238,7 @@ test("S9: a scoped claim and the one unscoped claim of a tool live together, in 
     tool: "edit",
     id: "loon.edit-badge",
     label: "edit badge",
+    preview: () => ({ title: "Loon design · edit badge", sample: "edit badge: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   assert.deepEqual(
@@ -1305,6 +1322,7 @@ test("S7: a scope on the UNGROUPED shape is refused whole as `scope`, before any
     id: "loon.skill-writes",
     label: "skill writes",
     scope: pathScope(),
+    preview: () => ({ title: "Loon design · skill writes", sample: "skill writes: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   };
   assert.throws(
@@ -1597,6 +1615,7 @@ test("S12: the resolver resolves with the call's args, so the scoped line draws 
   const seen: ToolDesignCall[] = [];
   registerToolDesign({
     ...scopedWrite(),
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[]) => lines.map((line) => line.replace("✿", "◆")),
     scope: {
       description: WRITE_SCOPE.description,
@@ -1925,6 +1944,7 @@ const consumerTools = (
   id: "odd-worktree.tools",
   label: "tools activity",
   scopes: { write: CONSUMER_SCOPE, edit: CONSUMER_SCOPE },
+  preview: () => ({ title: "Cards · tools", sample: "tools activity  ╭─ bash npm test ─╮" }),
   apply: (lines: readonly string[]) => [...lines],
   ...overrides,
 });
@@ -1937,6 +1957,7 @@ const consumerDiff = (
   tools: ["write", "edit"],
   id: "odd-worktree.diff",
   label: "diff card",
+  preview: () => ({ title: "Cards · diff card", sample: "diff card  ├─ 12 +++ ┤ 3 ---" }),
   apply: (lines: readonly string[]) => [...lines],
   ...overrides,
 });
@@ -2012,6 +2033,7 @@ test("S19: `apply` is never called when the answer is not a design, per claim", 
   let diffApplied = 0;
   registerToolDesign({
     ...consumerTools(),
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[]) => {
       toolsApplied += 1;
       return lines.map((line) => line.replace("✿", "TOOLS"));
@@ -2019,6 +2041,7 @@ test("S19: `apply` is never called when the answer is not a design, per claim", 
   });
   registerToolDesign({
     ...consumerDiff(),
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[]) => {
       diffApplied += 1;
       return lines.map((line) => line.replace("✿", "DIFF"));
@@ -2158,6 +2181,7 @@ test("S19: `scopes` is validated whole, under kind `scope`, and nothing is store
     id: "odd-worktree.ungrouped",
     label: "ungrouped",
     scopes: { write: CONSUMER_SCOPE },
+    preview: () => ({ title: "Loon design · ungrouped", sample: "ungrouped: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   } as unknown as ToolDesignRegistration;
   assert.throws(
@@ -2188,6 +2212,7 @@ test("S19/S8: one scope per (line, tool), and a tool a registration does not nam
     id: "mixed.one",
     label: "one",
     scopes: { write: shared },
+    preview: () => ({ title: "Loon design · one", sample: "one: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
 
@@ -2200,6 +2225,7 @@ test("S19/S8: one scope per (line, tool), and a tool a registration does not nam
         id: "mixed.two",
         label: "two",
         scopes: { write: pathScope() },
+        preview: () => ({ title: "Loon design · two", sample: "two: what this design paints" }),
         apply: (lines: readonly string[]) => [...lines],
       }),
     /line is one switch/u,
@@ -2217,6 +2243,7 @@ test("S19/S8: one scope per (line, tool), and a tool a registration does not nam
     id: "mixed.three",
     label: "three",
     scope: everyCall(),
+    preview: () => ({ title: "Loon design · three", sample: "three: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   assert.equal(
@@ -2231,6 +2258,7 @@ test("S19/S8: one scope per (line, tool), and a tool a registration does not nam
     tools: ["read"],
     id: "plain.one",
     label: "plain one",
+    preview: () => ({ title: "Loon design · plain one", sample: "plain one: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   assert.throws(
@@ -2241,6 +2269,7 @@ test("S19/S8: one scope per (line, tool), and a tool a registration does not nam
         id: "plain.two",
         label: "plain two",
         scope: pathScope(),
+        preview: () => ({ title: "Loon design · plain two", sample: "plain two: what this design paints" }),
         apply: (lines: readonly string[]) => [...lines],
       }),
     /line is one switch/u,
@@ -2255,6 +2284,7 @@ test("S19/S8: one scope per (line, tool), and a tool a registration does not nam
     id: "mixed.one",
     label: "one",
     scopes: { write: fresh },
+    preview: () => ({ title: "Loon design · one", sample: "one: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   assert.equal(snapshotToolDesigns("write")[0]?.scopes?.write, fresh, "the later registration is live");
@@ -2272,6 +2302,7 @@ test("S19/S9: the claim table applies per tool of the registration", () => {
     tools: ["write", "bash"],
     id: "generic.one",
     label: "generic",
+    preview: () => ({ title: "Loon design · generic", sample: "generic: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
 
@@ -2283,6 +2314,7 @@ test("S19/S9: the claim table applies per tool of the registration", () => {
         id: "other.one",
         label: "other",
         scopes: { read: pathScope() },
+        preview: () => ({ title: "Loon design · other", sample: "other: what this design paints" }),
         apply: (lines: readonly string[]) => [...lines],
       }),
     /already belongs to the line "generic"/u,
@@ -2304,6 +2336,7 @@ test("S19/S9: the claim table applies per tool of the registration", () => {
     id: "specific-a.edit",
     label: "specific a",
     scopes: { edit: pathScope("paths under a/") },
+    preview: () => ({ title: "Loon design · specific a", sample: "specific a: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   registerToolDesign({
@@ -2312,6 +2345,7 @@ test("S19/S9: the claim table applies per tool of the registration", () => {
     id: "specific-b.edit",
     label: "specific b",
     scopes: { edit: pathScope("paths under b/") },
+    preview: () => ({ title: "Loon design · specific b", sample: "specific b: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   registerToolDesign({
@@ -2319,6 +2353,7 @@ test("S19/S9: the claim table applies per tool of the registration", () => {
     tools: ["edit"],
     id: "generic-edit.edit",
     label: "generic edit",
+    preview: () => ({ title: "Loon design · generic edit", sample: "generic edit: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   registerToolDesign({
@@ -2326,6 +2361,7 @@ test("S19/S9: the claim table applies per tool of the registration", () => {
     tools: ["todo"],
     id: "legacy-edit.todo",
     label: "legacy todo",
+    preview: () => ({ title: "Loon design · legacy todo", sample: "legacy todo: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   assert.deepEqual(
@@ -2355,6 +2391,7 @@ test("S19: `scope` is the shorthand for `scopes` with the same object on every t
     id: "shorthand.one",
     label: "shorthand",
     scope,
+    preview: () => ({ title: "Loon design · shorthand", sample: "shorthand: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
 
@@ -2377,6 +2414,7 @@ test("S19: `scope` is the shorthand for `scopes` with the same object on every t
     id: "shorthand.two",
     label: "shorthand two",
     scope,
+    preview: () => ({ title: "Loon design · shorthand two", sample: "shorthand two: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   assert.throws(
@@ -2387,6 +2425,7 @@ test("S19: `scope` is the shorthand for `scopes` with the same object on every t
         id: "shorthand.three",
         label: "shorthand three",
         scope: pathScope(),
+        preview: () => ({ title: "Loon design · shorthand three", sample: "shorthand three: what this design paints" }),
         apply: (lines: readonly string[]) => [...lines],
       }),
     /line is one switch/u,
@@ -2400,6 +2439,7 @@ test("S19: `scope` is the shorthand for `scopes` with the same object on every t
     id: "shorthand.bash",
     label: "shorthand bash",
     scope: everyCall(),
+    preview: () => ({ title: "Loon design · shorthand bash", sample: "shorthand bash: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   assert.equal(
@@ -2410,3 +2450,56 @@ test("S19: `scope` is the shorthand for `scopes` with the same object on every t
   assert.equal(toolDesignClaims("bash")[0]?.scopeDescription, "every call");
 });
 
+
+// ---------------------------------------------------------------------------------------------
+// S7 — a design that cannot show what its value does is not offered
+// ---------------------------------------------------------------------------------------------
+
+test("S7: a tool design without a preview is refused, and nothing is stored", () => {
+  const persisted = (): string => {
+    try {
+      return readFileSync(join(configHome, "gentle-shell-bridge", "bridge-tool-designs.json"), "utf8");
+    } catch {
+      return "no file";
+    }
+  };
+  const before = persisted();
+
+  for (const missing of [
+    { tool: "bash", id: "loon.no-preview", label: "no preview" },
+    { line: "tools", tools: ["bash"], id: "loon.no-preview", label: "no preview" },
+    { tool: "bash", id: "loon.no-preview", label: "no preview", preview: "nope" },
+  ]) {
+    assert.throws(
+      () => registerToolDesign({ ...missing, apply: (lines: readonly string[]) => [...lines] } as unknown as ToolDesignRegistration),
+      /invalid tool design "loon\.no-preview" for (tool|line) ".*": preview must be a function/u,
+      "the refusal names the design id, the tool or line, and the rule",
+    );
+  }
+
+  assert.deepEqual(snapshotToolDesigns(), [], "a refused design never half-registers");
+  assert.deepEqual(toolDesignLines(), [], "no line is created for a design that is not there");
+  assert.deepEqual(resolveToolDesignSelection("bash"), { kind: "native" }, "bash keeps the host's card");
+  assert.deepEqual(getToolDesignConflicts(), [], "nothing was stored to report");
+  assert.equal(persisted(), before, "the persisted selections are untouched");
+  const refused = getPluginLineReport().plugins.flatMap((record) => record.rejected);
+  assert.equal(refused.length, 3, "each refusal is recorded where the sibling refusals are");
+  for (const rejection of refused) {
+    assert.match(rejection.reason, /preview must be a function/u, "with the rule it broke");
+  }
+});
+
+test("S7: a preview is what the value shows, and one that throws is not a refused design", () => {
+  registerToolDesign({
+    tool: "bash",
+    id: "loon.throwing-preview",
+    label: "throwing preview",
+    preview: () => {
+      throw new Error("preview exploded");
+    },
+    apply: (lines: readonly string[]) => [...lines],
+  });
+
+  assert.equal(designsOfTool("bash").length, 1, "the design is live: a throw is not a refusal");
+  assert.equal(toolDesignLines().length, 1, "and its line exists");
+});

@@ -7772,13 +7772,19 @@ function filesSessionScopes(checkouts, cwd, registeredRoots) {
 }
 
 /**
- * S9/S20/S35: the two lists the scope step offers. `registered` is the default —
- * `main`, the session's own checkout and the worktrees this session registered
- * through `worktree_register` (`filesSessionScopes`) — and `all` is every worktree
- * of the clone Git's listing reports, which is what `a` alone switches to. Both are
- * built here, before the step opens, because the view takes finished lists and
- * never reads Git itself; and both read their facts whether or not there is a
- * second checkout, because S20 always shows the step.
+ * S9/S20/S35, S1/S2 (files-open-latency): the two lists the scope step offers.
+ * `registered` is the default — `main`, the session's own checkout and the
+ * worktrees this session registered through `worktree_register`
+ * (`filesSessionScopes`) — and it is read HERE, before the step opens, because the
+ * step paints it on its first frame. `all` is every worktree of the clone Git's
+ * listing reports, which is what `a` alone switches to, and it is handed over as a
+ * LOADER, not a list: it costs two bounded Git reads per checkout (L2: 148 of the
+ * panel's 164 ms), and the step asks for it the first time `a` is pressed.
+ *
+ * The loader reuses the `checkouts` document read above, so widening never runs
+ * `filesCheckouts` again. What it remembers is a SUCCESSFUL answer, for this open
+ * only: a failed read is not kept, so the next press reads again instead of
+ * replaying one rejection for the rest of the open (S2).
  */
 async function filesScopeLists(cwd, ctx) {
   const checkouts = await filesCheckouts(cwd);
@@ -7789,11 +7795,17 @@ async function filesScopeLists(cwd, ctx) {
   const registered = await Promise.all(
     filesSessionScopes(checkouts, cwd, filesSessionWorktreeRoots(ctx)).map((scope) => read(scope)),
   );
-  const all = await Promise.all([
-    read({ root: checkouts.mainRoot, kind: 'main', label: 'main' }),
-    ...filesAllWorktrees(checkouts).map((scope) => read(scope)),
-  ]);
-  return { registered, all };
+  let all = null;
+  const loadAll = async () => {
+    if (all !== null) return all;
+    const scopes = await Promise.all([
+      read({ root: checkouts.mainRoot, kind: 'main', label: 'main' }),
+      ...filesAllWorktrees(checkouts).map((scope) => read(scope)),
+    ]);
+    all = scopes;
+    return scopes;
+  };
+  return { registered, all: loadAll };
 }
 
 /**
@@ -7993,13 +8005,14 @@ async function executeFiles(rawArgs, ctx) {
   }
   // S20: the checkout selector opens on EVERY invocation, the session's own
   // checkout included and even when nothing is registered — `a` widens it to
-  // every worktree of the clone. Both lists are resolved above, so the step never
-  // reads Git or awaits anything while it is painted.
+  // every worktree of the clone. Only the default rows are resolved above; the
+  // wider list is the loader this step asks for when `a` is first pressed, so the
+  // first frame never waits for it (S1/S2, files-open-latency).
   const scopeView = libRequire('files-scope-view.js');
   const picked = await ctx.ui.custom(
     (hostTui, theme, _keybindings, done) => scopeView.createFilesScopeView({
       scopes: lists.registered,
-      allScopes: lists.all,
+      loadAllScopes: lists.all,
       theme,
       helpers,
       rowsAvailable: () => filesTerminalRows(hostTui),

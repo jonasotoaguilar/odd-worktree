@@ -116,7 +116,8 @@ and `name`, `r` reload, `esc` close. `←`/`→` and `[`/`]` scroll the list; th
 document pane pages with `ctrl+j`/`ctrl+k`.
 
 `/files` — one option per key. The scope step is `↑`/`↓`, `enter`, `a` (the
-session's checkouts, or every worktree Git lists for the clone) and `esc`.
+session's checkouts, or every worktree Git lists for the clone — read the first
+time the key is pressed, not before the step opens) and `esc`.
 
 | Key | Action |
 | --- | --- |
@@ -1200,9 +1201,15 @@ branches — a `main` the principal checkout is not on is never the comparison �
 a field that is zero or absent is not painted at all.
 Both arrows never appear together: a worktree is almost always behind its
 principal branch, so `↑1 · ↓310` reads as a contradiction even though both counts
-are true. The `a` list costs
-two bounded Git reads per checkout before the step paints, which is why a clone
-with many worktrees opens it a moment slower than the session's list alone.
+are true. The wider `a` list is NOT read before the step paints: it costs two
+bounded Git reads per checkout, so the step opens on the session's rows alone
+and reads the wider one the first time `a` is pressed, reusing the worktree
+listing it already has. While that read runs the footer's own entry says so —
+`a reading all …` — instead of freezing or drawing a part-filled list, and the
+answer is kept for the rest of the open, so pressing the key again switches back
+and forth without reading anything. A read that fails leaves the session's rows
+on screen with one line naming the failure, and the key reads again on the next
+press.
 
 **One option per key.** The footer names one binding per action even when several
 work, and both keys stay live. The compatibility bindings it never names all

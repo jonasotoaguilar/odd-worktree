@@ -1,14 +1,15 @@
 'use strict';
-// T3 (files-picker S9) and T10 (S20): `lib/files-scope-view.js` — the worktree
-// scope step.
+// T3 (files-picker S9) and T10 (S20), T1 (files-open-latency S1/S2):
+// `lib/files-scope-view.js` — the worktree scope step.
 //
 // Contract under test, as observable output only: the card frame at the
 // requested width, the `main`-first rows with each scope's `±n files` count at
 // the right edge, the focused scope's detail line directly above the footer,
 // the one-option-per-key legend painted with the key role, the arrow/enter/esc
 // keys, the `a` toggle between the registered list and every worktree of the
-// clone, the mouse hover/wheel/click routes, and every degradation (no scopes, a
-// narrow or short terminal, a hostile theme, a long label).
+// clone — the wider list read on demand, once per open, with its reading and
+// failed states — the mouse hover/wheel/click routes, and every degradation (no
+// scopes, a narrow or short terminal, a hostile theme, a long label).
 
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
@@ -115,7 +116,7 @@ function mount(options = {}) {
   const theme = options.theme === undefined ? plainTheme : options.theme;
   const view = createFilesScopeView({
     scopes: options.scopes === undefined ? SCOPES : options.scopes,
-    ...(options.allScopes === undefined ? {} : { allScopes: options.allScopes }),
+    ...(options.loadAllScopes === undefined ? {} : { loadAllScopes: options.loadAllScopes }),
     theme,
     rowsAvailable: options.rowsAvailable === undefined ? HEIGHT : options.rowsAvailable,
     helpers: options.helpers || helpers,
@@ -139,6 +140,11 @@ function mount(options = {}) {
 function rowsOf(view, width = WIDTH) {
   return view.render(width).map(strip);
 }
+
+// S1/S2: the wider list is read ON DEMAND, so a press starts a promise the test
+// settles before it asserts. One macrotask is one full turn of the loader's own
+// promise chain, whatever number of `.then`s it holds.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 // A mouse event local to the last painted card.
 function mouse(overrides = {}) {
@@ -313,8 +319,8 @@ describe('the footer legend (S9)', () => {
 });
 
 describe('the two lists and the `a` key (S20)', () => {
-  test('the step opens on the registered rows and the footer names the list `a` switches to', () => {
-    const { view } = mount({ scopes: [scope()], allScopes: [scope(), UNREGISTERED] });
+  test('the step opens on the registered rows and the footer names the list `a` switches to', async () => {
+    const { view } = mount({ scopes: [scope()], loadAllScopes: () => [scope(), UNREGISTERED] });
     const registered = rowsOf(view);
     assert.ok(registered[2].includes('main'), registered[2]);
     assert.ok(!registered.join('\n').includes('loose · other'), 'the default rows are the registered ones');
@@ -322,6 +328,7 @@ describe('the two lists and the `a` key (S20)', () => {
     assert.ok(!registered[HEIGHT - 2].includes('a registered'), 'and it names where the key goes, not where it is');
 
     view.handleInput('a');
+    await settle();
     const all = rowsOf(view);
     assert.ok(all.join('\n').includes('loose · other'), 'every worktree of the clone is offered');
     assert.ok(all[2].includes('main'), 'the main checkout stays first');
@@ -334,17 +341,19 @@ describe('the two lists and the `a` key (S20)', () => {
     assert.ok(!rowsOf(view).join('\n').includes('loose · other'), 'the key switches back');
   });
 
-  test('a scope both lists carry keeps the cursor; one they do not drops it on the first row', () => {
-    const toggled = mount({ scopes: [scope(), WORKTREE], allScopes: [scope(), WORKTREE, UNREGISTERED] });
+  test('a scope both lists carry keeps the cursor; one they do not drops it on the first row', async () => {
+    const toggled = mount({ scopes: [scope(), WORKTREE], loadAllScopes: () => [scope(), WORKTREE, UNREGISTERED] });
     toggled.view.handleInput('down');
     assert.ok(rowsOf(toggled.view)[3].includes('▸ feat/x · files-picker'), 'the registered worktree is focused');
     toggled.view.handleInput('a');
+    await settle();
     assert.ok(rowsOf(toggled.view)[3].includes('▸ feat/x · files-picker'), 'the same root keeps the cursor on the wider list');
     toggled.view.handleInput('a');
     assert.ok(rowsOf(toggled.view)[3].includes('▸ feat/x · files-picker'), 'and on the way back');
 
-    const dropped = mount({ scopes: [scope(), WORKTREE], allScopes: [scope(), WORKTREE, UNREGISTERED] });
+    const dropped = mount({ scopes: [scope(), WORKTREE], loadAllScopes: () => [scope(), WORKTREE, UNREGISTERED] });
     dropped.view.handleInput('a');
+    await settle();
     dropped.view.handleInput('down');
     dropped.view.handleInput('down');
     assert.ok(rowsOf(dropped.view)[4].includes('loose · other'), 'the unregistered checkout is focused');
@@ -352,29 +361,32 @@ describe('the two lists and the `a` key (S20)', () => {
     assert.ok(rowsOf(dropped.view)[2].includes('▸ main'), 'a root the other list does not carry leaves the first row');
   });
 
-  test('the scope answered is the original object of the list on screen', () => {
-    const { view, selected } = mount({ scopes: [scope()], allScopes: [scope(), UNREGISTERED] });
+  test('the scope answered is the original object of the list on screen', async () => {
+    const { view, selected } = mount({ scopes: [scope()], loadAllScopes: () => [scope(), UNREGISTERED] });
     view.handleInput('a');
+    await settle();
     view.handleInput('down');
     view.handleInput('enter');
     assert.equal(selected.length, 1);
     assert.equal(selected[0], UNREGISTERED, 'the `a` list answers its own scope object');
   });
 
-  test('the focused scope’s detail line follows the list on screen', () => {
-    const { view } = mount({ scopes: [scope()], allScopes: [scope(), UNREGISTERED] });
+  test('the focused scope’s detail line follows the list on screen', async () => {
+    const { view } = mount({ scopes: [scope()], loadAllScopes: () => [scope(), UNREGISTERED] });
     view.handleInput('a');
+    await settle();
     view.handleInput('down');
     assert.ok(rowsOf(view)[HEIGHT - 3].includes('an unrelated checkout'), rowsOf(view)[HEIGHT - 3]);
   });
 
-  test('the toggle paints its key in the key role and its destination muted', () => {
+  test('the toggle paints its key in the key role and its destination muted', async () => {
     const theme = recordingTheme();
-    const { view } = mount({ theme, scopes: [scope()], allScopes: [scope(), UNREGISTERED] });
+    const { view } = mount({ theme, scopes: [scope()], loadAllScopes: () => [scope(), UNREGISTERED] });
     view.render(WIDTH);
     assert.ok(theme.calls.some((call) => call.role === 'accent' && call.text === 'a'));
     assert.ok(theme.calls.some((call) => call.role === 'muted' && call.text === ' all'));
     view.handleInput('a');
+    await settle();
     theme.calls.length = 0;
     view.render(WIDTH);
     assert.ok(theme.calls.some((call) => call.role === 'muted' && call.text === ' registered'));
@@ -388,6 +400,147 @@ describe('the two lists and the `a` key (S20)', () => {
     assert.ok(rowsOf(view)[2].includes('▸ main'), 'the rows did not move');
     assert.deepEqual(selected, []);
     assert.deepEqual(closes, []);
+  });
+});
+
+describe('the wider list read on demand (S1, S2)', () => {
+  test('the first frame asks for nothing, and the key is offered anyway', () => {
+    let reads = 0;
+    const { view } = mount({
+      scopes: [scope()],
+      loadAllScopes: () => { reads += 1; return [scope(), UNREGISTERED]; },
+    });
+    const rows = rowsOf(view);
+    assert.equal(reads, 0, 'the step paints before the wider list is read');
+    assert.ok(rows[2].includes('▸ main'), rows[2]);
+    assert.ok(!rows.join('\n').includes('loose · other'));
+    assert.ok(rows[HEIGHT - 2].includes('a all'), 'the key is offered before the list is read');
+  });
+
+  test('the eagerly read array is no longer a way to configure the view', () => {
+    const view = createFilesScopeView({
+      scopes: [scope()],
+      allScopes: [scope(), UNREGISTERED],
+      theme: plainTheme,
+      rowsAvailable: HEIGHT,
+      helpers,
+      now: NOW,
+    });
+    const rows = rowsOf(view);
+    assert.ok(!rows[HEIGHT - 2].includes('a all'), 'a passed-in list offers no key');
+    view.handleInput('a');
+    assert.ok(!rowsOf(view).join('\n').includes('loose · other'), 'and the press does nothing');
+  });
+
+  test('the first press asks once, paints that it is reading, then paints the answer', async () => {
+    let reads = 0;
+    let answer;
+    const pending = new Promise((resolve) => { answer = resolve; });
+    const { view, renderCount } = mount({
+      scopes: [scope()],
+      loadAllScopes: () => { reads += 1; return pending; },
+    });
+    view.handleInput('a');
+    assert.equal(reads, 1, 'the press asks for the wider list');
+    const reading = rowsOf(view);
+    assert.ok(reading[HEIGHT - 2].includes('a reading all'), reading[HEIGHT - 2]);
+    assert.ok(reading[2].includes('▸ main'), 'the registered rows stay on screen');
+    assert.ok(!reading.join('\n').includes('loose · other'), 'and no half list is drawn');
+
+    const renders = renderCount();
+    view.handleInput('a');
+    assert.equal(reads, 1, 'a second press starts no second read');
+    assert.equal(renderCount(), renders, 'and changes nothing on screen');
+
+    answer([scope(), UNREGISTERED]);
+    await settle();
+    const landed = rowsOf(view);
+    assert.ok(landed.join('\n').includes('loose · other'), 'the answer is painted');
+    assert.ok(landed[HEIGHT - 2].includes('a registered'), landed[HEIGHT - 2]);
+    assert.ok(renderCount() > renders, 'the landed answer requests a repaint');
+  });
+
+  test('the answer is kept for the open, so going back and forth reads nothing more', async () => {
+    let reads = 0;
+    const { view } = mount({
+      scopes: [scope()],
+      loadAllScopes: () => { reads += 1; return [scope(), UNREGISTERED]; },
+    });
+    view.handleInput('a');
+    await settle();
+    view.handleInput('a');
+    assert.ok(!rowsOf(view).join('\n').includes('loose · other'), 'the key goes back to the registered rows');
+    view.handleInput('a');
+    assert.ok(rowsOf(view).join('\n').includes('loose · other'), 'the kept answer is painted at once');
+    assert.equal(reads, 1, 'the list was read once for this open');
+  });
+
+  test('the cursor stays on a scope both lists carry when the answer lands', async () => {
+    const { view } = mount({
+      scopes: [scope(), WORKTREE],
+      loadAllScopes: () => [scope(), WORKTREE, UNREGISTERED],
+    });
+    view.handleInput('down');
+    assert.ok(rowsOf(view)[3].includes('▸ feat/x · files-picker'));
+    view.handleInput('a');
+    await settle();
+    assert.ok(rowsOf(view)[3].includes('▸ feat/x · files-picker'), 'the same root stays focused on the wider list');
+  });
+
+  test('a failed read keeps the registered rows and one line naming it, and the key works again', async () => {
+    let reads = 0;
+    const { view } = mount({
+      scopes: [scope()],
+      loadAllScopes: () => {
+        reads += 1;
+        return reads === 1
+          ? Promise.reject(new Error('git worktree list failed'))
+          : [scope(), UNREGISTERED];
+      },
+    });
+    view.handleInput('a');
+    await settle();
+    const failed = rowsOf(view);
+    const named = failed.filter((row) => row.includes('Cannot read every worktree'));
+    assert.equal(named.length, 1, 'exactly one line names the failure');
+    assert.ok(named[0].includes('git worktree list failed'), named[0]);
+    assert.ok(failed[2].includes('▸ main'), 'the registered rows are still on screen');
+    assert.ok(!failed.join('\n').includes('loose · other'));
+    assert.ok(failed[HEIGHT - 2].includes('a all'), 'the key is offered again');
+    assert.equal(failed.length, HEIGHT, 'and the frame keeps its height');
+
+    view.handleInput('a');
+    await settle();
+    const retried = rowsOf(view);
+    assert.ok(retried.join('\n').includes('loose · other'), 'the next press reads again and widens');
+    assert.ok(!retried.join('\n').includes('Cannot read every worktree'), 'and the failure line is gone');
+    assert.equal(reads, 2);
+  });
+
+  test('a loader that throws synchronously paints the same line and never throws out of the press', () => {
+    const { view } = mount({
+      scopes: [scope()],
+      loadAllScopes: () => { throw new Error('no git'); },
+    });
+    const failed = rowsOf(view);
+    view.handleInput('a');
+    const painted = rowsOf(view);
+    assert.equal(painted.filter((row) => row.includes('Cannot read every worktree: no git')).length, 1);
+    assert.ok(painted[2].includes('▸ main'), 'the registered rows stay on screen');
+    assert.equal(painted.length, HEIGHT);
+    assert.equal(failed.length, HEIGHT);
+  });
+
+  test('a hostile host callback still paints the answer the read lands with', async () => {
+    const { view } = mount({
+      scopes: [scope()],
+      loadAllScopes: () => [scope(), UNREGISTERED],
+      requestRender: () => { throw new Error('dead host'); },
+    });
+    view.handleInput('a');
+    await settle();
+    assert.ok(rowsOf(view).join('\n').includes('loose · other'));
+    assert.ok(rowsOf(view)[HEIGHT - 2].includes('a registered'));
   });
 });
 

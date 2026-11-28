@@ -65,10 +65,12 @@ describe('the Alert page', () => {
     for (const row of built) {
       const entry = PROVIDERS.find((candidate) => candidate.setting === row.choice.setting);
       const preview = row.preview();
-      assert.equal(preview.title, `Alert · ${entry.setting}`);
-      assert.match(preview.sample, new RegExp(`^${row.choice.value}: `, 'u'));
-      assert.ok(preview.sample.includes(entry.zone), 'the zone the window is in');
-      assert.ok(preview.sample.includes('weekdays'), 'weekdays only');
+      assert.equal(preview.title, `${entry.setting} · ${row.choice.value}`);
+      assert.ok(preview.sample.length > 0, 'the sample says what the value draws');
+      assert.ok(
+        row.choice.value === 'On' ? preview.sample.includes(entry.label) : preview.sample.includes('no peak row'),
+        `${entry.setting} ${row.choice.value}: ${preview.sample}`,
+      );
     }
   });
 

@@ -43,7 +43,7 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened, sessions } = {}) {
+function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0 } = {}) {
   const log = { notices: [], editors: [], sent: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
@@ -98,6 +98,7 @@ function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAn
       return { ok: true, rows: prs || [] };
     },
     listSessions: async () => {
+      if (sessionsDelay > 0) await sleep(sessionsDelay);
       if (sessions === 'failing') return { ok: false, error: 'cannot list sessions' };
       return { ok: true, sessions: sessions || [] };
     },
@@ -217,6 +218,24 @@ describe('sessions (S6, S7, S10)', () => {
     assert.equal(tasks()[1].status, 'done');
     assert.equal(tasks()[1].sessionId, null);
     assert.equal(tasks()[1].prNumber, 9);
+  });
+
+  test('an owner another session assigned while the listing was in flight is never cleared', async () => {
+    await seed({ title: 'Closed' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost-0002', now: 5 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 9, 6));
+    const { ctx, pi, seams } = harness({
+      sessions: [{ id: 'unrelated', path: '/s/u' }],
+      sessionsDelay: 120,
+      scripts: [async (_view, done) => {
+        await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'live-new', now: 7 }));
+        await store.updateBoard(file, (current) => board.linkPr(current, 1, 9, 8));
+        await sleep(250);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].sessionId, 'live-new');
   });
 
   test('a failed or empty listing releases nothing and marks nothing', async () => {

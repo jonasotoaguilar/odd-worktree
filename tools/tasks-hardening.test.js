@@ -249,3 +249,98 @@ describe('findings 2 and 8: the card', () => {
     for (const line of view.render(110)) assert.equal(helpers.visibleWidth(line), 110);
   });
 });
+
+describe('re-verification round 2', () => {
+  test('a failed token write releases the lock instead of stranding it', async (t) => {
+    t.mock.method(fs, 'writeSync', () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); });
+    const failed = await store.updateBoard(file, add('A'), { retries: 1, waitMs: 1 });
+    assert.equal(failed.ok, false);
+    t.mock.restoreAll();
+    assert.equal(fs.existsSync(`${file}.lock`), false, 'no lock is left behind');
+    assert.equal((await store.updateBoard(file, add('A'))).ok, true);
+  });
+
+  test('a write is refused when the lock is no longer this holder\'s', async () => {
+    await store.updateBoard(file, add('A'));
+    const before = fs.readFileSync(file, 'utf8');
+    const result = await store.updateBoard(file, (current) => {
+      fs.writeFileSync(`${file}.lock`, 'a-successor');
+      return board.createTask(current, { title: 'B' }, T0);
+    });
+    assert.equal(result.ok, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(fs.readFileSync(`${file}.lock`, 'utf8'), 'a-successor', 'and the successor\'s lock stays');
+  });
+
+  test('PR capture accepts 2>&1 and a trailing tee, and refuses a create skipped behind ||', () => {
+    const url = 'https://github.com/o/r/pull/51\n';
+    const create = (command) => pullRequestNumberFromResult({ command, text: url, isError: false });
+    assert.equal(create('gh pr create --fill 2>&1'), 51);
+    assert.equal(create('set -o pipefail; gh pr create --fill | tee capture.txt'), 51);
+    assert.equal(create("printf '%s\\n' https://github.com/o/r/pull/53 || gh pr create --fill"), null);
+    assert.equal(create('true || gh pr create --fill'), null);
+  });
+
+  test('a busy send pastes the FRESH text, and a paste edited meanwhile moves nothing', async () => {
+    await store.updateBoard(file, add('T', 'old text'));
+    const stale = taskOf(1);
+    await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'T', description: 'new text' }));
+    const { e, calls } = mkEnv({ isIdle: () => false });
+    await controller.apply({ type: 'send', task: stale }, e);
+    assert.deepEqual(calls.pasted, ['new text']);
+    await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'T', description: 'even newer' }));
+    await controller.onUserPrompt('new text', mkEnv().e);
+    assert.equal(taskOf(1).status, 'backlog');
+  });
+});
+
+describe('re-verification round 2: the card', () => {
+  const strip = (v) => String(v).replace(/\x1b\[[0-9;]*m/g, '');
+  const isWide = (ch) => /[⚡　-鿿]/.test(ch);
+  const helpers = {
+    visibleWidth: (t) => [...strip(t)].reduce((n, ch) => n + (isWide(ch) ? 2 : 1), 0),
+    truncateToWidth: (t, w, e = '…') => {
+      let out = '';
+      let n = 0;
+      for (const ch of String(t)) {
+        const cost = isWide(ch) ? 2 : 1;
+        if (n + cost > w - 1) return `${out}${e}`;
+        out += ch;
+        n += cost;
+      }
+      return out;
+    },
+    matchesKey: (d, n) => d === n,
+    isKeyRelease: () => false,
+  };
+  const theme = { fg: (_r, t) => String(t), bg: (_r, t) => String(t), bold: (t) => String(t) };
+  const footer = (view) => {
+    const lines = view.render(170).map(strip);
+    return lines[lines.length - 2];
+  };
+
+  test('without a session id: in progress keeps "> done", done offers no "< in progress"', () => {
+    let b = board.createTask(board.emptyBoard(), { title: 'A' }, 1).board;
+    b = board.createTask(b, { title: 'B' }, 2).board;
+    b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 3 }).board;
+    b = board.linkPr(b, 2, 5, 4).board;
+    const actions = [];
+    const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, canAssign: false, onAction: (a) => actions.push(a) });
+    view.handleInput('right');
+    assert.match(footer(view), /> done/);
+    view.handleInput('right');
+    assert.doesNotMatch(footer(view), /< in progress/);
+    view.handleInput('<');
+    assert.deepEqual(actions, []);
+  });
+
+  test('a long emoji name measured as two cells still leaves room for the PR', () => {
+    let b = board.createTask(board.emptyBoard(), { title: 'T' }, 1).board;
+    b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 2 }).board;
+    b = board.linkPr(b, 1, 19, 3).board;
+    const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, sessionOf: (id) => ({ id, name: '⚡'.repeat(30) }) });
+    const text = view.render(110).map(strip).join('\n');
+    assert.match(text, /PR #19/);
+    for (const line of view.render(110)) assert.equal(helpers.visibleWidth(line), 110);
+  });
+});

@@ -2129,17 +2129,18 @@ session. They live in the shell API's own store (`odd-worktree` → `alerts` →
 
 ## The Claude usage source
 
-The same event carries this package's Anthropic source, under **two provider ids** — `anthropic` and
-`claude-bridge` — because the account behind them is one account. One source is emitted per id, at load and
-again at every `session_start`, exactly like the OpenCode Go one, and the panel draws one section per id the
-session targets. One account still answers **once per refresh wave**: the host hands the same instant to
-every source it refreshes, and the first id that resolves that account claims the wave, so the second id
-shows the host's own note instead of a copy of the numbers. The claim is a hash of the token, kept in memory
-as a single entry and never logged, and the next wave is free for either id again — so the provider the
-session actually runs keeps its numbers on every refresh. No third provider id is invented. Everything
-this package prints says `claude`: the pending note reads `claude · press r to fetch` under both ids, and
-the rows read `claude 5h` / `claude 7d`. The heading above them is the provider id the shell itself
-listed, which is the host's text, not this package's.
+The same event carries this package's Anthropic source, under **one provider id**: `anthropic`. The source
+is emitted at load and again at every `session_start`, exactly like the OpenCode Go one, and the panel
+draws a section for that id whenever the session targets it. No other id is served — a bridge provider
+that answers to a different id gets no source, so the panel falls back to the shell's own note for it
+rather than claiming numbers it cannot fetch. The account still answers **once per refresh wave**: the host
+hands the same instant to every source it refreshes, and the first read of that account within the wave
+claims it, so a second read in the same wave shows the host's own note instead of a copy of the numbers.
+The claim is a hash of the token, kept in memory as a single entry and never logged, and the next wave is
+free again — so the provider the session actually runs keeps its numbers on every refresh. Everything this
+package prints says `claude`: the pending note reads `claude · press r to fetch`, and the rows read
+`claude 5h` / `claude 7d`. The heading above them is the provider id the shell itself listed, which is the
+host's text, not this package's.
 
 The token is resolved in one fixed order, first usable candidate wins:
 
@@ -2170,7 +2171,10 @@ limit name mirror the shell's own header parser, so a header-driven snapshot and
 same rows. The nullable per-model buckets (`seven_day_opus`, `seven_day_sonnet`, `seven_day_oauth_apps`)
 are ignored: they are absent for most accounts and reading them would reject every snapshot. Either
 universal bucket missing or malformed rejects the whole snapshot, and a window at 100 % marks the limit
-reached.
+reached. A bucket whose `resets_at` is `null` is not malformed: the route answers that for a window with
+nothing used yet (a `5h` at 0 % while no five-hour window is running), so the row is drawn at its
+percentage with no reset text. Any other non-string `resets_at`, and a bucket that omits the key, still
+rejects the snapshot.
 
 The `plan` slot is the tier when the file offered one, then Claude's peak schedule — `max · peak 2hr`,
 `max · off-peak 1d 17hr`, or `peak 2hr` / `off-peak 1d 17hr` when no tier was offered. The schedule is the

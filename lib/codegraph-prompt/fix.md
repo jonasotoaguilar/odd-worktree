@@ -1,7 +1,15 @@
 ## CodeGraph
 
-`mcp__codegraph__codegraph_explore` returns, in one call, for the symbol or file behind the finding, its source verbatim with line numbers, the code that calls it, and the tests that cover it — the code the patch can break, so the fix stays inside it and the focused tests are the right ones. Its blocks count as a Read. Name the symbols or files when you know them; a plain question works when you do not.
+Start from the confirmed finding. Use `mcp__codegraph__codegraph_explore` as the primary tool for
+tracing the code behind it in the assigned checkout and identifying the callers and tests the fix
+must preserve. Query known symbols or paths; if you don't know them, ask a focused question about
+the behavior or flow. If the result is too broad, refine the query using a relevant symbol or path
+it surfaced. Keep the patch within the allowed edit surfaces.
 
-Call it instead of `grep`, `find` or `read` on the finding's code, within your allowed edit surfaces and the checkout you are authorized to fix. Call it again only when the patch needs the next layer.
+Reuse the line-numbered source fragments. Use `read` for file text the graph omitted, not `cat` or
+`sed` for that lookup. Use `grep` for literal text and `find` for file names or patterns rather than
+recreating those searches in shell.
 
-For an exact file path use `read`, for an exact string use `grep`, and for a file that is not code — docs, config, data — use `find`.
+Use `bash` when applying or validating the confirmed fix requires shell execution within your
+permissions. When you need several independent tool calls in the same turn, run them in parallel
+with `codemode`.

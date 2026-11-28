@@ -30,123 +30,65 @@ const child = (agent, tools = [MCP]) => ({
 describe('the seven texts on disk', () => {
   const prose = (variant) => file(variant).replace(/\s+/g, ' ');
 
-  test('every text is the CodeGraph heading and names the MCP tool, and nothing else CodeGraph', () => {
-    for (const variant of rules.VARIANTS) {
-      const text = file(variant);
-      assert.ok(text.startsWith('## CodeGraph'), variant);
-      assert.ok(text.includes(`\`${MCP}\``), `${variant} names the MCP tool in full`);
-      assert.ok(text.includes('`mcp__codegraph__codegraph_explore` returns, in one call,'), `${variant} says what one call returns`);
-      assert.doesNotMatch(text, /`query`|`explore`|`codegraph`|operation:|⚠/, `${variant} names no native tool, operation or icon`);
-    }
-    assert.doesNotMatch(rules.VARIANTS.map(file).join('\n'), /`codegraph_explore`/, 'never named without its prefix');
-  });
-
-  test('every text says what one call returns, in the terms the tool documents', () => {
+  test('the MCP tool is primary for code exploration, with a focused query and refinement', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
-      assert.match(text, /source verbatim with line numbers/, `${variant} names the source`);
-      assert.match(text, /the code that calls (it|them|the symbols you name)/, `${variant} names the callers`);
-      assert.match(text, /the tests that cover (it|them)/, `${variant} names the tests that cover the symbols`);
+      assert.ok(text.startsWith('## CodeGraph '), variant);
+      assert.match(text, /`mcp__codegraph__codegraph_explore` as the primary tool/, variant);
+      for (const rule of [/symbols or paths/, /focused question/, /too broad.*(?:refine|narrow)/]) {
+        assert.match(text, rule, variant);
+      }
+      assert.doesNotMatch(text, /`query`|`explore`|`codegraph`|`codegraph_explore`|operation:|⚠/, variant);
+      assert.doesNotMatch(text, /\b(?:indexing|reindex|sync|init|daemon)\b/i, variant);
     }
   });
 
-  test('every text says how to ask, and what to do with the answer', () => {
+  test('source fragments count as read and direct lookups use the dedicated tools', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
-      assert.match(text, /Name the symbols or files when you know them; a plain question works when you do not/, variant);
-      assert.match(text, /Its blocks count as a Read\./, `${variant} says the blocks it shows count as read`);
-      
+      assert.match(text, /Reuse the line-numbered source fragments/, variant);
+      assert.match(text, /`read`/, variant);
+      assert.match(text, /`grep` for literal text and `find` for file names or patterns/, variant);
+      if (!['explore', 'generic'].includes(variant)) {
+        assert.match(text, /not `cat` or `sed` for that lookup/, variant);
+      }
     }
   });
 
-  test('every text names the search it replaces', () => {
-    for (const variant of rules.VARIANTS) {
-      assert.match(prose(variant), /`grep`, `find` or `read`/, variant);
-    }
-  });
-
-  test('no text names a category instead of the situations, lists what the tool is not for, or makes it a ritual', () => {
+  test('the prompt names shell execution and parallel batching only for roles that have them', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
-      assert.doesNotMatch(text, /discovery that comes|the work that comes before|before anything is edited|not better for|stay with the direct tools|keep the direct tools|stay available|only tool you need|test leads/i, variant);
+      assert.equal(text.includes('`bash`'), !['explore', 'generic'].includes(variant), variant);
+      assert.equal(text.includes('`codemode`'), !['judge', 'generic'].includes(variant), variant);
+      if (text.includes('`codemode`')) {
+        assert.match(text, /When you need several independent tool calls in the same turn, run them in parallel with `codemode`/, variant);
+      }
     }
   });
 
-  test('no text explains how CodeGraph works: no index, reindex, sync or init', () => {
+  test('only the orchestrator sets projectPath, for an authorized target', () => {
     for (const variant of rules.VARIANTS) {
-      assert.doesNotMatch(file(variant), /index|reindex|\bsync\b|\binit\b|stale|daemon/i, variant);
-    }
-  });
-});
-
-describe('each role scopes the index to its own job', () => {
-  const prose = (variant) => file(variant).replace(/\s+/g, ' ');
-
-  test('the orchestrator names the four situations it meets, and what scope and size depend on', () => {
-    const text = prose('orchestrator');
-    for (const situation of [
-      'about to change code you have not read',
-      'you are chasing a bug or an error across files',
-      'you or a worker are about to change code, and you need to see what calls it and which tests cover it',
-      'size a task or delegate it to a subagent',
-    ]) {
-      assert.ok(text.includes(situation), situation);
+      const text = prose(variant);
+      if (variant === 'orchestrator') {
+        assert.match(text, /Set `projectPath` for an authorized target in another checkout/);
+      } else {
+        assert.doesNotMatch(text, /projectPath/, variant);
+      }
     }
   });
 
-  test('the orchestrator keeps one exemption and one projectPath rule, and no concrete example', () => {
-    const text = prose('orchestrator');
-    for (const variant of rules.VARIANTS) {
-      assert.match(prose(variant), /For an exact file path use `read`, for an exact string use `grep`, and for a file that is not code — docs, config, data — use `find`/, `${variant} names the three tools that answer a direct lookup`);
-    }
-    assert.match(text, /set `projectPath` for another worktree or another git project, and say which checkout you used/, text);
-    assert.match(text, /An answer belongs to the checkout it came from/, text);
-    assert.match(text, /The code it returns is the code nearest your query: when that is not what you meant, ask again with a name the answer surfaced/, text);
-    assert.doesNotMatch(file('orchestrator'), /^\|/m);
-    assert.doesNotMatch(text, /colou?r|"add an option|"use the/i, 'a rule states the situation, never one example of it');
-    assert.doesNotMatch(text, /authori[sz]ation|ask first/i);
-  });
-
-  test('explore replaces the chain of greps, follows what depends on a symbol and defers what code does to the source', () => {
-    const text = prose('explore');
-    assert.match(text, /one call instead of the chain of greps and reads that would answer the same question/, text);
-    assert.match(text, /Follow the callers it reports instead of grepping for them/, text);
-  });
-
-  test('verify chooses probes from the index and keeps the probe as the proof', () => {
-    const text = prose('verify');
-    assert.match(text, /once you know what the spec requires and you need to see what else calls those symbols before you choose your probes/, text);
-  });
-
-  test('worker uses the index for what the edit must keep working, and never widens its scope', () => {
-    const text = prose('worker');
-    assert.match(text, /the code your edit can break/, text);
-    assert.match(text, /what calls the files in your allowed edit surfaces/, text);
-    assert.match(text, /find the implementation you should reuse instead of writing a second one/, text);
-    assert.match(text, /ask for the old name to find what still uses it/, text);
-    
-  });
-
-  test('fix keeps the patch inside the finding\'s reach, in the checkout it is authorized to fix', () => {
-    const text = prose('fix');
-    assert.match(text, /the code the patch can break, so the fix stays inside it/, text);
-    assert.match(text, /within your allowed edit surfaces and the checkout you are authorized to fix/, text);
-  });
-
-  test('judges sweep the initial review tree and leave the tool aside in scoped re-judgment', () => {
-    const text = prose('judge');
-    assert.match(text, /Call it instead of `grep`, `find` or `read` in the supplied `initial_review_tree`/, text);
-    
-    
-    
-    assert.match(text, /in scoped re-judgment, leave this tool aside/, text);
-  });
-
-  test('the generic text keeps the same criterion for a role with no text of its own', () => {
-    const text = prose('generic');
-    assert.match(text, /when you are about to change code you have not read/, text);
-    for (const variant of rules.VARIANTS) {
-      assert.match(prose(variant), /For an exact file path use `read`, for an exact string use `grep`, and for a file that is not code — docs, config, data — use `find`/, `${variant} names the three tools that answer a direct lookup`);
+  test('each role keeps its native scope and purpose', () => {
+    const goals = {
+      orchestrator: [/cross-file bugs/, /sizing work or preparing a handoff/],
+      explore: [/assigned checkout/, /follow call paths/],
+      worker: [/existing implementation/, /old name after a rename/, /do not widen your allowed edit surfaces/],
+      verify: [/Derive probes from the spec/, /verify behavior by running the probes/],
+      fix: [/confirmed finding/, /assigned checkout/, /allowed edit surfaces/],
+      judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/],
+      generic: [/assigned checkout/, /tools available to your role/],
+    };
+    for (const [variant, patterns] of Object.entries(goals)) {
+      for (const pattern of patterns) assert.match(prose(variant), pattern, variant);
     }
   });
 });

@@ -1859,3 +1859,23 @@ test('the card modules carry no colour, no escape and no host package', () => {
   const resolver = readFileSync(join(__dirname, '..', 'lib', 'file-card-resolver.js'), 'utf8');
   assert.doesNotMatch(resolver, /tool(?:Success|Pending|Error)Bg/u, 'the resolver names no background role at all');
 });
+
+// ---- an ODD edit names its changed lines, the way a diff does ----
+
+test('S3: an ODD edit heads with (+added · -removed) after the file, collapsed and expanded', () => {
+  const args = { path: ODD, edits: [{ oldText: 'a\nb', newText: 'a' }, { oldText: 'c', newText: 'd\ne' }] };
+  const collapsed = fileCardHeading('edit', args, false);
+  assert.equal(collapsed.subtitle, `edit cards-skill-odd.md (+3 · -3)`);
+  assert.equal(collapsed.collapsed, collapsed.subtitle, 'the number is the same in both states');
+  const expanded = fileCardHeading('edit', args, true);
+  assert.equal(expanded.subtitle, `edit ${ODD} (+3 · -3)`);
+  const roles = Object.fromEntries(expanded.subtitleSegments.map((segment) => [segment.text, segment.role]));
+  assert.equal(roles['+3'], 'toolDiffAdded');
+  assert.equal(roles['-3'], 'toolDiffRemoved');
+});
+
+test('S3: a read keeps its line range, and an edit states no range', () => {
+  assert.equal(fileCardHeading('read', { path: ODD, offset: 4, limit: 2 }, false).subtitle, `read cards-skill-odd.md:4-5`);
+  assert.equal(fileCardHeading('edit', { path: ODD }, false).subtitle, `edit cards-skill-odd.md`, 'nothing invented without a change');
+  assert.equal(fileCardHeading('write', { path: ODD, content: 'one\ntwo' }, false).subtitle, `write cards-skill-odd.md`);
+});

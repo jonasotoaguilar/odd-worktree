@@ -64,6 +64,26 @@ describe('the Card message design', () => {
     dispose();
   });
 
+  // S9: the line draws the USER'S OWN PROMPT and nothing else. The description and the preview are
+  // what `/gentle:customize` -> `Cards` shows a human, so they may promise that one card only.
+  test('the description and the preview promise the prompt card only (S9)', () => {
+    const shellApi = fakeShellApi();
+    const dispose = cardMessage.registerCardMessageDesign(shellApi.api);
+    try {
+      const [design] = shellApi.registrations;
+      const preview = design.preview();
+      for (const text of [design.description, preview.title, preview.sample]) {
+        assert.equal(/answer|output|final|turns?\b/i.test(text), false, `the line promises the prompt card and nothing else: ${text}`);
+      }
+      assert.match(design.description, /prompt/i, 'the description names the prompt it draws');
+      assert.match(preview.sample, /prompt/i, 'the sample is that prompt card');
+    } finally {
+      // The registration is one per process: a failed assertion must not leave it installed for the
+      // cases that follow.
+      dispose();
+    }
+  });
+
   test('registering twice is the same design, never two; the disposer removes it once', () => {
     const shellApi = fakeShellApi();
     const first = cardMessage.registerCardMessageDesign(shellApi.api);

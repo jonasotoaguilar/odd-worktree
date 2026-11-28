@@ -1570,16 +1570,19 @@ row.
 | anything below a `skills` folder | `▤` | `skill` | the theme's `mdHeading` |
 | anything below an `odd` folder | `📑` | `odd` | the theme's `mdHeading` |
 
-**The heading** is that mark and label, then the tool, the path and — for a read
-only — the line range the call asked for (`:10-39` for `offset: 10, limit: 30`,
-`:7` for an `offset` alone). Every element wears the role the reference design
-gives it (gentle-shell PR #3061): the glyph AND the label in `card.titleRole`
-(`mdHeading` for both identities) with the label
-additionally bold, the `·` separator in `muted`, the tool name in `dim`, the path in `accent`, the line
-range in `warning`, and the card's whole closed box in the identity's role. Only a read states a range because only a read asks
-for one: a write knows how many lines it writes, never where they land, and an
-edit's real range is the diff its result carries. A range stated in a shape the
-card cannot read names nothing rather than half of itself.
+**The heading** is that mark and label, then the tool, the path, and then what the call changed:
+for a read, the line range it asked for (`:10-39` for `offset: 10, limit: 30`, `:7` for an
+`offset` alone); for an `edit`, the lines it added and removed — `📑 odd · edit
+codegraph-status.md (+3 · -1)` — summed over its replacements, so a reader sees how much moved
+without expanding anything, and a pure deletion reads `(+0 · -2)`. Every element wears the role the
+reference design gives it (gentle-shell PR #3061): the glyph AND the label in `card.titleRole`
+(`mdHeading` for both identities) with the label additionally bold, the `·` separator in `muted`, the
+tool name in `dim`, the path in `accent`, the read's range in `warning`, the added count in
+`toolDiffAdded` and the removed one in `toolDiffRemoved` (the roles the `color` design paints a diff
+with), and the card's whole closed box in the identity's role. Only a read states a range because only
+a read asks for one: a write knows how many lines it writes, never where they land, and an edit states
+its changed lines instead of a range. A range, or a change, stated in a shape the card cannot read
+names nothing rather than half of itself.
 
 **Collapsed and expanded.** Collapsed, an ODD call names the file itself (`📑 odd ·
 read cards-skill-odd.md`) because its folder is long and the file's own name is
@@ -1782,23 +1785,26 @@ headed by its name alone — no invented detail, no empty separator.
   answers is a string.
 - **Tests.** `tools/message-card.test.js` drives the public surface — the registration on a fake shell API, the
   follow it carries, the two designs and the rows `apply` answers for a width — and asserts the exact heading
-  bytes of both cards, the whole body at `minimal`, the style flip repainting, the live `Card tool` flip on
-  and off, the `0.12.0` gate and the tone roles.
+  bytes of both advisory cards, the whole body at `minimal`, the style flip repainting, the live `Card tool`
+  flip on and off, the `0.12.0` gate and the tone roles.
 
 ## The `Card message` switch
 
-`Cards` carries one line for the message cards: **`Card message`**, with the values `default` and
+`Cards` carries one line for the message card: **`Card message`**, with the values `default` and
 **`chat`**. It is a shell API tool-design line like `Card file` (`lib/card-message.js`,
 `registerToolDesign`): the shell API owns the row, its preview and the stored choice, and repaints on
-a change. A user prompt and an assistant answer are no tool, so the one design names one
-coverage-only tool nobody calls (`odd-worktree.message-card`) — the way `read` and `write` are
-declared on `Card tool` for coverage alone — and `apply` paints nothing: the two cards draw
-themselves. `default` is the host's own transcript; `chat` draws your prompt and the assistant's
-final answer as cards.
+a change. A user prompt is no tool, so the one design names one coverage-only tool nobody calls
+(`odd-worktree.message-card`) — the way `read` and `write` are declared on `Card tool` for coverage
+alone — and `apply` paints nothing: the prompt card draws itself. `default` is the host's own
+transcript; `chat` draws YOUR prompt as a card, and nothing else. **The assistant's answer is never
+drawn as a card**: a frame around output puts its gutter and its rails into the copied text of a
+fenced code block, so `AssistantMessageComponent` is not patched, and Pi's own rows stay byte for
+byte.
 
-It gates the [user prompt card](#the-user-prompt-card), the
-[assistant answer card](#the-assistant-answer-card) and the
-[`## User identity` block](#the--user-identity-block-in-the-system-prompt). `Card tool`, the
+It gates the [user prompt card](#the-user-prompt-card) and the
+[`## User identity` block](#the--user-identity-block-in-the-system-prompt). **The assistant's
+answer is never a card**: a frame around output puts its gutter and its rails in the way of copying
+a command, so this package does not patch `AssistantMessageComponent` at all. `Card tool`, the
 file cards, the jobs card, the CodeGraph card and the two advisory message cards are untouched by it.
 
 - **Read live, never cached.** The cards ask `cardMessageOn()` inside their own paint, on every
@@ -1852,7 +1858,7 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   ([above](#the-card-message-switch)), asked INSIDE the patched `render` on every paint and never
   cached — that is what repaints a prompt already on screen when the line changes. The shell API's
   `Card tool` line no longer decides it: that line keeps the file cards, the jobs card, the
-  CodeGraph card and the two message cards.
+  CodeGraph card and the two advisory message cards.
 - **The heading is the name you stored.** `/identity <name>` keeps it in the shell API's own store and
   the card reads that document on every paint, never cached, so a name set or cleared while the
   transcript is on screen heads the prompts already on it too; after a write or a clear that
@@ -1894,81 +1900,6 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
 - **Tests.** `tools/user-prompt-card.test.js` drives the public seam — the `Card message` gate and
   its live flip on one mounted instance, the byte-for-byte native answers, the accent cells in
   `float` and `neon`, the zone markers, the wrap-once and uninstall-by-reference claims.
-
-## The assistant answer card
-
-`lib/assistant-message-card.js` draws the assistant's **final answer** as a card in the transcript —
-`✿ Gentleman · 21:53 (17 turns · 58m20s)`, the mark and the FIXED name `Gentleman` (a constant, never
-read from `/identity`), the clock, and the turn count and elapsed time of the turn that answer
-closes. Frame and title are painted in the theme role `mdHeading` — the role the `activity` design
-paints its `checking` heading with — so the box and the name wear whatever that role is in a theme.
-The body is Pi's OWN rendering of the answer: the component is rendered at the frame's inner width
-through its original `render`, its OSC 133 zone markers leave the rows Pi put them on, the leading
-blank row Pi's `Spacer` adds is dropped (the frame is the spacing) and one blank row is kept above
-the frame, so the separation from the previous block is unchanged. Those rows are placed with
-`cardPaintedRows`, never repainted. It obeys the shell's card style on every paint, so `float`
-draws its rail and `neon` its closed frame, and a style switch repaints the answers on screen.
-
-Pi publishes no seam for an assistant message either, so this is the SECOND drawing shim: it wraps
-`AssistantMessageComponent.prototype.render` through `lib/host-render-shim.js`, the helper both
-message cards share. Each card owns its own `Symbol.for` state cell, so the two install and uninstall
-independently, `/reload` replaces only the live logic, and a second evaluation never double-wraps.
-
-- **A finished final answer only.** The card draws a component only when its message is finished and
-  is the answer of its turn. Every other message is Pi's own rows, byte for byte: one still
-  **streaming** (`isStreaming` is not `false`), one that made a **tool call** (`hasToolCalls`), one
-  that did not **end normally** (`lastMessage.stopReason` is not `stop`: an aborted, failed or
-  truncated run is an error line, not an answer), one with **no text** to show (a thinking-only
-  message), one that is **not the last assistant message of its turn** (a later assistant message
-  before the next prompt — an agent report or a reminder woke the model again — makes it
-  intermediate) and one that **ended while a background sub-agent started this turn was still
-  running**. The last two are read from the session history, so a resumed or old session follows the
-  same rule as a live one: a background start is a `subagent_*` tool result whose
-  `details.gentleAgents` says `mode: background` with an active status (`queued`, `running`,
-  `waiting`), and the end is any later entry for that task id with a finished status
-  (`completed`, `failed`, `cancelled`, `timed_out`) — the persisted `gentle-agents.result` report, a
-  cancel or a status read. **What the history cannot say:** a sub-agent that never reports back (its
-  session died) counts as running for the rest of that turn, and whether a task started in an
-  EARLIER turn is still running is unknown, so those are never counted. A host with no `entries`
-  seam keeps the component-level rules only.
-- **Thinking is not the answer.** Pi wraps each thinking run in a `MouseRegion`; those blocks are
-  drawn by Pi above the frame, at the full width, exactly as before, and only the answer's own
-  blocks are inside the card. A message with nothing but thinking draws no card.
-- **The heading is fixed.** The clock is the component's own `timestamp` when Pi restored the
-  message from a session entry, else the clock captured at the card's first paint — which, because a
-  streaming message draws no card, is when the answer was finished — else no subtitle at all,
-  nothing invented. The `(N turns · XmYYs)` stats are written ONCE, on the first paint that draws the
-  card, and held per component: a later frame, a longer session or a later message never moves
-  them.
-- **The turn stats.** `turnStats(entries, messageId, nowMs)` reads the session history (`entries` is
-  what `ctx.sessionManager.getEntries()` returns, through the extension's `entries` seam, filled at
-  `session_start` from the CURRENT session and dropped at `session_shutdown`). The END is the entry
-  whose `id` is the component's `messageId` (a live message is found by the very message object it
-  shows, then by its `timestamp`); one not persisted yet has no such entry, so its end is a virtual
-  one at `nowMs` after the last entry and it counts as one assistant turn. The
-  START is the last `user` message entry strictly before the end, and none means no stats. `turns`
-  counts the assistant-role entries in `(start, end]` plus the virtual one, and the elapsed time is
-  the end minus the start, never negative. The duration prints `42s`, `58m20s`, `1h02m20s`, and the
-  count is `1 turn` singular, `N turns` plural. A history seam that is absent, throws or answers
-  something that is not an array is "no stats": the heading keeps the clock alone, with no
-  parenthesis, and a timestamp nothing can parse states the turns without inventing a time.
-- **Switch it off and Pi owns the answer again.** `Card message` on `default`, an absent or throwing
-  shell API, a component that is not a finished final answer (above), a component that
-  renders no row, a width below six columns and a theme or measurement seam that throws all hand the
-  host's own rows back BYTE FOR BYTE (the very array `render` returned). This card fails CLOSED like
-  the prompt card, unlike the file cards whose pre-switch answer paints.
-- **The answer zone stays.** Pi prefixes the zone-start marker on its first row and the zone-end and
-  final markers on its last; the card carries the same three markers the same way — once each, never
-  appended — and the native path stays byte-identical.
-- **Cost.** Per paint: the gate (`Card message`, one reader call, which is what makes the flip
-  instant), asked always; for a message that looks final, the history seam (its facts are held per
-  component until the history grows); then the shell's style and the body's own render only while
-  the card actually draws. The body is Pi's own render, which the component re-renders every frame
-  anyway; the heading never recomputes.
-- **Tests.** `tools/assistant-message-card.test.js` drives the public seam — the `Card message` gate
-  and its live flip on one mounted instance, the final-answer filter, the byte-for-byte native
-  answers, the `mdHeading` cells in `float` and `neon`, the zone markers, the heading's clock, the
-  turn stats and the duration formatter, and the two cards' independent install/uninstall.
 
 ## The Card file line
 

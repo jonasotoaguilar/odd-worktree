@@ -113,10 +113,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `Cards` page gains one tool-design line — `lib/card-message.js`, the line `message` (row
    `Card message`), `default` and `chat`, the one design naming a coverage-only tool —
    whose choice the shell API stores and repaints, and which is read on every paint
-   through `api.resolveToolDesignSelection`. It gates the user prompt card, the assistant
-   card and the `## User identity` block, so a change applies at once with no `/reload`.
-   The first registration that finds no choice carries the old `card-message` Off/On
-   document over once (`on: false` → `default`, anything else → `chat`).
+   through `api.resolveToolDesignSelection`. It gates the human's prompt card and the
+   `## User identity` block, so a change applies at once with no `/reload`; the assistant's
+   answer is never a card. Nothing selects itself: a first run reads `default` (S8), and the
+   retired `card-message` Off/On document is neither read nor written.
    `Card tool` keeps the other cards (invariant 23).
 
    **The peak rows have one switch per provider, applied live.** `lib/alert-rows.js`
@@ -931,73 +931,33 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `tools/issues-command.test.js` pins "without the CLI neither the command nor the
     rail section exists" and "the decision costs no child process, at load or at
     session start".
-29. **The two message cards are DRAWING shims, gated by this package's own `Card
-    message` switch and never touching the host's text.** `lib/user-prompt-card.js` wraps
-    `UserMessageComponent.prototype.render` and `lib/assistant-message-card.js` wraps
-    `AssistantMessageComponent.prototype.render`, the two host classes this package
-    patches, because Pi publishes no extension seam for a `role: "user"` entry nor for an
-    assistant message: each class is handed in from the extension's lazy `import()`, so
-    `lib/` imports no Pi package and a host without the export installs nothing. Both
-    wrappers come from `lib/host-render-shim.js` with the card's own `Symbol.for` cell, so
-    the two cards install and uninstall independently and `/reload` replaces only the live
-    logic. The assistant card draws a message ONLY while its own `hasToolCalls` is
-    `false` — the final answer of a turn, in a resumed or an old session alike, never an
-    intermediate one — and the "no job or sub-agent pending" filter is NOT applied
-    because a transcript cannot prove it, so a message that ends a turn while a background
-    sub-agent is still running is drawn as final. Its heading is the fixed `✿ Gentleman`,
-    the clock and the turn stats of the session history (`turnStats` over the extension's
-    `entries` seam, the current session's own `getEntries()`), frame and title in the
-    theme role `mdHeading`, and its body is Pi's own rendering placed at the frame's inner
-    width, never repainted. The card it draws is a
-    `✿ Jona · HH:MM` card — the name `/identity` stored, `You` while none is stored —
-    on the card substrate (`float`/`neon` read live, tone `info`,
-    the whole frame and the title in `accent`, the separator and the clock in
-    `muted` — the component's own `timestamp` when Pi restored the prompt, else the
-    clock captured once at its first paint, else no subtitle at all — and the body
-    Pi's own Markdown clone with the
-    user-message background dropped and its painted rows placed, never repainted).
-    The ONE stated exception to "never touching the host's text": the ` ❯ ` mark an
-    extension markdown transformer prepends to a user message (pi-pretty's
-    ` ❯ ${markdown}`) is dropped, because the card's Markdown clone wraps the host's
-    composed `transform` and consumes exactly ONE leading ` ❯ ` from its answer — the
-    component's own `text` is never rewritten, a person who typed `❯` at the start of
-    their own prompt keeps their own character (their run arrives after the
-    decoration), and a prompt no transformer decorated is drawn byte for byte as
-    before, so the body re-wraps at the frame's full inner width instead of hanging
-    below a mark nothing indents.
-    A successful install asks the API for ONE `requestRepaint` (a differential
-    frame) so a transcript restored before the deferred host import resolves comes
-    back as cards instead of waiting for unrelated input; a refused install, a
-    closed session and an API without that member request nothing.
-    It adds no row, command or design of its own: the one `Cards` row it follows is the
-    `Card message` line's, which the surface invariant 3 lists once. The
-    gate is `cardMessageOn()`, asked INSIDE the patched `render` on every paint and never
-    cached, which is what repaints a prompt already on screen: with the switch Off — and
-    for an absent or throwing shell API, a width below six columns, or a component whose
-    Markdown shape is not Pi's — the host's own rows come back BYTE FOR BYTE, fail
-    CLOSED. The shell API's `Card tool` line no longer decides this card; it keeps the
-    file, jobs, CodeGraph and message cards (invariant 23).
-    Pi's OSC 133 prompt-zone markers are re-emitted once on the card's first and last
-    row and never on the native path, so shell integration is not degraded. The
-    wrapper is installed once per process through a `Symbol.for` slot (a second
-    evaluation, `/reload` or a second session replaces only the live logic), never
-    throws, is re-installed on `session_start` and restored to the original `render`
-    by reference on `session_shutdown`, and its memo is keyed on everything that
-    changes a row (the width the frame really draws at, the resolved paint, the stored
-    name, the rendered Markdown rows), so a style change, or a name set or cleared,
-    always recomposes. An ACTIVE card paint pays three live reads and nothing else: the
-    gate itself — the live `card-message` document, asked on every paint including the
-    native one — the stored name (`lib/user-identity.js`, one synchronous document
-    read, made only once the gate has answered On and the width and the
-    body can draw), and, only while the card actually draws, the shell's style (the
-    published slot, or `<home>/card-style.json` when none is published), which is the
-    price of a prompt that repaints the moment any of them changes;
-    the drawing
-    recomputes nothing on a steady frame. `tools/user-prompt-card.test.js` pins the
-    gate and its live flip on
-    one instance, the byte-for-byte native answers, the accent cells in both styles,
-    the zone markers and the wrap-once/uninstall-by-reference claims.
-
+29. **One message card, a DRAWING shim gated by this package's own `Card message` line, and it
+    never touches the host's text.** `lib/user-prompt-card.js` wraps
+    `UserMessageComponent.prototype.render` — the host class this package patches, because Pi
+    publishes no extension seam for a `role: "user"` entry — through
+    `lib/host-render-shim.js` and a `Symbol.for` cell of its own, so `/reload` replaces only the
+    live logic and a second session never double-wraps. It draws the human's own PROMPT as a
+    `✿ Jona · HH:MM` card (a stored name, `You` while none is stored; tone `info`, the frame and
+    the title in `accent`, the separator and the clock in `muted`; the component's own `timestamp`
+    when Pi restored the prompt, else the clock captured once at its first paint, else no subtitle),
+    on the card substrate, in the shell's live style (`float`/`neon`). **The assistant's answer is
+    deliberately NOT a card**: a frame around output puts its gutter and its rails in the way of
+    copying a command, so `AssistantMessageComponent` is never patched. Its ONE stated exception to
+    "never touching the host's text" is the ` ❯ ` mark an extension transformer prepends to a user
+    message: the card's Markdown clone wraps the host's composed `transform` and consumes exactly
+    ONE leading ` ❯ `, so the body re-wraps at the frame's full inner width, a person who typed `❯`
+    keeps their own character and a prompt no transformer decorated is drawn byte for byte as
+    before. Every refusal — `Card message` on `default`, an absent or throwing shell API, a width
+    below six columns, a Markdown shape that is not Pi's — hands the host's own rows back BYTE FOR
+    BYTE, fail CLOSED. The gate is `cardMessageOn()`, asked INSIDE the patched `render` on every
+    paint and never cached, so a flip repaints a prompt already on screen; a successful install asks
+    the API for ONE `requestRepaint`, and the wrapper is re-installed on `session_start` and
+    restored to the original `render` by reference on `session_shutdown`. Pi's OSC 133 prompt-zone
+    markers are re-emitted once on the card's first and last row and never on the native path. It
+    adds no row, command or design of its own: the one `Cards` row it follows is the `Card message`
+    line's, which the surface invariant 3 lists once. `tools/user-prompt-card.test.js` pins the gate
+    and its live flip on one instance, the byte-for-byte native answers, the accent cells in both
+    styles, the zone markers and the wrap-once/uninstall-by-reference claims.
 30. **ODD activity does not set the session name.** Task writes and edits are
     recorded for the ODD rail only; session naming belongs to the host's session
     identity tool. `tools/session-name-ownership.test.js` pins this boundary.

@@ -16,7 +16,7 @@ skill and ODD paths, which is what lets the file cards ask about them) and the
 in the active theme's own syntax roles) — and two stored values of its own behind two
 `Cards` rows: the user's name, kept by `/identity` in the shell API's store, which heads
 the prompt card instead of `You`, and the `Card message` line (`default` | `chat`, `chat` by default)
-and applied live, which draws the prompt and the assistant's final answer as
+and applied live, which draws YOUR prompt (never the assistant's answer) as
 cards and adds the identity line to the orchestrator's prompt only while a name is stored.
 The skill/ODD file cards obey that same `Card tool` value; the prompt card does not. On a shell API that can put
 several tools on one line the `Card tool` row was `Card tools` until this
@@ -155,7 +155,7 @@ for each is in [`invariants.md`](invariants.md).
 | [26](invariants.md) | The rail's timed refresh exists only while the section is drawn. |
 | [27](invariants.md) | A forced refresh happens only after a mutating `bash`, behind its cap. |
 | [28](invariants.md) | The `gh`-absent and non-repository states are settled, so nothing retries them. |
-| [29](invariants.md) | The two message cards draw the host's classes, gated by the `Card message` line; the assistant card is a finished final answer only, and neither touches the host's text. |
+| [29](invariants.md) | One message card draws a host class, gated by the `Card message` line: your prompt, never the assistant's answer, and it never touches the host's text. |
 | [30](invariants.md) | ODD activity does not set the session name. |
 | [31](invariants.md) | The ODD panel is one flat listing, a checkout cell on every row and a count of the rows. |
 | [32](invariants.md) | The shell API is native: `lib/shell-api/` is this package's own code at the same slot and store, loaded first by the entry, with no external dependency, no import by package name and no copy rule. |

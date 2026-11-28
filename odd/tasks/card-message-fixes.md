@@ -14,12 +14,20 @@ Two units: T1 bash card rename (writer), T2 `Card message` design line + assista
 
 - S8: "o sea, todo viene apagado por defecto de lo que agregamos a customize." Nothing this package adds to `/gentle:customize` selects itself on a first run: `Card tool`, `Card file` and `Card message` stay at `default` until the human picks a value, and the `GITHUB` and `ODD` rail sections default to hidden (`defaultVisible: false`). The one-time carry of a choice stored under an OLD line key stays, so a human who already picked keeps it; a line with nothing stored reads `default`.
 
+- S9: "al pintar el output ahora no puedo copiar los comandos ... asi que lo quitaremos, lo de card message solo pintara el mensaje de input, borra todo sin dejar nada legacy de lo del diseno de output." The assistant answer card is REMOVED entirely: `lib/assistant-message-card.js`, its install/uninstall wiring in the extension, its tests and its docs. `Card message` (`default` | `chat`) still draws the user's own prompt as a card and nothing else, and no export, hook, doc sentence, test or comment about an output/answer card survives.
+
+- S10: "lo de odd para edit ... que pusiera lineas cambiadas como edit normal 'odd · edit codegraph-status.md (+n · -n)'". The skill/ODD file card's `edit` heading states the lines the call added and removed after the path — `📑 odd · edit codegraph-status.md (+3 · -1)` — summed over its replacements, the added count in `toolDiffAdded` and the removed one in `toolDiffRemoved`, in both the collapsed and the expanded heading; a read keeps its `:range` and a call that states no readable change names no count.
+
 ## Tasks
 - [x] T1 (S1, S2) — worker: lib/bash-activity.js, lib/bash-design.js, tools/bash-*.test.js
 - [x] T2 (S3-S5; S6 reported)
 - [x] T3 (S7) — worker: lib/shell-api/ + its tests + contract.md; parent: lib/message-card.js previews (done) and the docs
 
 - [x] T4 (S8) — worker: drop the three first-run seeds, the two sections' default, and their tests
+
+- [ ] T5 (S9) — worker: delete the answer card, its wiring and its tests; parent: the docs
+
+- [x] T6 (S10) — parent, inline: lib/skill-odd-card.js `fileCardChangeCounts`, the heading in lib/file-card.js, their tests and docs
 
 ## Log
 L1: Card message quedo mal, era con la api de diseno y que agregara opcion "default" y la otra le ponemos "chat", para "Card activity" cambiale el nombre a "Card status" [L5: later changed to "Card tool"]. Tambien cambia el nombre de la bash "preparing" a "implementing" mejor, y ponle el icono de lapiz, el mismo que usa edit tool. [...] un bug del diseno de meesagee es que a veces mete ese ultimo thinking dentro y no deberia, no es mensaje/output. otro bug es el tiempo, comparalos, el tiempo cambio, nose porque avanza ... Los turno tambien cambian y pinta todos los mensajes, no solo el de turno final ... Tambien te habia dicho si era posible hacer que si tenia agentes corriendo no contara como mensaje final ... si no es posible reportarlo y arregla solo lo anterior.
@@ -36,3 +44,5 @@ L5: Card activity en vez de eso mejor que sea "Card tool" pues son varias tools,
 - S6 verdict: partially derivable. Live and resumed sessions both carry the background start (a `subagent_*` tool result with `details.gentleAgents.mode: background`, status queued/running/waiting) and its end (a later entry for the task id with a finished status). Implemented from the history. Not derivable: a sub-agent that never reports back (counts as running for that turn) and a task started in an earlier turn (never counted).
 L6: hiciste lo que dije, que ahora sea campo obligatorio lo de preview, para que no deje pie a error
 L7: en Sections, la seccion github y odd me falto mencionar que por defecto vienen off ... y las Cards, las 3 que agregamos por defecto vienen "default" ... o sea, todo viene apagado por defecto de lo que agregamos a customize
+L8: al pintar el output ahora no puedo copair los comandos ... queda asi mal, con las lineas. asi que lo quitaremos, lo de card messagee solo pintara el mensaje de input, borra todo sin dejar nada legacy de lo del diseno de output
+L9: igual nose si se agreo o sigue mal lo de odd para edit recuerdo perdir que pusiera lineas cambiadas como edit normal " odd · edit codegraph-status.md (+n · -n)" algo asi, pues no se ve asi actualmente

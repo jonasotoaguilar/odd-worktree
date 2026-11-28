@@ -11,8 +11,8 @@ Two units: T1 bash card rename (writer), T2 `Card message` design line + assista
 - S6: "si tenia agentes corriendo no contara como mensaje final ... revisa si es posible considerando sesiones nuevas y reanudar sesiones, si no es posible reportarlo."
 
 ## Tasks
-- [ ] T1 (S1, S2) — worker: lib/bash-activity.js, lib/bash-design.js, tools/bash-*.test.js
-- [ ] T2 (S3-S6) — parent: card-message design line, assistant card rules, docs
+- [x] T1 (S1, S2) — worker: lib/bash-activity.js, lib/bash-design.js, tools/bash-*.test.js
+- [x] T2 (S3-S5; S6 reported) — parent: card-message design line, assistant card rules, docs
 
 ## Log
 L1: Card message quedo mal, era con la api de diseno y que agregara opcion "default" y la otra le ponemos "chat", para "Card activity" cambiale el nombre a "Card status" [L5: later changed to "Card tool"]. Tambien cambia el nombre de la bash "preparing" a "implementing" mejor, y ponle el icono de lapiz, el mismo que usa edit tool. [...] un bug del diseno de meesagee es que a veces mete ese ultimo thinking dentro y no deberia, no es mensaje/output. otro bug es el tiempo, comparalos, el tiempo cambio, nose porque avanza ... Los turno tambien cambian y pinta todos los mensajes, no solo el de turno final ... Tambien te habia dicho si era posible hacer que si tenia agentes corriendo no contara como mensaje final ... si no es posible reportarlo y arregla solo lo anterior.
@@ -20,3 +20,8 @@ L2: no deberia pintar mensaje intermedios
 L3: tambien esa pintando los thinkings durante su ejecucion, tampoco deberia, es incorrecto, no es mesnaje
 L4: y pinta hasta cuando aborto o corto ejecuccion, no entiendo
 L5: Card activity en vez de eso mejor que sea "Card tool" pues son varias tools, en la descrip especificas o detallas algunas
+
+## Evidence
+- T1: commit "feat(cards): the bash line is Card tool ..."; worker report green on bash suites.
+- T2: second commit; `npm test` 3676 tests, 0 fail; `npm run test:shell-api` 884 tests, 0 fail.
+- S6 verdict: partially derivable. Live and resumed sessions both carry the background start (a `subagent_*` tool result with `details.gentleAgents.mode: background`, status queued/running/waiting) and its end (a later entry for the task id with a finished status). Implemented from the history. Not derivable: a sub-agent that never reports back (counts as running for that turn) and a task started in an earlier turn (never counted).

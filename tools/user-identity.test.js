@@ -41,7 +41,11 @@ function fakeShellApi(initial = {}, options = {}) {
       writes.push([key]);
     };
   }
-  return { api: { schema: 'odd-worktree/shell-api', version: 1, createStore: () => store }, documents, writes };
+  // The `Card message` line answers like the shell API: `chat` unless the test's switch document says Off.
+  const resolveToolDesignSelection = () => (store.get('card-message', undefined)?.on === false
+    ? { kind: 'native' }
+    : { kind: 'design', design: { id: 'odd-worktree.chat' } });
+  return { api: { schema: 'odd-worktree/shell-api', version: 1, createStore: () => store, resolveToolDesignSelection }, documents, writes };
 }
 
 const stored = (name) => ({ [STORE]: { identity: { schema: 1, name } } });

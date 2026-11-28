@@ -60,6 +60,18 @@ describe('the Alert page', () => {
     assert.deepEqual(page.categoryPlacement, { after: 'Notifications' });
   });
 
+  test('every value carries a preview that states the provider\'s own window', () => {
+    const built = provider(fakeShellApi().api).rows();
+    for (const row of built) {
+      const entry = PROVIDERS.find((candidate) => candidate.setting === row.choice.setting);
+      const preview = row.preview();
+      assert.equal(preview.title, `Alert · ${entry.setting}`);
+      assert.match(preview.sample, new RegExp(`^${row.choice.value}: `, 'u'));
+      assert.ok(preview.sample.includes(entry.zone), 'the zone the window is in');
+      assert.ok(preview.sample.includes('weekdays'), 'weekdays only');
+    }
+  });
+
   test('carries exactly one Off/On pair per registry entry, in declaration order, with its own label', () => {
     const { rows } = provider(fakeShellApi().api);
     const built = rows();

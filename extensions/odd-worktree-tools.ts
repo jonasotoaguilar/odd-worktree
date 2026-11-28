@@ -14,10 +14,10 @@
 //
 // The bash heading is not a preference of this package either: it contributes one DESIGN
 // (`activity`) to the shell API's `/gentle:customize` → `Cards` page, on its
-// `Card activity` line when the shell API can group tools (`default` | `activity`) and on
+// `Card tool` line when the shell API can group tools (`default` | `activity`) and on
 // the per-tool `bash` line on anything older, which the shell API owns, persists and
 // repaints (lib/bash-design.js). The skill/ODD file card owns no preference at all: it
-// is painted while that same `Card activity` line answers with this design, asked of the
+// is painted while that same `Card tool` line answers with this design, asked of the
 // shell API per paint (lib/file-card-resolver.js), and the host draws its own row for any
 // other value. Nothing of that is registered here.
 //
@@ -11185,21 +11185,19 @@ function registerModuleRows(api) {
   }
 }
 
-// card-message: the ONE `Card message` Off/On line on the shell API's own `Cards` page
-// (`lib/card-message.js`). It gates the user prompt card — and, later, the assistant's final
-// answer and the `## User identity` prompt section — read live on every paint, so a change
-// applies at once: the row's own action asks the shell API for the repaint and says nothing.
-// Registered beside the other row providers, on the same published object and in the same
-// episode, so a republished shell API gets it again.
+// card-message: the `Card message` line (`default` | `chat`) on the shell API's own `Cards` page
+// (`lib/card-message.js`), a tool-design line like `Card file`. Its `chat` value gates the user
+// prompt card, the assistant's final answer and the `## User identity` prompt section, read live on
+// every paint; the shell API owns the row, the stored choice and the repaint. Registered beside the
+// other designs, on the same published object and in the same episode, so a republished shell API
+// gets it again.
 function registerCardMessageRows(api) {
   try {
-    if (!api || typeof api.registerRows !== "function") return;
     const cardMessage = libRequire("card-message.js");
-    if (!cardMessage || typeof cardMessage.cardMessageRowsProvider !== "function") return;
-    api.registerRows(cardMessage.cardMessageRowsProvider({ api }));
+    if (!cardMessage || typeof cardMessage.registerCardMessageDesign !== "function") return;
+    cardMessage.registerCardMessageDesign(api);
   } catch {
-    // The line is optional: a shell API that refuses it leaves `Card message` at its
-    // documented default, On.
+    // The line is optional: a shell API that refuses it draws no message card.
   }
 }
 
@@ -12431,7 +12429,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // CodeGraph is best effort.
   }
   // S1 (T2): the file cards, through the same host hook. A `read`/`edit`/`write` call whose
-  // path names a skill or an ODD artifact heads as that file while the shell API's `Card activity`
+  // path names a skill or an ODD artifact heads as that file while the shell API's `Card tool`
   // line answers with this package's activity design. A `read` of any OTHER path is this card's too,
   // while the shell API's `Card file` line answers with the `color` design — that line does not claim
   // `read`, it supplies that read's selection, so one read is still drawn once. Every other call
@@ -12448,7 +12446,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   }
   // The jobs card, through the same host hook: `bash_background`, `monitor`, `job_stop` and
   // `job_list` have no renderer of their own, so Pi draws a plain box and the conversation's
-  // card style never reaches them. While the shell API's `Card activity` line answers with this
+  // card style never reaches them. While the shell API's `Card tool` line answers with this
   // package's activity design for the tool, they are drawn on the card substrate in the
   // shell's own style; any other answer leaves Pi's drawing exactly as it was.
   try {
@@ -12457,7 +12455,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // The card is cosmetic.
   }
   // The CodeGraph card, through the same host hook and OUTSIDE both module switches: it paints a
-  // call, it does not run CodeGraph, so what decides it is the shell API's `Card activity` line — the
+  // call, it does not run CodeGraph, so what decides it is the shell API's `Card tool` line — the
   // `activity` value the file cards, the jobs card and the two message cards already follow —
   // asked on every paint. `Codegraph+` turns the CodeGraph wiring off and leaves this card alone;
   // `native` leaves every one of these rows exactly as the chain drew it.
@@ -12471,7 +12469,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   }
   // The two ODD advisory MESSAGES, on the shell API's message-design surface: `gentle-pi.exploration-budget`
   // and `gentle-pi.verifier-settle-reminder` are custom messages no extension renders, so Pi draws its
-  // default box. Each design FOLLOWS the `Card activity` line above, so the `activity` value that already
+  // default box. Each design FOLLOWS the `Card tool` line above, so the `activity` value that already
   // paints the jobs card paints both alerts too: no second switch, no row added to `Cards`, and the
   // follow is resolved on every pass, so a flip repaints — and turns off — what is already on screen.
   // A shell API that cannot express a follow registers nothing at all: an older one would create a

@@ -191,9 +191,9 @@ function withContent(content, run) {
   }
 }
 
-// ---- the switch: the shell API's `Card activity` line (S11) ----
+// ---- the switch: the shell API's `Card tool` line (S11) ----
 
-// S11 (modular-tools): the card is a DESIGN, so it paints only while the shell API's `Card activity` line
+// S11 (modular-tools): the card is a DESIGN, so it paints only while the shell API's `Card tool` line
 // answers with this package's activity design. The slot is published here exactly as the host
 // publishes it; `selection` is an answer or a function of the tool being drawn, and `asked`
 // collects every question.
@@ -231,7 +231,7 @@ const HOST_CODEGRAPH = {
 //
 // Pi resolves a tool's renderers ONCE, when it mounts the card
 // (`interactive-mode.js` hands the resolved definition to `ToolExecutionComponent`), and
-// never asks again. The shell API's `Card activity` line is therefore read INSIDE the
+// never asks again. The shell API's `Card tool` line is therefore read INSIDE the
 // component's build, which the host does run on every frame: the cases below mount one
 // card, flip the line, and repaint that same component.
 
@@ -1155,7 +1155,7 @@ test('an unreadable call or output draws nothing instead of throwing', () => {
   assert.deepEqual(codegraphShape('read', { command: 'codegraph init' }), undefined);
 });
 
-// ---- S11: the switch is the shell API's `Card activity` line ----
+// ---- S11: the switch is the shell API's `Card tool` line ----
 //
 // The card paints a CALL; it does not run CodeGraph. So no module switch decides it: the line
 // the activity design owns does, asked on every paint. `activity` selected claims it, and every
@@ -1290,7 +1290,7 @@ async function loadComposedExtension() {
     await withCodegraphCli(() => {
       // S18 (T14): the extension registers nothing without the shell API, so
       // this file's own host publishes the shared fixture's shell API before the factory
-      // runs. This load's shell API also answers the `Card activity` reader with the activity
+      // runs. This load's shell API also answers the `Card tool` reader with the activity
       // design (S11), which is the switch the CodeGraph card follows.
       const previous = globalThis[SHELL_API_SLOT];
       globalThis[SHELL_API_SLOT] = { ...defaultShellApi().api, resolveToolDesignSelection: ACTIVITY_ON };

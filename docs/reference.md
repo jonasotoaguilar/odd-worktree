@@ -1399,7 +1399,7 @@ tool-renderer resolver, builds the host's own card (whatever `Card style` and
 `Card content` are chosen), reads its line in `/gentle:customize` → `Cards`
 (`default` | `activity`; the shell API stores `default` as `native`) on every render pass, and hands the design the rows the host
 drew. On a shell API that can put several tools on one line (`0.6.0` and later) that is ONE
-`Card activity` row covering `bash`, the three read-only shell tools `grep`, `find`, `ls`, and
+`Card tool` row covering `bash`, the three read-only shell tools `grep`, `find`, `ls`, and
 `read`, `write` and `edit`; on an older shell API the same design is registered for `bash` alone, the row is
 `Card bash` and those six are drawn by the host (or, for a read, a write or an edit on a skill or an ODD
 artifact, by the file card). `write` and `edit` are on that line through a SCOPE rather than a bare
@@ -1444,7 +1444,7 @@ render context (`ctx.render`: the arguments, `isPartial`, `isError`, `durationMs
 classify the REAL command, so a heading the host truncated, folded or wrapped is still
 named; for a read-only shell tool that render context is only the proof that the heading is not
 the whole evidence, since the word never depends on what it reads. That context is the
-shell API's, and it is handed on BOTH registration shapes — the grouped `Card activity` line and
+shell API's, and it is handed on BOTH registration shapes — the grouped `Card tool` line and
 the historical per-tool one — with the call's own `args` by reference, exactly as Pi passes
 them (`ToolRenderContext.args`); `ctx.render.args.command` is therefore the bash contract.
 A reproduction that nests that object one level deeper (`{ args: { args: { command } } }`)
@@ -1462,7 +1462,7 @@ card's question alone and this design draws nothing for.
 
 **What the classifier reads, and in what order.** One call can name several families; the card
 wears the most consequential one: `destructive`, then `codegraph`, `publishing`, `versioning`,
-`checking`, `formatting`, `preparing`, and `exploring` as the base. A deletion wins even beside
+`checking`, `formatting`, `implementing`, and `exploring` as the base. A deletion wins even beside
 a segment nothing can name (`rm -rf dist && ./scripts/unknown.sh` is `destructive`); below it, a
 segment nothing can name keeps the whole call generic, except that a call which runs CodeGraph
 stays `codegraph` whatever else it carries. Beyond the program tables, the reading is
@@ -1475,24 +1475,24 @@ of text it can follow:
   body is data, and a second heredoc on the same line is one segment this reader does not follow. A `#`
   comment runs to its line's end and is never a command.
 - A redirect (`>`, `>>`) into a file, or `tee file`, from a read or from plain text (`cat`, `echo`,
-  `printf`, `git show`, `gh pr view`, `curl`) is `preparing`: the call creates a file. A mutation beside
-  a redirect (`git push > out`) stays generic. `sed -i` and `perl -pi` are `preparing` too.
+  `printf`, `git show`, `gh pr view`, `curl`) is `implementing`: the call creates a file. A mutation beside
+  a redirect (`git push > out`) stays generic. `sed -i` and `perl -pi` are `implementing` too.
 - An inline script (`python3 -c`, `python3 - <<'PY'`, `node -e`, `node -p`) is named by what its own text
   proves: a deleting call (`os.remove`, `shutil.rmtree`, `fs.rmSync`, `.unlink(`) is `destructive`; a write,
-  `mkdir`, rename or copy is `preparing`; a script that imports only read-only standard modules and writes
+  `mkdir`, rename or copy is `implementing`; a script that imports only read-only standard modules and writes
   nothing is `exploring`. A shell-out (`subprocess`, `child_process`), `eval`, the network, another module
   or file, an alias that hides `os`/`shutil`, or an `import()`/`require()` of anything but a listed builtin
   or a JSON file leaves it generic. A word inside a string or a comment is not a call. A script file (`node build.mjs`, `python3 run.py`)
   is never read.
 - `bash -c '…'` and `ssh host '…'` are named by the command line they carry; `bash script.sh` is not.
 - `timeout N cmd` is `cmd`; `curl` reads a URL (`exploring`), keeps it in a file with `-o`/`-O`/`-D`
-  (`preparing`) and stays generic when it sends a body, a form, an upload, a config file or a method other than GET or HEAD.
+  (`implementing`) and stays generic when it sends a body, a form, an upload, a config file or a method other than GET or HEAD.
 - Syntax and config validators (`node --check`, `bash -n`, `biome check`, `shellcheck`, `herdr config
   check`, `niri validate`) are `checking`; version probes, host-state probes (`ss`, `ip addr`, `niri msg
   outputs`, `dconf dump`) and a plain `<tool> [subcommand] --help` are `exploring`.
 
 Colour is a theme role, never a palette (`ctx.theme`): the label wears its family's role
-(`exploring` `mdLink`, `checking` `mdHeading`, `formatting`/`preparing` `syntaxFunction`,
+(`exploring` `mdLink`, `checking` `mdHeading`, `formatting`/`implementing` `syntaxFunction`,
 `publishing` `success`, `versioning` `warning`, `destructive` `error`, generic `bashMode`),
 and the whole frame (`lib/bash-frame.js`) is repainted in ONE role so no row shows two
 colours side by side. The call's state speaks first: a running call wears `warning` on the
@@ -1513,7 +1513,7 @@ afterwards would be missed, and the line would open on `default`. A choice alrea
 a failed write leaves no marker so the next load tries again.
 
 The row's own name is the shell API's: it is `Card ` + the line's key, a line carrying no label
-of its own, so `Card tools` became `Card activity` when this package renamed its line, and the shell API
+of its own, so `Card tools` became `Card tool` when this package renamed its line, and the shell API
 has no rename or alias path. That rename is carried over by this package and never left to the
 shell API's registration-time migration: that migration runs only while the line has no value of its
 own, and what it then copies is the legacy per-tool `bash` value — the `activity` this seed
@@ -1536,10 +1536,10 @@ one row, like the other `Cards` rows.
 
 The roles come from the theme, so the colours are the theme's. In `TokyoNight`, for example,
 `mdLink` and `syntaxFunction` are the same blue and `success` and `bashMode` are two close cyans,
-so `exploring`, `formatting` and `preparing` read alike there; a theme that separates those roles
+so `exploring`, `formatting` and `implementing` read alike there; a theme that separates those roles
 separates the cards.
 
-The CodeGraph card is separate: with the `codegraph` CLI installed and the `Card activity` line on
+The CodeGraph card is separate: with the `codegraph` CLI installed and the `Card tool` line on
 `activity`, it still claims `codegraph …` bash rows through its own resolver (invariant 19).
 
 ## The file cards
@@ -1618,7 +1618,7 @@ rows it has, the diff the host carries (`details.diff`) — its own text when it
 none — and expanding it shows the whole diff.
 
 **The switch is the shell API's.** The card owns no preference of its own. It is
-painted while the shell API's `Card activity` line answers that this package's activity
+painted while the shell API's `Card tool` line answers that this package's activity
 design (`odd-worktree.bash-activity`) draws the tool being painted, and only then.
 
 - **The question** is `api.resolveToolDesignSelection(tool, args)` on the shell API's
@@ -1675,14 +1675,14 @@ substrate (`lib/shell-card.js`) through the host's `registerToolRenderer` hook, 
 | Call | the tool's mark and word (`⧗ bash background`, `⧗ bash monitor`, `■ stop`, `≡ jobs`) and what names the call: a job's label, else the first line of its command; a stop its job id; a listing "this session". Expanded, the whole command, every line |
 | Result | the job's own answer: the first rows collapsed, everything expanded, closing the frame with the call's duration |
 
-- **The switch** is the shell API's `Card activity` line, read through its published reader `resolveToolDesignSelection`. The line
+- **The switch** is the shell API's `Card tool` line, read through its published reader `resolveToolDesignSelection`. The line
   declares these four tools (`lib/bash-design.js`), and only the answer `design` carrying `odd-worktree.bash-activity`
   paints. `native`, `not-covered`, `missing`, another plugin's design, no shell API, a shell API older than the reader, a reader
   that throws and an answer nothing can read all leave Pi's own box exactly as it was.
 - **When it is read.** On every paint, inside the component the host already mounted. Pi resolves a tool's renderers once
   (`interactive-mode.js` hands the resolved definition to `ToolExecutionComponent` at construction) and never asks again, so a
   gate read at resolver time could only reach the next card: the line is asked in the card's own `render(width)`, which is what
-  makes flipping `Card activity` repaint the job cards already on screen, exactly as it does for `bash`.
+  makes flipping `Card tool` repaint the job cards already on screen, exactly as it does for `bash`.
 - **Off, it draws exactly the host's own row.** These four tools have no renderer of their own, so `lib/file-card.js` reproduces
   what Pi draws for one: the host's box — `Box(outputPad, 1, bgFn)` in `toolPendingBg` while the call streams, `toolErrorBg`
   once it failed, `toolSuccessBg` otherwise — around the host's own fallback, `formatToolCallWithArgs` for the call and the
@@ -1719,7 +1719,7 @@ message instead of a tool.
 The two registrations are ungrouped (`customType` each) and both FOLLOW the switch this package already
 owns: `follows: { line: tags, id: odd-worktree.bash-activity }` — the `tags` line `lib/bash-design.js`
 registers its tool design on, and the design id that line answers with (the value a user reads as
-`activity`). There is therefore **no second switch**: `activity` on `Card activity` paints both alerts, and
+`activity`). There is therefore **no second switch**: `activity` on `Card tool` paints both alerts, and
 nothing new appears in `/gentle:customize` → `Cards`, because a following design contributes no value of its
 own and a line made only of following designs has no row. A message that states none of those numbers is
 headed by its name alone — no invented detail, no empty separator.
@@ -1745,8 +1745,8 @@ headed by its name alone — no invented detail, no empty separator.
   heading alone would leave the sides and the closing rule the theme's plain `border`, a frame that changes
   colour halfway down the card. A tone that owns its box (`warning`, `error`) still speaks first, exactly as
   on every other card.
-- **The switch is `Card activity` → `activity`, resolved live.** The shell API answers the follow on every pass,
-  reading the tool document and never writing it, so flipping `Card activity` repaints a message already on
+- **The switch is `Card tool` → `activity`, resolved live.** The shell API answers the follow on every pass,
+  reading the tool document and never writing it, so flipping `Card tool` repaints a message already on
   screen and turns it off again — no re-registration, no session reload, no seed and no message store to
   keep in step. While the line answers anything else — `native`, another plugin's design, a value naming a
   design that is gone, or a line that does not exist — the shell API hands the message back byte-identical to
@@ -1769,7 +1769,7 @@ headed by its name alone — no invented detail, no empty separator.
   a parallel switch.
 - **Fail-open, and what an inactive claim still costs.** No shell API, a shell API without the message-design
   member, a release below `0.12.1` and a registration the shell API refuses are all "register nothing": Pi's
-  own output stays byte-identical. Once registered, a pass where `Card activity` answers something else costs a
+  own output stays byte-identical. Once registered, a pass where `Card tool` answers something else costs a
   registry walk and **at most one tool-document read per alert** when the followed line exists — the message
   document is never opened for a follow — and paints nothing. A
   message or a context the design cannot measure through (no helpers, no positive width) throws instead of
@@ -1779,34 +1779,41 @@ headed by its name alone — no invented detail, no empty separator.
   answers is a string.
 - **Tests.** `tools/message-card.test.js` drives the public surface — the registration on a fake shell API, the
   follow it carries, the two designs and the rows `apply` answers for a width — and asserts the exact heading
-  bytes of both cards, the whole body at `minimal`, the style flip repainting, the live `Card activity` flip on
+  bytes of both cards, the whole body at `minimal`, the style flip repainting, the live `Card tool` flip on
   and off, the `0.12.0` gate and the tone roles.
 
 ## The `Card message` switch
 
-`Cards` gains one Off/On line of this package's own: **`Card message`**, Off then On, **On by
-default**. It is a plain shell API row provider (`lib/card-message.js`, `api.registerRows`), not a
-tool or message design — neither of those draws a user prompt or an assistant answer, so neither can
-carry this switch. Its document is one key of the shell API's own store (`odd-worktree` →
-`card-message` → `{ schema: 1, on: <boolean> }`), the store `/identity` and the module switches
-write their own keys to; nothing here touches another key.
+`Cards` carries one line for the message cards: **`Card message`**, with the values `default` and
+**`chat`**. It is a shell API tool-design line like `Card file` (`lib/card-message.js`,
+`registerToolDesign`): the shell API owns the row, its preview and the stored choice, and repaints on
+a change. A user prompt and an assistant answer are no tool, so the one design names one
+coverage-only tool nobody calls (`odd-worktree.message-card`) — the way `read` and `write` are
+declared on `Card tool` for coverage alone — and `apply` paints nothing: the two cards draw
+themselves. `default` is the host's own transcript; `chat` draws your prompt and the assistant's
+final answer as cards.
 
 It gates the [user prompt card](#the-user-prompt-card), the
 [assistant answer card](#the-assistant-answer-card) and the
-[`## User identity` block](#the--user-identity-block-in-the-system-prompt). `Card activity`, the
-file cards, the jobs card, the CodeGraph card and the two message cards are untouched by it.
+[`## User identity` block](#the--user-identity-block-in-the-system-prompt). `Card tool`, the
+file cards, the jobs card, the CodeGraph card and the two advisory message cards are untouched by it.
 
-- **Read live, never cached, and it repaints.** The cards ask `cardMessageOn()` inside their own
-  paint, on every frame, so a flip reaches the transcript already on screen; the row's action then
-  asks the shell API for ONE `requestRepaint` (its optional member) so that flip does not wait for
-  the next unrelated frame. A change therefore applies at once and says nothing — there is no
-  `/reload` notice here, unlike the module switches.
-- **On unless the stored document says exactly `on: false`.** A missing, malformed or unreadable
-  document reads On, so a first run behaves as this package always did and no existing transcript
-  changes silently.
-- **The gate fails CLOSED, the row reads On.** When the switch cannot be read at all (no published
-  shell API, a store that throws), `cardMessageOn()` answers no — the host's own rows come back
-  rather than a frame nobody asked for — while the row itself shows On.
+- **Read live, never cached.** The cards ask `cardMessageOn()` inside their own paint, on every
+  frame: one `api.resolveToolDesignSelection` call with the coverage tool, `true` only for a `design`
+  answer naming this package's `chat`. A flip therefore reaches the transcript already on screen
+  without a notice or a `/reload`.
+- **First run, once.** The line used to be a plain Off/On row kept in this package's own
+  `card-message` document (`{ schema: 1, on: <boolean> }`). The first registration that finds no
+  choice on the line carries it over: `on: false` becomes `default`, anything else — On, a missing or
+  malformed document — becomes `chat`, because the cards were drawn by default. A choice already on
+  the line, `default` included, is never touched, and the old document is read and left in place.
+- **The gate fails CLOSED.** No published shell API, one without the reader, a reader that throws,
+  `native`, `missing`, `not-covered` and another plugin's design all hand the host's own rows back
+  rather than a frame nobody asked for. The line registers nothing on a shell API without
+  `registerToolDesign` and the reader.
+- **A preview on every row.** The design carries a `preview` and a `description`, and so do the rows
+  this package registers on the `Tools` and `Alert` pages, so no highlighted value reads "No
+  read-only sample for this choice".
 
 ## The user prompt card
 
@@ -1834,10 +1841,10 @@ under `lib/` imports a Pi package, and a host without the export installs nothin
 logic replaced rather than double-wrapped on a second evaluation or `/reload`, re-installed on
 `session_start`, and restored to the original function BY REFERENCE on `session_shutdown`.
 
-- **When it draws.** Only while this package's own `Card message` switch is On
+- **When it draws.** Only while the `Card message` line says `chat`
   ([above](#the-card-message-switch)), asked INSIDE the patched `render` on every paint and never
-  cached — that is what repaints a prompt already on screen when the switch changes. The shell API's
-  `Card activity` line no longer decides it: that line keeps the file cards, the jobs card, the
+  cached — that is what repaints a prompt already on screen when the line changes. The shell API's
+  `Card tool` line no longer decides it: that line keeps the file cards, the jobs card, the
   CodeGraph card and the two message cards.
 - **The heading is the name you stored.** `/identity <name>` keeps it in the shell API's own store and
   the card reads that document on every paint, never cached, so a name set or cleared while the
@@ -1856,7 +1863,7 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   shell API's optional `requestRepaint`, one differential frame — and the prompts already on screen
   come back as cards instead of waiting for unrelated input. A refused install, a closed session
   and a shell API without that member request nothing.
-- **Switch it off and Pi owns the prompt again.** `Card message` Off, an absent or throwing shell
+- **Switch it off and Pi owns the prompt again.** `Card message` on `default`, an absent or throwing shell
   API, a width below six columns, or a Markdown shape that is not Pi's all hand the host's own rows
   back BYTE FOR BYTE (the very array the host handed over). Unlike the file cards — whose
   pre-switch answer paints — this card fails CLOSED, because a prompt is the host's own text and a
@@ -1867,7 +1874,7 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   OSC 133 prefixes only, so a suffix would survive where Pi's own would not) — and the native
   path stays byte-identical, so click-to-jump and shell integration keep working.
 - **Cost.** An active card paint pays three live reads and nothing else: the gate (`Card message`,
-  one read of its `card-message` document through the shell API's published store, which is what
+  one reader call on the shell API's published object, which is what
   makes the flip instant), the stored name (`lib/user-identity.js`, one synchronous `get` through
   the same published store, made only once the gate has answered On and the width and the body can
   draw, so a native frame pays none of it) and the shell's style (`lib/card-style.js`, the
@@ -1900,38 +1907,57 @@ Pi publishes no seam for an assistant message either, so this is the SECOND draw
 message cards share. Each card owns its own `Symbol.for` state cell, so the two install and uninstall
 independently, `/reload` replaces only the live logic, and a second evaluation never double-wraps.
 
-- **The final answer only.** The card draws a component only while its OWN `hasToolCalls` is
-  `false`: a message that made a tool call is an intermediate one, and Pi marks it exactly that way.
-  It is a property of the component's message, so a resumed session and an old session follow the
-  same rule as a live one. The herdr-style "no job or sub-agent pending" filter is NOT applied,
-  because it cannot be derived from a transcript or a resumed session: **a message that ends a turn
-  while a background sub-agent is still running is drawn as final.**
-- **The clock.** The component's own `timestamp` when Pi restored the message from a session entry,
-  else the clock captured at the card's first paint (held per component, so a later frame never
-  drifts), else no subtitle at all — nothing invented.
+- **A finished final answer only.** The card draws a component only when its message is finished and
+  is the answer of its turn. Every other message is Pi's own rows, byte for byte: one still
+  **streaming** (`isStreaming` is not `false`), one that made a **tool call** (`hasToolCalls`), one
+  that did not **end normally** (`lastMessage.stopReason` is not `stop`: an aborted, failed or
+  truncated run is an error line, not an answer), one with **no text** to show (a thinking-only
+  message), one that is **not the last assistant message of its turn** (a later assistant message
+  before the next prompt — an agent report or a reminder woke the model again — makes it
+  intermediate) and one that **ended while a background sub-agent started this turn was still
+  running**. The last two are read from the session history, so a resumed or old session follows the
+  same rule as a live one: a background start is a `subagent_*` tool result whose
+  `details.gentleAgents` says `mode: background` with an active status (`queued`, `running`,
+  `waiting`), and the end is any later entry for that task id with a finished status
+  (`completed`, `failed`, `cancelled`, `timed_out`) — the persisted `gentle-agents.result` report, a
+  cancel or a status read. **What the history cannot say:** a sub-agent that never reports back (its
+  session died) counts as running for the rest of that turn, and whether a task started in an
+  EARLIER turn is still running is unknown, so those are never counted. A host with no `entries`
+  seam keeps the component-level rules only.
+- **Thinking is not the answer.** Pi wraps each thinking run in a `MouseRegion`; those blocks are
+  drawn by Pi above the frame, at the full width, exactly as before, and only the answer's own
+  blocks are inside the card. A message with nothing but thinking draws no card.
+- **The heading is fixed.** The clock is the component's own `timestamp` when Pi restored the
+  message from a session entry, else the clock captured at the card's first paint — which, because a
+  streaming message draws no card, is when the answer was finished — else no subtitle at all,
+  nothing invented. The `(N turns · XmYYs)` stats are written ONCE, on the first paint that draws the
+  card, and held per component: a later frame, a longer session or a later message never moves
+  them.
 - **The turn stats.** `turnStats(entries, messageId, nowMs)` reads the session history (`entries` is
   what `ctx.sessionManager.getEntries()` returns, through the extension's `entries` seam, filled at
   `session_start` from the CURRENT session and dropped at `session_shutdown`). The END is the entry
-  whose `id` is the component's `messageId`; a live message not persisted yet has no such entry, so
-  its end is a virtual one at `nowMs` after the last entry and it counts as one assistant turn. The
+  whose `id` is the component's `messageId` (a live message is found by the very message object it
+  shows, then by its `timestamp`); one not persisted yet has no such entry, so its end is a virtual
+  one at `nowMs` after the last entry and it counts as one assistant turn. The
   START is the last `user` message entry strictly before the end, and none means no stats. `turns`
   counts the assistant-role entries in `(start, end]` plus the virtual one, and the elapsed time is
   the end minus the start, never negative. The duration prints `42s`, `58m20s`, `1h02m20s`, and the
   count is `1 turn` singular, `N turns` plural. A history seam that is absent, throws or answers
   something that is not an array is "no stats": the heading keeps the clock alone, with no
   parenthesis, and a timestamp nothing can parse states the turns without inventing a time.
-- **Switch it off and Pi owns the answer again.** `Card message` Off, an absent or throwing shell
-  API, a component whose `hasToolCalls` is not a boolean, a message with tool calls, a component that
+- **Switch it off and Pi owns the answer again.** `Card message` on `default`, an absent or throwing
+  shell API, a component that is not a finished final answer (above), a component that
   renders no row, a width below six columns and a theme or measurement seam that throws all hand the
   host's own rows back BYTE FOR BYTE (the very array `render` returned). This card fails CLOSED like
   the prompt card, unlike the file cards whose pre-switch answer paints.
 - **The answer zone stays.** Pi prefixes the zone-start marker on its first row and the zone-end and
   final markers on its last; the card carries the same three markers the same way — once each, never
   appended — and the native path stays byte-identical.
-- **Cost.** Per paint: the gate (`Card message`, one document read through the published store,
-  which is what makes the flip instant), asked always; then the history seam, the shell's style and
-  the body's own render only while the card actually draws. Nothing is memoized: the body is Pi's
-  own render, and the component re-renders it every frame anyway.
+- **Cost.** Per paint: the gate (`Card message`, one reader call, which is what makes the flip
+  instant), asked always; for a message that looks final, the history seam (its facts are held per
+  component until the history grows); then the shell's style and the body's own render only while
+  the card actually draws. The body is Pi's own render, which the component re-renders every frame
+  anyway; the heading never recomputes.
 - **Tests.** `tools/assistant-message-card.test.js` drives the public seam — the `Card message` gate
   and its live flip on one mounted instance, the final-answer filter, the byte-for-byte native
   answers, the `mdHeading` cells in `float` and `neon`, the zone markers, the heading's clock, the
@@ -1966,7 +1992,7 @@ shows all of it. A host whose rows carry no frame gets the whole pane on the cal
 the host's own hint row kept after the fold row — and never a hint the host did not draw. An
 error result, and a body the host draws empty, stay the host's rows.
 * A `read` of a path that is NOT a skill and NOT an ODD artifact is drawn by the FILE CARD, never
-by this design: the design does not claim `read` at all (`Card activity` holds that tool), it
+by this design: the design does not claim `read` at all (`Card tool` holds that tool), it
 supplies that read's SELECTION. See [the plain read](#a-read-outside-skills-and-odd) below.
 * An `edit` is drawn from the diff the host already carries, like `git diff` in the theme's own
 roles: a row the call DELETED is painted whole in `toolDiffRemoved` and a row it ADDED whole in
@@ -1994,7 +2020,7 @@ nothing. The columns come out of the rule that follows the path, so the heading 
 heading with no room for it, and a failed call, stay the host's.
 
 A call whose `args.path` is a skill or an ODD artifact comes back byte-identical, on both
-halves and for both tools: those rows belong to the file card, and the `Card activity` line claims
+halves and for both tools: those rows belong to the file card, and the `Card tool` line claims
 exactly those calls through its scope, so the specific claim wins and the two designs can never
 paint the same call. Choosing `default` keeps the host's own card for both tools and leaves
 every other surface exactly as it was.
@@ -2012,7 +2038,7 @@ at all. The card asks the shell API's own reader on every paint and draws only w
 names this package's design (`odd-worktree.file`): `default`, another design, a value naming a
 design that is gone, no shell API, a shell API older than the reader, a foreign object on the slot
 and a reader that throws all leave Pi's own rows exactly as they were. That is also what keeps one
-read drawn ONCE: `Card activity`'s design answers a read unchanged, and this line never paints one.
+read drawn ONCE: `Card tool`'s design answers a read unchanged, and this line never paints one.
 * **The heading** is the tool and the line range the call asked for
 (`✿ read · src/app.js:10-13` for `offset: 10, limit: 4`), in the card's own cell layout, with no
 `▤ skill`, no `📑 odd` and no mark claiming one — the path is stated whole, collapsed or expanded,
@@ -2056,7 +2082,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role, its one reminder and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card activity` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role, its one reminder and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — and the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown |
 
@@ -2258,13 +2284,13 @@ alone reports what is stored — `identity: Jona`, or `identity: not set · mess
 head with "You"` — and `/identity clear`, in any case and reserved, is what unsets
 it: the document is overwritten with a cleared shape, or deleted on a store that
 publishes `delete`, and the next paint heads the prompts with `You` while the next
-append adds no `## User identity` line — the block needs `Card message` On as well,
+append adds no `## User identity` line — the block needs `Card message` on `chat` as well,
 and `/identity` itself works whatever that switch says. A missing, malformed,
 wrong-schema or unreadable document is simply no name, never an error.
 
 Apart from those three documents in the shell API's own store (`identity`, `modules` and
 `card-message`), this package writes no preference document of its own: the file cards obey the
-shell API's `Card activity` choice, which belongs to the shell API and lives in its own
+shell API's `Card tool` choice, which belongs to the shell API and lives in its own
 store ([the cards](#the-cards-the-activity-design-paints)), and
 [the file cards](#the-file-cards) own no switch, no document and no customize
 row. Nothing else in user configuration is written by this package, except — with
@@ -2433,10 +2459,10 @@ advises and runs nothing; what the package does with CodeGraph itself is in
 
 ## The `## User identity` block in the system prompt
 
-A session whose store holds a name AND whose `Card message` switch is On gains one line that states
+A session whose store holds a name AND whose `Card message` line says `chat` gains one line that states
 it: the `## User identity` heading, a blank line, and `The user's name is Jona.` — nothing else, and
 no relation or instruction around it. With either missing, nothing is appended: the name is the
-first switch and `Card message` the second ([the card message switch](#the-card-message-switch)), and
+first condition and `Card message` the second ([the card message switch](#the-card-message-switch)), and
 `/identity` keeps setting, reporting and clearing the name whatever that switch says. The text lives
 in its own Markdown file, `lib/identity-prompt/user-identity.md`, beside the worktree and CodeGraph
 rule files, with `{{name}}` where the normalized name goes: a missing file, or one that does not open
@@ -2557,7 +2583,7 @@ which is what the suite uses so a scratch checkout never spawns the CLI.
 
 ## The CodeGraph card
 
-**Its switch is the `Card activity` line, not `Codegraph+`.** The card paints a call; it never runs
+**Its switch is the `Card tool` line, not `Codegraph+`.** The card paints a call; it never runs
 CodeGraph, so it belongs with the other cards of the `activity` design: with `activity` selected it
 paints, and with `native` (or a line that no longer covers these tools) every row is handed back to
 the chain exactly as it resolved — asked on every paint, inside the component the host already
@@ -2604,7 +2630,7 @@ level (`minimal`) hides the result body while a failure still says why — excep
 init's one outcome row (`→ initialized` / `→ already initialized`), which is what
 the call did rather than its body and is drawn at BOTH levels; a minimized init
 keeps that row alone and its index facts wait for the expansion. A `codegraph …`
-`bash` call is that card's only while the CLI is installed and the `Card activity` line answers
+`bash` call is that card's only while the CLI is installed and the `Card tool` line answers
 `activity`; without either, the host draws it, and
 [the design](#the-cards-the-activity-design-paints) may head it with the classifier's
 `codegraph` identity.
@@ -2618,10 +2644,10 @@ no preference of its own, no customize panel, no plugin-tools
 toggles, no CodeGraph command or tool (only the prompt advice above), no
 companion-app integration, and no worktree↔issue association. Its
 customize-side contribution is the two values of the shell API's `Cards` page — `activity` on
-the `Card activity` line (or its `Card bash` line, on a shell API older than 0.6.0) and `color` on
-the `Card file` line — which the skill/ODD file cards obey as well, plus ONE plain Off/On row of
-its own on that page, [`Card message`](#the-card-message-switch), which gates the user prompt card
-and the identity line and no design at all. It adds no command or tool of its own, and the file
+the `Card tool` line (or its `Card bash` line, on a shell API older than 0.6.0) and `color` on
+the `Card file` line — which the skill/ODD file cards obey as well, plus a
+third line of its own on that page, [`Card message`](#the-card-message-switch) (`default` |
+`chat`), which gates the user prompt card and the identity line. It adds no command or tool of its own, and the file
 picker's `alt+p` and the issues panel's `alt+i` are bound on the host directly
 rather than contributed to any shell surface. There is
 nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/issues` and `/prs` are

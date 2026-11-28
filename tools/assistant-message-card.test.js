@@ -19,6 +19,7 @@ const { pathToFileURL } = require('node:url');
 
 const {
   IDENTITY,
+  answerFacts,
   formatDuration,
   installAssistantMessageCard,
   paintAnswer,
@@ -173,6 +174,8 @@ class StubText {
 
   render(width) {
     this.widths = [...(this.widths ?? []), width];
+    // A render at one width that fails: the card's own body render, and only that one.
+    if (this.throwAt === width) throw new Error('the block blew up');
     // A renderer that refuses the document: the card must answer the host's own rows.
     if (this.lines === 'THROW') throw new Error('the renderer blew up');
     if (this.lines === 'NOT_ROWS') return 'not rows';
@@ -267,6 +270,13 @@ function publishShellApi(options = {}) {
     registerSection: () => () => {},
     registerRows: () => () => {},
     registerToolDesign: () => () => {},
+    // The `Card message` line answers like the shell API: `chat` unless the test's switch document says Off.
+    resolveToolDesignSelection: () => {
+      const stored = (documents.get('odd-worktree') ?? {})['card-message'];
+      return stored !== null && typeof stored === 'object' && stored.on === false
+        ? { kind: 'native' }
+        : { kind: 'design', design: { id: 'odd-worktree.chat' } };
+    },
     resolveKeymap: () => ({ unavailable: 'the test shell API publishes no key' }),
     createStore: (id) => ({
       get: (key, fallback) => {
@@ -469,7 +479,7 @@ test('a body that draws no row, or one that throws at the inner width, answers n
   const empty = answerComponent({ children: [new StubSpacer(1), new StubText('EMPTY_BODY')] });
   assert.deepEqual(empty.render(60), nativeRows(empty, 60), 'no row at all');
   const throwing = answerComponent();
-  throwing.contentContainer.throwAt = 56;
+  throwing.contentContainer.children[1].throwAt = 56;
   assert.deepEqual(throwing.render(60), nativeRows(throwing, 60), 'a body that throws at the inner width');
 });
 
@@ -880,6 +890,8 @@ test('the wiring hands the card the CURRENT session\'s own history for its stats
   class Host {
     constructor() {
       this.hasToolCalls = false;
+      this.isStreaming = false;
+      this.lastMessage = { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'native answer' }] };
       this.timestamp = '2026-11-23T18:00:42Z';
       this.messageId = 'a1';
     }
@@ -901,5 +913,211 @@ test('the wiring hands the card the CURRENT session\'s own history for its stats
     for (const handler of sessionHooks(hooks, 'session_shutdown')) await handler({}, {});
     if (previous === undefined) delete globalThis[SHELL_API_SLOT];
     else globalThis[SHELL_API_SLOT] = previous;
+  }
+});
+
+// ---- the card is for a FINISHED FINAL answer only ----
+
+const cardRows = (component, width = 60) => component.render(width).filter((row) => unpaint(row).includes('Gentleman'));
+const isNative = (component) => assert.deepEqual(component.render(60), nativeRows(component, 60), 'Pi\'s own rows, byte for byte');
+
+test('a message that is still streaming is never a card, and is one the moment it ends', () => {
+  publishShellApi();
+  install();
+  const component = answerComponent();
+  component.isStreaming = true;
+  isNative(component);
+  component.isStreaming = false;
+  assert.equal(cardRows(component).length, 1, 'finished: the card');
+});
+
+test('an aborted, failed or truncated message, and one with no text, is never a card', () => {
+  publishShellApi();
+  install();
+  for (const stopReason of ['aborted', 'error', 'length', 'toolUse', undefined]) {
+    isNative(answerComponent({ message: { ...finalMessage(), stopReason } }));
+  }
+  isNative(answerComponent({ message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: 'hm' }] } }));
+  isNative(answerComponent({ message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: '  ' }] } }));
+});
+
+// Pi's own class names, which the card reads: a spacer travels with the block after it, and every
+// thinking run is a `MouseRegion`.
+class Spacer extends StubSpacer {}
+class MouseRegion {
+  constructor(child) {
+    this.child = child;
+  }
+
+  render(width) {
+    return this.child.render(width);
+  }
+}
+const THINKING = 'I should look at the file first';
+
+test('thinking stays OUTSIDE the card, above it, in Pi\'s own rows at the full width', () => {
+  publishShellApi();
+  install();
+  const thinking = new StubText(THINKING, '3');
+  const answer = new StubText(ANSWER);
+  const component = answerComponent({
+    message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: THINKING }, { type: 'text', text: ANSWER }] },
+    children: [new Spacer(1), new MouseRegion(thinking), new Spacer(1), answer],
+  });
+  const plain = component.render(60).map(unpaint);
+  const thinkingAt = plain.findIndex((row) => row.includes(THINKING));
+  const headAt = plain.findIndex((row) => row.includes('Gentleman'));
+  assert.ok(thinkingAt >= 0 && headAt > thinkingAt, `the thinking comes first: ${plain.join(' | ')}`);
+  assert.equal(plain[thinkingAt].startsWith('│'), false, 'and is not inside a frame row');
+  assert.equal(plain.slice(headAt).some((row) => row.includes(THINKING)), false, 'nothing of it is in the card');
+  assert.ok(plain.slice(headAt).some((row) => row.includes('the answer is three lines')), 'the answer is');
+  // Pi's own render (the shim's first call) draws every block at the full width; the card then draws its own.
+  assert.ok(thinking.widths.every((width) => width === 60), 'the thinking is only ever rendered at the full width');
+  assert.equal(answer.widths.at(-1), 56, 'the answer at the frame\'s inner width');
+  assert.equal(plain[headAt - 1], '', 'one blank row separates them');
+});
+
+test('a message that is nothing but thinking draws no card', () => {
+  publishShellApi();
+  install();
+  isNative(answerComponent({
+    message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: THINKING }, { type: 'text', text: ANSWER }] },
+    children: [new Spacer(1), new MouseRegion(new StubText(THINKING))],
+  }));
+});
+
+// ---- the last assistant message of its turn, from the history ----
+
+const hist = (...parts) => parts.map(([id, role, at]) => entry(id, role, at));
+const T0 = '2026-11-23T18:00:00Z';
+
+test('only the LAST assistant message before the next prompt is the answer', () => {
+  publishShellApi();
+  const entries = hist(['u1', 'user', T0], ['a1', 'assistant', '2026-11-23T18:00:10Z'], ['a2', 'assistant', '2026-11-23T18:01:00Z']);
+  install({ seams: { entries: () => entries } });
+  isNative(answerComponent({ messageId: 'a1', timestamp: '2026-11-23T18:00:10Z' }));
+  assert.equal(cardRows(answerComponent({ messageId: 'a2', timestamp: '2026-11-23T18:01:00Z' })).length, 1);
+});
+
+test('an earlier turn\'s answer keeps its card when a later prompt follows it', () => {
+  publishShellApi();
+  const entries = hist(['u1', 'user', T0], ['a1', 'assistant', '2026-11-23T18:00:10Z'], ['u2', 'user', '2026-11-23T18:05:00Z'], ['a2', 'assistant', '2026-11-23T18:05:09Z']);
+  install({ seams: { entries: () => entries } });
+  assert.match(headingRow(answerComponent({ messageId: 'a1', timestamp: '2026-11-23T18:00:10Z' })), /\(1 turn · 10s\)/u);
+  assert.match(headingRow(answerComponent({ messageId: 'a2', timestamp: '2026-11-23T18:05:09Z' })), /\(1 turn · 9s\)/u);
+});
+
+test('a live message becomes intermediate once a later assistant message is persisted', () => {
+  publishShellApi();
+  const message = finalMessage();
+  const entries = [entry('u1', 'user', T0)];
+  install({ seams: { entries: () => entries } });
+  const component = answerComponent({ message });
+  assert.equal(cardRows(component).length, 1, 'not persisted yet: the last message');
+  entries.push({ id: 'a1', type: 'message', timestamp: '2026-11-23T18:00:10Z', message });
+  assert.equal(cardRows(component).length, 1, 'found by the very message it shows: still the last');
+  entries.push(entry('a2', 'assistant', '2026-11-23T18:01:00Z'));
+  isNative(component);
+});
+
+// ---- background agents: not final while one this turn still runs ----
+
+const agentEntry = (id, taskId, status, mode = 'background') => ({
+  id,
+  type: 'message',
+  timestamp: '2026-11-23T18:00:20Z',
+  message: { role: 'toolResult', details: { gentleAgents: { taskId, status, mode } } },
+});
+const agentReport = (id, taskId, status) => ({
+  id,
+  type: 'custom_message',
+  customType: 'gentle-agents.result',
+  timestamp: '2026-11-23T18:03:00Z',
+  details: { gentleAgents: { taskId, status, mode: 'background' } },
+});
+const A1 = { messageId: 'a1', timestamp: '2026-11-23T18:00:30Z' };
+
+test('a message that ends while a background agent started this turn still runs is NOT final; after its report the next one is', () => {
+  publishShellApi();
+  const entries = [
+    ...hist(['u1', 'user', T0]),
+    agentEntry('r1', 'task-1', 'queued'),
+    entry('a1', 'assistant', '2026-11-23T18:00:30Z'),
+    agentReport('c1', 'task-1', 'completed'),
+    entry('a2', 'assistant', '2026-11-23T18:03:10Z'),
+  ];
+  install({ seams: { entries: () => entries } });
+  isNative(answerComponent(A1));
+  assert.equal(cardRows(answerComponent({ messageId: 'a2', timestamp: '2026-11-23T18:03:10Z' })).length, 1, 'after the report the work is over');
+});
+
+test('a finished agent, a foreground one and one from an earlier turn do not make a message intermediate', () => {
+  publishShellApi();
+  const entries = [
+    ...hist(['u0', 'user', '2026-11-23T17:00:00Z']),
+    agentEntry('r0', 'old-task', 'running'),
+    ...hist(['u1', 'user', T0]),
+    agentEntry('r1', 'done', 'queued'),
+    agentEntry('r2', 'done', 'completed'),
+    agentEntry('r3', 'fg', 'completed', 'task'),
+    entry('a1', 'assistant', '2026-11-23T18:00:30Z'),
+  ];
+  install({ seams: { entries: () => entries } });
+  assert.equal(cardRows(answerComponent(A1)).length, 1);
+});
+
+test('a cancelled, failed or timed-out agent is finished; a re-queued one runs again', () => {
+  publishShellApi();
+  for (const status of ['cancelled', 'failed', 'timed_out']) {
+    const entries = [...hist(['u1', 'user', T0]), agentEntry('r1', 't', 'running'), agentEntry('r2', 't', status), entry('a1', 'assistant', '2026-11-23T18:00:30Z')];
+    install({ seams: { entries: () => entries } });
+    assert.equal(cardRows(answerComponent(A1)).length, 1, status);
+    uninstallAssistantMessageCard();
+  }
+  const requeued = [...hist(['u1', 'user', T0]), agentEntry('r1', 't', 'completed'), agentEntry('r2', 't', 'queued'), entry('a1', 'assistant', '2026-11-23T18:00:30Z')];
+  install({ seams: { entries: () => requeued } });
+  isNative(answerComponent(A1));
+});
+
+test('answerFacts: final, the stats, and why a message is not final', () => {
+  const running = [...hist(['u1', 'user', T0]), agentEntry('r1', 't', 'queued'), entry('a1', 'assistant', '2026-11-23T18:00:30Z')];
+  assert.deepEqual(answerFacts(running, { messageId: 'a1' }, 0), { final: false, stats: undefined });
+  const done = [...hist(['u1', 'user', T0]), entry('a1', 'assistant', '2026-11-23T18:00:30Z')];
+  assert.deepEqual(answerFacts(done, { messageId: 'a1' }, 0), { final: true, stats: { turns: 1, elapsedMs: 30_000 } });
+  assert.deepEqual(answerFacts([], {}, 5), { final: true, stats: undefined }, 'no history: nothing invented');
+});
+
+// ---- the heading is FIXED ----
+
+test('a live message\'s turns and time are written once: no later paint, entry or minute moves them', (t) => {
+  publishShellApi();
+  const base = Date.parse('2026-11-23T18:00:42Z');
+  let now = base;
+  t.mock.method(Date, 'now', () => now);
+  const entries = [entry('u1', 'user', T0)];
+  install({ seams: { entries: () => entries } });
+  const component = answerComponent();
+  const first = headingRow(component);
+  assert.match(first, /\(1 turn · 42s\)/u);
+  now = base + 5 * 60_000;
+  assert.equal(headingRow(component), first, 'five minutes later: the same heading');
+  entries.push({ id: 'x', type: 'custom_message', customType: 'gentle-pi.reply-language', timestamp: '2026-11-23T18:05:42Z' });
+  now = base + 9 * 60_000;
+  assert.equal(headingRow(component), first, 'a longer history changes nothing');
+});
+
+test('two answers of one session keep their own headings; a later paint never recounts', () => {
+  publishShellApi();
+  const entries = hist(['u1', 'user', T0], ['a1', 'assistant', '2026-11-23T18:00:42Z'], ['u2', 'user', '2026-11-23T18:10:00Z'], ['a2', 'assistant', '2026-11-23T18:20:00Z']);
+  install({ seams: { entries: () => entries } });
+  const one = answerComponent({ messageId: 'a1', timestamp: '2026-11-23T18:00:42Z' });
+  const two = answerComponent({ messageId: 'a2', timestamp: '2026-11-23T18:20:00Z' });
+  const headOne = headingRow(one);
+  const headTwo = headingRow(two);
+  assert.match(headOne, /\(1 turn · 42s\)/u);
+  assert.match(headTwo, /\(1 turn · 10m0s\)/u);
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(headingRow(one), headOne);
+    assert.equal(headingRow(two), headTwo);
   }
 });

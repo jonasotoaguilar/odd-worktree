@@ -19,7 +19,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `Claude peak` (`Alert` page). All five read Off until the human turns them on.
    Everything else it contributes to `/gentle:customize` is a DESIGN: the two
    (`activity` and `color`) on
-   the shell API's own `Cards` page — a `Card activity` line, or its `Card bash`
+   the shell API's own `Cards` page — a `Card tool` line, or its `Card bash`
    line on a published object older than 0.6.0, and a `Card file` line on 0.9.0 and later
    (invariant 3). The skill/ODD file cards obey the `activity` design's line
    (invariant 23) and contribute no row of their own, and never the `color` one; neither design is a
@@ -47,15 +47,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    registered worktrees and therefore independent
    of `Worktrees+`); the two designs
    (`lib/bash-design.js`, `lib/diff-design.js`) on the two lines the shell API owns, one
-   `Card activity` line over `bash`, `read`, `write`, `edit` and the three
+   `Card tool` line over `bash`, `read`, `write`, `edit` and the three
    read-only shell tools `grep`, `find`, `ls` (the single `tool: "bash"` design on a shell API older
    than 0.6.0) and one `Card file` line over `write` and `edit`, the first claiming `write` and
    `edit` through a scope limited to skill and ODD paths so the file card's question is
    answered per call and the second claiming every other call of those two, which is
    neither a command nor a tool either and adds no name to either registry; and
-   ONE plain `Cards` row of its own, the `Card message` Off/On switch
-   (`lib/card-message.js`, below) — a row provider, never a design and never a third
-   line, so the design count above stays two (the file cards add no row at all — see
+   ONE more line of its own, `Card message` (`default` | `chat`; `lib/card-message.js`,
+   below) — a tool-design line over one coverage-only tool nobody calls, so the design
+   count above is three lines (the file cards add no row at all — see
    below).
    Neither moving the session nor
    removing a checkout is exposed to the agent: `/warp` is the person's front for
@@ -97,19 +97,20 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    card, the two tools, the worktree guards (the active-session guard a removal runs included)
    and prompt text, `Skills+` Off leaves out the two read rules, and `Codegraph+` Off leaves
    out the CodeGraph wiring, prompt text and reminders. The CodeGraph CARD is not one of
-   these: it is a design of the `Card activity` line and follows that switch. A change lands on
+   these: it is a design of the `Card tool` line and follows that switch. A change lands on
    the next load, so each one says so. None adds a command or a tool name. All three are
    OFF unless the stored value is exactly `true`, so an unset, malformed or unreadable
    document leaves every half out.
 
    **`Card message` is this package's own line, applied live.** The
-   `Cards` page gains one `registerRows` provider — `lib/card-message.js`, the setting
-   `Card message`, Off then On, On unless the stored document says exactly `on: false` —
-   persisted as `card-message` in the shell API's own store beside `modules` and
-   `identity`, and read on every paint. It gates the user prompt card, the assistant
-   card and the `## User identity` block; its action asks the shell API for one
-   `requestRepaint` and says nothing, so a change applies at once with no `/reload`.
-   `Card activity` keeps the other cards (invariant 23).
+   `Cards` page gains one tool-design line — `lib/card-message.js`, the line `message` (row
+   `Card message`), `default` and `chat`, the one design naming a coverage-only tool —
+   whose choice the shell API stores and repaints, and which is read on every paint
+   through `api.resolveToolDesignSelection`. It gates the user prompt card, the assistant
+   card and the `## User identity` block, so a change applies at once with no `/reload`.
+   The first registration that finds no choice carries the old `card-message` Off/On
+   document over once (`on: false` → `default`, anything else → `chat`).
+   `Card tool` keeps the other cards (invariant 23).
 
    **The peak rows have one switch per provider, applied live.** `lib/alert-rows.js`
    contributes the `Alert` page of `/gentle:customize` with one line per entry of
@@ -147,7 +148,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    which is the API's business and not an error here. Its `/gentle:customize` → `Sections` visibility toggle is
    contributed by the shell API, not by this package (invariant 2 keeps every customize
    surface out of it except the two tool-design rows this package puts on the shell API's
-   own `Card activity` and `Card file` lines), and the section declares NO
+   own `Card tool` and `Card file` lines), and the section declares NO
    preview: every `Sections` row draws the host's one shared list of active sections
    and the API adds this section's `rowLabel` to it itself, shown or left out
    with the row's own hypothetical (`registerSection` has no `preview` field — do
@@ -187,7 +188,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    older — no throw, no command, no warning beyond the section's own discoverability one.
    The shape follows the shell API's own `VERSION` and is decided BEFORE anything is
    registered: one line over `bash`, `grep`, `find`, `ls`, `read` and `write` on `0.6.0` and
-   later (one `Card activity` row), gaining `edit`, and the scope on `write` and `edit` limited to skill
+   later (one `Card tool` row), gaining `edit`, and the scope on `write` and `edit` limited to skill
    and ODD paths, from `0.9.0` on — six tools there, seven here — and the single `tool: "bash"` design on anything older (one
    `Card bash` row) or on a release it cannot read — never a grouped registration an older
    shell API would refuse. A second design (`lib/diff-design.js`, id `odd-worktree.file`, label
@@ -264,7 +265,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    capabilities are invariant 7's.
 
    **The file cards add no surface and own no switch.** They obey the shell API's own
-   `Card activity` line: the card is painted while that line answers with this
+   `Card tool` line: the card is painted while that line answers with this
    package's activity design (`odd-worktree.bash-activity`), so the file cards
    contribute no `Cards` row, no preference and no document of their own, and they
    are read through the same published object the design registers through. The
@@ -561,9 +562,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     below it a segment nothing can name keeps the call generic (a call that runs CodeGraph
     stays `codegraph`), and among the named
     families `codegraph`, `publishing`, `versioning`, `checking`, `formatting`,
-    `preparing` and `exploring` rank in that order. What it reads is text it can follow:
+    `implementing` and `exploring` rank in that order. What it reads is text it can follow:
     a quoted heredoc body is data (never a flag, a redirect or a substitution), a redirect
-    into a file from a read or from plain text is `preparing`, and an inline script is
+    into a file from a read or from plain text is `implementing`, and an inline script is
     named only by what its own text proves (`lib/bash-inline-script.js`). The three read-only shell tools the same design paints (`grep`, `find`, `ls`)
     are headed `exploring` whatever they read, and a read-only heading that cannot be
     proved is returned unchanged: those three have no generic word of their own. The
@@ -709,7 +710,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     **The jobs and CodeGraph cards claim their tools on every answer, because Pi
     never asks twice.** The host resolves a tool's renderers ONCE, when it mounts
     the card (`interactive-mode.js` hands the definition it resolved to
-    `ToolExecutionComponent`), so a `Card activity` gate read at resolver time could
+    `ToolExecutionComponent`), so a `Card tool` gate read at resolver time could
     only ever reach the next card. Both gates are therefore read INSIDE the
     component's `render(width)`, which the host does run on every frame, and both
     cards draw the host's own rows for every answer but `activity`:
@@ -966,12 +967,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     back as cards instead of waiting for unrelated input; a refused install, a
     closed session and an API without that member request nothing.
     It adds no row, command or design of its own: the one `Cards` row it follows is the
-    `Card message` switch's, which the surface invariant 3 lists once. The
+    `Card message` line's, which the surface invariant 3 lists once. The
     gate is `cardMessageOn()`, asked INSIDE the patched `render` on every paint and never
     cached, which is what repaints a prompt already on screen: with the switch Off — and
     for an absent or throwing shell API, a width below six columns, or a component whose
     Markdown shape is not Pi's — the host's own rows come back BYTE FOR BYTE, fail
-    CLOSED. The shell API's `Card activity` line no longer decides this card; it keeps the
+    CLOSED. The shell API's `Card tool` line no longer decides this card; it keeps the
     file, jobs, CodeGraph and message cards (invariant 23).
     Pi's OSC 133 prompt-zone markers are re-emitted once on the card's first and last
     row and never on the native path, so shell integration is not degraded. The

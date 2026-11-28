@@ -25,7 +25,7 @@ const {
   fileResultRows,
 } = require('../lib/file-card.js');
 const { createFileCardResolver, registerFileCard } = require('../lib/file-card-resolver.js');
-// The design this package registers on the shell API's `Card activity` line: the card's one
+// The design this package registers on the shell API's `Card tool` line: the card's one
 // switch is that line's answer for the tool being drawn, so the card is only painted
 // for a tool the line actually covers. Its `apply` is the row pass the shell API runs around
 // every painted call, which is what the one-drawer case composes with the card.
@@ -567,7 +567,7 @@ test('a foreign, hostile or unreadable shell API never hides the card', () => {
   assert.match(draw(), /📑 odd/u, 'an unknown kind keeps the card');
 });
 
-test('S1: a write is covered by the Card activity line, so its file card paints and `default` restores the host row', () => {
+test('S1: a write is covered by the Card tool line, so its file card paints and `default` restores the host row', () => {
   // A shell API answers from the design's own `tools` list, exactly as it resolves
   // coverage: a tool the line does not name is `not-covered`, which is the host's own
   // card. `write` is declared on that line so the file card can be asked about it.
@@ -576,7 +576,7 @@ test('S1: a write is covered by the Card activity line, so its file card paints 
   publishShellApi((tool) => (design.tools.includes(tool) ? { kind: 'design', design } : { kind: 'not-covered' }), asked);
   const resolver = fileResolver();
   for (const tool of ['read', 'write']) {
-    assert.equal(design.tools.includes(tool), true, `${tool} is covered by the Card activity line`);
+    assert.equal(design.tools.includes(tool), true, `${tool} is covered by the Card tool line`);
     const row = callRow(resolver, tool, { path: ODD, content: '# x\n' }, plainTheme);
     assert.match(unpaint(row), /📑 odd/u, `${tool}: the file card paints its heading`);
     assert.match(unpaint(row), new RegExp(`${tool} cards-skill-odd\\.md`, 'u'), `${tool}: and names the call`);
@@ -1521,7 +1521,7 @@ test('registerFileCard wires the Pi host in, and a host without the hook loses n
 
 // ---- T2 (S1/S2/S3/S4/S6): a READ outside skills and ODD, drawn through the `Card file` line ----
 //
-// The `Card file` line does not claim `read` (`Card activity` holds that tool). It supplies the
+// The `Card file` line does not claim `read` (`Card tool` holds that tool). It supplies the
 // SELECTION for a read whose path names no skill and no ODD artifact, and the file card asks the
 // shell API's own reader for it on every paint; the design itself is never asked to transform a
 // read, which is what keeps one read drawn exactly once.
@@ -1529,7 +1529,7 @@ const READ_ARGS = { path: 'src/app.js', offset: 4, limit: 3 };
 
 /**
  * The shell API's own resolution, reduced to the two lines this package registers: `read` is
- * `Card activity`'s (unscoped), `write` and `edit` are `Card file`'s (unscoped), with the file card's
+ * `Card tool`'s (unscoped), `write` and `edit` are `Card file`'s (unscoped), with the file card's
  * scope tried first for a skill or an ODD path. ONE stored value per line, as the shell API keeps it,
  * so a line's answer for one of its tools is its answer for all of them.
  */
@@ -1796,7 +1796,7 @@ test('S1: a write and an edit of a plain path are still the chain\'s rows, which
 test('S1/S2: with both lines on, each read is drawn exactly ONCE', () => {
   // The composition this case models: the FILE CARD is the inner renderer — it wraps the host's own
   // rows — and the shell API's design wrapper is the OUTER one, running the line's design over
-  // whatever the inner chain drew (`Card activity` → `odd-worktree.bash-activity` for `read`).
+  // whatever the inner chain drew (`Card tool` → `odd-worktree.bash-activity` for `read`).
   // The other load order holds for the same reason: `Card file` does NOT claim `read`, so no design
   // of this package is ever asked to transform one — the activity design answers a read unchanged
   // (and its own scope keeps skill and ODD paths out of every design but this card's).

@@ -1964,9 +1964,13 @@ test('S2: without the codegraph CLI a session prepares nothing, and the probe ha
 
 // ---- S3/S4: the index's own verdict decides between a rebuild and a sync ----
 
-/** A checkout that already has an index: the only state where the verdict is asked for. */
-function indexed(prefix, payload = 'old') {
+/**
+ * A checkout that already has an index: the only state where the verdict is asked for. It is a git checkout by default,
+ * because that is the only place a rebuild is ever allowed; `{ git: false }` builds the plain directory case.
+ */
+function indexed(prefix, payload = 'old', options = {}) {
   const base = temp(prefix);
+  if (options.git !== false) fs.mkdirSync(path.join(base, '.git'));
   fs.mkdirSync(path.join(base, '.codegraph'), { recursive: true });
   fs.writeFileSync(path.join(base, '.codegraph', 'codegraph.db'), fakeIndex(payload));
   return base;
@@ -2217,4 +2221,106 @@ test('S5: a failed rebuild is put back even while CodeGraph\'s own lock names a 
   assert.equal(result.joined, undefined, 'a failed rebuild is never reported as another session\'s work');
   assert.equal(result.restored, true);
   assert.equal(fs.readFileSync(db, 'utf8'), before, 'the index is back even with a live-looking writer lock');
+});
+
+test('S1: a directory that is not a git checkout is synced, never rebuilt', async () => {
+  const cwd = indexed('cg-rebuild-nogit-', 'old', { git: false });
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run: fakeRun(calls),
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.action, 'sync');
+  assert.deepEqual(calls.map((call) => call.args), [['sync', '-q']], 'no rebuild outside a checkout');
+});
+
+test('S5: a WAL the failed rebuild wrote does not survive the restore', async () => {
+  const cwd = indexed('cg-rebuild-wal-', 'a usable index');
+  const db = path.join(cwd, '.codegraph', 'codegraph.db');
+  const wal = path.join(cwd, '.codegraph', 'codegraph.db-wal');
+  const before = fs.readFileSync(db, 'utf8');
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run: async (_args, project) => {
+      fs.writeFileSync(path.join(project, '.codegraph', 'codegraph.db'), 'truncated');
+      fs.writeFileSync(path.join(project, '.codegraph', 'codegraph.db-wal'), 'a wal of the failed run');
+      return false;
+    },
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.restored, true);
+  assert.equal(fs.readFileSync(db, 'utf8'), before);
+  assert.equal(fs.existsSync(wal), false, 'a WAL the copy does not have is removed, or SQLite would replay it');
+});
+
+test('S5: a restore that could not write keeps the copy instead of losing both', async () => {
+  const cwd = indexed('cg-rebuild-restore-fail-');
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    fs: {
+      ...fs,
+      copyFileSync: (from, to) => {
+        if (from.includes('.rebuild-backup')) throw new Error('no space');
+        return fs.copyFileSync(from, to);
+      },
+    },
+    run: async (_args, project) => {
+      fs.writeFileSync(path.join(project, '.codegraph', 'codegraph.db'), 'truncated');
+      return false;
+    },
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.restored, false);
+  const backup = path.join(cwd, '.codegraph', '.rebuild-backup', 'codegraph.db');
+  assert.equal(fs.existsSync(backup), true, 'the only copy of a usable index survives a failed restore');
+});
+
+test('S6: a runner that throws is a failed rebuild, and the index still comes back', async () => {
+  const cwd = indexed('cg-rebuild-throws-');
+  const db = path.join(cwd, '.codegraph', 'codegraph.db');
+  const before = fs.readFileSync(db, 'utf8');
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run: async (_args, project) => {
+      fs.writeFileSync(path.join(project, '.codegraph', 'codegraph.db'), 'truncated');
+      throw new Error('spawn failed');
+    },
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.action, 'index');
+  assert.equal(result.ok, false);
+  assert.equal(result.restored, true);
+  assert.equal(fs.readFileSync(db, 'utf8'), before);
+});
+
+test('S8: the documented opt-out warms nothing, even with an index on disk', async () => {
+  const { log, input } = prepareSetup({
+    present: ['.git', '.codegraph'],
+    env: { GENTLE_PI_AGENTS_CHILD: '1', ODD_WORKTREE_CODEGRAPH_INDEX: '0' },
+  });
+  const result = await prepareProject(input);
+  assert.deepEqual(log, [], 'a process asked to leave its index alone also leaves the daemon alone');
+  assert.equal(result.warm, 'skipped');
 });

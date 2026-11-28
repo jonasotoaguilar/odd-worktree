@@ -126,3 +126,19 @@ test('S3: without a command seam or a project there is nothing to read', async (
   assert.equal((await readStatus({ cwd: '/repo' })).action, 'unknown');
   assert.equal((await readStatus({ run: async () => ({ ok: true, stdout: '{}' }) })).action, 'unknown');
 });
+
+test('S3: a report that carries only the two extraction stamps still asks for a rebuild', () => {
+  // The sparse case: an older CLI prints built/current extraction but no verdict of its own.
+  const sparse = report({ builtWithExtractionVersion: 25, currentExtractionVersion: 29 });
+  delete sparse.index.reindexRecommended;
+  assert.equal(classifyStatus(sparse).action, 'rebuild');
+
+  // An index that predates stamping at all is stale, the way upstream treats a null stamp.
+  const unstamped = report({ builtWithExtractionVersion: null });
+  delete unstamped.index.reindexRecommended;
+  assert.equal(classifyStatus(unstamped).action, 'rebuild');
+
+  // An explicit verdict from the report is never second-guessed.
+  const explicit = report({ builtWithExtractionVersion: 25, currentExtractionVersion: 29, reindexRecommended: false });
+  assert.equal(classifyStatus(explicit).action, 'sync');
+});

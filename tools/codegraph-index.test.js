@@ -2324,3 +2324,56 @@ test('S8: the documented opt-out warms nothing, even with an index on disk', asy
   assert.deepEqual(log, [], 'a process asked to leave its index alone also leaves the daemon alone');
   assert.equal(result.warm, 'skipped');
 });
+
+test('S5: a writer appearing while this session takes the lock prevents the rebuild', async () => {
+  // The lock of CodeGraph is checked, then ours is taken, then the copy is made. A writer that appears in that window
+  // must stop the run: the copy going back is the last resort, never the plan.
+  const cwd = indexed('cg-writer-before-launch-');
+  const db = path.join(cwd, '.codegraph', 'codegraph.db');
+  const before = fs.readFileSync(db, 'utf8');
+  const lock = fakeLock([], false);
+  const acquire = lock.acquire;
+  lock.acquire = (...args) => {
+    const acquired = acquire(...args);
+    fs.writeFileSync(path.join(cwd, '.codegraph', 'codegraph.lock'), String(process.pid));
+    return acquired;
+  };
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock,
+    run: fakeRun(calls),
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.deepEqual(calls, [], 'nothing was launched beside a live writer');
+  assert.equal(result.joined, true);
+  assert.equal(fs.readFileSync(db, 'utf8'), before);
+  assert.equal(fs.existsSync(path.join(cwd, '.codegraph', '.rebuild-backup')), false, 'the copy is not left behind');
+});
+
+test('S5: a lock that cannot be proven is no lock, and nothing is rebuilt', async () => {
+  const cwd = indexed('cg-lock-unproven-');
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: {
+      acquire: () => ({ status: 'acquired', adopt: () => {}, release: () => {}, unproven: true }),
+      isHeld: () => false,
+      isInitRunning: () => false,
+    },
+    run: fakeRun(calls),
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.lockUnproven, true);
+  assert.deepEqual(calls, [], 'two rebuilds on one database is the thing this refuses');
+  assert.match(indexOutcomeNotice(result, cwd).text, /could not be locked/);
+});

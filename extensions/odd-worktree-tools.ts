@@ -11327,13 +11327,12 @@ function registerOpenCodeUsageSource(pi) {
 	}
 }
 
-// S1/S3/S4 (claude-usage): the Anthropic side of the same event. One source per served provider id
-// — `anthropic` and `claude-bridge` — because the account behind them is one account and the panel
-// lists only the providers the session actually uses, so a logged-in provider and a bridge are two
-// ids for one subscription and never two rows with different numbers. The ids come from the
-// module's own `PROVIDERS`, so a third cannot appear here by accident and the same id is emitted
-// once per pass. Re-registering replaces the source, exactly like the OpenCode Go one, so this is
-// safe at load and at every session start.
+// S1/S4 (claude-usage): the Anthropic side of the same event. One source for the one provider id
+// that serves it — `anthropic` — because the account behind it is one account and the panel lists
+// only the providers the session actually uses: a second id would draw a second row for one
+// subscription. The id comes from the module's own `PROVIDERS`, so another cannot appear here by
+// accident and the same id is emitted once per pass. Re-registering replaces the source, exactly
+// like the OpenCode Go one, so this is safe at load and at every session start.
 function registerClaudeUsageSources(pi) {
 	try {
 		if (!pi || !pi.events || typeof pi.events.emit !== "function") return;
@@ -12068,7 +12067,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // same provider. `registerAlertRows` below carries the `Deepseek peak` switch.
   registerOpenCodeUsageSource(pi);
   // S1/S3 (claude-usage T3): the same two moments for the Anthropic ids, so the panel
-  // reads a Claude subscription whether the session runs `anthropic` or `claude-bridge`.
+  // reads a Claude subscription when the session runs `anthropic`.
   registerClaudeUsageSources(pi);
   // S8/S9 (T8): the record of the ODDs this session wrote or edited is NOT part of the
   // worktree half: the ODD rail is `Worktrees+`'s surface, so the attribution has to be

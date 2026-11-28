@@ -78,13 +78,41 @@ describe('the Alert page', () => {
     }
   });
 
-  test('each pair says one line about its window, so the page never reads "Preview unavailable"', () => {
-    const { rows: built } = provider(fakeShellApi().api);
-    for (const row of built()) {
-      assert.equal(typeof row.choice.hint, 'string', `${row.choice.setting} ${row.choice.value}`);
-      assert.ok(row.choice.hint.length > 0 && !/[\r\n]/.test(row.choice.hint), 'one line, not empty');
+  test('states what the switch does in one short clause, the same on both values of a setting', () => {
+    const built = provider(fakeShellApi().api).rows();
+    for (const entry of PROVIDERS) {
+      const pair = pairOf(built, entry.setting);
+      const [hint] = pair.map((row) => row.choice.hint);
+      // The host prints a setting's clause after the setting's name in the detail pane, so it says
+      // what the setting does — not what one window is.
+      assert.equal(typeof hint, 'string', entry.setting);
+      assert.ok(hint.length > 0 && hint.length <= 60, `${entry.setting}: one short clause`);
+      assert.ok(!/\r|\n/.test(hint), `${entry.setting}: one line`);
+      assert.ok(!/Alerts when /.test(hint), `${entry.setting}: a clause, not a sentence`);
+      assert.deepEqual(pair.map((row) => row.choice.hint), [hint, hint], `${entry.setting}: one clause for both values`);
     }
-    assert.match(built()[0].choice.hint, /peak window/);
+  });
+
+  test('depicts each value with a plain sample, so the page never reads "No read-only sample"', () => {
+    const built = provider(fakeShellApi().api).rows();
+    for (const entry of PROVIDERS) {
+      const pair = pairOf(built, entry.setting);
+      const previews = pair.map((row) => {
+        assert.equal(typeof row.preview, 'function', `${entry.setting} ${row.choice.value}`);
+        return row.preview();
+      });
+      for (const [index, preview] of previews.entries()) {
+        const value = pair[index].choice.value;
+        assert.equal(preview.title, `${entry.setting} · ${value}`);
+        assert.ok(preview.sample.length > 0, `${entry.setting} ${value}: a sample, not the host's fallback`);
+        assert.ok(!/\u001b/.test(preview.sample), `${entry.setting} ${value}: plain text, never the widget's color`);
+        assert.ok(!/\r|\n/.test(preview.sample), `${entry.setting} ${value}: one line`);
+      }
+      const [off, on] = previews;
+      assert.equal(off.sample, 'no peak row above the editor');
+      const hours = entry.windows.map(([start, end]) => `${String(start).padStart(2, '0')}:00–${String(end).padStart(2, '0')}:00`).join(' and ');
+      assert.equal(on.sample, `peak · ${entry.label} · ${entry.weekdaysOnly ? 'weekdays ' : ''}${hours} ${entry.zone}`);
+    }
   });
 
   test('labels each pair with its provider\'s setting, not with a fixed name', () => {

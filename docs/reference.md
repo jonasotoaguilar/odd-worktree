@@ -1580,7 +1580,8 @@ reference design gives it (gentle-shell PR #3061): the glyph AND the label in `c
 tool name in `dim`, the path in `accent`, and the read's range or the edit's `(+3 · -1)` in `warning` —
 the heading's one role for what the call touched, borrowed from no other design (this card is painted
 by the `Card tool` line, never by `Card file`'s `color`) — and the card's whole closed box in the
-identity's role. Only a read states a range because only
+identity's role. The `Card file` design's own `(+2 · -1)` on an edit wears the same `warning` role, so
+the two cards state the same fact in the same colour. Only a read states a range because only
 a read asks for one: a write knows how many lines it writes, never where they land, and an edit states
 its changed lines instead of a range. A range, or a change, stated in a shape the card cannot read
 names nothing rather than half of itself.

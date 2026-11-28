@@ -135,6 +135,51 @@ describe('the usage payload', () => {
     assert.equal(parseClaudeUsage(payload(), NOW, 'claude-bridge')?.provider, 'claude-bridge');
   });
 
+  test('a universal bucket whose resets_at is null is a window with nothing used yet', () => {
+    // The shape the live route answers (2026-11-28, `pro`): the 5-hour window sends
+    // `resets_at: null` while no window is running, and every bucket also carries optional
+    // money/lock fields as nulls. The reset-less window is a real window at 0%, not drift.
+    const live = {
+      five_hour: {
+        utilization: 0,
+        resets_at: null,
+        limit_dollars: null,
+        used_dollars: null,
+        remaining_dollars: null,
+        locked_reason: null,
+      },
+      seven_day: {
+        utilization: 20,
+        resets_at: '2026-11-30T17:59:59.805478+00:00',
+        limit_dollars: null,
+        used_dollars: null,
+        remaining_dollars: null,
+        locked_reason: null,
+      },
+    };
+    assert.deepEqual(parseClaudeUsage(live, NOW), {
+      provider: 'anthropic',
+      plan: undefined,
+      fetchedAt: NOW,
+      limits: [
+        {
+          name: 'claude',
+          scope: 'provider',
+          limitReached: false,
+          windows: [
+            { label: '5h', usedPercent: 0, windowSeconds: 18_000, resetAt: null },
+            {
+              label: '7d',
+              usedPercent: 20,
+              windowSeconds: 604_800,
+              resetAt: Date.parse('2026-11-30T17:59:59.805478+00:00'),
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   test('the nullable per-model buckets are skipped, whatever they say', () => {
     for (const extra of [
       { seven_day_opus: null },
@@ -157,7 +202,12 @@ describe('the usage payload', () => {
         { utilization: '20', resets_at: '2026-11-25T19:00:00Z' },
         { utilization: 20 },
         { utilization: 20, resets_at: 'yesterday' },
+        // `null` is the one non-string value that is a window (covered above); every other one,
+        // and the absent key, is still drift.
         { utilization: 20, resets_at: 1_764_094_400 },
+        { utilization: 20, resets_at: true },
+        { utilization: 20, resets_at: {} },
+        { utilization: 20, resets_at: [] },
         { utilization: -1, resets_at: '2026-11-25T19:00:00Z' },
         { utilization: 101, resets_at: '2026-11-25T19:00:00Z' },
         { utilization: Number.NaN, resets_at: '2026-11-25T19:00:00Z' },
@@ -642,10 +692,10 @@ describe('the request', () => {
 describe('the source it registers', () => {
   const sourceFor = (providerId, onReadiness) => createUsageSource(providerId, { onReadiness });
 
-  test('one source per served provider id, with exactly the four contract keys', () => {
-    assert.deepEqual(PROVIDERS, ['anthropic', 'claude-bridge']);
+  test('one source for the one served provider id, with exactly the four contract keys', () => {
+    assert.deepEqual(PROVIDERS, ['anthropic']);
     assert.equal(USAGE_SOURCE_SCHEMA, 'gentle-pi.usage-source/v1');
-    // Both ids carry the product's own name, never the provider id the shell lists.
+    // The served id carries the product's own name, never the provider id the shell lists.
     assert.equal(PENDING_NOTE, 'claude · press r to fetch');
 
     for (const providerId of PROVIDERS) {
@@ -653,62 +703,60 @@ describe('the source it registers', () => {
       assert.deepEqual(Object.keys(source).sort(), ['fetch', 'pendingNote', 'provider', 'schema']);
       assert.equal(source.schema, USAGE_SOURCE_SCHEMA);
       assert.equal(source.provider, providerId);
-      // A missing token must leave exactly this note behind, with the `·` the shell prints, and the
-      // note says `claude` under both ids.
+      // A missing token must leave exactly this note behind, with the `·` the shell prints.
       assert.equal(source.pendingNote, 'claude · press r to fetch');
       assert.equal(typeof source.fetch, 'function');
     }
   });
 
   test('a provider id this source does not serve gets no source at all', () => {
+    // The bridge is no longer registered: its account is the same account, so a second source
+    // could only draw a second row for one subscription.
+    assert.equal(createUsageSource('claude-bridge'), undefined);
     assert.equal(createUsageSource('openai'), undefined);
     assert.equal(createUsageSource(undefined), undefined);
   });
 
-  test('one account answers once per wave, whoever asks first', async () => {
-    // The host refreshes every provider in scope in one wave, with the same instant for each. The id
-    // asked first wins; the second shows the host's own note instead of a copy of the numbers.
+  test('one account answers once per wave, however many reads the wave makes', async () => {
+    // The host refreshes the whole scope inside one wave and hands the same instant to every read.
+    // Driven through one source's own `fetch` twice: the first read wins, the second shows the
+    // host's own note instead of a copy of the numbers.
     await withCredentials(credentials(), async () => {
-      for (const [questioner, other] of [
-        ['anthropic', 'claude-bridge'],
-        ['claude-bridge', 'anthropic'],
-      ]) {
-        nextWave();
-        let calls = 0;
-        const counted = async () => {
-          calls++;
-          return response();
-        };
-        const verdicts = [];
-        const reasons = [];
-        const first = await sourceFor(questioner, (verdict) => verdicts.push(verdict)).fetch(undefined, counted, NOW);
-        const second = await sourceFor(other, (verdict) => verdicts.push(verdict)).fetch(undefined, counted, NOW, {
-          report: (reason) => reasons.push(reason),
-        });
-        assert.equal(calls, 1, `${questioner} then ${other}: one request for the account`);
-        assert.equal(first?.plan, 'max · peak 5hr', `${questioner} keeps the numbers`);
-        assert.equal(second, undefined, other);
-        assert.deepEqual(reasons, ['duplicate-account']);
-        assert.deepEqual(verdicts, ['ready', 'unknown'], 'a duplicate never reads as unusable');
-      }
+      nextWave();
+      let calls = 0;
+      const counted = async () => {
+        calls++;
+        return response();
+      };
+      const verdicts = [];
+      const reasons = [];
+      const source = sourceFor('anthropic', (verdict) => verdicts.push(verdict));
+      const first = await source.fetch(undefined, counted, NOW);
+      const second = await source.fetch(undefined, counted, NOW, { report: (reason) => reasons.push(reason) });
+      assert.equal(calls, 1, 'one request for the account');
+      assert.equal(first?.plan, 'max · peak 5hr', 'the first read keeps the numbers');
+      assert.equal(second, undefined, 'the second read carries none');
+      assert.deepEqual(reasons, ['duplicate-account']);
+      assert.deepEqual(verdicts, ['ready', 'unknown'], 'a duplicate never reads as unusable');
     });
   });
 
-  test('a later wave may be claimed by either id again', async () => {
+  test('a later wave may claim the account again', async () => {
     await withCredentials(credentials(), async () => {
       let calls = 0;
       const counted = async () => {
         calls++;
         return response();
       };
-      assert.ok(await sourceFor('anthropic').fetch(undefined, counted, NOW));
-      assert.equal(await sourceFor('claude-bridge').fetch(undefined, counted, NOW), undefined, 'same wave');
-      assert.ok(await sourceFor('claude-bridge').fetch(undefined, counted, NOW + 1), 'the next wave answers');
+      const source = sourceFor('anthropic');
+      assert.ok(await source.fetch(undefined, counted, NOW));
+      assert.equal(await source.fetch(undefined, counted, NOW), undefined, 'same wave');
+      assert.ok(await source.fetch(undefined, counted, NOW + 1), 'the next wave answers');
       assert.equal(calls, 2, 'and it is a real request, not the old snapshot');
     });
   });
 
-  test('a wave with no token claims nothing, so both ids report missing-key', async () => {
+  test('a wave with no token claims nothing, so the id reports missing-key', async () => {
     await withoutCredentials(async () => {
       const verdicts = [];
       const reasons = [];
@@ -720,8 +768,8 @@ describe('the source it registers', () => {
           providerId,
         );
       }
-      assert.deepEqual(reasons, ['missing-key', 'missing-key']);
-      assert.deepEqual(verdicts, ['missing-key', 'missing-key']);
+      assert.deepEqual(reasons, ['missing-key']);
+      assert.deepEqual(verdicts, ['missing-key']);
 
       // Nothing was claimed, so the same wave still answers once a token is in reach.
       let calls = 0;
@@ -739,19 +787,20 @@ describe('the source it registers', () => {
   });
 
   test('two different accounts in one wave both answer', async () => {
-    // No credentials block, so each id's own key is the account: two accounts, two snapshots.
+    // No credentials block, so each read's own key is the account: two accounts, two snapshots.
     await withCredentials(withoutBlock(), async () => {
       let calls = 0;
       const counted = async () => {
         calls++;
         return response();
       };
-      const first = await sourceFor('anthropic').fetch('account-one', counted, NOW);
-      const second = await sourceFor('claude-bridge').fetch('account-two', counted, NOW);
+      const source = sourceFor('anthropic');
+      const first = await source.fetch('account-one', counted, NOW);
+      const second = await source.fetch('account-two', counted, NOW);
       assert.ok(first);
       assert.ok(second);
-      assert.equal(calls, 2);
-      assert.deepEqual([first.provider, second.provider], ['anthropic', 'claude-bridge']);
+      assert.equal(calls, 2, 'a different account is not the claimed one');
+      assert.deepEqual([first.provider, second.provider], ['anthropic', 'anthropic'], 'both reads carry the served id');
     });
   });
 
@@ -763,17 +812,11 @@ describe('the source it registers', () => {
       assert.equal(tiered.plan, `max · ${formatPeakState(peakStateFor(providerById('claude'), PEAK_INSTANT), PEAK_INSTANT)}`);
       assert.equal(JSON.stringify(tiered).includes(fixtureToken()), false);
       // The window labels stay exactly as read: the schedule and the tier ride only on the
-      // provider line and turn the shared name into the bridge's.
+      // provider line and never touch a row.
       assert.deepEqual(
         tiered.limits[0].windows.map((window) => window.label),
         ['5h', '7d'],
       );
-
-      // A new wave, so the bridge's own answer is what this case measures.
-      nextWave();
-      const bridge = await sourceFor('claude-bridge').fetch(undefined, async () => response(), PEAK_INSTANT);
-      assert.equal(bridge.provider, 'claude-bridge');
-      assert.equal(bridge.plan, 'max · peak 5hr');
     });
   });
 
@@ -916,14 +959,14 @@ describe('the extension wiring', () => {
     for (const [name, hook] of hooks) if (name === 'session_start') await hook({}, ctx);
   };
 
-  test('one emission per served provider id, at load and again at every session start', async () => {
+  test('one emission for the served provider id, at load and again at every session start', async () => {
     const { emitted, hooks } = await load();
     await withoutCredentials(async () => {
       const first = claudeSources(emitted);
       assert.deepEqual(
         first.map((payload) => payload.provider).sort(),
-        ['anthropic', 'claude-bridge'],
-        'exactly the two served ids',
+        ['anthropic'],
+        'exactly the one served id',
       );
       for (const payload of first) {
         assert.deepEqual(Object.keys(payload).sort(), ['fetch', 'pendingNote', 'provider', 'schema']);
@@ -939,7 +982,7 @@ describe('the extension wiring', () => {
       const second = claudeSources(emitted);
       assert.deepEqual(
         second.map((payload) => payload.provider).sort(),
-        ['anthropic', 'claude-bridge'],
+        ['anthropic'],
         're-registered at the session boundary',
       );
       assert.equal(new Set(second.map((payload) => payload.provider)).size, second.length, 'no id twice in one pass');

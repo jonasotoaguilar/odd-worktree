@@ -115,7 +115,7 @@ test("the shell API announces itself with the schema, the major and the publishi
   assert.deepEqual(payload, { schema: API_SCHEMA, version: API_VERSION, VERSION });
   assert.equal(payload.schema, "odd-worktree/shell-api");
   assert.equal(payload.version, 1);
-  assert.equal(payload.VERSION, "0.16.2");
+  assert.equal(payload.VERSION, "0.17.0");
   assert.ok(Object.isFrozen(payload), "a listener cannot rewrite the announcement in place");
 });
 

@@ -850,7 +850,7 @@ a pull request in both buckets counts once.
   where it sits in the rail): the GITHUB card goes after every native card, which
   is where it always went and the shell API's own default, said out loud so it does
   not depend on a default another release could change; an older published object
-  ignores the field. The API this package publishes reports `VERSION` `0.16.2`, so
+  ignores the field. The API this package publishes reports `VERSION` `0.17.0`, so
   every version gate this
   reference names — `0.6.0`, `0.7.0`, `0.9.0`, `0.12.1`, `0.13.0` — is always
   satisfied; they stay documented because the code still answers them.

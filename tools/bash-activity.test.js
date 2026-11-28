@@ -50,7 +50,7 @@ test('the activity vocabulary is the named families, in the reference order', ()
 		'destructive',
 		'checking',
 		'formatting',
-		'preparing',
+		'implementing',
 		'publishing',
 		'versioning',
 		'codegraph',
@@ -61,7 +61,7 @@ test('the activity vocabulary is the named families, in the reference order', ()
 
 // The roles are the theme's own slots, never a palette: a light theme, a neon theme
 // or a design pack repaints the heading with everything else. The mark is what
-// tells two identities apart in one slot — `preparing` and `formatting` share the
+// tells two identities apart in one slot — `implementing` and `formatting` share the
 // code palette, so their word and their mark are all the reader has.
 test('every activity wears its own mark and a theme role', () => {
 	assert.deepEqual(SHELL_ACTIVITY_IDENTITY, {
@@ -69,11 +69,10 @@ test('every activity wears its own mark and a theme role', () => {
 		destructive: { glyph: '⚠', titleRole: 'error' },
 		checking: { glyph: '✓', titleRole: 'mdHeading' },
 		formatting: { glyph: '≋', titleRole: 'syntaxFunction' },
-		// U+2692 is painted two cells wide by an emoji-fallback font while the host
-		// counts it as one, and that font eats the space right after it: two gaps are
-		// what leaves one VISIBLE column (`⚒  preparing`) while the counted width still
-		// matches what the terminal paints.
-		preparing: { glyph: '⚒  ', titleRole: 'syntaxFunction' },
+		// The pencil the host's own edit card heads with (`✎ edit`, `lib/diff-design.js`), a
+		// narrow single-cell glyph: it declares no gap, so one space in the heading is the
+		// column the reader sees (`✎ implementing`).
+		implementing: { glyph: '✎', titleRole: 'syntaxFunction' },
 		publishing: { glyph: '↑', titleRole: 'success' },
 		versioning: { glyph: '⎇', titleRole: 'warning' },
 		// The native tool's own mark, so the shell call and the tool read as one card.
@@ -93,13 +92,14 @@ test('every activity wears its own mark and a theme role', () => {
 });
 
 // A heading's width is the host's own count, so a mark must cost exactly one column
-// — plus the declared gap `preparing` keeps for the font that paints it wide. The
-// statement is made twice: once in code points, so it holds with no host installed,
-// and once through the host's own measurement, which is the number that wraps.
-test('a mark costs one counted column, plus preparing\'s declared gap', () => {
+// and declare no gap of its own: the single space the heading puts after it is the
+// column the reader sees. The statement is made twice: once in code points, so it
+// holds with no host installed, and once through the host's own measurement, which is
+// the number that wraps.
+test('a mark costs exactly one counted column', () => {
 	for (const activity of SHELL_ACTIVITIES) {
 		const { glyph } = SHELL_ACTIVITY_IDENTITY[activity];
-		assert.equal([...glyph].length, activity === 'preparing' ? 3 : 1, `${activity}: one mark, plus its own gaps`);
+		assert.equal([...glyph].length, 1, `${activity}: one mark, and no gap of its own`);
 		assert.equal(glyph.trimStart(), glyph, `${activity}: a mark never starts with its gap`);
 	}
 });
@@ -107,7 +107,7 @@ test('a mark costs one counted column, plus preparing\'s declared gap', () => {
 test('the host measures every mark at the width the heading assumes', { skip: visibleWidth ? false : 'requires @earendil-works/pi-tui' }, () => {
 	for (const activity of SHELL_ACTIVITIES) {
 		const { glyph } = SHELL_ACTIVITY_IDENTITY[activity];
-		assert.equal(visibleWidth(glyph), activity === 'preparing' ? 3 : 1, `${activity}: one counted column plus its own gaps`);
+		assert.equal(visibleWidth(glyph), 1, `${activity}: one counted column`);
 	}
 });
 
@@ -414,7 +414,7 @@ test('a verification runner behind timeout still names the checking activity', (
 // Installing dependencies in any ecosystem, creating a directory, a file or a
 // repository, and storing configuration are all the one build-up identity; only the
 // forms that name themselves count, so an unknown script stays unnamed.
-test('installations, scaffolding and stored configuration name the preparing activity', () => {
+test('installations, scaffolding and stored configuration name the implementing activity', () => {
 	for (const command of [
 		'pnpm install',
 		'pnpm install --frozen-lockfile',
@@ -449,7 +449,7 @@ test('installations, scaffolding and stored configuration name the preparing act
 		'npm config set fund false',
 		'go env -w GOFLAGS=-mod=mod',
 	]) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 });
 
@@ -457,7 +457,7 @@ test('installations, scaffolding and stored configuration name the preparing act
 // shares with the installers; running, pulling or just looking at one names nothing.
 test('a container image build prepares the machine', () => {
 	for (const command of ['docker build .', 'docker build -t app:dev .', 'docker build --file Dockerfile.dev .']) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 	for (const command of ['docker ps', 'docker images', 'docker version']) {
 		assert.equal(inferBashActivity(command), 'exploring', command);
@@ -486,7 +486,7 @@ test('an installer told to list or dry-run prepares nothing', () => {
 		assert.equal(inferBashActivity(command), undefined, command);
 	}
 	for (const command of ['npm install', 'npm install --save-dev left-pad', 'cargo install cargo-nextest', 'pip install --no-deps .', 'brew install jq']) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 });
 
@@ -713,7 +713,7 @@ test('read-only metadata probes inspect while go env writes prepare', () => {
 	// family names; `-u` unsets one, a form no family here claims, so it stays unnamed
 	// rather than being filed as the inspection its sibling `go env` is.
 	for (const command of ['go env -w GOPATH=/tmp/go', 'go env -w GOFLAGS=-mod=mod GOPATH=/tmp/go']) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 	assert.equal(inferBashActivity('go env -u GOPATH'), undefined);
 });
@@ -929,9 +929,9 @@ test('the strongest named segment decides the card', () => {
 	assert.equal(inferBashActivity('git status && pnpm test'), 'checking');
 	assert.equal(inferBashActivity('git push && git commit -m x'), 'publishing');
 	assert.equal(inferBashActivity('git commit -m x && prettier --write .'), 'versioning');
-	assert.equal(inferBashActivity('pnpm install && git config user.name x'), 'preparing');
+	assert.equal(inferBashActivity('pnpm install && git config user.name x'), 'implementing');
 	assert.equal(inferBashActivity('prettier --write . && pnpm install'), 'formatting');
-	assert.equal(inferBashActivity('git status && pnpm install'), 'preparing');
+	assert.equal(inferBashActivity('git status && pnpm install'), 'implementing');
 	for (const command of ['pnpm install && pnpm test', 'prettier --write . && pnpm test', 'git status && make test']) {
 		assert.equal(inferBashActivity(command), 'checking', command);
 	}
@@ -1015,7 +1015,7 @@ test('quoted text never turns a command into a write', () => {
 	assert.equal(inferBashActivity('git commit -m x > out.txt'), undefined);
 	// The unquoted redirect is a file the call creates; the quoted `>` stays text.
 	for (const command of ['cat src/a > out', "echo 'a > b' > out.txt"]) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 });
 
@@ -1358,7 +1358,7 @@ test('a worktree the call creates prepares the machine', () => {
 		'git worktree add ../x main',
 		'git worktree add -b feat/x ../x main',
 	]) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 	for (const command of ['git worktree lock ../x', 'git worktree unlock ../x']) {
 		assert.equal(inferBashActivity(command), 'versioning', command);
@@ -1453,7 +1453,7 @@ test('a package script names a check only while its name is a check', () => {
 	]) {
 		assert.equal(inferBashActivity(command), undefined, command);
 	}
-	assert.equal(inferBashActivity('npm ci'), 'preparing');
+	assert.equal(inferBashActivity('npm ci'), 'implementing');
 });
 
 // Creating a temporary path, changing a mode or an owner and renaming a file are the
@@ -1461,7 +1461,7 @@ test('a package script names a check only while its name is a check', () => {
 // anything a reader could not rename back.
 test('temporary paths, modes, owners and renames prepare the machine', () => {
 	for (const command of ['mktemp -d', 'mktemp', 'chmod +x scripts/run.sh', 'chmod -R 755 build', 'chown me tmp/file', 'mv old.txt new.txt', 'mise install node@20', 'mise use -g node@20']) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 });
 
@@ -1514,7 +1514,7 @@ test('a heredoc body belongs to the command that reads it', () => {
 	assert.equal(inferBashActivity("gh pr create --title x --body \"$(cat <<'EOF'\nsome body\nEOF\n)\""), 'publishing');
 	assert.equal(inferBashActivity("git commit -m \"$(cat <<'EOF'\nMerge branch 'main'\n\nbody\nEOF\n)\""), 'versioning');
 	// A heredoc that writes a file creates it, and a script that only prints is read.
-	assert.equal(inferBashActivity("cat > notes.txt <<'EOF'\nhello\nEOF"), 'preparing');
+	assert.equal(inferBashActivity("cat > notes.txt <<'EOF'\nhello\nEOF"), 'implementing');
 	assert.equal(inferBashActivity("python3 - <<'PY'\nprint(1)\nPY"), 'exploring');
 });
 
@@ -1558,7 +1558,7 @@ test('a long adversarial command classifies in bounded time', () => {
 test('a removed checkout wears the destructive family, a created one prepares', () => {
 	assert.equal(inferBashActivity('git worktree remove ../old'), 'destructive');
 	assert.equal(inferBashActivity('git worktree prune'), 'destructive');
-	assert.equal(inferBashActivity('git worktree add ../new -b feat/x'), 'preparing');
+	assert.equal(inferBashActivity('git worktree add ../new -b feat/x'), 'implementing');
 	assert.equal(inferBashActivity('git worktree list'), 'exploring');
 });
 
@@ -1676,7 +1676,7 @@ test('a substitution the reader cannot follow still keeps the call generic', () 
 });
 
 // A redirect that only CREATES a file from a read or from text is the build-up the
-// `preparing` family already names for `mkdir`, `touch` and `cp`; it is never a mutation
+// `implementing` family already names for `mkdir`, `touch` and `cp`; it is never a mutation
 // of anything else, so a mutating command beside a redirect stays generic.
 test('a redirect that writes a file from a read or from text prepares', () => {
 	for (const command of [
@@ -1690,7 +1690,7 @@ test('a redirect that writes a file from a read or from text prepares', () => {
 		'echo done | tee log.txt',
 		'ls -la | tee -a listing.txt',
 	]) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 	assert.equal(inferBashActivity('pnpm test && echo ok > out.txt'), 'checking');
 	assert.equal(inferBashActivity('git push -q && echo ok > out.txt'), 'publishing');
@@ -1805,11 +1805,11 @@ test('curl reads a url, downloads it into a file or stays generic when it sends 
 		['curl -s https://example.com/a.json', 'exploring'],
 		['curl -fsSL https://example.com/a.json | jq .name', 'exploring'],
 		['curl -I https://example.com', 'exploring'],
-		['curl -fsSL -o a.json https://example.com/a.json', 'preparing'],
-		['curl -fsSL --output a.json https://example.com/a.json', 'preparing'],
-		['curl -fsSLO https://example.com/a.json', 'preparing'],
-		['curl -s -D /tmp/h.txt https://example.com', 'preparing'],
-		['timeout 30 curl -fsSL "https://example.com/x" -o x.txt -w "%{http_code}\\n"', 'preparing'],
+		['curl -fsSL -o a.json https://example.com/a.json', 'implementing'],
+		['curl -fsSL --output a.json https://example.com/a.json', 'implementing'],
+		['curl -fsSLO https://example.com/a.json', 'implementing'],
+		['curl -s -D /tmp/h.txt https://example.com', 'implementing'],
+		['timeout 30 curl -fsSL "https://example.com/x" -o x.txt -w "%{http_code}\\n"', 'implementing'],
 		['curl -X POST -d a=1 https://example.com', undefined],
 		['curl --data-binary @f https://example.com', undefined],
 		['curl -F file=@f https://example.com', undefined],
@@ -1863,13 +1863,13 @@ test('an inline script is named by what its own text proves', () => {
 		['node -p "require(\'./package.json\').version"', 'exploring'],
 		["node --input-type=module -e \"import fs from 'node:fs'; console.log(fs.readFileSync('a','utf8'))\"", 'exploring'],
 		["node - <<'JS'\nconst fs=require('node:fs');process.stdout.write(fs.readFileSync('a','utf8'))\nJS", 'exploring'],
-		["python3 - <<'PY'\nimport pathlib\npathlib.Path('a').write_text('x')\nPY", 'preparing'],
-		["python3 -c \"open('a','w').write('x')\"", 'preparing'],
-		["node -e \"require('fs').writeFileSync('a','x')\"", 'preparing'],
+		["python3 - <<'PY'\nimport pathlib\npathlib.Path('a').write_text('x')\nPY", 'implementing'],
+		["python3 -c \"open('a','w').write('x')\"", 'implementing'],
+		["node -e \"require('fs').writeFileSync('a','x')\"", 'implementing'],
 		["python3 -c \"import os; os.remove('a')\"", 'destructive'],
 		["python3 - <<'PY'\nimport shutil\nshutil.rmtree('d')\nPY", 'destructive'],
 		["node -e \"require('fs').rmSync('d',{recursive:true})\"", 'destructive'],
-		['python3 -c "print(1)" > out.txt', 'preparing'],
+		['python3 -c "print(1)" > out.txt', 'implementing'],
 		// Not readable: another program, text run as code, the network, code loaded by name.
 		["python3 -c \"import subprocess; subprocess.run(['ls'])\"", undefined],
 		['python3 -c "import os; os.system(\'ls\')"', undefined],
@@ -1923,7 +1923,7 @@ test('plain usage requests and in-place edits are named', () => {
 		assert.notEqual(inferBashActivity(command), 'exploring', command);
 	}
 	for (const command of ["sed -i 's/a/b/' file.txt", "sed -i '49,60d' AGENTS.md", "perl -pi -e 's/a/b/' file.txt", "sed -n -i.bak 1p f"]) {
-		assert.equal(inferBashActivity(command), 'preparing', command);
+		assert.equal(inferBashActivity(command), 'implementing', command);
 	}
 	assert.equal(inferBashActivity("sed -n '1,5p' file.txt"), 'exploring');
 });
@@ -1955,7 +1955,7 @@ test('curl: what it sends, what it keeps in a file, and stdout', () => {
 	for (const args of ['-dfoo=bar', '-T./payload', '-sXMERGE', '--config request.txt', '-X POST', '--request=PUT']) {
 		assert.equal(inferBashActivity(`curl ${args} https://example.test`), undefined, args);
 	}
-	assert.equal(inferBashActivity('curl -oout.txt https://example.test'), 'preparing');
+	assert.equal(inferBashActivity('curl -oout.txt https://example.test'), 'implementing');
 	assert.equal(inferBashActivity('curl -o - https://example.test'), 'exploring');
 	assert.equal(inferBashActivity('curl -sSLf --max-time 5 https://example.test'), 'exploring');
 	assert.equal(inferBashActivity('curl -X GET https://example.test'), 'exploring');
@@ -1964,7 +1964,7 @@ test('curl: what it sends, what it keeps in a file, and stdout', () => {
 test('wrappers: positional arguments, redirects and a bounded depth', () => {
 	assert.equal(inferBashActivity(`bash -c 'rm -f "$1"' _ out`), 'destructive');
 	assert.equal(inferBashActivity(`bash -c 'git push' > out`), undefined);
-	assert.equal(inferBashActivity(`bash -c 'git status' > out`), 'preparing');
+	assert.equal(inferBashActivity(`bash -c 'git status' > out`), 'implementing');
 	const started = Date.now();
 	assert.doesNotThrow(() => inferBashActivity('ssh host '.repeat(4000) + 'true'));
 	assert.ok(Date.now() - started < 2000, 'a pile of ssh wrappers is read in bounded time');
@@ -1972,8 +1972,8 @@ test('wrappers: positional arguments, redirects and a bounded depth', () => {
 
 test('tee and sed -i need a real file and a real flag', () => {
 	assert.equal(inferBashActivity('tee --append'), undefined);
-	assert.equal(inferBashActivity('tee -a log.txt'), 'preparing');
-	assert.notEqual(inferBashActivity('sed -n "1p" "report -i backup.txt"'), 'preparing');
+	assert.equal(inferBashActivity('tee -a log.txt'), 'implementing');
+	assert.notEqual(inferBashActivity('sed -n "1p" "report -i backup.txt"'), 'implementing');
 });
 
 // What follows a heredoc's header on its own line is still the shell's text: a pipe or an
@@ -1994,10 +1994,10 @@ test('inline scripts, curl, comments and stacked heredocs name only what they pe
 		[`node -e 'const rmSync=3; console.log(rmSync)'`, 'exploring'],
 		[`node -e 'console.log(/rmSync/.test("xyz"))'`, 'exploring'],
 		[`python3 -c 'print("open(x, mode=w)")'`, 'exploring'],
-		[`python3 -c 'from pathlib import Path; Path("out").open(mode="w").close()'`, 'preparing'],
-		[`python3 -c 'from pathlib import Path; Path("out").open("w").close()'`, 'preparing'],
+		[`python3 -c 'from pathlib import Path; Path("out").open(mode="w").close()'`, 'implementing'],
+		[`python3 -c 'from pathlib import Path; Path("out").open("w").close()'`, 'implementing'],
 		[`node -e 'console.log(1)' -r ./helper.cjs`, undefined],
-		['curl --etag-save etag.txt file:///tmp/input.txt', 'preparing'],
+		['curl --etag-save etag.txt file:///tmp/input.txt', 'implementing'],
 		['curl --output-dir here file:///tmp/input.txt', 'exploring'],
 		["cat <<'ONE' <<'TWO'\nfirst\nONE\nrm -f a\nTWO", 'exploring'],
 		['echo hello # && rm -rf x', undefined],

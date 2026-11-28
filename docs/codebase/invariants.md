@@ -972,9 +972,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     line's, which the surface invariant 3 lists once. `tools/user-prompt-card.test.js` pins the gate
     and its live flip on one instance, the byte-for-byte native answers, the accent cells in both
     styles, the zone markers and the wrap-once/uninstall-by-reference claims.
-30. **ODD activity does not set the session name.** Task writes and edits are
-    recorded for the ODD rail only; session naming belongs to the host's session
-    identity tool. `tools/session-name-ownership.test.js` pins this boundary.
+30. **ODD activity seeds the session name only where there is none.** A `write` or
+    an `edit` that lands on an `odd/tasks/<name>.md` document names an UNNAMED session
+    after that ODD (`file-card-heading` -> `File card heading`,
+    `lib/odd-auto-identity.js`), and it never does more than that: the name it sets is the
+    latch every later call reads, so a declared subject and a human rename are left alone
+    exactly like its own first answer — session identity still owns the name, and this
+    package only answers when nobody has. A `read`, a failed write, a non-ODD path and a
+    host without the accessors name nothing. `tools/odd-auto-identity.test.js` pins the
+    rule and `tools/odd-auto-identity-wiring.test.js` the wiring.
 
 31. **The ODD panel is ONE flat listing, with a checkout cell on every row and a
     count of the rows.** `lib/odd-view.js` hands the caller's elected groups to

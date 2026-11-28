@@ -379,8 +379,9 @@ describe('the `a` list of every worktree (S20)', () => {
     assert.ok(textOf(step).includes('a all'));
 
     step.handleInput('a');
+    assert.ok(textOf(step).includes('a reading all'), 'the step says it is reading the wider list (S2)');
+    await waitFor(() => textOf(step).includes('loose · feat/loose'), 'the wider list');
     const widened = textOf(step);
-    assert.ok(widened.includes('loose · feat/loose'), 'Git\'s own listing offers it under the same label');
     assert.ok(widened.includes('a registered'), 'and the footer names the way back');
 
     step.handleInput('\u001b[B');
@@ -397,6 +398,55 @@ describe('the `a` list of every worktree (S20)', () => {
     picker.handleInput('\u001b');
     await running;
     assert.equal(disposed, 1, 'a close that never reached the editor still disposes its view (S27)');
+  });
+});
+
+describe('the wider list is read on demand (S1, S2)', () => {
+  test('opening reads only the default rows; `a` reads the wider list once and reuses the checkouts read', async () => {
+    const repo = makeRepo();
+    const loose = addLooseWorktree(repo, 'lazy', 'feat/lazy');
+    const { mod, commands } = await loadFilesExtension();
+    mod.setFilesTuiLoader(async () => helpers);
+    // The seam the extension documents for observing a lib module: the git runner
+    // itself, so this test can tell WHICH checkout a read touched and how many reads
+    // the wider list cost.
+    const gitLib = mod.libModule('worktree-git.js');
+    const calls = [];
+    const original = gitLib.runArgvAsync;
+    gitLib.runArgvAsync = (bin, args, options) => {
+      calls.push({ args: Array.isArray(args) ? args.slice() : [], cwd: options && options.cwd });
+      return original(bin, args, options);
+    };
+    try {
+      const host = mountHost();
+      const running = commands.get('files').handler('', ctxFor(repo, host.ui));
+      await waitFor(() => host.mounts.length >= 1, 'the scope mount');
+      const step = host.mounts[0].component;
+      assert.ok(textOf(step).includes('main'), 'the default rows are read before the step paints');
+      assert.deepEqual(calls.filter((call) => call.cwd === loose), [],
+        'nothing read the checkout only the wider list carries, before the first `a` press');
+
+      const worktreeListReads = () => calls
+        .filter((call) => call.args[0] === 'worktree' && call.args[1] === 'list').length;
+      const listed = worktreeListReads();
+      step.handleInput('a');
+      await waitFor(() => textOf(step).includes('lazy · feat/lazy'), 'the wider list');
+      assert.equal(worktreeListReads(), listed,
+        'the loader reuses the checkouts document instead of listing worktrees again');
+      assert.ok(calls.some((call) => call.cwd === loose), 'and it reads the checkout Git reports');
+
+      const widened = calls.length;
+      step.handleInput('a');
+      assert.ok(!textOf(step).includes('lazy · feat/lazy'), 'the key goes back to the registered rows');
+      step.handleInput('a');
+      assert.ok(textOf(step).includes('lazy · feat/lazy'), 'the kept answer comes back at once');
+      assert.equal(calls.length, widened, 'and a second widen runs no Git at all');
+
+      step.handleInput('\u001b');
+      await running;
+    } finally {
+      gitLib.runArgvAsync = original;
+    }
   });
 });
 
@@ -421,6 +471,7 @@ describe('the default scope list is the session’s (S35)', () => {
     assert.equal(scopeRowCount(step, 'main'), 1, '`main` is one row');
 
     step.handleInput('a');
+    await waitFor(() => textOf(step).includes('owned-only · feat/only'), 'the wider list');
     assert.ok(textOf(step).includes('owned-only · feat/only'), '`a` is what shows every worktree Git reports');
     assert.ok(textOf(step).includes('registered-one · feat/reg'), 'and it still carries the registered one');
     assert.ok(textOf(step).includes('a registered'), 'the footer names the way back');
@@ -456,6 +507,7 @@ describe('the default scope list is the session’s (S35)', () => {
     assert.ok(textOf(step).includes('a all'));
 
     step.handleInput('a');
+    await waitFor(() => textOf(step).includes('owned-only · feat/only'), 'the wider list with nothing registered');
     assert.ok(textOf(step).includes('owned-only · feat/only'), 'the wider list still works with nothing registered');
     assert.ok(textOf(step).includes('a registered'));
     step.handleInput('a');
@@ -482,6 +534,7 @@ describe('the default scope list is the session’s (S35)', () => {
     assert.ok(!textOf(step).includes('other · feat/other'), 'a worktree the session neither sits in nor registered is not');
 
     step.handleInput('a');
+    await waitFor(() => textOf(step).includes('other · feat/other'), 'the wider list from another checkout');
     assert.ok(textOf(step).includes('other · feat/other'), '`a` reports every worktree of the clone');
     assert.equal(scopeRowCount(step, 'mine · feat/mine'), 1, 'and the session checkout is still one row');
     assert.equal(scopeRowCount(step, 'main'), 1);

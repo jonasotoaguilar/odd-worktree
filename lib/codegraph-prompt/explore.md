@@ -1,7 +1,10 @@
 ## CodeGraph
 
-`mcp__codegraph__codegraph_explore` returns, in one call, the source verbatim with line numbers, the code that calls the symbols you name, and the tests that cover them — one call instead of the chain of greps and reads that would answer the same question. Its blocks count as a Read. Name the symbols or files when you know them; a plain question works when you do not, and the code it returns is the code nearest your query.
+Use `mcp__codegraph__codegraph_explore` as the primary tool for exploring code in the assigned
+checkout. Locate implementations, follow call paths, and map what a change could affect. Query known
+symbols or paths; if you don't know them, ask a focused question about the behavior or flow. If the
+result is too broad, refine the query using a relevant symbol or path it surfaced.
 
-Call it instead of `grep`, `find` or `read` when you have to say where something lives or how it works, when you follow a bug or an error across files, when you map the files a change would touch, or when you read a file you have not read yet. Follow the callers it reports instead of grepping for them, and call it again only when the next layer is what the question needs.
-
-For an exact file path use `read`, for an exact string use `grep`, and for a file that is not code — docs, config, data — use `find`.
+Reuse the line-numbered source fragments. Use `read` once when the handoff needs the rest of a file.
+Use `grep` for literal text and `find` for file names or patterns. When you need several independent
+tool calls in the same turn, run them in parallel with `codemode`.

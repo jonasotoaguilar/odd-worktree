@@ -169,6 +169,30 @@ test('a bash result that opened a PR closes the one task this session has in pro
   assert.match(notices.at(-1)[1], /PR #7/);
 });
 
+test('a forked session closes the task its parent owned (D5)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  const parentFile = path.join(dir, 'parent.jsonl');
+  fs.writeFileSync(parentFile, `${JSON.stringify({ type: 'session', id: 'sess-parent' })}\n`);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T' }, 1));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 2 }));
+  const ctx = {
+    cwd: dir,
+    sessionManager: { getSessionId: () => 'sess-child', getHeader: () => ({ type: 'session', id: 'sess-child', parentSession: parentFile }) },
+    ui: { notify: () => {} },
+  };
+  const handlers = loaded.hooks.filter(([name]) => name === 'tool_result').map(([, handler]) => handler);
+  for (const handler of handlers) {
+    handler({ type: 'tool_result', toolName: 'bash', input: { command: 'gh pr create --fill' }, content: [{ type: 'text', text: 'https://github.com/o/r/pull/8' }], isError: false }, ctx);
+  }
+  await sleep(200);
+  const task = store.readBoard(file).board.tasks[0];
+  assert.equal(task.status, 'done');
+  assert.equal(task.prNumber, 8);
+  assert.equal(task.sessionId, 'sess-child');
+});
+
 test('a task pasted into a busy agent moves when the next turn starts with exactly that text', async () => {
   const { loaded } = await load();
   const dir = gitCheckout();

@@ -43,7 +43,7 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened } = {}) {
+function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened, sessions } = {}) {
   const log = { notices: [], editors: [], sent: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
@@ -96,6 +96,10 @@ function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAn
     listPullRequests: async () => {
       if (prs === 'unavailable') return { ok: false, error: 'gh CLI not installed' };
       return { ok: true, rows: prs || [] };
+    },
+    listSessions: async () => {
+      if (sessions === 'failing') return { ok: false, error: 'cannot list sessions' };
+      return { ok: true, sessions: sessions || [] };
     },
     openPullRequest: async (_cwd, number) => {
       log.opened.push(number);
@@ -176,6 +180,55 @@ describe('the form loop', () => {
     await openTasksPanel({ ctx, pi, seams });
     assert.equal(log.editors[0].prefill, 'Old\n\nbody');
     assert.equal(tasks()[0].title, 'New title');
+  });
+});
+
+describe('sessions (S6, S7, S10)', () => {
+  async function seedOwned() {
+    await seed({ title: 'Working' }, { title: 'Closed' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'other-0001', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'ghost-0002', now: 6 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 2, 9, 7));
+  }
+  const show = (log) => async (view, done) => {
+    await sleep(60);
+    log.after = view.render(110).map(strip).join('\n');
+    done(null);
+  };
+
+  test('a listed session shows its own name under the card', async () => {
+    await seedOwned();
+    const log = {};
+    const { ctx, pi, seams, log: h } = harness({ sessions: [{ id: 'other-0001', name: 'Odd dedupe', path: '/s/o' }, { id: 'ghost-0002', path: '/s/g' }], scripts: [show(log)] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.after, /Odd dedupe/);
+    assert.equal(h.mounts, 1);
+  });
+
+  test('a session that no longer exists: done loses it, in progress keeps it and says so', async () => {
+    await seedOwned();
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, null, 8));
+    const log = {};
+    const { ctx, pi, seams } = harness({ sessions: [{ id: 'unrelated', path: '/s/u' }], scripts: [show(log)] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.after, /no session/);
+    assert.equal(tasks()[0].status, 'in_progress');
+    assert.equal(tasks()[0].sessionId, 'other-0001');
+    assert.equal(tasks()[1].status, 'done');
+    assert.equal(tasks()[1].sessionId, null);
+    assert.equal(tasks()[1].prNumber, 9);
+  });
+
+  test('a failed or empty listing releases nothing and marks nothing', async () => {
+    for (const listing of ['failing', []]) {
+      await seedOwned();
+      const log = {};
+      const { ctx, pi, seams } = harness({ sessions: listing, scripts: [show(log)] });
+      await openTasksPanel({ ctx, pi, seams });
+      assert.doesNotMatch(log.after, /no session/);
+      assert.equal(tasks()[1].sessionId, 'ghost-0002');
+      fs.rmSync(file);
+    }
   });
 });
 

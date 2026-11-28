@@ -184,6 +184,14 @@ describe('onPullRequestCreated (S5)', () => {
     assert.match(calls.notices.at(-1).text, /PR #12/);
   });
 
+  test('a descendant session of the owner closes the task and takes it over', async () => {
+    await inProgress('sess-parent', 'A');
+    const { env } = envOf({ sessionIds: ['sess-child', 'sess-parent'] });
+    await controller.onPullRequestCreated(12, env);
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).sessionId, 'sess-child');
+  });
+
   test('a PR from a session that owns nothing changes nothing and says nothing', async () => {
     await inProgress('someone-else', 'A');
     const { env, calls } = envOf({ sessionIds: ['sess-current'] });

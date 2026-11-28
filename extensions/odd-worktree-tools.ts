@@ -8176,6 +8176,20 @@ async function tasksSeams() {
         }
       }),
     openPullRequest: (cwd, number) => tasksGh(git, cwd, ['pr', 'view', String(number), '--web'], 30000),
+    // The host's own session list (every project directory), so a name shows under
+    // a card and a deleted session is noticed. Read in the background by the panel.
+    listSessions: async () => {
+      try {
+        const agent = await filesAgentLoader();
+        if (!agent || !agent.SessionManager || typeof agent.SessionManager.listAll !== 'function') {
+          return { ok: false, error: 'the host cannot list sessions' };
+        }
+        const infos = await agent.SessionManager.listAll();
+        return { ok: true, sessions: infos.map((info) => ({ id: info.id, name: info.name, path: info.path })) };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || 'cannot list sessions' };
+      }
+    },
   };
 }
 
@@ -8284,9 +8298,11 @@ function observeTasksPullRequest(event, ctx) {
         const git = libRequire('worktree-git.js');
         const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
         const sessionId = ctx.sessionManager.getSessionId();
+        const header = typeof ctx.sessionManager.getHeader === 'function' ? ctx.sessionManager.getHeader() : null;
         await libRequire('tasks-controller.js').onPullRequestCreated(number, {
           file: libRequire('tasks-board-store.js').boardFileIn(repo.commonDir),
-          sessionIds: [sessionId],
+          // D5: a session forked by `/warp` is the same work as the one it forked from.
+          sessionIds: libRequire('tasks-sessions.js').sessionLineage(sessionId, header && header.parentSession),
           now: () => Date.now(),
           notify: (message, level) => ctx.ui.notify(message, level),
         });

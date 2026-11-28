@@ -32,9 +32,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `tools/package-surface.test.js` asserts the loaded surface, the one-line
    registration in the extension, the closed list of `lib/codegraph-*` modules and
    what each may do.
-3. **The shipped surface is exactly six commands, two tools, TWO sidebar
+3. **The shipped surface is exactly seven commands, two tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/issues`, `/prs` — six, with no diagnostics command among
+   `/files`, `/identity`, `/issues`, `/prs`, `/tasks` — seven, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create`, `worktree_list`; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a
@@ -1056,3 +1056,22 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `tools/shell-api/message-design-adoption.test.ts` and
     `tools/shell-api/compatibility-regression.test.mjs` pin the adoption slot, the
     attribution kind and a foreign object that throws when described.
+
+33. **The tasks board is ONE shared document, written under a lock, and only a key or the session's own PR moves a task.**
+    `/tasks` (`alt+t`, moved by `GENTLE_PI_TASKS_KEY`) is transversal like `/files`: git is its only
+    requirement, it takes no module switch, and `gh` serves only the PR picker and `o`, as fixed argv with a
+    bounded timeout — an absent CLI is an answer (the number is typed instead), never a throw. The board is
+    `<git-common-dir>/pi-tasks-board.json`, one per clone, so every worktree and session shares it; this is not
+    a worktree record, which invariant 10 keeps document-free. A write is read-modify-write under an exclusive
+    lock file (`wx`) with a bounded wait and a stale takeover, replaced by temp file plus rename, and a damaged
+    or unknown-version document is REFUSED and left byte for byte as it was — never read as empty, because the
+    next write would erase the person's tasks. Every transition is a pure function of
+    `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
+    a task another session already took is never sent twice. A task moves to Done by exactly one machine
+    path: a SUCCESSFUL `bash` result whose command runs `gh pr create` in command position and prints a
+    pull request URL closes the ONE in-progress task owned by that session or its `/warp` lineage; none or
+    several move nothing (several says how to link by hand). An in-progress task whose session was deleted is
+    NEVER moved on its own — it shows `⚠ no session` and the person claims it (`c`) or sends it back; a done
+    task drops a deleted session only after a successful, non-empty session listing. The board never sets or
+    renames a session (invariant 30), and the label under a card is the session's name when it has one, else
+    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule.

@@ -102,6 +102,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    OFF unless the stored value is exactly `true`, so an unset, malformed or unreadable
    document leaves every half out.
 
+   **`preview` is required on every plugin row, tool design and message design (`lib/shell-api/types.ts`).** The
+   customize preview is how the human sees what a value does, so a value that cannot show it is never
+   offered: a design registered without `preview` is REFUSED with a message naming it and nothing is
+   stored, a row without it is dropped from the menu while its siblings stay (both recorded in the
+   rejection record `getRowNameRejections()` answers), and every row the shell API builds for itself —
+   `Card style`, `Card content`, each line's `default` — carries one. No placeholder is ever drawn.
+
    **`Card message` is this package's own line, applied live.** The
    `Cards` page gains one tool-design line — `lib/card-message.js`, the line `message` (row
    `Card message`), `default` and `chat`, the one design naming a coverage-only tool —

@@ -209,6 +209,16 @@ describe('registration', () => {
         [['message', 'odd-worktree.chat', 'chat'], ['tool', 'odd-worktree.bash-activity', 'activity'], ['file', 'odd-worktree.file', 'color']],
         'one design per line, once each',
       );
+      // Every row this package registers comes with its own preview: the shell API now REQUIRES one, and a
+      // row without it is dropped from the menu instead of drawn from a placeholder.
+      for (const provider of shellApi.rows) {
+        const built = provider.rows({});
+        for (const row of built) {
+          assert.equal(typeof row.preview, 'function', `${provider.id} · ${row.label()} ${row.choice?.value}`);
+          const preview = row.preview();
+          assert.ok(preview.title.length > 0 && preview.sample.length > 0, `${provider.id} · ${row.label()}`);
+        }
+      }
       // Every design this package registers explains itself: a description and a preview with a sample,
       // so no highlighted value of `/gentle:customize` reads as an empty preview.
       for (const design of shellApi.designs) {

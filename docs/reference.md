@@ -1811,9 +1811,13 @@ file cards, the jobs card, the CodeGraph card and the two advisory message cards
   `native`, `missing`, `not-covered` and another plugin's design all hand the host's own rows back
   rather than a frame nobody asked for. The line registers nothing on a shell API without
   `registerToolDesign` and the reader.
-- **A preview on every row.** The design carries a `preview` and a `description`, and so do the rows
-  this package registers on the `Tools` and `Alert` pages, so no highlighted value reads "No
-  read-only sample for this choice".
+- **A preview on every row, because the shell API requires one.** `preview` is a required field of
+  every plugin row, every tool design and every message design: a design registered without one is
+  REFUSED with a message naming it, and a row without one is dropped from the menu while its
+  siblings stay, both recorded in the shell API's rejection record. Nothing is drawn from a
+  placeholder, and the shell's own rows (`Card style`, `Card content`, and each line's `default`)
+  carry one too. This package's design carries a `preview` and a `description`, and so do its rows on
+  the `Tools` and `Alert` pages.
 
 ## The user prompt card
 

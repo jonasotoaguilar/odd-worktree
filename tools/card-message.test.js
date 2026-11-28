@@ -1,7 +1,7 @@
 'use strict';
 // The `Card message` line: a shell API tool-design line with the one design `chat` (the shell API adds
-// `default`), the first-run carry-over of the old Off/On document, and the reader both message cards and
-// the identity prompt ask. Pure over the injected shell API and over the published object the gate reads,
+// `default`, which is what a first run reads — nothing is selected here), and the reader both message cards
+// and the identity prompt ask. Pure over the injected shell API and over the published object the gate reads,
 // so nothing here loads the extension.
 const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -87,54 +87,76 @@ describe('the Card message design', () => {
   });
 });
 
-describe('the first-run carry-over of the old Off/On switch', () => {
-  test('nothing stored opens on `chat`: the cards were drawn by default', () => {
-    const shellApi = fakeShellApi();
-    cardMessage.registerCardMessageDesign(shellApi.api)();
-    assert.deepEqual(lines(shellApi), { message: cardMessage.DESIGN_ID });
+describe('nothing is selected on a first run (S8)', () => {
+  // The shell API's own rule, as its contract documents it: a line with nothing stored (or stored as
+  // `native`) reads `native`, the row's own `default`.
+  function lineAnswer(shellApi) {
+    const stored = lines(shellApi)?.message;
+    return stored === undefined || stored === 'native'
+      ? { kind: 'native' }
+      : { kind: 'design', design: { id: stored } };
+  }
+  // The same shell API, answering the line as its own store has it.
+  function readerApi(shellApi) {
+    shellApi.api.resolveToolDesignSelection = () => lineAnswer(shellApi);
+    return shellApi;
+  }
+
+  test('a first run writes NOTHING and the line reads its own `default` (native)', () => {
+    const shellApi = readerApi(fakeShellApi());
+    const dispose = cardMessage.registerCardMessageDesign(shellApi.api);
+    assert.equal(typeof dispose, 'function', 'the design is still registered');
+    dispose();
+    assert.equal(lines(shellApi), undefined, 'no line value was written');
+    assert.equal(shellApi.documents.get(SHELL_STORE), undefined, 'the shell API document is untouched');
+    assert.deepEqual(lineAnswer(shellApi), { kind: 'native' }, 'so `Card message` opens on its own `default`');
   });
 
-  test('an old `on: true` becomes `chat`, an old `on: false` becomes `default` (stored native)', () => {
-    const on = fakeShellApi({ documents: oldDocument(true) });
-    cardMessage.seedMessageSelection(on.api);
-    assert.equal(lines(on).message, cardMessage.DESIGN_ID);
-    const off = fakeShellApi({ documents: oldDocument(false) });
-    cardMessage.seedMessageSelection(off.api);
-    assert.equal(lines(off).message, 'native');
-  });
-
-  test('a malformed old document is the old default, On', () => {
+  test('the retired Off/On document is never read onto the line, whatever it says', () => {
+    for (const on of [true, false]) {
+      const shellApi = readerApi(fakeShellApi({ documents: oldDocument(on) }));
+      const before = JSON.stringify(shellApi.documents.get(OWN_STORE));
+      const dispose = cardMessage.registerCardMessageDesign(shellApi.api);
+      dispose();
+      assert.equal(lines(shellApi)?.message, undefined, `on: ${on}`);
+      assert.equal(shellApi.documents.get(SHELL_STORE), undefined, `on: ${on}: the shell API document is untouched`);
+      assert.equal(JSON.stringify(shellApi.documents.get(OWN_STORE)), before, `on: ${on}: the old document stays`);
+    }
+    // A malformed old document reads the same: nothing at all.
     for (const bad of [null, 42, 'off', [], {}, { on: 'no' }, { on: null }, { schema: 2 }]) {
-      const shellApi = fakeShellApi({ documents: { [OWN_STORE]: { 'card-message': bad } } });
-      cardMessage.seedMessageSelection(shellApi.api);
-      assert.equal(lines(shellApi).message, cardMessage.DESIGN_ID, JSON.stringify(bad));
+      const shellApi = readerApi(fakeShellApi({ documents: { [OWN_STORE]: { 'card-message': bad } } }));
+      const dispose = cardMessage.registerCardMessageDesign(shellApi.api);
+      dispose();
+      assert.equal(lines(shellApi)?.message, undefined, JSON.stringify(bad));
+      assert.deepEqual(lineAnswer(shellApi), { kind: 'native' }, JSON.stringify(bad));
     }
   });
 
-  test('a choice already on the line, `default` included, is never touched; the old document stays', () => {
+  test('a choice already on the line, `default` included, is never touched', () => {
     for (const stored of ['native', 'someone-elses.design', cardMessage.DESIGN_ID]) {
-      const shellApi = fakeShellApi({
+      const shellApi = readerApi(fakeShellApi({
         documents: { ...oldDocument(false), [SHELL_STORE]: { selections: { other: 'x', $lines: { message: stored, tool: 'kept' } } } },
-      });
-      assert.equal(cardMessage.seedMessageSelection(shellApi.api), false);
+      }));
+      const before = JSON.stringify(shellApi.documents.get(SHELL_STORE));
+      const dispose = cardMessage.registerCardMessageDesign(shellApi.api);
+      dispose();
       assert.deepEqual(lines(shellApi), { message: stored, tool: 'kept' });
+      assert.equal(JSON.stringify(shellApi.documents.get(SHELL_STORE)), before, 'byte-identical: nothing was written');
       assert.deepEqual(shellApi.documents.get(OWN_STORE)['card-message'], { schema: 1, on: false }, 'read, never rewritten');
     }
   });
 
-  test('every other stored selection and line survives the write', () => {
-    const shellApi = fakeShellApi({ documents: { [SHELL_STORE]: { selections: { bash: 'native', $lines: { file: 'f' } } } } });
-    assert.equal(cardMessage.seedMessageSelection(shellApi.api), true);
-    assert.deepEqual(shellApi.documents.get(SHELL_STORE).selections, { bash: 'native', $lines: { file: 'f', message: cardMessage.DESIGN_ID } });
-  });
-
-  test('an unreadable or malformed store writes nothing and never throws', () => {
-    assert.equal(cardMessage.seedMessageSelection(null), false);
-    assert.equal(cardMessage.seedMessageSelection({ createStore: () => { throw new Error('disk'); } }), false);
+  test('an unreadable or malformed store never blocks the registration and never throws', () => {
+    const answer = () => ({ kind: 'native' });
+    const bare = { registerToolDesign: () => () => {}, resolveToolDesignSelection: answer };
+    assert.doesNotThrow(() => cardMessage.registerCardMessageDesign(bare)());
+    const throwing = { ...bare, createStore: () => { throw new Error('disk'); } };
+    assert.doesNotThrow(() => cardMessage.registerCardMessageDesign(throwing)());
     for (const selections of [null, 42, [], { $lines: null }, { $lines: [] }]) {
       const shellApi = fakeShellApi({ documents: { [SHELL_STORE]: { selections } } });
-      assert.equal(cardMessage.seedMessageSelection(shellApi.api), false, JSON.stringify(selections));
-      assert.deepEqual(shellApi.documents.get(SHELL_STORE).selections, selections, 'untouched');
+      const dispose = cardMessage.registerCardMessageDesign(shellApi.api);
+      assert.doesNotThrow(() => dispose());
+      assert.deepEqual(shellApi.documents.get(SHELL_STORE).selections, selections, `${JSON.stringify(selections)}: untouched`);
     }
   });
 });

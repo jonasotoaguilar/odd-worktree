@@ -187,7 +187,7 @@ describe('S6: an old or absent shell API registers nothing and never throws', ()
   });
 });
 
-describe('the first-run selection and the `diff` -> `file` carry-over (S2/S5)', () => {
+describe('the `diff` -> `file` carry-over (S2/S5/S8)', () => {
   function fakeShellApi(files = {}) {
     const writes = [];
     const createStore = (id) => ({
@@ -197,21 +197,32 @@ describe('the first-run selection and the `diff` -> `file` carry-over (S2/S5)', 
     return { api: { VERSION: '0.9.0', registerToolDesign: () => () => {}, createStore }, files, writes };
   }
 
-  test('a first load with no choice selects color on the line and touches nothing else', () => {
-    const { api, files } = fakeShellApi({
-      'bridge-tool-designs': { selections: { bash: 'odd-worktree.bash-activity', $lines: { tools: 'odd-worktree.bash-activity' } } },
-    });
-    assert.equal(seedDiffDesignSelection(api), true);
-    assert.deepEqual(files['bridge-tool-designs'].selections, {
-      bash: 'odd-worktree.bash-activity',
-      $lines: { tools: 'odd-worktree.bash-activity', file: FILE_DESIGN_ID },
-    });
-  });
+  // The shell API's own rule, as its contract documents it: a line with nothing stored (or stored as
+  // `native`) reads `native`, the row's own `default`.
+  const lineReader = (files) => {
+    const chosen = files['bridge-tool-designs']?.selections?.$lines?.file;
+    return typeof chosen !== 'string' || chosen === 'native'
+      ? { kind: 'native' }
+      : { kind: 'design', design: { id: chosen } };
+  };
 
-  test('a fresh install with no store file at all selects color', () => {
-    const { api, files } = fakeShellApi();
-    assert.equal(seedDiffDesignSelection(api), true);
-    assert.deepEqual(files['bridge-tool-designs'].selections, { $lines: { file: FILE_DESIGN_ID } });
+  // S8: nothing this package adds to `/gentle:customize` selects itself on a first run.
+  test('a first run with an empty document writes NOTHING and the line reads `native`', () => {
+    const untouched = [
+      undefined,
+      {},
+      { bash: 'odd-worktree.bash-activity' },
+      { $lines: {} },
+      { $lines: { tools: 'odd-worktree.bash-activity' } },
+    ];
+    for (const selections of untouched) {
+      const { api, files, writes } = fakeShellApi(selections === undefined ? {} : { 'bridge-tool-designs': { selections } });
+      const before = JSON.stringify(files);
+      assert.equal(seedDiffDesignSelection(api), false, JSON.stringify(selections));
+      assert.deepEqual(writes, [], `${JSON.stringify(selections)}: not one write`);
+      assert.equal(JSON.stringify(files), before, `${JSON.stringify(selections)}: the document is byte-identical`);
+      assert.deepEqual(lineReader(files), { kind: 'native' }, `${JSON.stringify(selections)}: the line keeps its \`default\``);
+    }
   });
 
   test('a saved `diff` design id is carried over mapped, and the old key is left in place', () => {
@@ -231,6 +242,7 @@ describe('the first-run selection and the `diff` -> `file` carry-over (S2/S5)', 
     });
     assert.equal(seedDiffDesignSelection(api), true);
     assert.deepEqual(files['bridge-tool-designs'].selections.$lines, { diff: 'native', file: 'native' });
+    assert.deepEqual(lineReader(files), { kind: 'native' });
   });
 
   test('a choice the user already made on `file` is never overwritten, default included', () => {
@@ -250,50 +262,43 @@ describe('the first-run selection and the `diff` -> `file` carry-over (S2/S5)', 
     assert.deepEqual(files['bridge-tool-designs'].selections.$lines, { diff: 'odd-worktree.diff', file: 'native' });
   });
 
-  test('the marker set means no write at all, the carry-over included', () => {
+  test('a legacy `fileDesignSeeded` marker is neither read nor written', () => {
     const { api, files, writes } = fakeShellApi({
       'odd-worktree': { fileDesignSeeded: true },
       'bridge-tool-designs': { selections: { $lines: { diff: 'odd-worktree.diff' } } },
     });
-    assert.equal(seedDiffDesignSelection(api), false);
-    assert.deepEqual(writes, [], 'neither store was written');
-    assert.deepEqual(files['bridge-tool-designs'].selections.$lines, { diff: 'odd-worktree.diff' });
+    assert.equal(seedDiffDesignSelection(api), true);
+    assert.deepEqual(writes, [['bridge-tool-designs', 'selections']], 'only the shell API document');
+    assert.deepEqual(files['odd-worktree'], { fileDesignSeeded: true }, 'the old marker document is untouched');
+    assert.equal(files['bridge-tool-designs'].selections.$lines.file, FILE_DESIGN_ID);
   });
 
-  test('an old `diffDesignSeeded` marker alone does not block the carry-over', () => {
-    const { api, files } = fakeShellApi({
-      'odd-worktree': { diffDesignSeeded: true },
+  test('the carry-over happens once: once the line holds a choice, the next load writes nothing', () => {
+    const { api, files, writes } = fakeShellApi({
       'bridge-tool-designs': { selections: { $lines: { diff: 'odd-worktree.diff' } } },
     });
     assert.equal(seedDiffDesignSelection(api), true);
-    assert.equal(files['bridge-tool-designs'].selections.$lines.file, FILE_DESIGN_ID);
-    assert.equal(files['odd-worktree'].fileDesignSeeded, true);
-  });
-
-  test('it seeds once: default chosen afterwards stays default on the next load', () => {
-    const { api, files, writes } = fakeShellApi();
-    assert.equal(seedDiffDesignSelection(api), true);
-    assert.equal(seedDiffDesignSelection(api), false);
-    assert.deepEqual(writes.map(([id, key]) => `${id}/${key}`), [
-      'bridge-tool-designs/selections',
-      'odd-worktree/fileDesignSeeded',
-    ], 'the selection once, then the marker');
+    assert.deepEqual(writes.map(([id, key]) => `${id}/${key}`), ['bridge-tool-designs/selections'], 'one write, and no marker of ours');
     files['bridge-tool-designs'] = { selections: { $lines: { file: 'native' } } };
     assert.equal(seedDiffDesignSelection(api), false);
-    files['bridge-tool-designs'] = { selections: { $lines: {} } };
+    files['bridge-tool-designs'] = { selections: { $lines: { file: 'someone.else', diff: 'odd-worktree.diff' } } };
     assert.equal(seedDiffDesignSelection(api), false);
-    assert.deepEqual(files['bridge-tool-designs'].selections, { $lines: {} });
+    assert.deepEqual(files['bridge-tool-designs'].selections, { $lines: { file: 'someone.else', diff: 'odd-worktree.diff' } });
   });
 
-  test('a shell API without createStore, a malformed document or a failing store seeds nothing', () => {
+  test('a shell API without createStore, a malformed document or a failing store writes nothing', () => {
     assert.equal(seedDiffDesignSelection({}), false);
     assert.equal(seedDiffDesignSelection(null), false);
     for (const selections of ['oops', [], null]) {
-      const { api } = fakeShellApi({ 'bridge-tool-designs': { selections } });
+      const { api, writes } = fakeShellApi({ 'bridge-tool-designs': { selections } });
       assert.equal(seedDiffDesignSelection(api), false, JSON.stringify(selections));
+      assert.deepEqual(writes, [], JSON.stringify(selections));
     }
     const { api } = fakeShellApi({ 'bridge-tool-designs': { selections: { $lines: 'oops' } } });
     assert.equal(seedDiffDesignSelection(api), false);
+    const { api: arrayLines, writes: arrayWrites } = fakeShellApi({ 'bridge-tool-designs': { selections: { $lines: [] } } });
+    assert.equal(seedDiffDesignSelection(arrayLines), false);
+    assert.deepEqual(arrayWrites, []);
     const throwing = { createStore: () => { throw new Error('no store'); } };
     assert.doesNotThrow(() => seedDiffDesignSelection(throwing));
     assert.equal(seedDiffDesignSelection(throwing), false);
@@ -320,15 +325,17 @@ describe('the first-run selection and the `diff` -> `file` carry-over (S2/S5)', 
     }
   });
 
-  test('the seed follows an ACCEPTED registration only, so a refusal stores nothing', () => {
+  test('a registration that is refused, or accepted on a first run, stores nothing', () => {
     const { api, files } = fakeShellApi();
     api.registerToolDesign = () => { throw new Error('refused'); };
     assert.equal(registerDiffDesign(api, seamFor().seam), null);
     assert.equal(files['bridge-tool-designs'], undefined, 'no value names a design nobody registered');
 
+    // S8: an accepted registration on a first run stores nothing either — there is nothing to carry
+    // over, so the line keeps its own `default`.
     const accepted = fakeShellApi();
     registerDiffDesign(accepted.api, seamFor().seam)();
-    assert.equal(accepted.files['bridge-tool-designs'].selections.$lines.file, FILE_DESIGN_ID);
+    assert.equal(accepted.files['bridge-tool-designs'], undefined, 'the line keeps its own `default`');
   });
 });
 

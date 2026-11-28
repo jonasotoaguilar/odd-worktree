@@ -9,7 +9,6 @@ const {
   bashActivityDesign,
   carryOverLineSelection,
   registerBashDesign,
-  seedBashDesignSelection,
   toolsActivityDesign,
 } = require('../lib/bash-design.js');
 // The second line this package registers. Its own suite owns its drawing; the release rule below is
@@ -564,73 +563,51 @@ function fakeShellApi(files = {}) {
 }
 const SELECTIONS = ['bridge-tool-designs', 'selections'];
 
-describe('the first-run selection', () => {
-  test('a first load with no choice selects activity for bash and keeps the other tools', () => {
-    const { api, files } = fakeShellApi({ 'bridge-tool-designs': { selections: { write: 'x.write' } } });
-    assert.equal(seedBashDesignSelection(api), true);
-    assert.deepEqual(files['bridge-tool-designs'].selections, { write: 'x.write', bash: BASH_DESIGN_ID });
+// S8: nothing this package adds to `/gentle:customize` selects itself on a first run. With no choice
+// stored anywhere, the `Card tool` line reads the row's own `default` — the shell API's `native` — and
+// this module writes nothing to the shell API's document.
+describe('the first run', () => {
+  // The shell API's own rule, as its contract documents it: a line with nothing stored (or stored as
+  // `native`) reads `native`; only a value naming a registered design is a `design` answer.
+  const lineReader = (files) => (line) => {
+    const chosen = files['bridge-tool-designs']?.selections?.$lines?.[line];
+    return typeof chosen !== 'string' || chosen === 'native'
+      ? { kind: 'native' }
+      : { kind: 'design', design: { id: chosen } };
+  };
+
+  test('nothing stored writes NOTHING to the shell API document and the line reads `native`', () => {
+    const { api, files, writes } = fakeShellApi();
+    const dispose = registerBashDesign(api);
+    assert.equal(typeof dispose, 'function', 'the design is still registered');
+    dispose();
+    assert.deepEqual(writes, [], 'not one write: no selection and no marker of ours');
+    assert.equal(files['bridge-tool-designs'], undefined, 'the shell API document is untouched');
+    assert.deepEqual(lineReader(files)('tool'), { kind: 'native' }, 'so `Card tool` opens on its own `default`');
+    assert.deepEqual(lineReader(files)('bash'), { kind: 'native' }, 'and no per-tool value is invented either');
   });
 
-  test('a fresh install with no store file at all selects activity', () => {
-    const { api, files } = fakeShellApi();
-    assert.equal(seedBashDesignSelection(api), true);
-    assert.deepEqual(files['bridge-tool-designs'].selections, { bash: BASH_DESIGN_ID });
-  });
-
-  test('a choice the user already made is never overwritten, native included', () => {
+  test('a stored choice the user already made is never overwritten, native included', () => {
     for (const chosen of ['native', 'someone.else']) {
-      const { api, files } = fakeShellApi({ 'bridge-tool-designs': { selections: { bash: chosen } } });
-      assert.equal(seedBashDesignSelection(api), false, chosen);
+      const { api, files, writes } = fakeShellApi({ 'bridge-tool-designs': { selections: { bash: chosen } } });
+      const dispose = registerBashDesign(api);
+      dispose();
+      assert.deepEqual(writes, [], chosen);
       assert.equal(files['bridge-tool-designs'].selections.bash, chosen);
     }
   });
 
-  test('it seeds once: native chosen afterwards stays native on the next load', () => {
-    const { api, files } = fakeShellApi();
-    assert.equal(seedBashDesignSelection(api), true);
-    files['bridge-tool-designs'] = { selections: { bash: 'native' } };
-    assert.equal(seedBashDesignSelection(api), false);
-    // Even with the selection removed entirely, the marker says it was already offered.
-    files['bridge-tool-designs'] = { selections: {} };
-    assert.equal(seedBashDesignSelection(api), false);
-    assert.deepEqual(files['bridge-tool-designs'].selections, {});
-  });
-
-  test('a shell API without createStore, a malformed file or a failing store seeds nothing and never throws', () => {
-    assert.equal(seedBashDesignSelection({}), false);
-    assert.equal(seedBashDesignSelection(null), false);
+  test('a shell API without createStore, a malformed document or a failing store still registers and writes nothing', () => {
     const malformed = fakeShellApi({ 'bridge-tool-designs': { selections: 'oops' } });
-    assert.doesNotThrow(() => seedBashDesignSelection(malformed.api));
-    const failing = { createStore: () => ({ get: (_k, f) => f, set: () => { throw new Error('disk full'); } }) };
-    assert.equal(seedBashDesignSelection(failing), false);
-  });
-
-  test('a failed write leaves no marker, so the next load tries again', () => {
-    let fail = true;
-    const files = {};
-    const createStore = (id) => ({
-      get: (key, fallback) => (files[id] && Object.hasOwn(files[id], key) ? files[id][key] : fallback),
-      set: (key, value) => { if (fail && id === SELECTIONS[0]) throw new Error('disk full'); files[id] = { ...files[id], [key]: value }; },
-    });
-    assert.equal(seedBashDesignSelection({ createStore }), false);
-    fail = false;
-    assert.equal(seedBashDesignSelection({ createStore }), true);
-    assert.equal(files['bridge-tool-designs'].selections.bash, BASH_DESIGN_ID);
-  });
-
-  test('registering the design on a shell API seeds it, and a refused registration registers nothing', () => {
-    const accepted = fakeShellApi();
-    const dispose = registerBashDesign(accepted.api);
-    assert.equal(typeof dispose, 'function');
-    assert.equal(accepted.files['bridge-tool-designs'].selections.bash, BASH_DESIGN_ID);
-    dispose();
-    // The seed runs BEFORE the registration (so a 0.6.0 shell API inherits it), which means a
-    // refusal can only arrive after the choice is stored: the shell API then holds a value whose
-    // design is not registered, which its own report calls `missing` and draws as the host's card.
-    const refused = fakeShellApi();
-    refused.api.registerToolDesign = () => { throw new Error('refused'); };
-    assert.equal(registerBashDesign(refused.api), null);
-    assert.equal(refused.files['bridge-tool-designs'].selections.bash, BASH_DESIGN_ID);
+    const failing = { registerToolDesign: () => () => {}, createStore: () => { throw new Error('disk full'); } };
+    for (const [label, api] of [['no store', { registerToolDesign: () => () => {} }], ['malformed', malformed.api], ['failing', failing]]) {
+      assert.doesNotThrow(() => {
+        const dispose = registerBashDesign(api);
+        assert.equal(typeof dispose, 'function', label);
+        dispose();
+      }, label);
+    }
+    assert.deepEqual(malformed.writes, [], 'a malformed document is never rewritten');
   });
 });
 
@@ -1053,7 +1030,7 @@ describe('what the shell API hands the design', () => {
   });
 });
 
-describe('the seed runs before the registration', () => {
+describe('the line-key carry-over runs before the registration', () => {
   // A 0.6.0 shell API, as its contract documents it: at REGISTRATION time a line with no value of its
   // own inherits a joining tool's legacy per-tool value, and writes it then.
   function migratingShellApi(files = {}) {
@@ -1071,16 +1048,17 @@ describe('the seed runs before the registration', () => {
     return { api, files: store, writes, inherited };
   }
 
-  test('a first run stores the choice before registering, so the line inherits it', () => {
-    const { api, files, inherited } = migratingShellApi();
+  test('a first run stores nothing, so the shell API registers on an untouched document', () => {
+    const { api, files, writes, inherited } = migratingShellApi();
     const dispose = registerBashDesign(api);
     assert.equal(typeof dispose, 'function');
     dispose();
-    assert.deepEqual(inherited[0], { bash: BASH_DESIGN_ID }, 'the seed was already stored when the shell API registered');
-    assert.deepEqual(files['bridge-tool-designs'].selections, { bash: BASH_DESIGN_ID, $lines: { tool: BASH_DESIGN_ID } });
+    assert.deepEqual(inherited[0], {}, 'nothing of ours was stored when the shell API registered');
+    assert.deepEqual(writes, [], 'not one write, our marker included');
+    assert.equal(files['bridge-tool-designs'], undefined, 'the document stays absent, so the line reads `native`');
   });
 
-  test('a stored legacy choice is kept: the seed writes no selection and the line inherits that choice', () => {
+  test('a legacy per-tool choice is kept: this package writes no selection and the line inherits that choice', () => {
     const { api, files, writes } = migratingShellApi({ 'bridge-tool-designs': { selections: { bash: 'someone.else' } } });
     const dispose = registerBashDesign(api);
     dispose();
@@ -1088,18 +1066,18 @@ describe('the seed runs before the registration', () => {
     assert.deepEqual(files['bridge-tool-designs'].selections, { bash: 'someone.else', $lines: { tool: 'someone.else' } });
   });
 
-  test('the seed never writes the reserved line key itself', () => {
-    const { api, files } = migratingShellApi();
-    api.registerToolDesign = () => () => {};
+  test('the reserved line key is never written by this package', () => {
+    const { api, files, writes } = fakeShellApi({ 'bridge-tool-designs': { selections: { bash: BASH_DESIGN_ID } } });
     const dispose = registerBashDesign(api);
     dispose();
+    assert.deepEqual(writes, []);
     assert.deepEqual(files['bridge-tool-designs'].selections, { bash: BASH_DESIGN_ID }, 'no $lines from this package');
   });
 
   test('a stored line choice survives the rename: the carry-over takes the key first', () => {
-    // S10: a user who chose `default` on `Card tools` has `$lines.tools` = `native`, while the
-    // first-run seed left `bash` = `activity`. A bare rename would leave `$lines.tags` absent and the
-    // shell API's own migration would resurrect that stale `activity`; the carry-over makes it a no-op.
+    // S10: a user who chose `default` on `Card tools` has `$lines.tools` = `native`, while the legacy
+    // per-tool `bash` entry says `activity`. A bare rename would leave `$lines.tool` absent and the shell
+    // API's own migration would resurrect that stale `activity`; the carry-over makes it a no-op.
     const stored = { 'bridge-tool-designs': { selections: { bash: BASH_DESIGN_ID, $lines: { tools: 'native' } } } };
     const { api, files, inherited } = migratingShellApi(stored);
     const dispose = registerBashDesign(api);
@@ -1108,12 +1086,13 @@ describe('the seed runs before the registration', () => {
     assert.deepEqual(files['bridge-tool-designs'].selections, { bash: BASH_DESIGN_ID, $lines: { tool: 'native' } }, 'the user keeps `default`');
   });
 
-  test('an old shell API keeps today\'s per-tool choice, with no line value', () => {
-    const { api, files } = fakeShellApi();
+  test('an old shell API: a first run still writes nothing at all', () => {
+    const { api, files, writes } = fakeShellApi();
     api.VERSION = '0.5.0';
     const dispose = registerBashDesign(api);
     dispose();
-    assert.deepEqual(files['bridge-tool-designs'].selections, { bash: BASH_DESIGN_ID });
+    assert.deepEqual(writes, []);
+    assert.equal(files['bridge-tool-designs'], undefined);
   });
 });
 
@@ -1122,8 +1101,8 @@ describe('the seed runs before the registration', () => {
 // `Card tools` becoming `Card activity` and `Card activity` becoming `Card tool` is a rename of this
 // package's line (S1: the line now covers several tools, so the row is `Card tool`). The shell API has
 // no rename or alias path, and its own registration-time migration treats an ABSENT line key as "inherit
-// the joining tool's legacy per-tool value", which is exactly the `bash` = `activity` this package seeds
-// on a first run: a bare rename would hand `activity` back to a user who had chosen `default`. So the
+// the joining tool's legacy per-tool value", which still says `activity` for everyone this package ever
+// selected it for: a bare rename would hand `activity` back to a user who had chosen `default`. So the
 // package carries the stored value over itself, BEFORE it registers, and the shell API then finds the
 // line's key taken.
 describe('the `Card tools` -> `Card activity` -> `Card tool` carry-over', () => {

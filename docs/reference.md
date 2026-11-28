@@ -743,6 +743,10 @@ Both panes publish one click target per relation number, never one per line.
 
 ## The `GITHUB` rail section
 
+The section is **hidden on a first run** (`defaultVisible: false`, S8: nothing this package adds to
+`/gentle:customize` is on by itself): `/gentle:customize` → `Sections` → `github` switches it on, and a
+toggle you already saved wins, so a card you had on stays on.
+
 When Gentle Shell draws its rail, a section headed `GITHUB` lists this checkout's
 open issues that you AUTHORED (`author:@me`) or are ASSIGNED (`assignee:@me`),
 merged into one list: deduplicated by issue number (an issue that is both keeps
@@ -1052,6 +1056,9 @@ worktree registration announcement. Nothing polls in the background for the open
 panel.
 
 ## The `ODD` rail section
+
+The section is **hidden on a first run** too (`defaultVisible: false`, S8), switched on from
+`/gentle:customize` → `Sections` → `odd`; a toggle you already saved wins.
 
 A second sidebar section, beside the `GITHUB` one and titled `ODD`, listing the ODDs
 THIS SESSION is associated with, across the checkouts it knows about. It is
@@ -1501,23 +1508,19 @@ colour in every state. A finished call's duration (`120ms`, `1.2s`, in `dim`) is
 into the closing rule right-aligned against the corner (neon `╰──── 120ms ╯`; float: the
 bar row's end), only when it fits, never while running and never without a duration. A
 theme that cannot paint, or no render context, leaves those rows exactly as the host
-drew them. The default card is the host's own only for a user who already chose it. The shell API has no default design (an
-absent value reads `native`), so on its first load with a shell API that has `createStore`,
-this package selects `activity` for `bash` **once**: only when the shell API's
-`bridge-tool-designs` store holds no `bash` choice, and it then writes its own marker
-(`odd-worktree` store, `bashActivitySeeded`). It writes that choice BEFORE it registers the
-design and never writes the shell API's reserved line key: a `0.6.0` shell API carries a joining
-tool's per-tool choice over to its line's value at registration time, so a choice stored
-afterwards would be missed, and the line would open on `default`. A choice already stored
-(`default` included) is never overwritten, a later switch to `native` is never undone, and
-a failed write leaves no marker so the next load tries again.
+drew them. **Nothing is selected for the user.** The shell API has no default design (an absent value
+reads `native`), and this package does not fill that gap: on a first run `Card tool` reads `default`
+(the host's own cards) and this module writes NOTHING to the shell API's tool-design document. The one
+write it can make is the carry-over below, which only ever moves a choice the user already made on an
+older line key. A choice already stored (`default` included) is never overwritten and a later switch to
+`native` is never undone.
 
 The row's own name is the shell API's: it is `Card ` + the line's key, a line carrying no label
 of its own, so `Card tools` became `Card tool` when this package renamed its line, and the shell API
 has no rename or alias path. That rename is carried over by this package and never left to the
 shell API's registration-time migration: that migration runs only while the line has no value of its
-own, and what it then copies is the legacy per-tool `bash` value — the `activity` this seed
-stores — so a user who chose `default` would be handed `activity` back. Before it registers, this
+own, and what it then copies is the legacy per-tool `bash` value, so a user who chose `default` would be
+handed `activity` back. Before it registers, this
 package reads the same `bridge-tool-designs` document and, only when `selections.$lines` holds
 `tools` and no `tags`, writes `tags` with the value it found and drops `tools`; the shell API then
 finds the key taken and does nothing. A store that is absent, unreadable, of another shape, or a
@@ -1802,11 +1805,11 @@ file cards, the jobs card, the CodeGraph card and the two advisory message cards
   frame: one `api.resolveToolDesignSelection` call with the coverage tool, `true` only for a `design`
   answer naming this package's `chat`. A flip therefore reaches the transcript already on screen
   without a notice or a `/reload`.
-- **First run, once.** The line used to be a plain Off/On row kept in this package's own
-  `card-message` document (`{ schema: 1, on: <boolean> }`). The first registration that finds no
-  choice on the line carries it over: `on: false` becomes `default`, anything else — On, a missing or
-  malformed document — becomes `chat`, because the cards were drawn by default. A choice already on
-  the line, `default` included, is never touched, and the old document is read and left in place.
+- **Nothing selects itself.** On a first run the line reads `default` (the shell API's `native`) and
+  this module writes nothing: the cards are off until you pick `chat`. The line used to be a plain
+  Off/On row kept in this package's own `card-message` document (`{ schema: 1, on: <boolean> }`); that
+  document is now neither read nor written, and a choice already on the line, `default` included, is
+  never touched.
 - **The gate fails CLOSED.** No published shell API, one without the reader, a reader that throws,
   `native`, `missing`, `not-covered` and another plugin's design all hand the host's own rows back
   rather than a frame nobody asked for. The line registers nothing on a shell API without
@@ -1972,11 +1975,12 @@ independently, `/reload` replaces only the live logic, and a second evaluation n
 A second design, `lib/diff-design.js`, registers on the line `file` through the same
 `registerToolDesign` API, so `/gentle:customize` → `Cards` grows the row `Card file` over
 `write` and `edit` with the host's own card as `default` (stored `native`) and this package's
-`color` beside it. `color` is selected once, on the first load that finds no choice — the same
-first-run seed the `activity` design does — and a later `default` is never undone. A choice the
-line saved under its previous key, `diff`, is carried over to `file` once on that same load — the
-id `odd-worktree.diff` mapped to `odd-worktree.file`, any other stored value (`native` included)
-left as it stands — and the old key is never deleted, so nobody's cards turn off on the rename.
+`color` beside it. Nothing selects itself: on a first run the line reads `default` (stored
+`native`) and this module writes nothing, and a later `default` is never undone either. The ONE write
+it can make is a carry-over: a choice the line saved under its previous key, `diff`, becomes the
+`file` choice — the id `odd-worktree.diff` mapped to `odd-worktree.file`, any other stored value
+(`native` included) left as it stands — and the old key is never deleted, so nobody's cards turn off
+on the rename.
 The choice is read on every paint, so a mid-session switch repaints cards already on screen.
 
 What `color` draws is the same highlighter `/files` previews with, and never a palette:
@@ -2070,8 +2074,8 @@ release whose own numbers equal `0.9.0` but carry a prerelease or a build suffix
 (`0.9.0-rc.1`, `0.9.0+build.7`) is BELOW it and registers nothing either, while `0.9.1-rc.1`
 and `0.10.0+local.2` are newer and register. An absent `registerToolDesign` or a refused
 registration is no design and never a throw; a shell API that cannot store the choice still gets
-the row — `Card file` IS registered and only the first-run seed writes nothing, so the line
-opens on the host's own card (`default`) until a choice is made.
+the row — `Card file` IS registered and nothing is selected, so the line opens on the host's own card
+(`default`) until a choice is made.
 
 ## The module switches
 

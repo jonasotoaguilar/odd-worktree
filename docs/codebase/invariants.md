@@ -203,27 +203,23 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    only, and draws nothing for a skill or an ODD path because those rows are the file card's. The shell API owns Pi's one tool-renderer resolver, builds the host's
    own card, reads the line it is painting (`default` | `activity`, or `default` | `color` on
    `file`, stored as `native` | the design id) on
-   every render pass and persists each choice in its own store. This package writes exactly three
-   things to that store. The first is the first-run `activity` seed: `seedBashDesignSelection` selects `activity`
-   once, for `bash`, only when the API holds no `bash` choice, and it does so BEFORE the
-   registration, because a `0.6.0` shell API carries that choice over to its line's value at
-   registration time; it records `bashActivitySeeded` in its own `odd-worktree` store so a
-   later `native` is never undone. The second is the one-time line-key carry-over, which moves a
+   every render pass and persists each choice in its own store. Nothing is selected for the user: every
+   value this package adds to `/gentle:customize` starts on the host's own answer (`default`, or a hidden
+   section), so a first run writes nothing at all. This package writes exactly two
+   things to that store. The first is the one-time line-key carry-over, which moves a
    value stored at `selections.$lines.tools` — the line's row was `Card tools` before the rename —
    to `selections.$lines.tags`, ONLY when `tags` is absent, and BEFORE the registration, so the
    API's own migration finds the key taken and copies nothing over it; a store that is absent,
-   unreadable, of another shape or that throws carries nothing over and throws nothing. The third
-   is the `file` line's own first-run seed: `seedDiffDesignSelection` selects `color` on `file`
-   once, only when the API holds no `file` choice, carrying a value stored under the line's previous
-   key `diff` over to `file` — the id `odd-worktree.diff` mapped to `odd-worktree.file`, any other
-   stored value (`native` included) copied as it stands — and leaving the old key exactly as it
-   found it, never deleted, so a user's choice survives the rename; and — because there is no legacy
-   per-tool value for that line to inherit — it runs AFTER the registration the API accepted, so a
-   refused registration never leaves a value naming a design nobody registered; its
-   `fileDesignSeeded` marker (the older `diffDesignSeeded` one is no longer read) lives in that same
-   `odd-worktree` store. A stored
+   unreadable, of another shape or that throws carries nothing over and throws nothing. The second
+   is the `file` line's own carry-over: `seedDiffDesignSelection` (the name it has always had) moves
+   a value stored under the line's previous key `diff` over to `file` — the id `odd-worktree.diff`
+   mapped to `odd-worktree.file`, any other stored value (`native` included) copied as it stands —
+   and leaves the old key exactly as it found it, never deleted, so a user's choice survives the
+   rename; it runs AFTER the registration the API accepted, so a refused registration never leaves a
+   value naming a design nobody registered; and with nothing stored anywhere it writes nothing, so a
+   first run now shares the `native` default of every other line (S8). A stored
    choice is never overwritten, a reserved line
-   key is never written by the seed, a failure seeds nothing. It reads no other file, has no
+   key is never written, a failure writes nothing. It reads no other file, has no
    `/card:bash` command and depends on no extension load order.
    The design is pure: `apply(lines, ctx)` swaps the host's `$` on the heading
    row of a `call` part for the family `lib/bash-activity.js` names (or `$ bash`

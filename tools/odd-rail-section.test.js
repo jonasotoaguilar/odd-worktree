@@ -135,7 +135,10 @@ test('S1: the section is the ODD card, placed right after the native AGENTS part
   assert.equal(handle.section.id, 'odd-worktree.odd-rail', 'the section keeps its fixed id');
   assert.equal(handle.section.title, 'ODD', 'the heading reads ODD');
   assert.equal(handle.section.rowLabel, 'odd', 'the collapsed row label reads odd');
-  assert.equal(handle.section.defaultVisible, true, 'the card is visible when it is registered');
+  // S8: nothing this package adds to `/gentle:customize` is on by default, so a first run keeps
+  // the ODD card hidden. The shell API's stored visibility toggle still wins, so a human who
+  // already switched it on keeps it on.
+  assert.equal(handle.section.defaultVisible, false, 'the card is hidden on a first run');
   assert.deepEqual(handle.section.placement, { after: 'agents' },
     'the placement is exactly what puts the card after the AGENTS part');
   assert.deepEqual(Object.keys(handle.section.placement), ['after']);

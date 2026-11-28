@@ -1532,9 +1532,11 @@ test('S2: the start of each action names that action, so create-or-sync is visib
 });
 
 test('S2: only a run that came back is reported as synced, created or seeded', () => {
-  assert.deepEqual(indexOutcomeNotice({ action: 'sync', ok: true }, 'C:\\p'), { text: 'CodeGraph index synced', level: 'info' });
-  assert.deepEqual(indexOutcomeNotice({ action: 'init', ok: true }, 'C:\\p'), { text: 'CodeGraph index created', level: 'info' });
-  assert.deepEqual(indexOutcomeNotice({ action: 'seed', ok: true }, 'C:\\p'), { text: 'CodeGraph index seeded from the main repo and synced', level: 'info' });
+  // codegraph-status S6: each of these names the action the session took; none of them says a generic `ready`.
+  assert.deepEqual(indexOutcomeNotice({ action: 'sync', ok: true }, 'C:\\p'), { text: 'CodeGraph ready: sync', level: 'info' });
+  assert.deepEqual(indexOutcomeNotice({ action: 'init', ok: true }, 'C:\\p'), { text: 'CodeGraph ready: init', level: 'info' });
+  assert.deepEqual(indexOutcomeNotice({ action: 'seed', ok: true }, 'C:\\p'), { text: 'CodeGraph ready: seed', level: 'info' });
+  assert.deepEqual(indexOutcomeNotice({ action: 'index', ok: true }, 'C:\\p'), { text: 'CodeGraph ready: index', level: 'info' });
 });
 
 test('S3: a queued, joined or coalesced request is never presented as a sync of this session', () => {
@@ -1568,7 +1570,8 @@ test('S3: a failed command is a warning naming the action, and never says the in
 });
 
 test('S3: the warm-up outcome is reported apart from the index one', () => {
-  assert.deepEqual(warmOutcomeNotice('ok', 'C:\\p'), { text: 'CodeGraph ready', level: 'info' });
+  // codegraph-status S6: a warm-up that worked says nothing, because the index notice already said `ready: <action>`.
+  assert.equal(warmOutcomeNotice('ok', 'C:\\p'), undefined);
   assert.deepEqual(warmOutcomeNotice('failed', 'C:\\p'), { text: `CodeGraph warm-up failed in C:\\p`, level: 'warning' });
 });
 
@@ -1850,13 +1853,18 @@ test('S2: no index and nothing to init -> nothing is warmed', async () => {
   assert.deepEqual(result, { index: { action: 'none', ok: true }, warm: 'skipped' });
 });
 
-test('S2: subagent children and /reload never warm', async () => {
-  for (const options of [{ env: { GENTLE_PI_AGENTS_CHILD: '1' } }, { reason: 'reload' }]) {
-    const { log, input } = prepareSetup({ present: ['.codegraph'], ...options });
-    const result = await prepareProject(input);
-    assert.deepEqual(log, [], JSON.stringify(options));
-    assert.equal(result.warm, 'skipped');
-  }
+test('S2: a child warms the route it was given, and a /reload never warms', async () => {
+  // codegraph-status S8: the daemon is warmed per route, so a delegated child warms a checkout that already has an
+  // index; a /reload is the same session and the same daemon, so it warms nothing.
+  const child = prepareSetup({ present: ['.codegraph'], env: { GENTLE_PI_AGENTS_CHILD: '1' } });
+  const warmed = await prepareProject(child.input);
+  assert.deepEqual(child.log, ['warm-start', `warm:${CWD}`]);
+  assert.equal(warmed.warm, 'ok');
+
+  const reload = prepareSetup({ present: ['.codegraph'], reason: 'reload' });
+  const reloaded = await prepareProject(reload.input);
+  assert.deepEqual(reload.log, []);
+  assert.equal(reloaded.warm, 'skipped');
 });
 
 test('S2: a warm-up that fails or throws is reported as failed and never rejects', async () => {
@@ -1952,4 +1960,233 @@ test('S2: without the codegraph CLI a session prepares nothing, and the probe ha
   assert.equal(warmed, false);
   assert.deepEqual(first, { index: { action: 'none', ok: true, skipped: 'no-cli' }, warm: 'skipped' });
   assert.deepEqual(second, first);
+});
+
+// ---- S3/S4: the index's own verdict decides between a rebuild and a sync ----
+
+/** A checkout that already has an index: the only state where the verdict is asked for. */
+function indexed(prefix, payload = 'old') {
+  const base = temp(prefix);
+  fs.mkdirSync(path.join(base, '.codegraph'), { recursive: true });
+  fs.writeFileSync(path.join(base, '.codegraph', 'codegraph.db'), fakeIndex(payload));
+  return base;
+}
+
+test('S3: a status report that asks for a rebuild runs `index`, not a sync', async () => {
+  const cwd = indexed('cg-rebuild-');
+  const log = [];
+  const calls = [];
+  const starts = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock(log, false),
+    run: fakeRun(calls),
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: { builtWithVersion: '1.6.0', runningVersion: '1.6.5' } }),
+    onStart: (action, verdict) => starts.push({ action, verdict }),
+  });
+  assert.equal(result.action, 'index');
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls.map((call) => call.args), [['index', '-q']], 'the rebuild is the only command it ran');
+  assert.deepEqual(starts.map((start) => start.action), ['index'], 'the caller was told a rebuild, not a sync');
+  assert.equal(starts[0].verdict.engine.builtWithVersion, '1.6.0');
+  assert.deepEqual(log, ['lock:isHeld', 'lock:acquire', 'lock:release'], 'it takes the init lock an init takes');
+});
+
+test('S4: a status report that says the index is current runs the incremental sync', async () => {
+  const cwd = indexed('cg-current-');
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run: fakeRun(calls),
+    status: () => ({ action: 'sync', reason: 'current', engine: {} }),
+  });
+  assert.equal(result.action, 'sync');
+  assert.deepEqual(calls.map((call) => call.args), [['sync', '-q']]);
+});
+
+test('S5: a rebuild another process already runs is joined, never started beside it', async () => {
+  const cwd = indexed('cg-busy-');
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run: fakeRun(calls),
+    status: () => ({ action: 'busy', reason: 'rebuild-in-progress', engine: {} }),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.joined, true);
+  assert.deepEqual(calls, []);
+});
+
+test('S5: a lock another session holds stops the rebuild before it starts', async () => {
+  const cwd = indexed('cg-busy-lock-');
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], true),
+    run: fakeRun(calls),
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.joined, true);
+  assert.deepEqual(calls, []);
+});
+
+test('S5: a failed rebuild is reported as a failure, never as a current index', async () => {
+  const cwd = indexed('cg-rebuild-fail-');
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run: fakeRun(calls, false),
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.action, 'index');
+  assert.equal(result.ok, false);
+  const notice = indexOutcomeNotice(result, cwd).text;
+  assert.match(notice, /codegraph index failed/);
+  assert.doesNotMatch(notice, /ready/, 'a failed rebuild is never called ready');
+});
+
+test('S3: a caller that injected its own command runner keeps the old sync: no rebuild on a guess', async () => {
+  const { log, input } = prepareSetup({ present: ['.codegraph'] });
+  const result = await prepareProject(input);
+  assert.deepEqual(log, ['start:sync', 'run:sync', 'indexed:sync:true', 'warm-start', `warm:${CWD}`]);
+  assert.equal(result.index.action, 'sync');
+});
+
+// ---- S6: the message names what the session did ----
+
+test('S6: the notice names the action taken instead of a generic `ready`', () => {
+  assert.equal(indexOutcomeNotice({ action: 'init', ok: true }).text, 'CodeGraph ready: init');
+  assert.equal(indexOutcomeNotice({ action: 'index', ok: true }).text, 'CodeGraph ready: index');
+  assert.equal(indexOutcomeNotice({ action: 'sync', ok: true }).text, 'CodeGraph ready: sync');
+  assert.equal(indexOutcomeNotice({ action: 'seed', ok: true }).text, 'CodeGraph ready: seed');
+  assert.equal(indexOutcomeNotice({ action: 'index', ok: true, joined: true }).text,
+    "another session is rebuilding this project's CodeGraph index");
+});
+
+test('S6: the rebuild announces why, naming both engines', () => {
+  const engine = { builtWithVersion: '1.6.0', runningVersion: '1.6.5', builtExtraction: 25, currentExtraction: 29 };
+  assert.equal(indexStartNotice('index', { engine }),
+    'rebuilding the CodeGraph index: built by 1.6.0 (extraction 25), running 1.6.5 (extraction 29)...');
+  assert.equal(indexStartNotice('index'), 'rebuilding the CodeGraph index...');
+});
+
+test('S6: a warm-up that worked adds no second `ready` line; one that failed still warns', () => {
+  assert.equal(warmOutcomeNotice('ok', '/repo'), undefined);
+  assert.match(warmOutcomeNotice('failed', '/repo').text, /warm-up failed/);
+});
+
+// ---- S8: the daemon is warmed per route, for delegations too ----
+
+test('S8: a delegated child that skips the index work still warms the checkout it was given', async () => {
+  const { log, input } = prepareSetup({ present: ['.git', '.codegraph'], env: { GENTLE_PI_AGENTS_CHILD: '1' } });
+  const result = await prepareProject(input);
+  assert.deepEqual(log, ['warm-start', `warm:${CWD}`], 'it warms, and runs no index command of its own');
+  assert.deepEqual(result, { index: { action: 'none', ok: true }, warm: 'ok' });
+});
+
+test('S8: a child with no index in its route still warms nothing', async () => {
+  const { log, input } = prepareSetup({ present: ['.git'], env: { GENTLE_PI_AGENTS_CHILD: '1' } });
+  const result = await prepareProject(input);
+  assert.deepEqual(log, []);
+  assert.equal(result.warm, 'skipped');
+});
+
+test('S8: a /reload never re-warms: it is the same session and the same daemon', async () => {
+  const { log, input } = prepareSetup({ present: ['.git', '.codegraph'], reason: 'reload' });
+  const result = await prepareProject(input);
+  assert.deepEqual(log, []);
+  assert.equal(result.warm, 'skipped');
+});
+
+test('S5: a rebuild that died mid-way puts back the index it replaced', async () => {
+  const cwd = indexed('cg-rebuild-restore-', 'a usable index');
+  const db = path.join(cwd, '.codegraph', 'codegraph.db');
+  const before = fs.readFileSync(db, 'utf8');
+  // What a full disk leaves: the file the rebuild was given, truncated, and a failure to report.
+  const run = async (_args, project) => {
+    fs.writeFileSync(path.join(project, '.codegraph', 'codegraph.db'), 'truncated');
+    return false;
+  };
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run,
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.action, 'index');
+  assert.equal(result.ok, false);
+  assert.equal(result.restored, true);
+  assert.equal(fs.readFileSync(db, 'utf8'), before, 'the previous index is back, byte for byte');
+  assert.equal(fs.existsSync(path.join(cwd, '.codegraph', '.rebuild-backup')), false, 'no copy is left behind');
+  assert.match(indexOutcomeNotice(result, cwd).text, /previous index was put back/);
+});
+
+test('S5: a rebuild that worked keeps no copy of the old index', async () => {
+  const cwd = indexed('cg-rebuild-clean-');
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    run: async (args, project) => {
+      calls.push(args);
+      fs.writeFileSync(path.join(project, '.codegraph', 'codegraph.db'), fakeIndex('rebuilt'));
+      return true;
+    },
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, [['index', '-q']]);
+  assert.equal(fs.readFileSync(path.join(cwd, '.codegraph', 'codegraph.db'), 'utf8'), fakeIndex('rebuilt'));
+  assert.equal(fs.existsSync(path.join(cwd, '.codegraph', '.rebuild-backup')), false);
+});
+
+test('S5: an index that cannot be kept aside is never put at risk', async () => {
+  const cwd = indexed('cg-rebuild-unprotected-');
+  const calls = [];
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    fs: { ...fs, copyFileSync: () => { throw new Error('no space'); } },
+    run: fakeRun(calls),
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.unprotected, true);
+  assert.deepEqual(calls, [], 'no rebuild was started over an index it could not protect');
+  assert.match(indexOutcomeNotice(result, cwd).text, /could not be kept aside/);
 });

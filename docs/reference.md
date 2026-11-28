@@ -2540,15 +2540,38 @@ with its permission bits; the formatting is not preserved beyond its indentation
 invalid file is left untouched and reported. After a change Pi must be reloaded for the MCP
 tool to appear. A project-level MCP file is never edited.
 
-**Creating or syncing it.** A primary session's first `session_start` (not `/reload`, not a subagent
-child unless that child stands in its own linked worktree) prepares one index for its checkout, off the
-host's path, and a search that arrives while it runs joins it for at most five seconds. The decision is
-by path: an existing `.codegraph` is synced; a linked worktree with no index of its own is seeded from
-the main checkout's database and then synced; any other git checkout with no `.codegraph` is
-initialised with `codegraph init -y`; a directory that is not a git checkout is left alone. A manifest
-is not consulted — CodeGraph reads the code, so a repository of any language gets its index. A
-compaction requests a sync, never an init, and the read-only roles (verify and the judges) never start
-an index write.
+**Creating, rebuilding or syncing it.** A session's first `session_start` (not `/reload`) prepares
+one index for its checkout, off the host's path, and a search that arrives while it runs joins it for
+at most five seconds. The decision is by path: any git checkout with no `.codegraph` is initialised
+with `codegraph init -y`; a linked worktree with no index of its own is seeded from the main
+checkout's database and then synced; a directory that is not a git checkout is left alone. A manifest
+is not consulted — CodeGraph reads the code, so a repository of any language gets its index.
+
+An existing `.codegraph` is read before it is written. `codegraph status -j` costs about 150 ms and
+carries the engine that built the index, so `sync` is not asked to do something it cannot: it
+re-extracts only the files whose content changed, which means the symbols and edges a newer
+extraction adds to *unchanged* files are never backfilled. A stamp older than the running engine
+(`reindexRecommended`) or a build that died mid-way (`state: failed`, `partial`) is rebuilt with
+`codegraph index -q`, under the same init lock an init takes. A current extraction is synced. A
+verdict that cannot be read is not a verdict: the incremental sync stays the answer. No rebuild
+starts while another process owns the write (`rebuildInProgress`, `state: indexing`, a held lock) —
+that one is reported, never raced — and a rebuild that fails leaves the previous index in place.
+
+A rebuild replaces the database it was given, so the index it is about to replace is copied aside
+first (`.codegraph/.rebuild-backup`) and put back when the rebuild does not come back: a full disk or
+a killed process must not turn a usable index into a truncated one. When that copy cannot be made,
+the rebuild does not start at all — an index nobody could protect is not put at risk. The copy is
+discarded as soon as the rebuild succeeds.
+
+The one notice names the action the session took: `CodeGraph ready: init`, `: index`, `: sync` or
+`: seed`; a queued, coalesced, joined or failed run is never called ready. The start line of a
+rebuild names both engines (`built by 1.6.0 (extraction 25), running 1.6.5 (extraction 29)`). The
+daemon is warmed per route: a delegated child warms the checkout it was given when that checkout
+already has an index, and several sessions on one route share the one daemon. A warm-up that worked
+adds no second line.
+
+A compaction requests a sync, never an init, and the read-only roles (verify and the judges) never
+start an index write.
 
 A search never waits longer than the join budget, and a queued, coalesced or failed run is never
 reported as synced: the notice says which of those happened. `ODD_WORKTREE_CODEGRAPH_INDEX=0` turns

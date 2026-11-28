@@ -528,11 +528,25 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `lib/codegraph-agent-tools.js`, which adds or removes the one name `mcp__codegraph` in the six
     CodeGraph agents through the same atomic writer. `tools/` never touches a real agent
     directory or config home: the shared fixture points both at scratch directories.
-    (b) Session start (not `/reload`, not a subagent child, except a child in its own
-    linked worktree) creates or syncs the session's index and warms its daemon; a
+    (b) Session start (not `/reload`) creates, rebuilds, syncs or joins the session's
+    index and warms its daemon; a
     linked worktree without an index is seeded from the main checkout's and never
-    shares it. The decision is by path alone: an existing `.codegraph` is synced, any
-    other git checkout is initialised, and no manifest is consulted. (c) A compaction requests one sync, never an init. (d) After a
+    shares it. The decision is by path alone: any git checkout with no `.codegraph`
+    is initialised, and no manifest is consulted. An existing `.codegraph` is read
+    first through `codegraph status -j`, because `sync` only re-extracts files whose
+    content changed and can never backfill what a newer extraction adds: a stamp
+    older than the running engine (`reindexRecommended`) or a build that died
+    mid-way (`state: failed` | `partial`) is rebuilt with `codegraph index -q` under
+    the same init lock, and only a current extraction is synced. A verdict that
+    cannot be read is not a verdict — the incremental sync stays the answer — and no
+    rebuild starts while another process owns the write (`rebuildInProgress`,
+    `state: indexing`, a held lock): that one is reported, never raced. A rebuild
+    that fails leaves the previous index in place and is never called ready. The one
+    notice names the action taken (`CodeGraph ready: init` | `: index` | `: sync` |
+    `: seed`), never a generic `ready`; a warm-up that worked adds no second line.
+    The daemon is warmed per route, so a delegated child warms the checkout it was
+    given when that checkout already has an index, and several sessions on one route
+    share the one daemon. (c) A compaction requests one sync, never an init. (d) After a
     successful native `codegraph init` the package requests one coordinated sync in
     the background and appends NOTHING to the tool result when it completes: the
     tool's own content is the whole answer. Only a sync that did not complete appends

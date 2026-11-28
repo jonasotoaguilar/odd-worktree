@@ -110,6 +110,7 @@ const menuHost = (): FakeHost => {
 const button = (category: string, label: string): CustomizeRow => ({
   category,
   label,
+  preview: () => ({ title: "Loon row", sample: "what this row reads" }),
   action: () => {},
 });
 
@@ -224,7 +225,7 @@ test("a rebuild keeps one record, and a corrected provider clears it", () => {
   const dispose = registerRows({
     id: "loon.mixed",
     category: "Cards",
-    rows: () => [button("Cards", "Loon first"), { category: "Keymaps", label: "Loon keymap", action: () => {} }],
+    rows: () => [button("Cards", "Loon first"), { category: "Keymaps", label: "Loon keymap", preview: () => ({ title: "Loon keymap", sample: `${"Loon keymap"}: what this row reads` }), action: () => {} }],
   });
 
   menuHost().buildMenu();

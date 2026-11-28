@@ -92,9 +92,9 @@ const shellApiLabels = (rows: readonly CustomizeRow[]): string[] =>
 
 /** Rows an incidental array can hold: row-shaped, above the capture threshold, no provider identity. */
 const incidentalRows = (prefix: string, category: string): CustomizeRow[] => [
-  { category, label: `${prefix} one`, action: () => {} },
-  { category, label: `${prefix} two`, action: () => {} },
-  { category, label: `${prefix} three`, action: () => {} },
+  { category, label: `${prefix} one`, preview: () => ({ title: `${prefix} one`, sample: `${`${prefix} one`}: what this row reads` }), action: () => {} },
+  { category, label: `${prefix} two`, preview: () => ({ title: `${prefix} two`, sample: `${`${prefix} two`}: what this row reads` }), action: () => {} },
+  { category, label: `${prefix} three`, preview: () => ({ title: `${prefix} three`, sample: `${`${prefix} three`}: what this row reads` }), action: () => {} },
 ];
 
 /** A registered card style, as little as the splice needs (`src/card-style-rows.ts:376-390`). */
@@ -112,17 +112,18 @@ const cardStyle = (id: string): CardStyleRegistration => ({
 const hostStyleRow = (value: "neon" | "float"): CustomizeRow => ({
   category: "Cards",
   label: () => `Card style: ${value}`,
+  preview: () => ({ title: `Card style: ${value}`, sample: `${`Card style: ${value}`}: what this row reads` }),
   action: () => {},
   choice: { setting: HOST_CARD_STYLE_SETTING, value, current: () => value === "neon" },
 });
 
 /** The host's menu with its own `Card style` line inside `Cards`, so a splice can be observed. */
 const rowsWithHostLine = (): CustomizeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
   hostStyleRow("neon"),
   hostStyleRow("float"),
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 /**
@@ -170,10 +171,10 @@ class HostCustomizeView {
 
 /** The host's own pages: four rows over three of them, above the capture threshold. */
 const hostRows = (): CustomizeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
-  { category: "Banner", label: "Banner: builtin", action: () => {} },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Banner", label: "Banner: builtin", preview: () => ({ title: "Banner: builtin", sample: `${"Banner: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 const THEME = {
@@ -279,11 +280,16 @@ const toggles = (setting: string, label: string, values: [string, string]): Cust
   values.map((value) => ({
     label,
     choice: { setting, value, current: () => value === values[0] },
+    preview: () => ({ title: "Loon row", sample: "what this row reads" }),
     action: () => {},
   }));
 
 /** A button row: `action` and no `choice`, the host's own `Reset`/`Profiles` shape. */
-const button = (label: string): CustomizeRow => ({ label, action: () => {} });
+const button = (label: string): CustomizeRow => ({
+  label,
+  preview: () => ({ title: label, sample: `${label}: what this row reads` }),
+  action: () => {},
+});
 
 /** The page the example contributes in the live TUI (L6: a new category with a toggle and a button). */
 const loonPage = (): CustomizeRow[] => [
@@ -392,7 +398,12 @@ test("S21: only the rows of the page being placed move, never the whole block", 
     rows: () => [
       ...toggles("Loon heading", "Loon heading", ["default", "tool"]),
       button("Loon repaint"),
-      { label: "Loon stray", category: "Loon other" } as CustomizeRow,
+      {
+        label: "Loon stray",
+        category: "Loon other",
+        preview: () => ({ title: "Loon stray", sample: "Loon stray: what this row reads" }),
+        action: () => {},
+      } as CustomizeRow,
     ],
   });
 
@@ -515,7 +526,7 @@ test("a single ROW naming a new page creates it, with the provider's own page un
     category: "Cards",
     rows: () => [
       button("Loon card"),
-      { category: "Loon page", label: "Loon alpha", action: () => {} },
+      { category: "Loon page", label: "Loon alpha", preview: () => ({ title: "Loon alpha", sample: `${"Loon alpha"}: what this row reads` }), action: () => {} },
     ],
   });
 
@@ -555,7 +566,7 @@ test("Keymaps is refused at registration and per row, and never becomes a page",
     id: "loon.mixed",
     category: "Cards",
     rows: () => [
-      { category: "Keymaps", label: "Loon bind", action: () => {} },
+      { category: "Keymaps", label: "Loon bind", preview: () => ({ title: "Loon bind", sample: `${"Loon bind"}: what this row reads` }), action: () => {} },
       button("Loon kept"),
     ],
   });
@@ -592,9 +603,9 @@ test("Keymaps is refused at registration and per row, and never becomes a page",
 test("an incidental row-shaped array in the same factory is not injected into, and the page still appears", () => {
   publishShellApi().registerRows({ id: "loon.page", category: "Loon page", rows: loonPage });
   const incidental: CustomizeRow[] = [
-    { category: "Cards", label: "Incidental one", action: () => {} },
-    { category: "Cards", label: "Incidental two", action: () => {} },
-    { category: "Banner", label: "Incidental three", action: () => {} },
+    { category: "Cards", label: "Incidental one", preview: () => ({ title: "Incidental one", sample: `${"Incidental one"}: what this row reads` }), action: () => {} },
+    { category: "Cards", label: "Incidental two", preview: () => ({ title: "Incidental two", sample: `${"Incidental two"}: what this row reads` }), action: () => {} },
+    { category: "Banner", label: "Incidental three", preview: () => ({ title: "Incidental three", sample: `${"Incidental three"}: what this row reads` }), action: () => {} },
   ];
 
   const host = menuHost({ incidental });
@@ -619,9 +630,9 @@ test("an incidental row-shaped array in the same factory is not injected into, a
 test("a nested custom call that throws does not steal the outer menu's page", () => {
   publishShellApi().registerRows({ id: "loon.page", category: "Loon page", rows: loonPage });
   const nested: CustomizeRow[] = [
-    { category: "Cards", label: "Nested one", action: () => {} },
-    { category: "Cards", label: "Nested two", action: () => {} },
-    { category: "Cards", label: "Nested three", action: () => {} },
+    { category: "Cards", label: "Nested one", preview: () => ({ title: "Nested one", sample: `${"Nested one"}: what this row reads` }), action: () => {} },
+    { category: "Cards", label: "Nested two", preview: () => ({ title: "Nested two", sample: `${"Nested two"}: what this row reads` }), action: () => {} },
+    { category: "Cards", label: "Nested three", preview: () => ({ title: "Nested three", sample: `${"Nested three"}: what this row reads` }), action: () => {} },
   ];
 
   const host = menuHost({ nested });

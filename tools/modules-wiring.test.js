@@ -45,7 +45,7 @@ async function load(modules, { selection, host } = {}) {
     set: () => {},
     delete: () => {},
   });
-  // S11: the `Card activity` reader the CodeGraph card follows, when a case needs one.
+  // S11: the `Card tool` reader the CodeGraph card follows, when a case needs one.
   if (typeof selection === 'function') shellApi.api.resolveToolDesignSelection = selection;
   globalThis[SHELL_SLOT] = shellApi.api;
   const loaded = await loadExtension(host || {});
@@ -54,7 +54,7 @@ async function load(modules, { selection, host } = {}) {
 
 const BOTH = { codegraph: true, worktrees: true };
 
-/** The activity design, as the shell API answers it while `Card activity` is on `activity`. */
+/** The activity design, as the shell API answers it while `Card tool` is on `activity`. */
 const ACTIVITY = () => ({ kind: 'design', design: { id: 'odd-worktree.bash-activity' } });
 
 const toolCallHandlers = (loaded) => loaded.hooks.filter(([name]) => name === 'tool_call').length;
@@ -158,7 +158,7 @@ describe('Codegraph+', () => {
 
 describe('the CodeGraph card', () => {
   // The card claims `codegraph` on EVERY answer, because Pi resolves a tool's renderers once,
-  // when it mounts the card, and never asks again: the `Card activity` line is read inside the
+  // when it mounts the card, and never asks again: the `Card tool` line is read inside the
   // component, on every paint, and a flipped line repaints the card already on screen. What this
   // file can observe is the ROWS — with any answer but `activity`, and with no reader at all, the
   // chain's own renderer keeps them untouched — and that the card is still the one answering,
@@ -180,7 +180,7 @@ describe('the CodeGraph card', () => {
       .map((slot) => slot.renderCall({ operation: 'status' }, undefined, { isPartial: false }).render(24));
   };
 
-  test('is a design of the `Card activity` line: activity on answers it, and Codegraph+ off keeps it', async () => {
+  test('is a design of the `Card tool` line: activity on answers it, and Codegraph+ off keeps it', async () => {
     for (const modules of [undefined, { codegraph: false }]) {
       assert.deepEqual(await cardRows(modules, ACTIVITY), [['the chain drew this']], `the card answers whatever the line says (${JSON.stringify(modules)})`);
     }

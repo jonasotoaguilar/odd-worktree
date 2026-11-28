@@ -242,6 +242,7 @@ test("T29: the example registers `plain` (id bash-card.plain) on the Card style 
   const hostStyleRow = (value: "neon" | "float"): HostRow => ({
     category: "Cards",
     label: `Card style: ${value}`,
+    preview: () => ({ title: `Card style: ${value}`, sample: `${`Card style: ${value}`}: what this row reads` }),
     action: () => {
       hostStyle = value;
     },
@@ -253,10 +254,10 @@ test("T29: the example registers `plain` (id bash-card.plain) on the Card style 
   });
   const host = createFakeHost({
     rows: [
-      { category: "Cards", label: "Card content: default", action: () => {} },
+      { category: "Cards", label: "Card content: default", preview: () => ({ title: "Card content: default", sample: `${"Card content: default"}: what this row reads` }), action: () => {} },
       hostStyleRow("neon"),
       hostStyleRow("float"),
-      { category: "Layout", label: "Layout: builtin", action: () => {} },
+      { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
     ],
   });
   armShellApi(host.ui);
@@ -550,6 +551,7 @@ function hostRows(): CustomizeRow[] {
   const styleRow = (value: string): CustomizeRow => ({
     category: "Cards",
     label: `Card style: ${value}`,
+    preview: () => ({ title: `Card style: ${value}`, sample: `${`Card style: ${value}`}: what this row reads` }),
     action: () => {
       state.value = value;
     },
@@ -560,10 +562,10 @@ function hostRows(): CustomizeRow[] {
     },
   });
   return [
-    { category: "Cards", label: "Card content: minimal", action: () => {} },
+    { category: "Cards", label: "Card content: minimal", preview: () => ({ title: "Card content: minimal", sample: `${"Card content: minimal"}: what this row reads` }), action: () => {} },
     styleRow("neon"),
     styleRow("float"),
-    { category: "Layout", label: "Layout: builtin", action: () => {} },
+    { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
   ];
 }
 

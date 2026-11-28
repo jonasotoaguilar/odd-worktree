@@ -179,7 +179,7 @@ deliberate exception: it sets `choice.applyOnMove: false` on every row it contri
 | `category` | string (existing category) | which menu page the row joins |
 | `label` | `string \| (() => string)` | row text; a function is evaluated when the menu is built |
 | `choice` | `{ setting, value, current(), hint?, applyOnMove? }` | one value of a setting; consecutive rows of the same `setting` share a line. The shell API forces `applyOnMove: false` (§4) |
-| `preview()` | `{ title, sample }` | read-only depiction of the highlighted choice, never an application |
+| `preview()` | `{ title, sample }` | **required**: read-only depiction of the highlighted choice, never an application (§4) |
 | `visible()` | `() => boolean` | hidden when false; a throw fails closed (row hidden) |
 | `keyhint` | string | footer hint for this row instead of the category default |
 | `action(inline)` | `(inline) => void \| Promise<void>` | Enter/Space handler; may be async |
@@ -310,6 +310,23 @@ The shell API enforces the shape instead of trusting authors; it is never a sile
 Derived names (a section `title`, a card style `label`) cannot violate the shape: derivation drops
 every non-word character — marks included — and clamps the result to the same word limit. The
 clamp is the only transformation the shell API performs, and only on text it derives itself.
+
+### A row must carry a preview
+
+`preview()` is **required** on every row, and on every tool design and message design (§14, §15). The
+preview is how the human sees what a value does before choosing it, so a value that cannot show it is
+not offered:
+
+- a provider row whose `preview` is not a function is **dropped from the menu build**, exactly like a
+  row that breaks the row-name shape: its siblings still reach the menu, it is absent from the
+  effective set, and the refusal is recorded as a row-name rejection (§8) under the `preview` rule,
+  with the field `preview` and the reason
+  `it carries no preview function; a plugin row must carry a preview(): { title, sample } so /gentle:customize shows what the value does instead of a placeholder`;
+- a preview that is present but THROWS is a different failure: the row stays and the menu draws the
+  shell API's own picture of it (§7). Nothing is dropped for a preview that only failed;
+- every row the shell API builds for itself carries one too — the `Sections` toggles (§11), the
+  card-style values including `native` (§12), and the `default` value and every design value of a
+  `Cards` line (§14) or a `Message` line (§15).
 
 ## 5. Ordering and idempotency
 
@@ -1404,7 +1421,19 @@ const dispose = api.registerTransform({
 
 A **design** decides how ONE tool's card is drawn, without owning the frame. It is declared per tool
 NAME — a line may narrow its claim on a tool to the CALLS its scope matches, with the optional
-`scopes` map or with `scope` (below) — and composed with the host's own card:
+`scopes` map or with `scope` (below) — and composed with the host's own card. `preview()` is
+required on a design, like on a row (§4): it is the literal depiction of the value on the `Cards`
+line, and a registration that cannot show one is refused whole, before anything is stored:
+
+```text
+odd-worktree: invalid tool design "loon.tools-activity" for line "tools": preview must be a function
+() => ({ title, sample }) that depicts what this value draws. The customize preview is how the user
+sees what a value does, so a design that cannot show one is not offered (S7).
+```
+
+A preview that throws is NOT a refused registration: the value keeps its row and draws the shell
+API's own sentence about what it paints instead. Whatever a preview returns, a Cards value draws ONE
+row (see "A preview is ONE row (D5)" below).
 
 ```ts
 api.registerToolDesign({
@@ -1429,6 +1458,7 @@ api.registerToolDesign({
   tools: ["bash", "grep", "find"],
   id: "loon.tools-activity",
   label: "activity",
+  preview: () => ({ title: "Cards · tools", sample: "activity  ● ○ ○  bash · grep · find" }),
   apply(lines, ctx) { /* ctx.tool says which tool produced these rows */ },
 });
 ```
@@ -1630,6 +1660,7 @@ api.registerToolDesign({
   id: "odd.worktree-activity",
   label: "activity",
   scopes: { write: skillsOrOdd, edit: skillsOrOdd },
+  preview: () => ({ title: "Cards · tools", sample: "activity  ╭─ bash npm test ─╮" }),
   apply(lines) { return [...lines]; },
 });
 
@@ -1640,6 +1671,7 @@ api.registerToolDesign({
   tools: ["write", "edit"],
   id: "odd.worktree-diff",
   label: "diff",
+  preview: () => ({ title: "Cards · diff", sample: "diff  ├─ 12 +++ ┤ 3 ---" }),
   apply(lines) { return [...lines]; },
 });
 ```
@@ -1870,6 +1902,7 @@ registerMessageDesign({
   id: "loon.budget-card",
   label: "budget card",
   follows: { line: "tags", id: "activity" },    // the tool line and the tool design id
+  preview: () => ({ title: "Messages · budget card", sample: "budget  4 of 6 reads" }),
   apply: (lines, ctx) => paintActivityCard(lines, ctx),
 });
 ```
@@ -2091,7 +2124,18 @@ wrappers, and why a plugin must never call `pi.registerToolRenderer` itself for 
 A **message design** decides how ONE Pi custom message is drawn: a custom type a plugin sends with
 `pi.sendMessage({ customType })`, which Pi renders through the renderer an extension registered for
 that type with `pi.registerMessageRenderer`, or through its own default box when nobody registered
-one. A design is declared per custom type, and it works on ROWS, exactly like a tool design:
+one. A design is declared per custom type, and it works on ROWS, exactly like a tool design.
+`preview()` is required here for the same reason as on a row and a tool design (§4): a design that
+cannot show what its value draws is refused whole, before anything is stored:
+
+```text
+odd-worktree: invalid message design "loon.reminders-loud": preview must be a function
+() => ({ title, sample }) that depicts what this value draws. The customize preview is how the user
+sees what a value does, so a design that cannot show one is not offered (S7).
+```
+
+A throwing preview is not that case: the value keeps its row and draws the shell API's own sentence
+about it.
 
 ```ts
 api.registerMessageDesign({
@@ -2116,6 +2160,7 @@ api.registerMessageDesign({
   types: ["gentle-pi.exploration-budget", "gentle-pi.verifier-settle-reminder"],
   id: "loon.reminders-loud",
   label: "loud",
+  preview: () => ({ title: "Messages · reminders", sample: "loud  ╭─ budget ─╮ 4 of 6 reads" }),
   apply(lines, ctx) { /* ctx.customType says which message produced these rows */ },
 });
 ```

@@ -206,6 +206,7 @@ test("the published object answers which design a tool draws, one read per call"
     tools: ["read"],
     id: "odd.file-card",
     label: "file card",
+    preview: () => ({ title: "Loon design · file card", sample: "file card: what this design paints" }),
     apply: (lines) => [...lines],
   });
   registerToolDesign({
@@ -213,6 +214,7 @@ test("the published object answers which design a tool draws, one read per call"
     tools: ["write"],
     id: "odd.file-badge",
     label: "file badge",
+    preview: () => ({ title: "Loon design · file badge", sample: "file badge: what this design paints" }),
     apply: (lines) => [...lines],
   });
   setToolDesignLineSelection("line", "tools", "odd.file-card");
@@ -248,6 +250,7 @@ test("the published object registers a message design through the same registry"
     customType: "gentle-pi.exploration-budget",
     id: "odd.budget",
     label: "budget",
+    preview: () => ({ title: "Loon design · budget", sample: "budget: what this design paints" }),
     apply: (lines) => [...lines],
   });
   assert.equal(getMessageDesignConflicts().length, 0, "the registration was accepted, not refused");
@@ -438,6 +441,7 @@ test("a plugin that registers from session_start renders its section and its Sec
         category: "Cards",
         label: "Loon banner source",
         choice: { setting: "Loon banner source", value: "on", current: () => true },
+        preview: () => ({ title: "Loon banner source", sample: "Loon banner source: what this row reads" }),
         action: () => {},
       },
     ],

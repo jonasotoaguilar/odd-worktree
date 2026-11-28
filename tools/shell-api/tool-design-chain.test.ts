@@ -122,6 +122,7 @@ const bashHeadingDesign: ToolDesignRegistration = {
   tool: "bash",
   id: "loon.bash-heading",
   label: BASH_HEADING,
+  preview: () => ({ title: "Loon design", sample: "what this design paints" }),
   apply(lines: readonly string[], ctx: ToolDesignContext): string[] {
     applied += 1;
     assert.equal(ctx.tool, "bash");
@@ -412,6 +413,7 @@ test("S12/T20: the adoption path hands the design the part it is drawing, on bot
   registerToolDesign({
     ...bashHeadingDesign,
     id: "loon.part-probe",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[], ctx: ToolDesignContext): string[] => {
       parts.push(ctx.part);
       return [...lines];
@@ -453,6 +455,7 @@ test("S10: a grouped design is adopted onto a card of any tool its line covers",
     tools: ["bash"],
     id: "loon.tools-activity",
     label: "activity",
+    preview: () => ({ title: "Loon design", sample: "what this design paints" }),
     apply: (lines: readonly string[], ctx: ToolDesignContext): string[] => {
       assert.equal(ctx.tool, "bash");
       return lines.map((line) => (line.includes("$ ") ? line.replace("$ ", "bash ") : line));

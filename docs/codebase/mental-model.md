@@ -9,17 +9,17 @@ One Pi extension package, `pi-odd-worktree`: two agent tools (`worktree_create`,
 `worktree_list`), five panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`), the
 `/identity` command, two
 optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — and two tool designs on the shell API — the `activity`
-value of its `Card activity` line (`bash`, the read-only shell tools `grep`, `find`,
+value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
 `ls`, and `read`, `write` and `edit`, the last two through a scope limited to
 skill and ODD paths, which is what lets the file cards ask about them) and the
 `color` value of its `Card file` line (`write` and `edit`, drawn as an IDE pane
 in the active theme's own syntax roles) — and two stored values of its own behind two
 `Cards` rows: the user's name, kept by `/identity` in the shell API's store, which heads
-the prompt card instead of `You`, and the `Card message` Off/On switch, On by default
-and applied live, which draws the prompt and the assistant's final answer as
+the prompt card instead of `You`, and the `Card message` line (`default` | `chat`, `chat` by default)
+and applied live, which draws YOUR prompt (never the assistant's answer) as
 cards and adds the identity line to the orchestrator's prompt only while a name is stored.
-The skill/ODD file cards obey that same `Card activity` value; the prompt card does not. On a shell API that can put
-several tools on one line the `Card activity` row was `Card tools` until this
+The skill/ODD file cards obey that same `Card tool` value; the prompt card does not. On a shell API that can put
+several tools on one line the `Card tool` row was `Card tools` until this
 release (the older single row was `Card bash`), and a choice stored under the old
 key is carried over to `tags` before the design registers — only when the API
 reads it as a choice at all — so nobody loses the choice they made. It owns
@@ -155,7 +155,7 @@ for each is in [`invariants.md`](invariants.md).
 | [26](invariants.md) | The rail's timed refresh exists only while the section is drawn. |
 | [27](invariants.md) | A forced refresh happens only after a mutating `bash`, behind its cap. |
 | [28](invariants.md) | The `gh`-absent and non-repository states are settled, so nothing retries them. |
-| [29](invariants.md) | The two message cards draw the host's classes, gated by the `Card message` switch; the assistant card is the final answer only, and neither touches the host's text. |
+| [29](invariants.md) | One message card draws a host class, gated by the `Card message` line: your prompt, never the assistant's answer, and it never touches the host's text. |
 | [30](invariants.md) | ODD activity does not set the session name. |
 | [31](invariants.md) | The ODD panel is one flat listing, a checkout cell on every row and a count of the rows. |
 | [32](invariants.md) | The shell API is native: `lib/shell-api/` is this package's own code at the same slot and store, loaded first by the entry, with no external dependency, no import by package name and no copy rule. |
@@ -179,7 +179,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | How a card draws | `lib/shell-card.js` for the substrate, `lib/worktree-cards.js` |
 | The shell API, its slot or its runtime | `lib/shell-api/` — ordinary package code, edited like any other module (invariant 32) |
 | The bash heading design | `lib/bash-design.js`, `lib/bash-frame.js`, `lib/bash-activity.js`, `lib/bash-inline-script.js` |
-| A file card or the `Card activity` line it obeys | `lib/file-card.js`, `lib/skill-odd-card.js`, `lib/file-card-markdown.js`, `lib/file-card-resolver.js` |
+| A file card or the `Card tool` line it obeys | `lib/file-card.js`, `lib/skill-odd-card.js`, `lib/file-card-markdown.js`, `lib/file-card-resolver.js` |
 | The card of a background-job tool | `lib/jobs-card.js`, `lib/jobs-card-resolver.js` |
 | The two advisory message cards | `lib/message-card.js` |
 | The `opencode-go` usage source, or the peak rows above the editor | `lib/opencode-usage.js`, `lib/peak-schedule.js`, `lib/peak-providers.js`, `lib/peak-labels.js` |

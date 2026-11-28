@@ -140,12 +140,13 @@ const createWorld = (getCommands: (() => unknown) | undefined, rowLabel?: string
     registerRows({
       id: "presence.probe",
       category: "Banner",
-      rows: () => [{ label: rowLabel, action: () => {} }],
+      rows: () => [{ label: rowLabel, preview: () => ({ title: rowLabel, sample: `${rowLabel}: what this row reads` }), action: () => {} }],
     });
     registerToolDesign({
       tool: "bash",
       id: "presence.probe",
       label: "Probe",
+      preview: () => ({ title: "Cards · probe", sample: "probe  ╭─ bash ─╮" }),
       apply: (lines) => [...lines],
     });
   }
@@ -262,7 +263,7 @@ test("absent: a plugin's registrations still succeed and never throw", () => {
     shellApi()?.registerRows({
       id: "presence.offline",
       category: "Banner",
-      rows: () => [{ label: "Offline", action: () => {} }],
+      rows: () => [{ label: "Offline", preview: () => ({ title: "Offline", sample: `${"Offline"}: what this row reads` }), action: () => {} }],
     }),
   );
   const api = shellApi();
@@ -273,6 +274,7 @@ test("absent: a plugin's registrations still succeed and never throw", () => {
       tool: "bash",
       id: "presence.offline",
       label: "Offline",
+      preview: () => ({ title: "Cards · offline", sample: "offline  ╭─ bash ─╮" }),
       apply: (lines) => [...lines],
     }),
   );

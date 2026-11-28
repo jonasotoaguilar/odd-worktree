@@ -121,20 +121,22 @@ function designTarget(types: readonly string[]): string {
 }
 
 /**
- * A design's own preview when it has one, otherwise a literal depiction of the value. A preview runs
- * while the menu is rendered, so it must not be able to break it: a throwing (or malformed) plugin
- * preview loses its own picture and nothing else.
+ * The design's own preview. It is REQUIRED (S7), so a design reaching here always carries one: a
+ * registration without a preview is refused long before a row exists, and there is no "no preview"
+ * case to draw around. What can still fail is the preview ITSELF — a throw, or a value that is not
+ * `{ title, sample }` — and that is a different failure: the row keeps its value and falls back to a
+ * literal depiction of it, because a preview runs while the menu is rendered and must never be able to
+ * break it.
  */
 function previewFor(design: MessageDesignRegistration, types: readonly string[]): RowPreview {
-  if (design.preview !== undefined) {
-    try {
-      const shown: unknown = design.preview();
-      if (isRecord(shown) && typeof shown.title === "string" && typeof shown.sample === "string") {
-        return { title: shown.title, sample: firstSampleRow(shown.sample) };
-      }
-    } catch {
-      // Fall through to the literal sample below.
+  try {
+    const shown: unknown = design.preview();
+    if (isRecord(shown) && typeof shown.title === "string" && typeof shown.sample === "string") {
+      return { title: shown.title, sample: firstSampleRow(shown.sample) };
     }
+  } catch {
+    // A throwing (or malformed) preview loses its own picture and nothing else: the literal sample
+    // below is what this value falls back to.
   }
   return {
     title: `Messages · ${design.label}`,

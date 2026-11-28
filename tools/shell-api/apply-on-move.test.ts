@@ -208,6 +208,7 @@ const hostStyleRow = (value: "neon" | "float", actions: string[]): FakeRow => ({
   category: "Cards",
   label: () => `Card style: ${value}`,
   preview: () => ({ title: `Cards · ${value}`, sample: `${value} chrome + prompt` }),
+  preview: () => ({ title: "Loon row", sample: "what this row reads" }),
   action: async () => {
     actions.push(value);
   },
@@ -215,9 +216,9 @@ const hostStyleRow = (value: "neon" | "float", actions: string[]): FakeRow => ({
 });
 
 const rowsWithHostLine = (actions: string[]): FakeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
   hostStyleRow("neon", actions),
   hostStyleRow("float", actions),
 ];
@@ -386,6 +387,7 @@ test("a plugin's provider rows move without applying and apply on Enter (A1, A2)
           value,
           current: (): boolean => stored === value,
         },
+        preview: () => ({ title: "Loon row", sample: "what this row reads" }),
         action: async (): Promise<void> => {
           stored = value;
         },
@@ -427,21 +429,24 @@ test("the build defers every provider choice on a copy, never mutating the provi
     category: "Cards",
     label: "Loon mode",
     choice: { setting: "Loon mode", value: "first", current: () => true },
+    preview: () => ({ title: "Loon mode", sample: `${"Loon mode"}: what this row reads` }),
     action: () => {},
   };
   const alreadyDeferring: CustomizeRow = {
     category: "Cards",
     label: "Loon other",
     choice: { setting: "Loon other", value: "one", current: () => true, applyOnMove: false },
+    preview: () => ({ title: "Loon other", sample: `${"Loon other"}: what this row reads` }),
     action: () => {},
   };
   const explicitImmediate: CustomizeRow = {
     category: "Cards",
     label: "Loon third",
     choice: { setting: "Loon third", value: "one", current: () => true, applyOnMove: true },
+    preview: () => ({ title: "Loon third", sample: `${"Loon third"}: what this row reads` }),
     action: () => {},
   };
-  const plain: CustomizeRow = { category: "Cards", label: "Loon action", action: () => {} };
+  const plain: CustomizeRow = { category: "Cards", label: "Loon action", preview: () => ({ title: "Loon action", sample: `${"Loon action"}: what this row reads` }), action: () => {} };
   registerRows({
     id: "test.apply-on-move",
     category: "Cards",
@@ -473,7 +478,11 @@ test("the build defers every provider choice on a copy, never mutating the provi
   assert.equal(built[3]?.label, plain.label, "its label is carried as the same reference");
   assert.notEqual(built[3]?.action, plain.action, "its action is the contained wrapper");
   assert.equal(built[3]?.choice, undefined, "no choice is invented for a button");
-  assert.deepEqual(Object.keys(plain).sort(), ["action", "category", "label"], "the provider's row is not mutated");
+  assert.deepEqual(
+    Object.keys(plain).sort(),
+    ["action", "category", "label", "preview"],
+    "the provider's row is not mutated",
+  );
 });
 
 test("a placed provider's rows defer to Enter, and the host's Card style pair is never split", async () => {
@@ -491,12 +500,14 @@ test("a placed provider's rows defer to Enter, and the host's Card style pair is
         category: "Cards",
         label: "Loon mode",
         choice: { setting: "Loon mode", value: "on", current: () => true },
+        preview: () => ({ title: "Loon mode", sample: `${"Loon mode"}: what this row reads` }),
         action: () => {},
       },
       {
         category: "Cards",
         label: "Loon mode",
         choice: { setting: "Loon mode", value: "off", current: () => false },
+        preview: () => ({ title: "Loon mode", sample: `${"Loon mode"}: what this row reads` }),
         action: () => {},
       },
     ],

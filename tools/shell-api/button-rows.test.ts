@@ -114,6 +114,7 @@ const toggles = (setting: string, label: string, values: [string, string]): Cust
     category: "Cards",
     label,
     choice: { setting, value, current: () => value === values[0] },
+    preview: () => ({ title: "Loon row", sample: "what this row reads" }),
     action: () => {},
   }));
 
@@ -128,7 +129,7 @@ test("a button row is accepted in an existing category and Enter runs its action
     category: "Cards",
     rows: () => [
       ...toggles("Bash rendering", "Bash rendering", ["default", "tool"]),
-      { category: "Cards", label: "Loon refresh", action: () => void calls.push("refresh") },
+      { category: "Cards", label: "Loon refresh", preview: () => ({ title: "Loon refresh", sample: `${"Loon refresh"}: what this row reads` }), action: () => void calls.push("refresh") },
     ],
   });
 
@@ -155,7 +156,7 @@ test("a button row in a new category keeps that category untouched", () => {
   publishShellApi().registerRows({
     id: "loon.buttons",
     category: "Loon",
-    rows: () => [{ label: "Loon refresh", action: () => {} }],
+    rows: () => [{ label: "Loon refresh", preview: () => ({ title: "Loon refresh", sample: `${"Loon refresh"}: what this row reads` }), action: () => {} }],
   });
 
   const host = menuHost();
@@ -220,10 +221,10 @@ test("a button label with a structural mark is refused and reported, and its sib
     id: "loon.buttons",
     category: "Cards",
     rows: () => [
-      { category: "Cards", label: "Loon: refresh", action: () => {} },
-      { category: "Cards", label: "Loon refresh the rail now", action: () => {} },
-      { category: "Cards", label: () => "Loon: functional label", action: () => {} },
-      { category: "Cards", label: "Loon refresh", action: () => {} },
+      { category: "Cards", label: "Loon: refresh", preview: () => ({ title: "Loon: refresh", sample: `${"Loon: refresh"}: what this row reads` }), action: () => {} },
+      { category: "Cards", label: "Loon refresh the rail now", preview: () => ({ title: "Loon refresh the rail now", sample: `${"Loon refresh the rail now"}: what this row reads` }), action: () => {} },
+      { category: "Cards", label: () => "Loon: functional label", preview: () => ({ title: "Loon: functional label", sample: `${"Loon: functional label"}: what this row reads` }), action: () => {} },
+      { category: "Cards", label: "Loon refresh", preview: () => ({ title: "Loon refresh", sample: `${"Loon refresh"}: what this row reads` }), action: () => {} },
     ],
   });
 
@@ -273,11 +274,12 @@ test("a button label with a structural mark is refused and reported, and its sib
 // ---------------------------------------------------------------------------------------------
 
 test("a button row keeps no choice and no applyOnMove, and the provider's object is not mutated", () => {
-  const providerRow: CustomizeRow = { category: "Cards", label: "Loon refresh", action: () => {} };
+  const providerRow: CustomizeRow = { category: "Cards", label: "Loon refresh", preview: () => ({ title: "Loon refresh", sample: `${"Loon refresh"}: what this row reads` }), action: () => {} };
   const toggleRow: CustomizeRow = {
     category: "Cards",
     label: "Loon rendering",
     choice: { setting: "Loon rendering", value: "on", current: () => true },
+    preview: () => ({ title: "Loon rendering", sample: `${"Loon rendering"}: what this row reads` }),
     action: () => {},
   };
   publishShellApi().registerRows({
@@ -291,7 +293,7 @@ test("a button row keeps no choice and no applyOnMove, and the provider's object
 
   assert.deepEqual(
     Object.keys(providerRow).sort(),
-    ["action", "category", "label"],
+    ["action", "category", "label", "preview"],
     "the shell API never writes to the row the provider keeps",
   );
   const row = liveRow(host, "Loon refresh");
@@ -321,12 +323,13 @@ test("a synchronously throwing action is contained and reported once", async () 
       {
         category: "Cards",
         label: "Loon explode",
+        preview: () => ({ title: "Loon explode", sample: `${"Loon explode"}: what this row reads` }),
         action: () => {
           ran.push("explode");
           throw new Error("row action exploded");
         },
       },
-      { category: "Cards", label: "Loon refresh", action: () => void ran.push("refresh") },
+      { category: "Cards", label: "Loon refresh", preview: () => ({ title: "Loon refresh", sample: `${"Loon refresh"}: what this row reads` }), action: () => void ran.push("refresh") },
     ],
   });
 
@@ -358,6 +361,7 @@ test("a rejecting action is contained and reported once", async () => {
       {
         category: "Cards",
         label: "Loon explode",
+        preview: () => ({ title: "Loon explode", sample: `${"Loon explode"}: what this row reads` }),
         action: async () => {
           throw new Error("row action rejected");
         },
@@ -388,7 +392,7 @@ test("toggles and buttons in one category keep the provider's order", () => {
     category: "Cards",
     rows: () => [
       ...toggles("Loon alpha", "Loon alpha", ["on", "off"]),
-      { category: "Cards", label: "Loon refresh", action: () => {} },
+      { category: "Cards", label: "Loon refresh", preview: () => ({ title: "Loon refresh", sample: `${"Loon refresh"}: what this row reads` }), action: () => {} },
       ...toggles("Loon beta", "Loon beta", ["low", "high"]),
     ],
   });
@@ -415,7 +419,7 @@ test("a placed block keeps its toggle pair and its button together, before the h
     placement: "start",
     rows: () => [
       ...toggles("Loon alpha", "Loon alpha", ["on", "off"]),
-      { category: "Cards", label: "Loon refresh", action: () => {} },
+      { category: "Cards", label: "Loon refresh", preview: () => ({ title: "Loon refresh", sample: `${"Loon refresh"}: what this row reads` }), action: () => {} },
     ],
   });
 

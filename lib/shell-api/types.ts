@@ -70,6 +70,13 @@ export interface InlineHelpers {
  * The shell API adds nothing to a button row: no `choice` is invented and no `applyOnMove` is staged
  * (`./rows.ts`). Its one deliberate change is the `action`, which it wraps so a throw or a rejected
  * promise is reported once through the shell API's notice channel and never reaches the menu.
+ *
+ * `preview()` is REQUIRED, on both kinds. The customize preview is how the human sees what a value does
+ * before choosing it, so a value that cannot show it is not offered: a plugin row whose `preview` is
+ * not a function is DROPPED as it is staged, exactly like a row that breaks the row-name shape — its
+ * siblings still reach the menu, and the refusal is recorded under the `preview` rule
+ * (`./row-names.ts`, `getRowNameRejections()`). A preview that THROWS is a different failure: the row
+ * stays and it is the shell API's own picture the menu draws.
  */
 export interface CustomizeRow {
   /**
@@ -83,7 +90,15 @@ export interface CustomizeRow {
   category?: string;
   label?: RowLabel;
   choice?: RowChoice;
-  preview?: () => RowPreview;
+  /**
+   * REQUIRED: the read-only depiction the menu shows for this row's value, `{ title, sample }`.
+   *
+   * A row without one is dropped as it is staged and reported (`./rows.ts`, `./row-names.ts`), because
+   * a value nobody can preview leaves the menu drawing a placeholder instead of what the value does —
+   * the very error this field exists to prevent. Shape it like the host's own previews: one short
+   * `title` naming the row, one `sample` line showing what the value would draw.
+   */
+  preview: () => RowPreview;
   /** Hidden when false; a throw fails closed (row hidden). */
   visible?: () => boolean;
   keyhint?: string;
@@ -595,8 +610,13 @@ export interface ToolDesignRegistration {
   label: string;
   /** One line a preview can show about what the design does. */
   description?: string;
-  /** Optional literal depiction of the design, drawn in the customize preview. */
-  preview?(): RowPreview;
+  /**
+   * REQUIRED: the literal depiction of this value, `{ title, sample }`, drawn in the customize
+   * preview. A design that cannot show one is REFUSED — `odd-worktree: invalid tool design …: preview
+   * must be a function` — and nothing is stored, because the preview is how the human sees what a
+   * value does and a value nobody can preview is not offered.
+   */
+  preview(): RowPreview;
   /**
    * Optional SHORTHAND for `scopes` (S19): the SAME scope object on every tool of `tools`. Refused
    * together with `scopes`, because the two spellings of one claim would disagree.
@@ -791,8 +811,13 @@ export interface MessageDesignRegistration {
   label: string;
   /** One line a preview can show about what the design does. */
   description?: string;
-  /** Optional literal depiction of the design, drawn in the customize preview. */
-  preview?(): RowPreview;
+  /**
+   * REQUIRED: the literal depiction of this value, `{ title, sample }`, drawn in the customize
+   * preview. A design that cannot show one is REFUSED — `odd-worktree: invalid message design …:
+   * preview must be a function` — and nothing is stored, because the preview is how the human sees
+   * what a value does and a value nobody can preview is not offered.
+   */
+  preview(): RowPreview;
   /**
    * The rows the shell API hands the design in, and the rows it draws out. A design receives a COPY: one
    * that mutates its input cannot corrupt the rows the host still owns. A throw, or a return value that

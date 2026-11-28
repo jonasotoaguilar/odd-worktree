@@ -69,6 +69,20 @@ describe('the Tools page rows', () => {
     hasCodegraphCli: () => cli,
   }).rows({});
 
+  test('every value carries a preview with its own sample, so the menu never says "No read-only sample"', () => {
+    const rows = rowsOf(fakeShellApi());
+    assert.equal(rows.length, 6);
+    for (const row of rows) {
+      assert.equal(typeof row.preview, 'function', `${row.choice.setting} ${row.choice.value}`);
+      const preview = row.preview();
+      assert.equal(preview.title, `Tools · ${row.choice.setting}`);
+      assert.match(preview.sample, new RegExp(`^${row.choice.value}: `, 'u'), 'the sample opens with its own value');
+      assert.match(preview.sample, /\/reload/u, 'and says when it applies');
+    }
+    const samples = new Set(rows.map((row) => row.preview().sample));
+    assert.equal(samples.size, 6, 'six values, six different samples');
+  });
+
   test('one provider on the `Tools` page, three Off/On toggles named exactly like the switches', () => {
     const provider = modules.moduleRowsProvider({ api: fakeShellApi().api, notify: () => {} });
     assert.equal(provider.category, 'Tools');

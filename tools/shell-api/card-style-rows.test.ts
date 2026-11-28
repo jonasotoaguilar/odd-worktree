@@ -32,7 +32,7 @@ import {
   installCardStyleRows,
   resetCardStyleRowStateForTests,
 } from "../../lib/shell-api/card-style-rows.ts";
-import { HOST_CARD_STYLE_SETTING } from "../../lib/shell-api/card-style-line.ts";
+import { CARD_STYLE_NATIVE, HOST_CARD_STYLE_SETTING } from "../../lib/shell-api/card-style-line.ts";
 import { LEGACY_CARD_STYLE_STORE_ID, getCardStyleSelection, setCardStyleSelection } from "../../lib/shell-api/card-styles.ts";
 import { disableCaptureBackend, resetCaptureStateForTests } from "../../lib/shell-api/capture.ts";
 import { resetHookStateForTests } from "../../lib/shell-api/hook.ts";
@@ -112,24 +112,25 @@ const hostStyleRow = (value: "neon" | "float", action?: () => Promise<void>): Fa
 
 /** The host's menu, with its own `Card style` line inside `Cards`. */
 const rowsWithHostLine = (floatAction?: () => Promise<void>): FakeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
   {
     category: "Cards",
     label: "Card content: default",
+    preview: () => ({ title: "Card content: default", sample: `${"Card content: default"}: what this row reads` }),
     action: () => {},
     choice: { setting: "Card content", value: "default", current: () => true },
   },
   hostStyleRow("neon"),
   hostStyleRow("float", floatAction),
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 /** The same menu WITHOUT the host's line: the fallback path (a renamed setting, a narrower host). */
 const rowsWithoutHostLine = (): FakeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 const settingLines = (lines: readonly string[], setting: string): string[] =>
@@ -490,4 +491,44 @@ test("the fallback provider is registered only while the separate line is what t
 
   extendCardStyleLine(rowsWithoutHostLine());
   assert.deepEqual(providerIds(), [CARD_STYLE_ROWS_PROVIDER_ID], "and comes back with it");
+});
+
+// ---------------------------------------------------------------------------------------------
+// S7 — the shell API's own card-style rows carry a preview too
+// ---------------------------------------------------------------------------------------------
+
+test("S7: every value the shell API adds to the card-style line carries a preview", () => {
+  // The fallback line: `native` plus one value per registered style, including a style that brings
+  // no depiction of its own (the shell API draws its own, and says so).
+  const host = createFakeHost({ rows: rowsWithoutHostLine() });
+  armShellApi(host.ui);
+  installCardStyleRows();
+  registerCardStyle(style("loon.cute", { label: "cute", preview: () => ({ title: "Cute", sample: "╭─ ✿ cute ─╮" }) }));
+  registerCardStyle(style("pix.mono", { label: "mono" }));
+  host.buildMenu();
+
+  const values = host.liveRows().filter((row) => row.choice?.setting === CARD_STYLE_FALLBACK_SETTING);
+  assert.deepEqual(
+    values.map((row) => row.choice?.value),
+    [CARD_STYLE_NATIVE, "cute", "mono"],
+    "`native` first, then the styles in registration order",
+  );
+
+  for (const row of values) {
+    assert.equal(
+      typeof row.preview,
+      "function",
+      `${String(row.choice?.value)} carries a preview`,
+    );
+    const preview = row.preview();
+    assert.equal(typeof preview.title, "string");
+    assert.ok(preview.title.length > 0, "the title names the row");
+    assert.equal(typeof preview.sample, "string");
+    assert.ok(preview.sample.length > 0, "the sample says what the value does");
+  }
+  assert.deepEqual(
+    values[1].preview(),
+    { title: "Cute", sample: "╭─ ✿ cute ─╮" },
+    "a style's own depiction is what the user sees",
+  );
 });

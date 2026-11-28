@@ -2,7 +2,7 @@
 // The user's own prompt, drawn as a card on this package's substrate: while this package's
 // `Card message` switch is On (`lib/card-message.js`), `UserMessageComponent.render` answers the
 // card instead of Pi's plain block; with it Off, and for every shell API it cannot read, the
-// host's own rows come back byte for byte. `Card activity` no longer decides this card.
+// host's own rows come back byte for byte. `Card tool` no longer decides this card.
 //
 // Everything below observes the public seam: the shim is installed on a STUB class exactly as
 // the extension installs it on Pi's, the shell API is the published object a process-wide slot
@@ -243,6 +243,14 @@ function publishShellApi(answer, options = {}) {
     schema: 'odd-worktree/shell-api',
     version: 1,
     resolveToolDesignSelection(tool) {
+      // The `Card message` line: `chat` unless the test's switch document says Off. It is the ONE question
+      // the card asks; every other tool is the `Card tool` line, whose answer `state.answer` scripts.
+      if (tool === 'odd-worktree.message-card') {
+        const stored = (documents.get('odd-worktree') ?? {})['card-message'];
+        return stored !== null && typeof stored === 'object' && stored.on === false
+          ? { kind: 'native' }
+          : { kind: 'design', design: { id: 'odd-worktree.chat' } };
+      }
       state.calls.push(tool);
       const value = state.answer;
       if (value instanceof Error) throw value;
@@ -295,7 +303,7 @@ after(() => {
   delete globalThis[CARD_STYLE_SLOT];
 });
 
-// ---- S1 (card-message): the card follows `Card message`, never again `Card activity` ----
+// ---- S1 (card-message): the card follows `Card message`, never again `Card tool` ----
 
 test('while Card message is On the prompt is a card headed ✿ You', () => {
   const shellApi = publishShellApi(ACTIVITY_ANSWER);
@@ -309,11 +317,11 @@ test('while Card message is On the prompt is a card headed ✿ You', () => {
   assert.equal(unpaint(rows[rows.length - 1]).startsWith('╰'), true, 'the frame is closed by a rule');
   assert.ok(rows.some((row) => unpaint(row).includes('explain the card')), 'the prompt is the body');
   assert.ok(rows.some((row) => unpaint(row).includes('and keep `this` visible')), 'every row of it is drawn');
-  assert.deepEqual(shellApi.calls, [], 'the prompt card no longer asks the `Card activity` line');
+  assert.deepEqual(shellApi.calls, [], 'the prompt card no longer asks the `Card tool` line');
   for (const row of rows) assert.equal(chars(row).length, 60, `"${unpaint(row)}" is 60 wide`);
 });
 
-test('with Card activity answering activity and Card message Off the prompt is NOT a card', () => {
+test('with Card tool answering activity and Card message Off the prompt is NOT a card', () => {
   publishShellApi(ACTIVITY_ANSWER, { cardMessage: false });
   install();
   const component = promptComponent();
@@ -321,7 +329,7 @@ test('with Card activity answering activity and Card message Off the prompt is N
     'the tool line no longer decides this card');
 });
 
-test('with Card message On and Card activity at its default the prompt IS a card', () => {
+test('with Card message On and Card tool at its default the prompt IS a card', () => {
   publishShellApi({ kind: 'native' });
   install();
   const component = promptComponent();
@@ -346,12 +354,10 @@ test('an unusable shell API, or a store that throws, hands Pi\'s own rows back b
     ['a null slot', () => { globalThis[SHELL_API_SLOT] = null; }],
     ['a shell API of another version', () => { publishShellApi(ACTIVITY_ANSWER); globalThis[SHELL_API_SLOT].version = 2; }],
     ['another plugin\'s schema', () => { publishShellApi(ACTIVITY_ANSWER); globalThis[SHELL_API_SLOT].schema = 'other/api'; }],
-    ['a shell API with no store', () => { publishShellApi(ACTIVITY_ANSWER); delete globalThis[SHELL_API_SLOT].createStore; }],
-    ['a store that throws', () => { publishShellApi(ACTIVITY_ANSWER); globalThis[SHELL_API_SLOT].createStore = () => { throw new Error('disk'); }; }],
-    ['a document that cannot be read', () => {
-      publishShellApi(ACTIVITY_ANSWER);
-      globalThis[SHELL_API_SLOT].createStore = () => ({ get: () => { throw new Error('disk'); }, set: () => {} });
-    }],
+    ['a shell API with no reader', () => { publishShellApi(ACTIVITY_ANSWER); delete globalThis[SHELL_API_SLOT].resolveToolDesignSelection; }],
+    ['a reader that throws', () => { publishShellApi(ACTIVITY_ANSWER); globalThis[SHELL_API_SLOT].resolveToolDesignSelection = () => { throw new Error('boom'); }; }],
+    ['a reader that answers nothing', () => { publishShellApi(ACTIVITY_ANSWER); globalThis[SHELL_API_SLOT].resolveToolDesignSelection = () => undefined; }],
+    ['a reader that answers `missing`', () => { publishShellApi(ACTIVITY_ANSWER); globalThis[SHELL_API_SLOT].resolveToolDesignSelection = () => ({ kind: 'missing' }); }],
   ];
   install();
   for (const [name, publish] of cases) {

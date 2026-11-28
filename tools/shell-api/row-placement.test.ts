@@ -369,10 +369,10 @@ const rowLabels = (rows: readonly CustomizeRow[]): string[] =>
   rows.map((row) => (typeof row.label === "function" ? row.label() : (row.label ?? "")));
 
 const captureHostRows = (): CustomizeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
-  { category: "Banner", label: "Banner: builtin", action: () => {} },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Banner", label: "Banner: builtin", preview: () => ({ title: "Banner: builtin", sample: `${"Banner: builtin"}: what this row reads` }), action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 test("the capture backend keeps a start block and its after follower inside the page", () => {
@@ -382,13 +382,13 @@ test("the capture backend keeps a start block and its after follower inside the 
     id: "loon.top",
     category: "Layout",
     placement: "start",
-    rows: () => [{ label: "Loon top", action: () => {} }],
+    rows: () => [{ label: "Loon top", preview: () => ({ title: "Loon top", sample: `${"Loon top"}: what this row reads` }), action: () => {} }],
   });
   bus.registerRows({
     id: "loon.next",
     category: "Layout",
     placement: { after: "loon.top" },
-    rows: () => [{ label: "Loon next", action: () => {} }],
+    rows: () => [{ label: "Loon next", preview: () => ({ title: "Loon next", sample: `${"Loon next"}: what this row reads` }), action: () => {} }],
   });
   installCaptureBackend(host.ui);
 

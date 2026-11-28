@@ -173,20 +173,22 @@ const markerStyle = (
 
 /** The host's own menu, with its `Card style` line inside `Cards`. */
 const hostMenu = (): FakeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
+  { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
   {
     category: "Cards",
     label: () => "Card style: neon",
+    preview: () => ({ title: "Card style: neon", sample: `${"Card style: neon"}: what this row reads` }),
     action: () => {},
     choice: { setting: HOST_SETTING, value: "neon", current: () => false, hint: "How cards are drawn" },
   },
   {
     category: "Cards",
     label: () => "Card style: float",
+    preview: () => ({ title: "Card style: float", sample: `${"Card style: float"}: what this row reads` }),
     action: () => {},
     choice: { setting: HOST_SETTING, value: "float", current: () => true, hint: "How cards are drawn" },
   },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
 ];
 
 interface World {
@@ -415,9 +417,9 @@ test("a host without its own Card style line gets the fallback line, and it sele
   registerStyle(markerStyle("pix.mono", "mono", calls));
   const world = startWorld({
     rows: [
-      { category: "Cards", label: "Card bash: builtin", action: () => {} },
-      { category: "Cards", label: "Card output: builtin", action: () => {} },
-      { category: "Layout", label: "Layout: builtin", action: () => {} },
+      { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+      { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
+      { category: "Layout", label: "Layout: builtin", preview: () => ({ title: "Layout: builtin", sample: `${"Layout: builtin"}: what this row reads` }), action: () => {} },
     ],
   });
 
@@ -476,7 +478,7 @@ test("a tui without a conversation is reported, and rows and sections still work
   const provider: RowProvider = {
     id: "loon.banner-source",
     category: "Banner",
-    rows: () => [{ label: "Loon banner source", action: () => {} }],
+    rows: () => [{ label: "Loon banner source", preview: () => ({ title: "Loon banner source", sample: `${"Loon banner source"}: what this row reads` }), action: () => {} }],
   };
   registerRows(provider);
 

@@ -16,6 +16,7 @@ const {
 	SKILL_FILE_CARD,
 	editedFragment,
 	fileCardIdentity,
+	fileCardChangeCounts,
 	fileCardLineRange,
 	fileCardName,
 	fileCardSkillPath,
@@ -156,6 +157,25 @@ test('only a .md file is a Markdown file', () => {
 	}
 });
 
+// An edit states HOW MUCH it moved, in the two numbers a diff wears.
+test('an edit states its added and removed lines; no other tool and no unreadable change states any', () => {
+	assert.deepEqual(fileCardChangeCounts('edit', { path: 'a.md', oldText: 'a \nb', newText: 'a' }), { added: 1, removed: 2 });
+	assert.deepEqual(fileCardChangeCounts('edit', { path: 'a.md', newText: 'one\ntwo\nthree' }), { added: 3, removed: 0 });
+	assert.deepEqual(fileCardChangeCounts('edit', { path: 'a.md', oldText: 'gone' }), { added: 0, removed: 1 }, 'a pure deletion is a change');
+	// Several replacements are one call: their lines add up.
+	assert.deepEqual(
+		fileCardChangeCounts('edit', { path: 'a.md', edits: [{ oldText: 'a', newText: 'a\nb' }, { oldText: 'c\nd', newText: 'e' }] }),
+		{ added: 3, removed: 3 },
+	);
+	assert.deepEqual(fileCardChangeCounts('edit', { path: 'a.md', edits: [{ oldText: '', newText: '' }] }), { added: 0, removed: 0 });
+	for (const args of [undefined, null, {}, { path: 'a.md' }, { path: 'a.md', edits: [] }, { path: 'a.md', oldText: 42, newText: null }]) {
+		assert.equal(fileCardChangeCounts('edit', args), undefined, JSON.stringify(args));
+	}
+	for (const tool of ['read', 'write', 'grep', '']) {
+		assert.equal(fileCardChangeCounts(tool, { path: 'a.md', oldText: 'a', newText: 'b' }), undefined, tool);
+	}
+});
+
 // Only a read states a line range, and a range it cannot read states nothing.
 test('a read names the line range it asked for, and no other tool states one', () => {
 	assert.equal(fileCardLineRange('read', { path: 'a.md', offset: 142, limit: 4 }), ':142-145');
@@ -169,7 +189,8 @@ test('a read names the line range it asked for, and no other tool states one', (
 	assert.equal(fileCardLineRange('read', { offset: 0, limit: 2 }), undefined);
 	assert.equal(fileCardLineRange('read', { offset: 2, limit: 0 }), undefined);
 	assert.equal(fileCardLineRange('read', { offset: 2, limit: -1 }), undefined);
-	// A write and an edit know how many lines they write, never where those lines land.
+	// A write and an edit know how many lines they write, never where those lines land: the edit names
+	// its changed lines instead (`fileCardChangeCounts`).
 	assert.equal(fileCardLineRange('write', { path: 'a.md', content: 'one\ntwo' }), undefined);
 	assert.equal(fileCardLineRange('edit', { path: 'a.md', oldText: 'a', newText: 'b' }), undefined);
 	assert.equal(fileCardLineRange('grep', { path: 'a.md', limit: 2 }), undefined);

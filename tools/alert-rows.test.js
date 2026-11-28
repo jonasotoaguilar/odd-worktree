@@ -60,6 +60,20 @@ describe('the Alert page', () => {
     assert.deepEqual(page.categoryPlacement, { after: 'Notifications' });
   });
 
+  test('every value carries a preview that states the provider\'s own window', () => {
+    const built = provider(fakeShellApi().api).rows();
+    for (const row of built) {
+      const entry = PROVIDERS.find((candidate) => candidate.setting === row.choice.setting);
+      const preview = row.preview();
+      assert.equal(preview.title, `${entry.setting} · ${row.choice.value}`);
+      assert.ok(preview.sample.length > 0, 'the sample says what the value draws');
+      assert.ok(
+        row.choice.value === 'On' ? preview.sample.includes(entry.label) : preview.sample.includes('no peak row'),
+        `${entry.setting} ${row.choice.value}: ${preview.sample}`,
+      );
+    }
+  });
+
   test('carries exactly one Off/On pair per registry entry, in declaration order, with its own label', () => {
     const { rows } = provider(fakeShellApi().api);
     const built = rows();

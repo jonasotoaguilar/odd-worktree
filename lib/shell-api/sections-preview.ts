@@ -234,10 +234,15 @@ function safeSectionLabels(): string[] {
   }
 }
 
-/** Run the host's own preview exactly as the host would, and reject anything that is not its shape. */
+/**
+ * Run the host's own preview exactly as the host would, and reject anything that is not its shape.
+ * There is no "this row has no preview" path to take: every row the shell API builds carries one (S7)
+ * and a host `Sections` row is recognised by having a callable one (`isHostSectionsRow`). A preview
+ * that THROWS — or answers something that is not `{ title, sample }` — stays a fallback, because the
+ * menu must never break on one row.
+ */
 function readHostPreview(row: CustomizeRow): RowPreview | undefined {
   const preview = row.preview;
-  if (typeof preview !== "function") return undefined;
   try {
     const shown: unknown = preview.call(row);
     if (isRecord(shown) && typeof shown.title === "string" && typeof shown.sample === "string") {

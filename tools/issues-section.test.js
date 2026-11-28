@@ -1721,7 +1721,10 @@ test('S2: a published shell API receives exactly one section with the decided id
   // S4 (T4, re-pinned): the customize row used to read `issues`; the human asked
   // for `github`, because the section now carries pull requests beside them.
   assert.equal(section.rowLabel, 'github');
-  assert.equal(section.defaultVisible, true);
+  // S8: nothing this package adds to `/gentle:customize` is on by default, so a first run
+  // keeps the GITHUB card hidden. The shell API's stored visibility toggle still wins, so a
+  // human who already switched it on keeps it on.
+  assert.equal(section.defaultVisible, false);
   // shell API 0.13.0: the card is placed at the end of the rail, stated
   // rather than left to the shell API's default.
   assert.equal(section.placement, 'end');

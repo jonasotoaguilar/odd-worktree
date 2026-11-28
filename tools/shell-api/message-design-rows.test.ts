@@ -71,6 +71,7 @@ const design = (extra: Partial<MessageDesignRegistration> = {}): MessageDesignRe
   customType: BUDGET_TYPE,
   id: "loon.budget",
   label: "budget",
+  preview: () => ({ title: "Messages · budget", sample: "budget  4 of 6 reads" }),
   apply: (lines: readonly string[]) => [...lines],
   ...extra,
 });
@@ -120,6 +121,7 @@ test("S1: several designs of one line are the values of ONE line, in registratio
     types: [BUDGET_TYPE],
     id: "loon.one",
     label: "one",
+    preview: () => ({ title: "Loon design · one", sample: "one: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   registerMessageDesign({
@@ -127,6 +129,7 @@ test("S1: several designs of one line are the values of ONE line, in registratio
     types: ["gentle-pi.verifier-settle-reminder"],
     id: "loon.two",
     label: "two",
+    preview: () => ({ title: "Loon design · two", sample: "two: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
 
@@ -191,10 +194,18 @@ test("S2: an action persists FIRST, and a press that changes nothing is a no-op"
 });
 
 test("S2: a preview shows one row and says what the value paints", () => {
-  registerMessageDesign(design({ description: "spends the budget as a bar" }));
+  registerMessageDesign(
+    design({
+      description: "spends the budget as a bar",
+      preview: () => ({
+        title: "Messages · budget",
+        sample: "budget  4 of 6 reads\nsecond row never drawn",
+      }),
+    }),
+  );
 
   const preview = messageDesignRows()[1].preview?.();
-  assert.equal(preview?.sample, "spends the budget as a bar", "the design's own description");
+  assert.equal(preview?.sample, "budget  4 of 6 reads", "the design's own preview, one row");
   assert.match(String(preview?.title), /budget/u);
   assert.equal(preview?.sample.split("\n").length, 1, "one row, never two");
 });
@@ -263,4 +274,44 @@ test("S1: installing twice contributes the line once, and the disposer withdraws
     0,
     "and the disposer withdraws it",
   );
+});
+
+// ---------------------------------------------------------------------------------------------
+// S7 — every row the shell API builds for itself carries a preview
+// ---------------------------------------------------------------------------------------------
+
+test("S7: every Message row the shell API builds carries a preview, `default` included", () => {
+  const REMINDER = "gentle-pi.verifier-settle-reminder";
+  registerMessageDesign(design());
+  registerMessageDesign({
+    line: "reminders",
+    types: [REMINDER],
+    id: "loon.reminders-loud",
+    label: "loud",
+    preview: () => ({ title: "Messages · reminders", sample: "loud  ⏰ 2 reminders" }),
+    apply: (lines: readonly string[]) => [...lines],
+  });
+
+  const rows = messageDesignRows();
+  assert.equal(rows.length, 4, "`Message <type>` and `Message reminders`, `default` first each time");
+
+  for (const row of rows) {
+    assert.equal(
+      typeof row.preview,
+      "function",
+      `${String(row.choice?.setting)} · ${String(row.choice?.value)} carries a preview`,
+    );
+    const preview = row.preview();
+    assert.equal(typeof preview.title, "string");
+    assert.ok(preview.title.length > 0, "the title names the row");
+    assert.equal(typeof preview.sample, "string");
+    assert.ok(preview.sample.length > 0, "the sample says what the value does");
+    assert.doesNotMatch(preview.sample, /\n/u, "and a Message value draws ONE row");
+  }
+
+  const native = rows.filter((row) => row.choice?.value === MESSAGE_DESIGN_DEFAULT_LABEL);
+  assert.equal(native.length, 2, "the host's own `default` value is one of them, on every line");
+  for (const row of native) {
+    assert.match(row.preview().sample, /own output/u, "and it says the host's own output is untouched");
+  }
 });

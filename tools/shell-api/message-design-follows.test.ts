@@ -81,6 +81,7 @@ const toolLine = (): (() => void) =>
     tools: ["bash", "read"],
     id: TOOL_DESIGN_ID,
     label: "activity",
+    preview: () => ({ title: "Loon design · activity", sample: "activity: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
 
@@ -91,6 +92,7 @@ const follows = (
   id: "loon.budget",
   label: "budget",
   follows: { line: TOOL_LINE, id: TOOL_DESIGN_ID },
+  preview: () => ({ title: "Messages · budget", sample: "budget  4 of 6 reads" }),
   apply: (lines: readonly string[]) => [...lines],
   ...extra,
 });
@@ -211,6 +213,7 @@ test("S1: a line of only following designs contributes no row, and a line with a
     customType: "loon.some-other-message",
     id: "loon.plain",
     label: "plain",
+    preview: () => ({ title: "Loon design · plain", sample: "plain: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   const values = messageDesignRows().map((row: CustomizeRow) => row.choice?.value);
@@ -226,6 +229,7 @@ test("S1: a 0.11.0 registration without `follows` behaves exactly as it did", ()
     customType: BUDGET,
     id: "loon.budget",
     label: "budget",
+    preview: () => ({ title: "Loon design · budget", sample: "budget: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   setMessageDesignSelection(BUDGET, "loon.budget");
@@ -328,6 +332,7 @@ test("S1: an active follow wins over a stale id even when the followed line has 
     tools: ["read"],
     id: "plain",
     label: "plain",
+    preview: () => ({ title: "Loon design · plain", sample: "plain: what this design paints" }),
     apply: (lines: readonly string[]) => [...lines],
   });
   registerMessageDesign(follows());

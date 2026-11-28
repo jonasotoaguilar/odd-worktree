@@ -126,6 +126,7 @@ const toggle = (setting: string, label: string, values: [string, string]): Custo
     category: "Cards",
     label,
     choice: { setting, value, current: () => value === values[0] },
+    preview: () => ({ title: "Loon row", sample: "what this row reads" }),
     action: () => {},
   }));
 
@@ -255,6 +256,120 @@ test("a provider line name over the word limit is rejected with the count", () =
 });
 
 // ---------------------------------------------------------------------------------------------
+// The required preview (S7)
+// ---------------------------------------------------------------------------------------------
+//
+// A row the menu cannot preview is a value nobody can judge before choosing it, so it is not
+// offered. The drop shares the row-name record, because a reader of the diagnostics record should
+// find every refused row in one list instead of learning a second report.
+
+const PREVIEW_RULE =
+  "a plugin row must carry a preview(): { title, sample } so /gentle:customize shows what the value does instead of a placeholder";
+
+test("S7: a row without a preview is dropped, its siblings stay, and the record names it", () => {
+  const providerId = "loon.no-preview";
+  registerRows({
+    id: providerId,
+    category: "Cards",
+    rows: () => [
+      { category: "Cards", label: "Loon first", action: () => {} },
+      {
+        category: "Cards",
+        label: "Loon second",
+        preview: () => ({ title: "Loon second", sample: "Loon second: what this row does" }),
+        action: () => {},
+      },
+    ] as CustomizeRow[],
+  });
+  const host = menuHost();
+
+  host.buildMenu();
+
+  assert.deepEqual(
+    host.rendered().filter((label) => label.startsWith("Loon")),
+    ["Loon second"],
+    "only the row without a preview is absent; its sibling still reaches the menu",
+  );
+  assert.deepEqual(
+    rowsOfLastBuild(providerId).map((row) => row.label),
+    ["Loon second"],
+    "the effective set holds the previewable row only",
+  );
+  assert.deepEqual(getRowNameRejections(), [
+    {
+      surface: "rows",
+      id: providerId,
+      field: "preview",
+      value: "undefined",
+      rule: "preview",
+      reason: `it carries no preview function; ${PREVIEW_RULE}`,
+    },
+  ]);
+});
+
+test("S7: a preview that throws keeps its row, and a fixed row clears the record", () => {
+  const providerId = "loon.throwing-preview";
+  let throwing = true;
+  registerRows({
+    id: providerId,
+    category: "Cards",
+    rows: () => [
+      {
+        category: "Cards",
+        label: "Loon drawn",
+        preview: () => {
+          if (throwing) throw new Error("preview exploded");
+          return { title: "Loon drawn", sample: "Loon drawn: what this row does" };
+        },
+        action: () => {},
+      },
+    ],
+  });
+  const host = menuHost();
+
+  host.buildMenu();
+  assert.deepEqual(
+    host.rendered().filter((label) => label === "Loon drawn"),
+    ["Loon drawn"],
+    "a throwing preview is a different failure: the row is still offered",
+  );
+  assert.deepEqual(getRowNameRejections(), [], "and nothing is refused");
+
+  // The same row, now without a preview at all, is dropped and reported; the next build that has one
+  // again forgets the record, so the report describes the current state.
+  const row = {
+    category: "Cards",
+    label: "Loon drawn",
+    action: () => {},
+  } as unknown as CustomizeRow;
+  resetBusForTests();
+  registerRows({ id: providerId, category: "Cards", rows: () => [row] });
+  const second = menuHost();
+  second.buildMenu();
+  assert.deepEqual(second.rendered().filter((label) => label === "Loon drawn"), []);
+  assert.equal(getRowNameRejections()[0]?.field, "preview");
+
+  resetBusForTests();
+  throwing = false;
+  registerRows({
+    id: providerId,
+    category: "Cards",
+    rows: () => [
+      {
+        category: "Cards",
+        label: "Loon drawn",
+        preview: () => ({ title: "Loon drawn", sample: "Loon drawn: what this row does" }),
+        action: () => {},
+      },
+    ],
+  });
+  const third = menuHost();
+  third.buildMenu();
+  assert.deepEqual(third.rendered().filter((label) => label === "Loon drawn"), ["Loon drawn"]);
+  assert.deepEqual(getRowNameRejections(), [], "a conforming build clears the stale record");
+});
+
+// ---------------------------------------------------------------------------------------------
 // Sections and card styles (N8)
 // ---------------------------------------------------------------------------------------------
 
@@ -270,18 +385,20 @@ test("a card style whose rowLabel breaks the shape is not registered and never r
   installCardStyleRows();
   const host = createFakeHost({
     rows: [
-      { category: "Cards", label: "Card bash: builtin", action: () => {} },
-      { category: "Cards", label: "Card output: builtin", action: () => {} },
+      { category: "Cards", label: "Card bash: builtin", preview: () => ({ title: "Card bash: builtin", sample: `${"Card bash: builtin"}: what this row reads` }), action: () => {} },
+      { category: "Cards", label: "Card output: builtin", preview: () => ({ title: "Card output: builtin", sample: `${"Card output: builtin"}: what this row reads` }), action: () => {} },
       {
         category: "Cards",
         label: () => "Card style: neon",
         choice: { setting: HOST_CARD_STYLE_SETTING, value: "neon", current: () => false },
+        preview: () => ({ title: "Card style: neon", sample: `${"Card style: neon"}: what this row reads` }),
         action: async () => {},
       },
       {
         category: "Cards",
         label: () => "Card style: float",
         choice: { setting: HOST_CARD_STYLE_SETTING, value: "float", current: () => true },
+        preview: () => ({ title: "Card style: float", sample: `${"Card style: float"}: what this row reads` }),
         action: async () => {},
       },
     ],
@@ -383,6 +500,7 @@ test("a design's line is named from its tool, and no id reaches a row", () => {
     tool: "bash",
     id: "loon.bash-heading",
     label: "bash heading",
+    preview: () => ({ title: "Cards · bash heading", sample: "bash ls -la" }),
     apply: (lines) => [...lines],
   });
   installToolDesignRows();

@@ -131,6 +131,16 @@ function defaultShellApi() {
       delete: () => {},
     }),
     requestRepaint: () => {},
+    // The `Card message` line's reader: `chat` (the shell API's value once the design is registered)
+    // unless the stored legacy switch document says Off; every other tool is answered as if the reader were
+    // absent (`undefined` reads as an answer nobody knows), so no other suite changes behaviour.
+    resolveToolDesignSelection: (tool) => {
+      if (tool !== 'odd-worktree.message-card') return undefined;
+      const stored = api.createStore('odd-worktree').get('card-message', undefined);
+      return stored !== null && typeof stored === 'object' && stored.on === false
+        ? { kind: 'native' }
+        : { kind: 'design', design: { id: 'odd-worktree.chat' } };
+    },
   };
   return { api, sections, rows, designs, keymaps, commands };
 }

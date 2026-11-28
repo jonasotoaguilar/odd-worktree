@@ -13,7 +13,7 @@
 // worktree↔issue association.
 //
 // The bash activity is not a preference here: it is a design on this package's own shell
-// API `Card activity` line, so the shipped surface is exactly six commands, two tools,
+// API `Card tool` line, so the shipped surface is exactly six commands, two tools,
 // TWO sidebar sections and the two designs (`activity`, `color`). `/identity` is the
 // name the person stores for their own prompt card and
 // the orchestrator prompt: transversal like `/files`, so no module switch gates it.
@@ -90,15 +90,20 @@ describe('manifest', () => {
     // classifier and the one design registered on the shell API. The file cards add
     // their own four modules — a classifier, the card, its resolver and the document
     // body Pi's Markdown draws — and own no preference at all (S1): they are gated by
-    // the shell API's `Card activity` line, which is the shell API's, not ours. The user
+    // the shell API's `Card tool` line, which is the shell API's, not ours. The user
     // prompt card is the one module that wraps a host class, and it adds no row, no
     // command and no design of its own.
-    for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'assistant-message-card.js', 'host-render-shim.js', 'card-message.js']) {
+    for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
       assert.ok(shipped.includes(kept), `lib/${kept} is shipped`);
     }
     for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
       assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
     }
+    // S9 (card-message-fixes): the module is REMOVED, not unwired, so it may never come back — and
+    // neither may its suite. `host-render-shim.js` stays: the user prompt card wraps through it.
+    assert.equal(shipped.includes('assistant-message-card.js'), false, 'lib/assistant-message-card.js is gone (S9)');
+    assert.equal(fs.existsSync(path.join(ROOT, 'tools/assistant-message-card.test.js')), false,
+      'tools/assistant-message-card.test.js is gone (S9)');
   });
 });
 
@@ -132,7 +137,7 @@ describe('registration', () => {
     }
 
     // S1: the two file-card switches and their document are gone, and the extension
-    // names neither. The file card is gated by the shell API's own `Card activity` line.
+    // names neither. The file card is gated by the shell API's own `Card tool` line.
     assert.equal(source.includes('registerCardsCustomize'), false, 'no row provider is registered for a switch');
     assert.equal(source.includes('card-files'), false, 'the extension never names their document');
     const modules = fs.readdirSync(lib).filter((entry) => entry.endsWith('.js'));
@@ -194,7 +199,7 @@ describe('registration', () => {
     }
   });
 
-  test('both Card rows are registered once each, observed through the shell API\'s own object', async () => {
+  test('the three Card lines are registered once each, observed through the shell API\'s own object', async () => {
     // S2/S6: what a caller observes is the REGISTRATION, not a spelling in the source. A shell API
     // that publishes the release both lines need sees one design per line, each with its own id and
     // label, and nothing else — so a second registration, a renamed id or a third row fails here.
@@ -206,9 +211,27 @@ describe('registration', () => {
       await loadExtension({});
       assert.deepEqual(
         shellApi.designs.map((design) => [design.line, design.id, design.label]),
-        [['activity', 'odd-worktree.bash-activity', 'activity'], ['file', 'odd-worktree.file', 'color']],
+        [['message', 'odd-worktree.chat', 'chat'], ['tool', 'odd-worktree.bash-activity', 'activity'], ['file', 'odd-worktree.file', 'color']],
         'one design per line, once each',
       );
+      // Every row this package registers comes with its own preview: the shell API now REQUIRES one, and a
+      // row without it is dropped from the menu instead of drawn from a placeholder.
+      for (const provider of shellApi.rows) {
+        const built = provider.rows({});
+        for (const row of built) {
+          assert.equal(typeof row.preview, 'function', `${provider.id} · ${row.label()} ${row.choice?.value}`);
+          const preview = row.preview();
+          assert.ok(preview.title.length > 0 && preview.sample.length > 0, `${provider.id} · ${row.label()}`);
+        }
+      }
+      // Every design this package registers explains itself: a description and a preview with a sample,
+      // so no highlighted value of `/gentle:customize` reads as an empty preview.
+      for (const design of shellApi.designs) {
+        assert.equal(typeof design.description, 'string', `${design.line} has a description`);
+        assert.ok(design.description.length > 0);
+        const preview = design.preview();
+        assert.ok(preview.title.length > 0 && preview.sample.length > 0, `${design.line} has a preview with a sample`);
+      }
     } finally {
       globalThis[SHELL_SLOT] = previous;
     }
@@ -274,7 +297,7 @@ describe('removed surface', () => {
     const source = stubbedSource();
     // The extension mentions CodeGraph to require the prompt section, the one registration (made with the
     // module Off too, where it only keeps the agents' tools.json clean), the wiring a kept `Codegraph+` switch
-    // runs and the CARD — which is a design of the `Card activity` line, registered outside the module switch;
+    // runs and the CARD — which is a design of the `Card tool` line, registered outside the module switch;
     // the `Codegraph+` switch's own lines (`oddModules`) are the gate in front of the first two.
     const mentions = source.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
     assert.deepEqual(

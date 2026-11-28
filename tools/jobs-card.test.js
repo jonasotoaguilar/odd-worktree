@@ -1,7 +1,7 @@
 'use strict';
 // The jobs card: `bash_background`, `monitor`, `job_stop` and `job_list` are registered by
 // Gentle Shell with no renderer of their own, so Pi draws its plain default box and the
-// conversation's card style never reaches them. While the shell API's `Card activity` line answers
+// conversation's card style never reaches them. While the shell API's `Card tool` line answers
 // `activity` for the tool being drawn, this package draws them on its own card substrate
 // (`lib/shell-card.js`), in whichever style the shell has chosen. Any other answer — and the
 // absence of an answer — draws what Pi draws for a tool with no renderer, inside the card that
@@ -10,7 +10,7 @@
 // The answer is read on EVERY paint, inside the component the host already mounted, because Pi
 // resolves a tool's renderers once (`interactive-mode.js`: `getRegisteredToolDefinition` goes
 // into `ToolExecutionComponent` at construction) and never asks again. That is what makes a
-// flipped `Card activity` line repaint the cards already on screen, exactly as it does for
+// flipped `Card tool` line repaint the cards already on screen, exactly as it does for
 // `bash`, and the cases below drive it that way: one mounted component, repainted.
 //
 // Every case goes through the public surface: the resolver, the slots it returns and the
@@ -491,7 +491,7 @@ test('registerJobsCard hands one resolver to the host hook and reports a host th
   assert.deepEqual(registerJobsCard({}, { metrics }), { registered: false, resolver: undefined });
 });
 
-test('the Card activity line covers the four job tools, so the shell API can answer for them', () => {
+test('the Card tool line covers the four job tools, so the shell API can answer for them', () => {
   for (const scopes of [true, false]) {
     const design = toolsActivityDesign({ scopes });
     for (const tool of JOB_TOOLS) assert.ok(design.tools.includes(tool), `${tool} (scopes: ${scopes})`);

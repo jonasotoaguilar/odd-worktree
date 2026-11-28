@@ -14,10 +14,10 @@
 //
 // The bash heading is not a preference of this package either: it contributes one DESIGN
 // (`activity`) to the shell API's `/gentle:customize` → `Cards` page, on its
-// `Card activity` line when the shell API can group tools (`default` | `activity`) and on
+// `Card tool` line when the shell API can group tools (`default` | `activity`) and on
 // the per-tool `bash` line on anything older, which the shell API owns, persists and
 // repaints (lib/bash-design.js). The skill/ODD file card owns no preference at all: it
-// is painted while that same `Card activity` line answers with this design, asked of the
+// is painted while that same `Card tool` line answers with this design, asked of the
 // shell API per paint (lib/file-card-resolver.js), and the host draws its own row for any
 // other value. Nothing of that is registered here.
 //
@@ -10960,140 +10960,6 @@ function uninstallUserPromptCard() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// The assistant's FINAL answer, as a card (`lib/assistant-message-card.js`).
-//
-// The shell API has no surface for an assistant message either, so this card is the second
-// drawing shim: Pi's `AssistantMessageComponent.prototype.render` is wrapped through the shim
-// both message cards share (`lib/host-render-shim.js`), with this card's OWN state cell, so the
-// two cards install and uninstall independently. The class is resolved through the same lazy
-// dynamic `import()` and HANDED to the lib module, which imports nothing from Pi. The card's
-// stats come from the live session's own history, through the `entries` seam below: it is filled
-// at `session_start` from the CURRENT session's `sessionManager` and dropped at
-// `session_shutdown`, so a paint never reads a session that is gone.
-// ---------------------------------------------------------------------------
-// The epoch a deferred install belongs to, and the epoch whose import is in flight, per epoch
-// exactly as the prompt card keeps them: a shutdown inside the import window must neither patch
-// the class nor suppress the NEXT session's install.
-let assistantMessageCardEpoch = 0;
-let assistantMessageCardPendingEpoch;
-// Whether the session that owns this shim is the live one. Closed until `session_start` opens it,
-// and checked again immediately before the patch.
-let assistantMessageCardSessionLive = false;
-// Whether this load owns the session boundary (the shutdown that unwraps the card is a
-// precondition of installing, exactly as for the prompt card).
-let assistantMessageCardLifecycleRegistered = false;
-// The CURRENT session's own history reader, or `undefined` when it has none. The lib asks it on
-// every paint; an absent, throwing or non-array answer is "no stats", never an error.
-let assistantMessageCardEntries;
-
-let assistantMessageCardHostLoader = () => import("@earendil-works/pi-coding-agent");
-
-function setAssistantMessageCardHostLoader(loader) {
-  assistantMessageCardHostLoader = loader;
-}
-
-function installAssistantMessageCard() {
-  if (!assistantMessageCardLifecycleRegistered) return;
-  if (!bashActivityRegistered || !assistantMessageCardSessionLive) return;
-  if (assistantMessageCardPendingEpoch === assistantMessageCardEpoch) return;
-  assistantMessageCardPendingEpoch = assistantMessageCardEpoch;
-  const epoch = assistantMessageCardEpoch;
-  Promise.resolve()
-    .then(() => assistantMessageCardHostLoader())
-    .then((host) => {
-      if (epoch !== assistantMessageCardEpoch || !assistantMessageCardSessionLive) return;
-      const component = host && typeof host === "object" ? host.AssistantMessageComponent : undefined;
-      if (typeof component !== "function") return;
-      const lib = libRequire("assistant-message-card.js");
-      if (!lib || typeof lib.installAssistantMessageCard !== "function") return;
-      const outcome = lib.installAssistantMessageCard({
-        component,
-        metrics: () => resolveWorktreeToolCardMetrics(),
-        entries: () => readAssistantMessageCardEntries(),
-      });
-      // The same ONE repaint an install asks for (`requestPromptCardRepaint`): the transcript a
-      // session restored was built before this import resolved, so its answers already on screen
-      // come back as cards instead of waiting for unrelated input.
-      requestPromptCardRepaint(outcome);
-    })
-    .catch(() => {
-      // A host without the class keeps Pi's own answer rows.
-    })
-    .finally(() => {
-      if (assistantMessageCardPendingEpoch === epoch) assistantMessageCardPendingEpoch = undefined;
-    });
-}
-
-/** The live history reader's answer, or `undefined`; the lib treats every failure as "no stats". */
-function readAssistantMessageCardEntries() {
-  const read = assistantMessageCardEntries;
-  if (typeof read !== "function") return undefined;
-  try {
-    return read();
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Point the card's stats at the session that just started: its own `getEntries`, asked at paint
- * time so a live session's new turns reach the next frame. A session manager without it leaves no
- * reader at all, so the heading keeps the clock alone instead of inventing turns.
- */
-function readAssistantMessageCardSession(ctx) {
-  const manager = ctx && typeof ctx === "object" ? ctx.sessionManager : undefined;
-  if (manager === null || manager === undefined || typeof manager.getEntries !== "function") {
-    assistantMessageCardEntries = undefined;
-    return;
-  }
-  assistantMessageCardEntries = () => manager.getEntries();
-}
-
-/**
- * The assistant card's session boundary — registered ONCE per load, beside the prompt card's, with
- * the same shape: the SHUTDOWN hook is registered FIRST (owning the teardown is a precondition of
- * installing, so a host that refuses it gets no patch), the start hook second, and the session is
- * marked live only by a start that a load which owns both hooks received.
- */
-function registerAssistantMessageCardLifecycle(pi) {
-  if (assistantMessageCardLifecycleRegistered) return true;
-  if (typeof pi?.on !== "function") return false;
-  try {
-    pi.on("session_shutdown", () => {
-      assistantMessageCardSessionLive = false;
-      assistantMessageCardEntries = undefined;
-      uninstallAssistantMessageCard();
-    });
-  } catch {
-    return false;
-  }
-  try {
-    pi.on("session_start", (_event, ctx) => {
-      if (!assistantMessageCardLifecycleRegistered) return;
-      readAssistantMessageCardSession(ctx);
-      assistantMessageCardSessionLive = true;
-      installAssistantMessageCard();
-    });
-  } catch {
-    // An accepted shutdown is still ownership: the teardown exists, so a session this load opened
-    // is still unwrapped.
-  }
-  assistantMessageCardLifecycleRegistered = true;
-  return true;
-}
-
-function uninstallAssistantMessageCard() {
-  assistantMessageCardEpoch += 1;
-  assistantMessageCardPendingEpoch = undefined;
-  try {
-    const lib = libRequire("assistant-message-card.js");
-    if (lib && typeof lib.uninstallAssistantMessageCard === "function") lib.uninstallAssistantMessageCard();
-  } catch {
-    // The answer stays whatever Pi drew; nothing else of the session is touched.
-  }
-}
-
 // T2 (S1/S2): the `Card file` design paints `write` and `edit` as an IDE pane in the
 // active theme's own roles. Its syntax highlighting is the SAME seam `/files` opens
 // (`filesAgentSeam`, Pi's own `highlightCode` and `getLanguageFromPath`), resolved
@@ -11185,21 +11051,18 @@ function registerModuleRows(api) {
   }
 }
 
-// card-message: the ONE `Card message` Off/On line on the shell API's own `Cards` page
-// (`lib/card-message.js`). It gates the user prompt card — and, later, the assistant's final
-// answer and the `## User identity` prompt section — read live on every paint, so a change
-// applies at once: the row's own action asks the shell API for the repaint and says nothing.
-// Registered beside the other row providers, on the same published object and in the same
-// episode, so a republished shell API gets it again.
+// card-message: the `Card message` line (`default` | `chat`) on the shell API's own `Cards` page
+// (`lib/card-message.js`), a tool-design line like `Card file`. Its `chat` value gates the user
+// prompt card and the `## User identity` prompt section, read live on every paint; the shell API
+// owns the row, the stored choice and the repaint. Registered beside the other designs, on the same
+// published object and in the same episode, so a republished shell API gets it again.
 function registerCardMessageRows(api) {
   try {
-    if (!api || typeof api.registerRows !== "function") return;
     const cardMessage = libRequire("card-message.js");
-    if (!cardMessage || typeof cardMessage.cardMessageRowsProvider !== "function") return;
-    api.registerRows(cardMessage.cardMessageRowsProvider({ api }));
+    if (!cardMessage || typeof cardMessage.registerCardMessageDesign !== "function") return;
+    cardMessage.registerCardMessageDesign(api);
   } catch {
-    // The line is optional: a shell API that refuses it leaves `Card message` at its
-    // documented default, On.
+    // The line is optional: a shell API that refuses it draws no message card.
   }
 }
 
@@ -12039,10 +11902,8 @@ export default function (pi) {
   // object itself as a notice.
   if (issuesSidebarShellApi() !== null) {
     // S7: the prompt card's session boundary is owned here, before the surface registers, so
-    // this load always has the shutdown hook that closes the session it belongs to. The
-    // assistant card's boundary is its own pair beside it, so each card unwraps independently.
+    // this load always has the shutdown hook that closes the session it belongs to.
     registerUserPromptCardLifecycle(pi);
-    registerAssistantMessageCardLifecycle(pi);
     registerOddWorktreeSurface(pi);
   }
 }
@@ -12431,7 +12292,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // CodeGraph is best effort.
   }
   // S1 (T2): the file cards, through the same host hook. A `read`/`edit`/`write` call whose
-  // path names a skill or an ODD artifact heads as that file while the shell API's `Card activity`
+  // path names a skill or an ODD artifact heads as that file while the shell API's `Card tool`
   // line answers with this package's activity design. A `read` of any OTHER path is this card's too,
   // while the shell API's `Card file` line answers with the `color` design — that line does not claim
   // `read`, it supplies that read's selection, so one read is still drawn once. Every other call
@@ -12448,7 +12309,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   }
   // The jobs card, through the same host hook: `bash_background`, `monitor`, `job_stop` and
   // `job_list` have no renderer of their own, so Pi draws a plain box and the conversation's
-  // card style never reaches them. While the shell API's `Card activity` line answers with this
+  // card style never reaches them. While the shell API's `Card tool` line answers with this
   // package's activity design for the tool, they are drawn on the card substrate in the
   // shell's own style; any other answer leaves Pi's drawing exactly as it was.
   try {
@@ -12457,8 +12318,8 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // The card is cosmetic.
   }
   // The CodeGraph card, through the same host hook and OUTSIDE both module switches: it paints a
-  // call, it does not run CodeGraph, so what decides it is the shell API's `Card activity` line — the
-  // `activity` value the file cards, the jobs card and the two message cards already follow —
+  // call, it does not run CodeGraph, so what decides it is the shell API's `Card tool` line — the
+  // `activity` value the file cards, the jobs card and the message card already follow —
   // asked on every paint. `Codegraph+` turns the CodeGraph wiring off and leaves this card alone;
   // `native` leaves every one of these rows exactly as the chain drew it.
   try {
@@ -12471,7 +12332,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   }
   // The two ODD advisory MESSAGES, on the shell API's message-design surface: `gentle-pi.exploration-budget`
   // and `gentle-pi.verifier-settle-reminder` are custom messages no extension renders, so Pi draws its
-  // default box. Each design FOLLOWS the `Card activity` line above, so the `activity` value that already
+  // default box. Each design FOLLOWS the `Card tool` line above, so the `activity` value that already
   // paints the jobs card paints both alerts too: no second switch, no row added to `Cards`, and the
   // follow is resolved on every pass, so a flip repaints — and turns off — what is already on screen.
   // A shell API that cannot express a follow registers nothing at all: an older one would create a
@@ -12500,4 +12361,4 @@ function registerOddWorktreeSurfaceEntries(pi) {
   });
 }
 
-export { executeWorktreeCreate, executePortedWorktreeCreate, executePortedWorktreeList, executeWorktreeClose, resolveThread, executeWorktreeWarp, emitOsc7, awaitPendingStartupTasks, scanLiveCheckouts, runStartupDiscovery, setWarpTuiLoader, setOddTuiLoader, setIssuesTuiLoader, setFilesTuiLoader, setFilesAgentLoader, setUserPromptCardHostLoader, setAssistantMessageCardHostLoader, setWorktreeCardHelpers, setWorktreeToolCardMetrics, setWarpDirtyAsker, setWarpFactsFactory, warpCreatePreflight, warpForkSourceUsable, dispatchIssuesPanel, issuesSidebarGeneration, issuesOpenInBrowser, libModule, oddSession, oddAssociated, setOddSessionRefresh };
+export { executeWorktreeCreate, executePortedWorktreeCreate, executePortedWorktreeList, executeWorktreeClose, resolveThread, executeWorktreeWarp, emitOsc7, awaitPendingStartupTasks, scanLiveCheckouts, runStartupDiscovery, setWarpTuiLoader, setOddTuiLoader, setIssuesTuiLoader, setFilesTuiLoader, setFilesAgentLoader, setUserPromptCardHostLoader, setWorktreeCardHelpers, setWorktreeToolCardMetrics, setWarpDirtyAsker, setWarpFactsFactory, warpCreatePreflight, warpForkSourceUsable, dispatchIssuesPanel, issuesSidebarGeneration, issuesOpenInBrowser, libModule, oddSession, oddAssociated, setOddSessionRefresh };

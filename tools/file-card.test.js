@@ -1575,36 +1575,43 @@ function publishLines(values, asked) {
 /** The seam `extensions/odd-worktree-tools.ts` hands the card: Pi's highlighter and language mapper. */
 function agentSeam(language = 'javascript') {
   const asked = [];
+  const paths = [];
   return {
     asked,
+    paths,
     agent: {
       highlight(code, painted) {
         asked.push([code, painted]);
         if (painted === undefined) return undefined;
         return code.split('\n').map((line) => (line === '' ? '' : `\u001b[36m${line}\u001b[39m`));
       },
-      languageForPath: () => language,
+      languageForPath(path) {
+        paths.push(path);
+        return typeof language === 'function' ? language(path) : language;
+      },
     },
   };
 }
 
-test('S1: a plain read is this card\'s while `Card file` is `color`, headed by the tool and its range', () => {
+test('S3: a plain read keeps the host\'s own call row, byte for byte, and no heading is invented for it', () => {
+  // T2: the `Card file` line supplies the read's SELECTION, but only its output pane. The CALL is Pi's
+  // own `≡ read ~/…/file.js:90-369` row with the host's `ctrl+o to expand` hint — never a card heading.
   publishLines(fileDesignOn());
   const resolver = fileResolver();
-  const rows = callRows(resolver, 'read', { path: 'src/app.js', offset: 10, limit: 4 }, plainTheme);
-  assert.equal(rows.length, 1, 'one heading row, the identity heading\'s own layout');
-  const text = unpaint(rows[0]);
-  assert.match(text, /^╭─ ✿ read · src\/app\.js:10-13 /u, `the tool and the range it asked for: ${text}`);
-  assert.equal(/skill|odd/u.test(text), false, `no identity is claimed: ${text}`);
-  assert.equal(text.includes('▤'), false, 'and no identity mark either');
-  assertFramed(rows, 60);
+  const args = { path: 'src/app.js', offset: 10, limit: 4 };
+  const width = 40;
+  const pad = 1;
+  const hostRows = HOST.renderCall(args, plainTheme, { isPartial: false }).render(width - pad * 2);
+  const drawn = resolver('read', () => HOST).renderCall(args, plainTheme, { isPartial: false }).render(width);
+  assert.deepEqual(forwardedText(drawn), hostRows.map(stripAnsi), 'the chain\'s own row, at the box\'s inner width');
+  assert.equal(drawn.some((row) => /✿|▤|📑|skill|odd/u.test(unpaint(row))), false, `no card heading is invented: ${JSON.stringify(drawn.map(unpaint))}`);
+  assert.equal(drawn.some((row) => /[╭╰]/u.test(unpaint(row))), false, 'and no card frame either');
 
-  // A read with no range states none, exactly as an identity read does.
-  assert.match(unpaint(callRow(resolver, 'read', { path: 'src/app.js' }, plainTheme)), /^╭─ ✿ read · src\/app\.js /u);
-
-  // The whole path is stated while collapsed too: there is no identity name to shorten to.
-  const long = 'a/very/deep/folder/that/goes/on/and/on/src/app.js';
-  assert.match(unpaint(callRow(resolver, 'read', { path: long }, plainTheme)), /a\/very\/deep\/folder/u);
+  // A chain renderer that frames itself is handed back as the VERY array it drew: no pad, no box,
+  // no heading, exactly what the host would have placed.
+  const hostRowsSelf = Object.freeze(['≡ read src/app.js:10-13']);
+  const SELF = { renderShell: 'self', renderCall: () => ({ render: () => hostRowsSelf, invalidate() {} }) };
+  assert.equal(resolver('read', () => SELF).renderCall(args, plainTheme, { isPartial: false }).render(width), hostRowsSelf);
 });
 
 test('S3/S6: the read body is the write pane\'s — the `N │` gutter, the host\'s highlight, an ellipsis clip', () => {
@@ -1695,6 +1702,70 @@ test('S6: a seam that cannot highlight draws the same pane in plain text, and ne
     );
     assert.deepEqual(theme.asked.filter(([role]) => role === 'text'), [['text', 'const a = 1;']], `${label}: the code in the body role`);
   }
+});
+
+test('S4: registerFileCard passes the highlighter through, so a plain read\'s pane keeps the language\'s paint (S4)', () => {
+  // The live bug this pins: `registerFileCard` used to drop `deps.agent`, so the resolver's seam answered
+  // `{}`, `languageOf` answered undefined and every read row was painted in the plain `text` role.
+  publishLines(fileDesignOn());
+  const registered = [];
+  const { agent, asked, paths } = agentSeam('javascript');
+  const outcome = registerFileCard({ registerToolRenderer: (resolver) => registered.push(resolver) }, { metrics, agent });
+  assert.equal(outcome.registered, true);
+  assert.equal(registered.length, 1);
+  const rows = registered[0]('read', () => HOST)
+    .renderResult(textResult('const a = 1;\nconst b = 2;'), { isPartial: false }, plainTheme, { args: { path: 'src/app.js' } })
+    .render(60);
+  assert.equal(paths.includes('src/app.js'), true, `the language is asked from the path the call names: ${JSON.stringify(paths)}`);
+  assert.equal(asked.length > 0, true, 'the host\'s highlighter was asked');
+  assert.equal(asked[0][1], 'javascript', 'with the language that path names');
+  assert.deepEqual(rows.slice(0, -1).map(bodyText), [' 1 │ const a = 1;', ' 2 │ const b = 2;'], 'the pane\'s own gutter');
+  const painted = rows.slice(0, -1).join('\n');
+  assert.equal(painted.includes('\u001b[36mconst a = 1;\u001b[39m'), true, 'the highlighter\'s escapes are placed unchanged');
+  assert.equal(painted.includes('\u001b[36mconst b = 2;\u001b[39m'), true);
+});
+
+test('S4: without a highlighter the same pane is drawn in the plain text role', () => {
+  publishLines(fileDesignOn());
+  const registered = [];
+  registerFileCard({ registerToolRenderer: (resolver) => registered.push(resolver) }, { metrics });
+  const theme = rolesTheme();
+  const rows = registered[0]('read', () => HOST)
+    .renderResult(textResult('const a = 1;\nconst b = 2;'), { isPartial: false }, theme, { args: { path: 'src/app.js' } })
+    .render(60);
+  assert.deepEqual(rows.slice(0, -1).map(bodyText), [' 1 │ const a = 1;', ' 2 │ const b = 2;'], 'the identical `N │ …` gutter');
+  assert.deepEqual(theme.asked.filter(([role]) => role === 'text').map(([, value]) => value), ['const a = 1;', 'const b = 2;'], 'the code in the plain `text` role');
+});
+
+test('S4: a write of a skill or an ODD artifact draws the same pane, numbered from 1', () => {
+  const { agent, asked, paths } = agentSeam('javascript');
+  const resolver = fileResolver({ agent });
+  // Non-Markdown paths below `skills/` and `odd/`: those are not documents, so the pane is the body.
+  const content = 'const a = 1;\nconst b = 2;';
+  for (const path of ['lib/skills/one/references/commands.js', 'odd/design/notes.ts']) {
+    const rows = resultRows(resolver, 'write', { path, content }, textResult('Wrote 28 bytes'), { isPartial: false }, plainTheme, 60);
+    assert.deepEqual(rows.slice(0, -1).map(bodyText), [' 1 │ const a = 1;', ' 2 │ const b = 2;'], `${path}: the pane, numbered from 1`);
+    assert.equal(rows.slice(0, -1).join('\n').includes('\u001b[36mconst a = 1;\u001b[39m'), true, `${path}: painted`);
+    assert.equal(paths.includes(path), true, `${path}: the language is asked from the call\'s path`);
+    assert.equal(asked.at(-1)[1], 'javascript', `${path}: and the highlighter is asked with it`);
+  }
+
+  // A `.md` write still draws the Markdown document, never the pane.
+  const documentWrite = resultRows(
+    fileResolver({ agent, markdownClass: OutlineMarkdown }),
+    'write',
+    { path: ODD, content: '# Task\n\n- one\n' },
+    textResult('Wrote 20 bytes'),
+    { isPartial: false },
+    taggedTheme,
+    60,
+  );
+  assert.equal(documentWrite.slice(0, -1).join('\n').includes('<mdHeading>Task</mdHeading>'), true, 'the document wins for a `.md` path');
+  assert.equal(documentWrite.slice(0, -1).some((row) => /\d+ │/u.test(unpaint(row))), false, 'and no pane gutter is drawn');
+
+  // A failed write never draws a pane: its own error is the body.
+  const failed = resultRows(resolver, 'write', { path: ODD, content }, textResult('EACCES: permission denied', { isError: true }), { isPartial: false }, plainTheme, 60);
+  assert.deepEqual(failed.slice(0, -1).map(bodyText), ['EACCES: permission denied'], 'the error, not the pane');
 });
 
 test('S2: any other answer to the `Card file` line leaves a plain read exactly the host\'s rows', () => {
@@ -1823,19 +1894,21 @@ test('S1/S2: with both lines on, each read is drawn exactly ONCE', () => {
   const plainArgs = { path: 'src/app.js', offset: 1, limit: 2 };
   const plainCall = callRows(resolver, 'read', plainArgs, plainTheme);
   const plainResult = resultRows(resolver, 'read', plainArgs, textResult('const a = 1;\nconst b = 2;'), { isPartial: false }, plainTheme);
-  assert.deepEqual(wrapped(plainCall, 'call', plainArgs), plainCall, 'the activity design leaves a plain read alone');
+  assert.deepEqual(wrapped(plainCall, 'call', plainArgs), plainCall, 'the activity design leaves the host\'s read row alone');
   assert.deepEqual(wrapped(plainResult, 'result', plainArgs), plainResult);
-  assert.equal(plainCall.filter((row) => /✿ read/u.test(unpaint(row))).length, 1, 'one heading, never two');
+  assert.deepEqual(forwardedText(plainCall), ['host read call'], 'the call is the host\'s own row, never a card heading');
+  assert.equal(plainCall.some((row) => /✿ read/u.test(unpaint(row))), false, 'and no second heading is invented');
   const gutters = plainResult.filter((row) => /^│ +\d+ │ /u.test(unpaint(row)));
   assert.equal(gutters.length, 2, 'one gutter per line, and only the card\'s own');
   assert.equal(plainResult.filter((row) => /^│ /u.test(unpaint(row))).length, 2, 'no row is drawn twice');
 
-  // And the gate itself is asked once per paint, with the call's own arguments.
+  // And the gate itself is asked once per painted body, with the call's own arguments: the plain
+  // read's CALL is the host's own row now, so only its result half asks the `Card file` line.
   const asked = [];
   publishLines(fileDesignOn(), asked);
   callRows(resolver, 'read', plainArgs, plainTheme);
   resultRows(resolver, 'read', plainArgs, textResult('const a = 1;'), { isPartial: false }, plainTheme);
-  assert.deepEqual(asked.map(([tool]) => tool), ['write', 'write'], 'the line\'s own tool is asked for its value');
+  assert.deepEqual(asked.map(([tool]) => tool), ['write'], 'the line\'s own tool is asked for the body\'s selection, once');
 });
 
 // ---- purity ----
@@ -1869,15 +1942,42 @@ test('S3: an ODD edit heads with (+added · -removed) after the file, collapsed 
   assert.equal(collapsed.collapsed, collapsed.subtitle, 'the number is the same in both states');
   const expanded = fileCardHeading('edit', args, true);
   assert.equal(expanded.subtitle, `edit ${ODD} (+3 · -3)`);
-  // The count wears the heading's own secondary role, the one the read's range wears: this card is
-  // painted by `Card tool`, so it takes no role of the `color` design's diff.
+  // The count wears the heading's own secondary role, the one the write's `(n lines)` wears: this card is
+  // painted by `Card tool`, so it takes no role of the `color` design's diff, and S2 states muted, never
+  // `warning`.
   const counted = expanded.subtitleSegments.find((segment) => segment.text.includes('+3'));
-  assert.equal(counted.role, 'warning');
+  assert.equal(counted.role, 'muted');
   assert.equal(counted.text, ' (+3 · -3)');
+});
+
+test('S1/S2: a write states the lines it wrote, and every count wears muted', () => {
+  const resolver = fileResolver();
+  const ninety = Array.from({ length: 90 }, (_value, index) => `line ${index + 1}`).join('\n');
+  const many = callRows(resolver, 'write', { path: ODD, content: ninety }, taggedTheme, 90)[0];
+  assert.equal(unpaint(many).includes('write cards-skill-odd.md (90 lines)'), true, unpaint(many));
+  assert.equal(many.includes('<muted> (90 lines)</muted>'), true, `the count is muted: ${many}`);
+  assert.equal(many.includes('<warning> (90 lines)</warning>'), false, 'never warning');
+
+  // Singular for one line, exactly as the host's own write row states it.
+  const one = callRows(resolver, 'write', { path: ODD, content: 'only line' }, taggedTheme, 90)[0];
+  assert.match(unpaint(one), /write cards-skill-odd\.md \(1 line\)/u, unpaint(one));
+  assert.equal(one.includes('<muted> (1 line)</muted>'), true, `the count is muted: ${one}`);
+
+  // The count is the pane's own reader: tabs expand and trailing blank lines drop, so the two agree.
+  assert.match(fileCardHeading('write', { path: ODD, content: 'a\tb\nc\n\n\n' }, false).subtitle, /\(2 lines\)/u);
+  // No string content, no count at all.
+  for (const content of [undefined, null, 42, { a: 1 }]) {
+    assert.doesNotMatch(fileCardHeading('write', { path: ODD, content }, false).subtitle, /line/u, String(content));
+  }
+
+  // The edit's own count wears the same muted role, never warning.
+  const edit = callRows(resolver, 'edit', { path: ODD, edits: [{ oldText: 'a', newText: 'b\nc' }] }, taggedTheme, 90)[0];
+  assert.equal(edit.includes('<muted> (+2 · -1)</muted>'), true, `the edit count is muted: ${edit}`);
+  assert.equal(edit.includes('<warning>'), false, 'no count on this heading wears warning');
 });
 
 test('S3: a read keeps its line range, and an edit states no range', () => {
   assert.equal(fileCardHeading('read', { path: ODD, offset: 4, limit: 2 }, false).subtitle, `read cards-skill-odd.md:4-5`);
   assert.equal(fileCardHeading('edit', { path: ODD }, false).subtitle, `edit cards-skill-odd.md`, 'nothing invented without a change');
-  assert.equal(fileCardHeading('write', { path: ODD, content: 'one\ntwo' }, false).subtitle, `write cards-skill-odd.md`);
+  assert.equal(fileCardHeading('write', { path: ODD, content: 'one\ntwo' }, false).subtitle, `write cards-skill-odd.md (2 lines)`);
 });

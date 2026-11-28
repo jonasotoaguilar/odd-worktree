@@ -951,12 +951,12 @@ describe('the edit heading states what the call changed, as the write heading st
   test('added and removed lines follow the path, muted, and the row keeps its width', () => {
     const [row] = run([withHint], [edit('a\nb', 'a\nc\nd')]);
     assert.equal(cols(row), cols(withHint), 'the rule gave the columns, the frame did not move');
-    assert.match(row, /edit lib\/app\.js <warning>\(\+2 · -1\)<\/warning> ─+ ctrl\+o to collapse ─╮$/u, row);
+    assert.match(row, /edit lib\/app\.js <muted>\(\+2 · -1\)<\/muted> ─+ ctrl\+o to collapse ─╮$/u, row);
   });
 
   test('a count of zero is not written, and nothing changed writes nothing', () => {
-    assert.match(run([heading], [edit('a', 'a\nb\nc')])[0], /<warning>\(\+2\)<\/warning>/u);
-    assert.match(run([heading], [edit('a\nb', 'a')])[0], /<warning>\(-1\)<\/warning>/u);
+    assert.match(run([heading], [edit('a', 'a\nb\nc')])[0], /<muted>\(\+2\)<\/muted>/u);
+    assert.match(run([heading], [edit('a\nb', 'a')])[0], /<muted>\(-1\)<\/muted>/u);
     assert.equal(run([heading], [edit('same', 'same')])[0], heading);
   });
 
@@ -975,10 +975,10 @@ describe('the edit heading states what the call changed, as the write heading st
 
   test('float and unframed headings carry the count too', () => {
     const float = ' ▎ ✎ edit lib/app.js                      ctrl+o to expand   ';
-    assert.match(run([float], [edit('a', 'b')])[0], /edit lib\/app\.js <warning>\(\+1 · -1\)<\/warning> +ctrl\+o to expand/u);
+    assert.match(run([float], [edit('a', 'b')])[0], /edit lib\/app\.js <muted>\(\+1 · -1\)<\/muted> +ctrl\+o to expand/u);
     assert.equal(cols(run([float], [edit('a', 'b')])[0]), cols(float));
     const bare = `edit lib/app.js${' '.repeat(40)}`;
-    assert.match(run([bare], [edit('a', 'b')])[0], /^edit lib\/app\.js <warning>\(\+1 · -1\)<\/warning> +$/u);
+    assert.match(run([bare], [edit('a', 'b')])[0], /^edit lib\/app\.js <muted>\(\+1 · -1\)<\/muted> +$/u);
   });
 
   test('no room, no args, a failed call or the body rows: the host\'s rows come back', () => {
@@ -998,6 +998,6 @@ describe('the edit heading states what the call changed, as the write heading st
   test('the colour the heading was drawn in is picked up again after the count', () => {
     const painted = `\u001b[34m${withHint}\u001b[39m`;
     const [row] = run([painted], [edit('a', 'b')]);
-    assert.ok(row.includes('</warning>\u001b[34m'), row);
+    assert.ok(row.includes('</muted>\u001b[34m'), row);
   });
 });

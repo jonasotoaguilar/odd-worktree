@@ -1439,8 +1439,9 @@ row keeps its width. Every other row comes back byte for byte, results are never
 and the heading keeps the host's own paint. A `read` is one of those other rows whatever it
 reads: the line declares it only so that the file card can be asked about it, and this design
 paints nothing for it — a read of a skill or an ODD artifact is the file card's call, that
-card draws its own heading, and a read of anything else is the host's own row, both parts
-exactly as the host drew them, whichever resolver runs first.
+card draws its own heading, and a read of anything else keeps the host's own call row (the file
+card may still draw that read's output pane while `Card file` is `color`), whichever resolver runs
+first.
 The identity rule is the file card's own (`lib/skill-odd-card.js`), so the two surfaces
 cannot disagree about which paths those are, and so is the list of tools that card claims
 (`read`, `edit`, `write`): a `grep` or an `ls` that names a skill's path is no file card's
@@ -1572,19 +1573,22 @@ row.
 
 **The heading** is that mark and label, then the tool, the path, and then what the call changed:
 for a read, the line range it asked for (`:10-39` for `offset: 10, limit: 30`, `:7` for an
-`offset` alone); for an `edit`, the lines it added and removed — `📑 odd · edit
-codegraph-status.md (+3 · -1)` — summed over its replacements, so a reader sees how much moved
-without expanding anything, and a pure deletion reads `(+0 · -2)`. Every element wears the role the
-reference design gives it (gentle-shell PR #3061): the glyph AND the label in `card.titleRole`
-(`mdHeading` for both identities) with the label additionally bold, the `·` separator in `muted`, the
-tool name in `dim`, the path in `accent`, and the read's range or the edit's `(+3 · -1)` in `warning` —
-the heading's one role for what the call touched, borrowed from no other design (this card is painted
-by the `Card tool` line, never by `Card file`'s `color`) — and the card's whole closed box in the
-identity's role. The `Card file` design's own `(+2 · -1)` on an edit wears the same `warning` role, so
-the two cards state the same fact in the same colour. Only a read states a range because only
-a read asks for one: a write knows how many lines it writes, never where they land, and an edit states
-its changed lines instead of a range. A range, or a change, stated in a shape the card cannot read
-names nothing rather than half of itself.
+`offset` alone); for a `write`, the lines it wrote — `📑 odd · write files-open-latency.md
+(90 lines)`, `(1 line)` when it is one — counted through the pane's own reader (`contentLines`,
+tabs expanded and trailing blank lines dropped), so the heading and the preview can never disagree,
+and a call carrying no string `content` states no count; for an `edit`, the lines it added and
+removed — `📑 odd · edit codegraph-status.md (+3 · -1)` — summed over its replacements, so a reader
+sees how much moved without expanding anything, and a pure deletion reads `(+0 · -2)`. Every element
+wears the role the reference design gives it (gentle-shell PR #3061): the glyph AND the label in
+`card.titleRole` (`mdHeading` for both identities) with the label additionally bold, the `·`
+separator in `muted`, the tool name in `dim`, the path in `accent`, the read's range in `warning`,
+and BOTH line counts — the write's `(90 lines)` and the edit's `(+3 · -1)` — in `muted`, never
+`warning` — and the card's whole closed box in the identity's role. The `Card file` design's own
+count on its `✎ write` and `✎ edit` heading wears the same `muted`, so the two cards state the same
+fact in the same colour. Only a read states a range
+because only a read asks for one: a write knows how many lines it wrote, never where they land,
+and an edit states its changed lines instead of a range. A range, a count, or a change, stated in a
+shape the card cannot read names nothing rather than half of itself.
 
 **Collapsed and expanded.** Collapsed, an ODD call names the file itself (`📑 odd ·
 read cards-skill-odd.md`) because its folder is long and the file's own name is
@@ -1617,11 +1621,16 @@ not echo. An edit draws the fragment it leaves behind — its `edits[].newText` 
 call's own order, joined with one newline, or the legacy top-level `newText` when the
 call states no array — so the card shows what the edit produced and never the change
 it made: no hunk header, no line-number gutter, no `+`/`-` marker, and no line the
-edit removed. A host with no TUI package, a renderer that throws and a document that
+edit removed. A non-Markdown body — a `write` under `skills/` or `odd/`, like a read outside both —
+previews as the `Card file` pane: the `N │ code` gutter, the code in the language's syntax roles
+through the same highlighter `/files` uses, and a long line cut with `…`, numbered from 1 for a
+write (a read numbers from the line it asked for). Without a highlighter the same pane is drawn in
+the theme's `text` role; a Markdown document still wins for a `.md` path, and a failed call draws no
+pane. A host with no TUI package, a renderer that throws and a document that
 draws no row all fall back to the wrapped plain source, unstyled — for an edit, that
 same fragment, never the diff. A failed call
-keeps its error rows, every non-Markdown file keeps its rows, and an edit that leaves
-no non-whitespace text at all (a pure deletion) is no document either: it keeps the
+keeps its error rows, a non-Markdown body is the pane above (or, for an edit, the diff), and an
+edit that leaves no non-whitespace text at all (a pure deletion) is no document either: it keeps the
 rows it has, the diff the host carries (`details.diff`) — its own text when it carries
 none — and expanding it shows the whole diff.
 
@@ -1667,10 +1676,11 @@ one below the result, in `toolPendingBg` while the call streams, `toolErrorBg`
 once its result failed and `toolSuccessBg` otherwise — for a row of a renderer
 whose own shell is the default (`read`, `write`), and untouched, with no box, no
 padding and no background, for one that frames itself (Pi's `edit`). A `write` or an
-`edit` whose path names neither identity is that same forwarded row, and so is a `read`
-while `Card file` answers anything but `color`, so an ordinary file call looks exactly as it
-did before the card existed. A `read` while `Card file` IS `color` is the one exception, and it
-is drawn as [a read outside skills and ODD](#a-read-outside-skills-and-odd) further down.
+`edit` whose path names neither identity is that same forwarded row, and so is the CALL half of
+EVERY `read`, whichever line answers: the card supplies only that read's output pane. So an
+ordinary file call looks exactly as it did before the card existed, and a read's body is drawn as
+[a read outside skills and ODD](#a-read-outside-skills-and-odd) while `Card file` answers `color`
+(further down), or forwarded with its call row otherwise.
 
 ## The jobs card
 
@@ -1968,29 +1978,30 @@ every other surface exactly as it was.
 
 ### A read outside skills and ODD
 
-A `read` whose path names neither a skill nor an ODD artifact is drawn by the FILE CARD
-(`lib/file-card.js`), in the same layout as the other two: the `N │ code` gutter with the rule in
-`dim`, the code in the theme's syntax roles, and a long line cut with `…`. It is built from the
-rows the tool READ, with the very builders the `write` pane uses (`contentLines`, `codeRow`,
-`highlightLines`, `languageOf` in `lib/diff-design.js`), so the three tools cannot drift apart.
+The BODY of a `read` whose path names neither a skill nor an ODD artifact is drawn by the FILE CARD
+(`lib/file-card.js`) while `Card file` answers `color`, in the same layout as the other two: the
+`N │ code` gutter with the rule in `dim`, the code in the theme's syntax roles, and a long line cut
+with `…`. It is built from the rows the tool READ, with the very builders the `write` pane uses
+(`contentLines`, `codeRow`, `highlightLines`, `languageOf` in `lib/diff-design.js`), so the three
+tools cannot drift apart. Its CALL is not the card's: Pi draws it exactly as before.
 
-* **Who draws it.** `Card file` — this line — supplies the SELECTION; the design claims no `read`
-at all. The card asks the shell API's own reader on every paint and draws only while the answer
-names this package's design (`odd-worktree.file`): `default`, another design, a value naming a
-design that is gone, no shell API, a shell API older than the reader, a foreign object on the slot
-and a reader that throws all leave Pi's own rows exactly as they were. That is also what keeps one
-read drawn ONCE: `Card tool`'s design answers a read unchanged, and this line never paints one.
-* **The heading** is the tool and the line range the call asked for
-(`✿ read · src/app.js:10-13` for `offset: 10, limit: 4`), in the card's own cell layout, with no
-`▤ skill`, no `📑 odd` and no mark claiming one — the path is stated whole, collapsed or expanded,
-because there is no identity name to shorten to. The range is the one an identity read states
-(`fileCardLineRange`), so a malformed one names nothing.
-* **The body** is source code, numbered from `offset + 1` (the lines the call skipped are not the
-first line it read), or from line 1 when the call asked for no offset. Collapsed it is the first
-THREE rows — the card's own read budget, not the write pane's ten — and `ctrl+o` draws the whole
-file; `minimal` withholds the body exactly as it does for every other read. The columns are
-measured and clipped as plain text and painted afterwards (invariant 17), so an ellipsis never
-cuts through an escape.
+* **Who draws it.** `Card file` — this line — supplies the SELECTION for that read's output pane;
+the design claims no `read` at all. The card asks the shell API's own reader on every paint and
+draws the pane only while the answer names this package's design (`odd-worktree.file`): `default`,
+another design, a value naming a design that is gone, no shell API, a shell API older than the
+reader, a foreign object on the slot and a reader that throws all leave Pi's own body exactly as it
+was. The selection reaches the BODY only, which is what keeps one read drawn ONCE: `Card tool`'s
+design answers a read unchanged, this line never paints one, and the call half is always Pi's own.
+* **The call row is the host's own.** `≡ read src/app.js:10-13`, with Pi's own box and its
+`ctrl+o to expand` hint, byte for byte. The card invents no `✿ read` heading and states no range of
+its own for a call outside skills and ODD; the line range still appears on an identity read's
+heading, and on the pane's first numbered row for this one.
+* **The body** is source code, numbered from `offset` (the first line the call asked for — the same
+reading the heading states as `:10-13` for `offset: 10, limit: 4`), or from line 1 when the call
+asked for no offset. Collapsed it is the first THREE rows — the card's own read budget, not the write
+pane's ten — and `ctrl+o` draws the whole file; `minimal` withholds the body exactly as it does for
+every other read. The columns are measured and clipped as plain text and painted afterwards
+(invariant 17), so an ellipsis never cuts through an escape.
 * **The language is the path's, never a document.** `agent.getLanguageFromPath(path)` decides and
 `agent.highlightCode(code, language)` paints; that is the same `/files` seam, handed to the card at
 registration. A `.md` file outside `skills/` and `odd/` is therefore just a language like any

@@ -2127,6 +2127,14 @@ switch's own action — so a change applies to the session in progress with no `
 session. They live in the shell API's own store (`odd-worktree` → `alerts` →
 `{ peaks: { <provider>: boolean } }`), and a missing, malformed or unreadable document reads Off.
 
+Both values of a setting carry one short clause — what the switch does — because that is the slot the
+host prints after the setting's name (`Claude peak — Alerts only while the peak window runs`), and the
+clause is the same on `Off` and `On`. What the value *means* is the row's read-only sample, under it: the
+row this switch lets the shell draw, in the provider's own published window (`peak · claude · weekdays
+05:00–11:00 America/Los_Angeles`), or `no peak row above the editor` for `Off`. Plain text, one line, no
+widget color: a sample is never an application, and a setting with a sample never falls back to the
+host's `No read-only sample for this choice`.
+
 ## The Claude usage source
 
 The same event carries this package's Anthropic source, under **one provider id**: `anthropic`. The source

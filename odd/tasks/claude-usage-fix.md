@@ -18,6 +18,11 @@ machine, and the shell's panel therefore reads `fetch failed · r to retry` for 
   dedupe, and `plan = <tier> · <schedule>` all stay exactly as they are.
 - **S4** — `docs/reference.md` and `README.md` describe one served id, and the reason the `5h` row can arrive
   with no reset text.
+- **S5** — The `Alert` page rows stop using the description as a sentence subtitle: each value carries one
+  short clause about what the switch does, and a real read-only sample (the row the switch lets the shell
+  draw, or the fact that none is drawn when it is Off), so the pane never prints `No read-only sample for
+  this choice`. User's words: *"pusiste la descrip en subtitulo de alert, en ambas, revisaste el ejemplo y
+  doc? o esta mal la api, en otras se ve bien"*.
 
 ## Tasks
 
@@ -31,6 +36,9 @@ machine, and the shell's panel therefore reads `fetch failed · r to retry` for 
   without a second served id.
 - **T3** (S4) — done in `716bd6a`. `docs/reference.md` and `README.md` describe one served id and the
   nullable reset.
+- **T4** (S5) — done in `cf66d74`. The clause moved out of the sentence slot and a `preview()` was added per value in
+  `lib/alert-rows.js`, with the sample built from the provider's own registry entry (label, windows, zone,
+  weekdays) and never from invented copy.
 
 ## Evidence
 
@@ -63,3 +71,10 @@ machine, and the shell's panel therefore reads `fetch failed · r to retry` for 
   clears the session context` in `tools/issues-section.test.js`, the suite already recorded as flaky in the
   v3.17.0 memory; that file alone then passed 102/102 on three consecutive reruns. Live probe on the fixed
   module: snapshot ok, `5h = 9%`, `7d = 21%`, `plan = pro · off-peak 1d 18hr`, readiness `ready`.
+- **L4** (user, verbatim): "[Image#3] tambien esta mal implmenetado pusiste la descrip en subtitulo de alert,
+  en ambas, revisaste el ejemplo y doc? o esta mal la api, en otras se ve bien [Image#4]"
+- **L5** (host contract, verified): `lib/visual-customize-view.ts:742-749` computes
+  `headline = focusedSetting?.hint ? \`${setting} — ${hint}\` : preview ? \`Preview · ${title}\` : "Preview unavailable"`
+  and `sample = preview?.sample ?? "No read-only sample for this choice"`. The clause is a setting-wide
+  subtitle; `preview()` is what supplies the sample. The host's own hinted rows use 33-53 character clauses
+  and also carry `preview()`, and every shell-API provider that draws a sample ships `preview()` per value.

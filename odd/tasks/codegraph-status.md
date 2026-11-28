@@ -5,7 +5,7 @@ Lee hasta `## Log`. Cada tarea cita sus `S#`.
 
 ## Specs
 
-S1. "al iniciar sesion en el cwd revisa si es proyecto git o worktree, si lo es luego pasa a revisar codegraph" — al abrir sesión, el cwd se considera sólo si es un checkout git (`.git` directorio, o `.git` archivo en un worktree enlazado); cualquier otro directorio no hace nada.
+S1. "al iniciar sesion en el cwd revisa si es proyecto git o worktree, si lo es luego pasa a revisar codegraph" — al abrir sesión, el cwd se considera sólo si es un checkout git (`.git` directorio, o `.git` archivo en un worktree enlazado). Un directorio que no lo es **nunca se reconstruye** (`index`); si ya tenía `.codegraph` se lo sincroniza como antes (comportamiento previo, no una acción nueva de esta entrega), así que nunca se inicializa ni se reconstruye fuera de un checkout.
 
 S2. "si no esxiste .codegraph hace init"
 

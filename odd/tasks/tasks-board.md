@@ -25,8 +25,8 @@ Decisions (L2): D1 command `/tasks`, shortcut `alt+t` (env override). D2 storage
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S1, S6, S7, S8, S12 | Store and model: shared document, atomic versioned write, pure transitions (edit only in backlog), tests | |
-| T2 | S3, S4, S5, S11, S13 | Kanban view: three columns, counts, title on the card, grey session/PR line, detail view, footer showing only the focused task's available keys, tests | |
+| T1 | S1, S6, S7, S8, S12 | Store and model: shared document, atomic versioned write, pure transitions (edit only in backlog), tests | `7893f4f` |
+| T2 | S3, S4, S5, S11, S13 | Kanban view: three columns, counts, title on the card, grey session/PR line, detail view, footer showing only the focused task's available keys, tests | `ef2c6c8` |
 | T3 | S2, S4, S7, S8, S11, S12 | `/tasks` command, `alt+t`, overlay mount, create/edit form (title + description, edit only in backlog), send (`x`), claim, manual moves | |
 | T4 | S5, S9 | PR capture from `gh pr create` bash result and the PR picker (`p`) | |
 | T5 | S6, S7, S10 | Session resolution: live names with short-id fallback and clamping, deleted sessions, `/warp` descendants; docs and invariants | |

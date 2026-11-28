@@ -2190,3 +2190,31 @@ test('S5: an index that cannot be kept aside is never put at risk', async () => 
   assert.deepEqual(calls, [], 'no rebuild was started over an index it could not protect');
   assert.match(indexOutcomeNotice(result, cwd).text, /could not be kept aside/);
 });
+
+test('S5: a failed rebuild is put back even while CodeGraph\'s own lock names a live writer', async () => {
+  const cwd = indexed('cg-rebuild-race-', 'a usable index');
+  const db = path.join(cwd, '.codegraph', 'codegraph.db');
+  const before = fs.readFileSync(db, 'utf8');
+  // The lock appears during the run: the child that is dying still reads as a live writer for a moment, and a foreign
+  // rebuild that really is running rewrites the database anyway. Either way the copy goes back.
+  let writer = false;
+  const result = await autoIndex({
+    cwd,
+    env: {},
+    reason: 'startup',
+    exists: fs.existsSync,
+    hasBinary: yes,
+    lock: fakeLock([], false),
+    codegraphBusy: () => writer,
+    run: async (_args, project) => {
+      writer = true;
+      fs.writeFileSync(path.join(project, '.codegraph', 'codegraph.db'), 'truncated');
+      return false;
+    },
+    status: () => ({ action: 'rebuild', reason: 'older-extraction', engine: {} }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.joined, undefined, 'a failed rebuild is never reported as another session\'s work');
+  assert.equal(result.restored, true);
+  assert.equal(fs.readFileSync(db, 'utf8'), before, 'the index is back even with a live-looking writer lock');
+});

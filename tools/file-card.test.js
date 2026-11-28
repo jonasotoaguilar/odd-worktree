@@ -1869,9 +1869,11 @@ test('S3: an ODD edit heads with (+added · -removed) after the file, collapsed 
   assert.equal(collapsed.collapsed, collapsed.subtitle, 'the number is the same in both states');
   const expanded = fileCardHeading('edit', args, true);
   assert.equal(expanded.subtitle, `edit ${ODD} (+3 · -3)`);
-  const roles = Object.fromEntries(expanded.subtitleSegments.map((segment) => [segment.text, segment.role]));
-  assert.equal(roles['+3'], 'toolDiffAdded');
-  assert.equal(roles['-3'], 'toolDiffRemoved');
+  // The count wears the heading's own secondary role, the one the read's range wears: this card is
+  // painted by `Card tool`, so it takes no role of the `color` design's diff.
+  const counted = expanded.subtitleSegments.find((segment) => segment.text.includes('+3'));
+  assert.equal(counted.role, 'warning');
+  assert.equal(counted.text, ' (+3 · -3)');
 });
 
 test('S3: a read keeps its line range, and an edit states no range', () => {

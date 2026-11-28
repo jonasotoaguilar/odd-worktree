@@ -1577,9 +1577,10 @@ codegraph-status.md (+3 · -1)` — summed over its replacements, so a reader se
 without expanding anything, and a pure deletion reads `(+0 · -2)`. Every element wears the role the
 reference design gives it (gentle-shell PR #3061): the glyph AND the label in `card.titleRole`
 (`mdHeading` for both identities) with the label additionally bold, the `·` separator in `muted`, the
-tool name in `dim`, the path in `accent`, the read's range in `warning`, the added count in
-`toolDiffAdded` and the removed one in `toolDiffRemoved` (the roles the `color` design paints a diff
-with), and the card's whole closed box in the identity's role. Only a read states a range because only
+tool name in `dim`, the path in `accent`, and the read's range or the edit's `(+3 · -1)` in `warning` —
+the heading's one role for what the call touched, borrowed from no other design (this card is painted
+by the `Card tool` line, never by `Card file`'s `color`) — and the card's whole closed box in the
+identity's role. Only a read states a range because only
 a read asks for one: a write knows how many lines it writes, never where they land, and an edit states
 its changed lines instead of a range. A range, or a change, stated in a shape the card cannot read
 names nothing rather than half of itself.

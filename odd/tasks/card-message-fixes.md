@@ -39,6 +39,8 @@ L5: Card activity en vez de eso mejor que sea "Card tool" pues son varias tools,
 ## Evidence
 - T1: commit "feat(cards): the bash line is Card tool ..."; worker report green on bash suites.
 - T2: second commit; `npm test` 3676 tests, 0 fail; `npm run test:shell-api` 884 tests, 0 fail.
+- T5/S8 evidence: the answer card removed (module + suite), `Card message` draws the prompt only; PR #191 merged as 66fbd85 into main; released as v5.0.0.
+- T6: `(+n · -n)` in `warning` on both cards (the skill/ODD heading and the `Card file` edit heading), 80 tests across the two suites.
 - T4: `npm test` 3668 tests, 0 fail, 5 skipped; `npm run test:shell-api` 893, 0 fail.
 - T3: `npm run test:shell-api` 893 tests, 0 fail (1 pre-existing skip); `npm test` 3676, 0 fail, 5 skipped. The worker's 15 "pre-existing" failures were an artifact of running from a temp copy; the worktree run is green.
 - S6 verdict: partially derivable. Live and resumed sessions both carry the background start (a `subagent_*` tool result with `details.gentleAgents.mode: background`, status queued/running/waiting) and its end (a later entry for the task id with a finished status). Implemented from the history. Not derivable: a sub-agent that never reports back (counts as running for that turn) and a task started in an earlier turn (never counted).
@@ -46,3 +48,8 @@ L6: hiciste lo que dije, que ahora sea campo obligatorio lo de preview, para que
 L7: en Sections, la seccion github y odd me falto mencionar que por defecto vienen off ... y las Cards, las 3 que agregamos por defecto vienen "default" ... o sea, todo viene apagado por defecto de lo que agregamos a customize
 L8: al pintar el output ahora no puedo copair los comandos ... queda asi mal, con las lineas. asi que lo quitaremos, lo de card messagee solo pintara el mensaje de input, borra todo sin dejar nada legacy de lo del diseno de output
 L9: igual nose si se agreo o sigue mal lo de odd para edit recuerdo perdir que pusiera lineas cambiadas como edit normal " odd · edit codegraph-status.md (+n · -n)" algo asi, pues no se ve asi actualmente
+
+## Release
+- v5.0.0 (tag on 91d4104): Card tool, Card message as a design, a required preview, nothing self-selected, the answer card removed, the edit count.
+- v5.1.0 (tag on 5c75011): the CodeGraph PR #193, merged after the tag, so it got its own minor release with curated notes.
+- npm `latest` = 5.1.0; both GitHub Releases carry curated notes.

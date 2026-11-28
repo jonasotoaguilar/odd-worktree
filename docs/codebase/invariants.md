@@ -989,7 +989,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     What never changes is the COMPATIBILITY SURFACE, because third-party plugins and
     users' saved choices depend on it: the slot
     `Symbol.for("odd-worktree/shell-api/v1")` publishing a frozen object at module
-    load (schema `odd-worktree/shell-api`, version 1, `VERSION` 0.16.2, twelve
+    load (schema `odd-worktree/shell-api`, version 1, `VERSION` 0.17.0, twelve
     members), every `Symbol.for("odd-worktree…")` key, the
     `odd-worktree:shell-ready` event, `shellApi()`/`onShellApi`, and the
     `<config home>/gentle-shell-bridge` store directory — all exactly as they were, so

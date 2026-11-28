@@ -81,7 +81,7 @@ test('only this package: six commands, the slot published, and a third party ext
   const answer = report();
   assert.equal(answer.schema, 'odd-worktree/shell-api');
   assert.equal(answer.version, 1);
-  assert.equal(answer.VERSION, '0.16.2', 'the release consumers gate on');
+  assert.equal(answer.VERSION, '0.17.0', 'the release consumers gate on');
   assert.deepEqual(answer.members, [
     'VERSION',
     'createStore',
@@ -134,7 +134,7 @@ test('a first-loaded plugin sees the API, adds a section and removes it again', 
   assert.deepEqual(saw.added, [...own, 'verification.section'], 'a third party adds its own');
   assert.deepEqual(saw.after, own, 'and its disposer removes exactly that one, twice safely');
   assert.equal(saw.ready, 1, 'the ready announcement reaches a plugin loaded first');
-  assert.deepEqual(saw.identity, ['odd-worktree/shell-api', 1, '0.16.2']);
+  assert.deepEqual(saw.identity, ['odd-worktree/shell-api', 1, '0.17.0']);
 });
 
 test('an incompatible object on the slot leaves this package\'s surface unregistered and says so once', { skip: !pi }, (t) => {

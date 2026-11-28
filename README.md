@@ -64,7 +64,7 @@ offers `activity` on its `Card tool` line and `chat` on its own `Card message` l
 
 ### Shell API version
 
-The shell API this package publishes reports `VERSION` `0.16.2`, so every floor the
+The shell API this package publishes reports `VERSION` `0.17.0`, so every floor the
 [reference](docs/reference.md) names below it is already satisfied. The per-version notes there
 describe gates that exist in the code, not a choice you make at install time.
 
@@ -76,7 +76,7 @@ A plugin reaches gentle-shell through this package alone. Read the slot:
 const api = globalThis[Symbol.for("odd-worktree/shell-api/v1")];
 ```
 
-Its identity is `schema: "odd-worktree/shell-api"`, `version: 1` and `VERSION` `0.16.2`, and it
+Its identity is `schema: "odd-worktree/shell-api"`, `version: 1` and `VERSION` `0.17.0`, and it
 offers settings rows and pages, sidebar sections, card styles, transcript transforms, per-tool and
 per-message card designs, a repaint request and a small namespaced store. The contract is
 [`docs/shell-api/contract.md`](https://github.com/jonasotoaguilar/odd-worktree/blob/main/docs/shell-api/contract.md),

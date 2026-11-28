@@ -78,7 +78,7 @@ rejected on the spot and nothing is registered.
 
 The public identity is frozen on purpose, so an existing plugin and a user's saved choices keep working:
 the slot `Symbol.for("odd-worktree/shell-api/v1")`, the schema `odd-worktree/shell-api` at version 1,
-`VERSION` `0.16.2`, every `Symbol.for("odd-worktree…")` key, the `odd-worktree:shell-ready`
+`VERSION` `0.17.0`, every `Symbol.for("odd-worktree…")` key, the `odd-worktree:shell-ready`
 event, `shellApi()`/`onShellApi`, and the store directory `<config home>/gentle-shell-bridge`. None of
 those names change when this package changes, and neither does the shape of the shared state behind them.
 

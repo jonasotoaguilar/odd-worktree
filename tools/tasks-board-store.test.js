@@ -1,0 +1,252 @@
+'use strict';
+// tasks-board T7/T8 (S1): `lib/tasks-board-store.js` — the shared journal on disk.
+//
+// Contract under test: one file per clone, one JSON record per line, every change
+// appended and never rewritten. The fold — not the writer — allocates ids and decides
+// whether a record applies, so two sessions can only add to each other's work and a
+// stale record is a no-op instead of an undo. A journal that does not fold refuses,
+// and is left byte-identical.
+
+const { test, describe, beforeEach, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const board = require('../lib/tasks-board.js');
+const store = require('../lib/tasks-board-store.js');
+
+const T0 = 1_700_000_000_000;
+
+let dir;
+let file;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-board-'));
+  file = path.join(dir, store.BOARD_FILE_NAME);
+});
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const add = (title) => (current) => board.createTask(current, { title }, T0);
+const raw = () => fs.readFileSync(file, 'utf8');
+const lines = () => raw().split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+const read = () => store.readBoard(file);
+const taskOf = (id) => read().board.tasks.find((task) => task.id === id);
+
+const line = (value) => `${JSON.stringify(value)}\n`;
+const create = (title, extra = {}) => line({
+  v: 1,
+  op: 'create',
+  token: `t-${title}`,
+  task: { title, status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null, ...extra },
+});
+// Every record carries its own token: it is how a writer proves it applied, so a
+// record without one is damage.
+let nextToken = 0;
+const token = () => `t-${(nextToken += 1)}`;
+const update = (id, set, when) => line({ v: 1, op: 'update', token: token(), id, set, when });
+const remove = (id, when) => line({ v: 1, op: 'delete', token: token(), id, when: when || { id } });
+
+describe('the board file', () => {
+  test('is the clone\'s journal, named through boardFileIn', () => {
+    assert.equal(store.BOARD_FILE_NAME, 'pi-tasks-board.jsonl');
+    assert.equal(store.boardFileIn(path.join('/repo', '.git')), path.join('/repo', '.git', 'pi-tasks-board.jsonl'));
+  });
+});
+
+describe('readBoard: folding what is on disk', () => {
+  test('a missing file is an empty board', () => {
+    assert.deepEqual(read(), { ok: true, board: board.emptyBoard() });
+  });
+
+  test('the fold allocates the ids, in file order', () => {
+    fs.writeFileSync(file, create('A') + create('B'));
+    const folded = read();
+    assert.equal(folded.ok, true);
+    assert.deepEqual(folded.board.tasks.map((entry) => [entry.id, entry.title]), [[1, 'A'], [2, 'B']]);
+    assert.equal(folded.board.nextId, 3);
+    assert.equal(folded.board.rev, 2);
+  });
+
+  test('an update applies only while its own condition still holds', () => {
+    fs.writeFileSync(file, create('A'));
+    // The condition names what the writer saw: a value that moved on is a no-op.
+    fs.writeFileSync(file, create('A') + update(1, { status: 'in_progress' }, { status: 'done' }));
+    assert.equal(taskOf(1).status, 'backlog');
+    fs.writeFileSync(file, create('A') + update(1, { status: 'in_progress' }, { status: 'backlog' }));
+    assert.equal(taskOf(1).status, 'in_progress');
+  });
+
+  test('a delete applies only while the task still reads as the writer saw it', () => {
+    fs.writeFileSync(file, create('A') + remove(1, { title: 'someone else' }));
+    assert.equal(read().board.tasks.length, 1, 'a stale delete is a no-op');
+    fs.writeFileSync(file, create('A') + remove(1, { title: 'A' }));
+    assert.equal(read().board.tasks.length, 0);
+    assert.equal(read().board.nextId, 2, 'and the id is never minted again');
+  });
+
+  test('a delete followed by a create gets a fresh id, never the deleted one', () => {
+    fs.writeFileSync(file, create('A') + remove(1, { title: 'A' }) + create('B'));
+    assert.deepEqual(read().board.tasks.map((entry) => [entry.id, entry.title]), [[2, 'B']]);
+  });
+
+  test('a condition that names a field a task does not have refuses the read', () => {
+    // An absent field compares equal to null, so `{ nonesuch: null }` used to match
+    // every task. A condition names task fields, and nothing else.
+    for (const bad of [
+      update(1, { title: 'B' }, { nonesuch: null }),
+      remove(1, { nonesuch: null }),
+    ]) {
+      const rawText = create('A') + bad;
+      fs.writeFileSync(file, rawText);
+      assert.equal(read().ok, false, JSON.stringify(bad));
+      assert.equal(raw(), rawText, 'and the file is left byte identical');
+    }
+  });
+
+  test('a delete condition may still name the task id it saw', () => {
+    // A delete states the whole task it read, id included: it is a task field, even
+    // though no record may ever SET one.
+    fs.writeFileSync(file, create('A') + remove(1, { id: 1, title: 'A' }));
+    assert.deepEqual(read().board.tasks, []);
+  });
+
+  test('blank lines carry nothing and are skipped wherever they sit', () => {
+    fs.writeFileSync(file, `${create('A')}\n\n${create('B')}\n   \n`);
+    assert.deepEqual(read().board.tasks.map((entry) => entry.title), ['A', 'B']);
+    assert.equal(read().board.rev, 2);
+  });
+
+  test('a last line with no newline refuses instead of being appended onto', () => {
+    const rawText = `${create('A')}${create('B').trimEnd()}`;
+    fs.writeFileSync(file, rawText);
+    assert.equal(read().ok, false);
+    assert.equal(raw(), rawText, 'and the file is left byte identical');
+  });
+
+  test('damage anywhere refuses the whole read, never a smaller board', () => {
+    for (const bad of [
+      '{"v":1,"op":"cr',                     // an incomplete record
+      '{"nope":1}',                          // not a record at all
+      line({ v: 2, op: 'create', token: 't', task: { title: 'x' } }),
+      line({ v: 1, op: 'move', task: { title: 'x' } }),
+      create('A', { status: 'archived' }),   // a task the model refuses
+      update(1, { title: '' }, { title: 'Good' }),   // a set the model refuses
+    ]) {
+      const rawText = create('Good') + bad;
+      fs.writeFileSync(file, rawText);
+      assert.equal(read().ok, false, JSON.stringify(bad));
+      assert.equal(raw(), rawText, 'the bytes are untouched');
+    }
+  });
+});
+
+describe('updateBoard: appending a change', () => {
+  test('a create is appended, and the answer carries the id the fold gave it', async () => {
+    const result = await store.updateBoard(file, add('A'));
+    assert.equal(result.ok, true);
+    assert.equal(result.task.id, 1, 'the caller learns the id');
+    assert.equal(result.board.tasks[0].id, 1);
+    assert.equal(lines()[0].op, 'create');
+    assert.equal(lines()[0].task.id, undefined, 'the record never carries an id');
+  });
+
+  test('a refused transition appends nothing', async () => {
+    await store.updateBoard(file, add('A'));
+    const before = raw();
+    assert.equal((await store.updateBoard(file, (current) => board.deleteTask(current, 99))).ok, false);
+    assert.equal(raw(), before);
+  });
+
+  test('a mutate that answers the same board appends nothing', async () => {
+    await store.updateBoard(file, add('A'));
+    const before = raw();
+    await store.updateBoard(file, (current) => ({ ok: true, board: current }));
+    assert.equal(raw(), before);
+  });
+
+  test('only the changed task is appended, as an update with its old values', async () => {
+    await store.updateBoard(file, add('A'));
+    await store.updateBoard(file, add('B'));
+    await store.updateBoard(file, (current) => board.editTask(current, 2, { title: 'B2', description: '' }));
+    const last = lines().at(-1);
+    assert.equal(last.op, 'update');
+    assert.equal(last.id, 2);
+    assert.deepEqual(last.set, { title: 'B2' });
+    // The condition states the changed field AND what the transition decided on, so a
+    // record cannot apply after another session claimed or completed the task.
+    assert.deepEqual(last.when, { title: 'B', status: 'backlog', sessionId: null, prNumber: null, startedAt: null });
+  });
+
+  test('twenty concurrent updates all land, with distinct ids and no busy', async () => {
+    const results = await Promise.all(Array.from({ length: 20 }, (_, index) => store.updateBoard(
+      file,
+      (current) => board.createTask(current, { title: `T${index}` }, T0 + index),
+    )));
+    assert.ok(results.every((result) => result.ok), 'every create is acknowledged');
+    const saved = read().board.tasks;
+    assert.equal(saved.length, 20);
+    assert.equal(new Set(saved.map((entry) => entry.id)).size, 20);
+  });
+
+  test('a damaged journal refuses the update and leaves the file byte identical', async () => {
+    const rawText = `${create('A')}{"v":1,"op":"cr`;
+    fs.writeFileSync(file, rawText);
+    assert.equal((await store.updateBoard(file, add('B'))).ok, false);
+    assert.equal(raw(), rawText);
+  });
+
+  test('a transition that would store an unreadable task is refused', async () => {
+    await store.updateBoard(file, add('A'));
+    const before = raw();
+    const result = await store.updateBoard(file, (current) => ({
+      ok: true,
+      board: { ...current, tasks: [...current.tasks, { id: 2, title: '', status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null }] },
+    }));
+    assert.equal(result.ok, false);
+    assert.equal(raw(), before, 'so the journal cannot be poisoned');
+  });
+
+  test('a change naming an unknown field is refused before anything is appended', async () => {
+    fs.writeFileSync(file, create('A', { nonesuch: 1 }));
+    const before = raw();
+    const changed = await store.updateBoard(file, (current) => ({
+      ok: true,
+      board: { ...current, tasks: current.tasks.map((task) => (task.id === 1 ? { ...task, nonesuch: 2 } : task)) },
+    }));
+    assert.equal(changed.ok, false);
+    assert.equal(raw(), before, 'an unreadable condition would poison the journal, so it is never written');
+    assert.equal(read().board.tasks.length, 1, 'and the task is still there');
+    // Deleting stays possible: its condition names the model's fields only.
+    const deleted = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
+    assert.equal(deleted.ok, true);
+    assert.equal(read().board.tasks.length, 0);
+  });
+
+  test('a write failure is an error, never a throw', async () => {
+    const result = await store.updateBoard(path.join(dir, 'no-such-dir', 'board.jsonl'), add('A'));
+    assert.equal(result.ok, false);
+    assert.match(result.error, /cannot be written|busy/);
+  });
+
+  test('no lock file and no temporary file is ever created', async () => {
+    await store.updateBoard(file, add('A'));
+    assert.deepEqual(fs.readdirSync(dir), [store.BOARD_FILE_NAME]);
+  });
+});
+
+describe('delete works for every readable task, whatever extra fields it carries', () => {
+  test('a hand-written task with an unknown field can still be deleted', async () => {
+    fs.writeFileSync(file, create('A', { legacyNote: 'from an older tool' }));
+    assert.equal(read().ok, true, 'it is readable and shown');
+    const result = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
+    assert.equal(result.ok, true, result.error);
+    assert.equal(read().board.tasks.length, 0);
+    // The condition the record carries names the model's fields only.
+    const last = lines().at(-1);
+    assert.equal(last.op, 'delete');
+    assert.equal('legacyNote' in last.when, false);
+  });
+});

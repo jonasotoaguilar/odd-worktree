@@ -8128,6 +8128,284 @@ function registerFilesCommand(pi) {
 }
 
 // ---------------------------------------------------------------------------
+// `/tasks` (tasks-board S1-S13): the per-project kanban board.
+//
+// TRANSVERSAL, like `/files`: it needs only git (the board lives in the clone's
+// git common dir, shared by every worktree and session) and takes no module
+// switch and no `gh`. The body is `lib/tasks-panel.js`; this registration only
+// supplies the host seams, so the panel runs without Pi in its own tests.
+// ---------------------------------------------------------------------------
+
+const TASKS_KEYMAP_ENV = 'GENTLE_PI_TASKS_KEY';
+const TASKS_KEYMAP_DEFAULT = 'alt+t';
+const TASKS_SHORTCUT_DESCRIPTION = 'Open the tasks board: backlog, in progress and done, shared by every session of this project';
+
+let tasksCommandHandler = null;
+
+function tasksShortcutKey() {
+  const configured = process.env[TASKS_KEYMAP_ENV];
+  if (typeof configured === 'string' && configured.trim() !== '') return configured.trim();
+  return TASKS_KEYMAP_DEFAULT;
+}
+
+async function tasksSeams() {
+  const git = libRequire('worktree-git.js');
+  let helpers = {};
+  try {
+    helpers = (await filesTuiLoader()) || {};
+  } catch {
+    helpers = {};
+  }
+  return {
+    helpers,
+    repoIdentity: (cwd) => git.repoIdentityAsync(cwd, { runAsync: libRunner(git) }),
+    notGitLine: notGitRepositoryLine,
+    terminalRows: filesTerminalRows,
+    repaint: filesRepaint,
+    closeOverlay: filesCloseOverlay,
+    // The two `gh` reads of the board (the PR picker and `o`): fixed argv, bounded,
+    // and an absent CLI is an answer, never a throw — the board works without gh.
+    listPullRequests: (cwd) => tasksGh(git, cwd, ['pr', 'list', '--state', 'all', '--limit', '30', '--json', 'number,title,state'], 20000)
+      .then((res) => {
+        if (!res.ok) return res;
+        try {
+          const rows = JSON.parse(res.stdout);
+          return Array.isArray(rows) ? { ok: true, rows } : { ok: false, error: 'gh answered an unexpected list' };
+        } catch {
+          return { ok: false, error: 'gh answered an unreadable list' };
+        }
+      }),
+    openPullRequest: (cwd, number) => tasksGh(git, cwd, ['pr', 'view', String(number), '--web'], 30000),
+    // The host's own session list (every project directory), so a name shows under
+    // a card and a deleted session is noticed. Read in the background by the panel.
+    listSessions: async () => {
+      try {
+        const agent = await filesAgentLoader();
+        if (!agent || !agent.SessionManager || typeof agent.SessionManager.listAll !== 'function') {
+          return { ok: false, error: 'the host cannot list sessions' };
+        }
+        const infos = await agent.SessionManager.listAll();
+        return { ok: true, sessions: infos.map((info) => ({ id: info.id, name: info.name, path: info.path })) };
+      } catch (err) {
+        return { ok: false, error: (err && err.message) || 'cannot list sessions' };
+      }
+    },
+  };
+}
+
+async function tasksGh(git, cwd, argv, timeoutMs) {
+  const gh = libRequire('gh-issues.js');
+  if (typeof gh.ghCliPresent === 'function' && !gh.ghCliPresent()) return { ok: false, error: 'gh CLI not installed' };
+  const res = await git.runArgvAsync(typeof gh.ghBinary === 'function' ? gh.ghBinary({}) : 'gh', argv, { cwd, timeoutMs });
+  if (!res || res.error) return { ok: false, error: (res && res.error) || 'gh could not run' };
+  if (typeof res.status === 'number' && res.status !== 0) {
+    return { ok: false, error: String(res.stderr || '').trim().split('\n')[0] || `gh exited with status ${res.status}` };
+  }
+  return { ok: true, stdout: String(res.stdout || '') };
+}
+
+function registerTasksCommand(pi) {
+  if (typeof pi?.registerCommand !== 'function') return;
+  const handler = async (args, ctx) => {
+    const notify = ctx && ctx.ui && typeof ctx.ui.notify === 'function' ? ctx.ui.notify : undefined;
+    const raw = String(args ?? '').trim();
+    if (raw !== '') {
+      if (typeof notify === 'function') notify(`Unknown option "${raw}". Use /tasks with no argument.`, 'error');
+      return;
+    }
+    try {
+      await libRequire('tasks-panel.js').openTasksPanel({ ctx, pi, seams: await tasksSeams() });
+    } catch (err) {
+      if (typeof notify !== 'function') return;
+      try {
+        notify(`tasks: the board could not open: ${String((err && err.message) || err).split('\n')[0]}`, 'error');
+      } catch {
+        // A dead UI never turns a failed open into a throw.
+      }
+    }
+  };
+  pi.registerCommand('tasks', {
+    description: 'Open the tasks board: backlog, in progress and done, shared by every session of this project; x sends a task to the agent',
+    handler,
+  });
+  tasksCommandHandler = handler;
+}
+
+// Bound ONCE, at load, beside the other two panel keys; the default is a
+// convenience and `/tasks` stays a command with no key at all.
+function bindTasksShortcut(pi) {
+  try {
+    if (typeof pi?.registerShortcut !== 'function' || typeof tasksCommandHandler !== 'function') return;
+    pi.registerShortcut(tasksShortcutKey(), {
+      description: TASKS_SHORTCUT_DESCRIPTION,
+      handler: (...args) => {
+        const ctx = args.length > 0 ? args[args.length - 1] : undefined;
+        try {
+          void tasksCommandHandler('', ctx);
+        } catch {
+          // A key never breaks the host.
+        }
+      },
+    });
+  } catch {
+    // The key is a convenience: a host that refuses it never breaks this extension.
+  }
+}
+
+// tasks-board (D19/D22): the claim is verified where the text is CONSUMED, not where it is
+// produced. Any prompt the board dispatches starts with ONE claim-tag line, and that text
+// can come back as editable person text — a restored draft, a resumed sender. Nothing the
+// board does on the way out can prevent that, so this hook, at the host's `input` event, is
+// the one decider: the tag names a claim, the journal is read again, and the text passes
+// only while that claim is still the card's — in progress, under THIS exact session, with
+// the tag's own start — and only once.
+//
+// It is deliberately MINIMAL (D22): it acts ONLY on a text that STARTS with a claim tag.
+// Text whose first characters are anything else is not the board's and is returned byte
+// for byte; text that does start with the tag is decided WHOLE — allowed through, or
+// `{ action: "handled" }` with one notice naming the card. It never returns `transform`,
+// never splits a message into blocks, never drops a line and never trims a blank one, so a
+// stale tag quoted inside a code fence or after prose cannot swallow the person's text. The
+// host runs `input` handlers for every path that starts a message and awaits them, so
+// `handled` really stops the turn. It writes nothing to the journal.
+function tasksClaimNotice(ctx, text, level) {
+  try {
+    if (ctx && ctx.ui && typeof ctx.ui.notify === 'function') ctx.ui.notify(text, level);
+  } catch {
+    // A dead UI never turns a refusal into a throw.
+  }
+}
+
+function tasksSessionId(ctx) {
+  try {
+    const id = ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionId === 'function'
+      ? ctx.sessionManager.getSessionId()
+      : '';
+    return typeof id === 'string' ? id : '';
+  } catch {
+    return '';
+  }
+}
+
+async function guardTasksClaimedInput(event, ctx) {
+  const text = event && typeof event.text === 'string' ? event.text : '';
+  const claims = libRequire('tasks-claim-tag.js');
+  // Cheap and side-effect free: only the very first characters decide, so a tag quoted in
+  // prose, in a code fence or in the middle of a line is never read further, and an
+  // unreadable journal cannot touch that text either.
+  if (typeof claims.startsWithClaimTag !== 'function' || claims.startsWithClaimTag(text) !== true) return undefined;
+  let journal = null;
+  let cause = '';
+  try {
+    const git = libRequire('worktree-git.js');
+    const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+    const read = libRequire('tasks-board-store.js').readBoard(libRequire('tasks-board-store.js').boardFileIn(repo.commonDir));
+    if (read.ok) journal = read.board;
+    else cause = read.error;
+  } catch (err) {
+    cause = (err && err.message) || String(err);
+  }
+  const verdict = claims.claimVerdict({ text, board: journal, sessionId: tasksSessionId(ctx), cause });
+  if (verdict.action === 'deliver' || verdict.action === 'ignore') return undefined;
+  if (verdict.notice) tasksClaimNotice(ctx, verdict.notice.text, verdict.notice.level);
+  return { action: 'handled' };
+}
+
+// L23/L24: the guidance line for a capture that could not locate or confirm its board.
+const tasksBoardUnreadableLine = (number) => `PR #${number} opened, but this session could not read the tasks board: open /tasks and press p on the right one`;
+
+// S5/L23: the PR capture's snapshot, taken the instant a `bash` result arrives.
+//
+// The repository lookup below is asynchronous, so between the result and the board write the
+// exact owner can return its card and take another. Reading the clock was not enough: a card
+// that was ALREADY in progress then survived that reading and closed the wrong one. So the board
+// is read HERE, synchronously and before any await, and the snapshot decides everything: none
+// means silence, one names the exact `{ id, startedAt }` claim, and two or more are ambiguous and
+// close NOTHING, whatever the board looks like when the lookup answers. `commonDirFromFs` walks
+// the checkout with pure `fs` reads; `spawnSync('git')` here would freeze the host's event loop.
+// The `commonDir` it returns is the SECOND half of that snapshot (L24): the directory the journal
+// was read from, which git still has to confirm before anything is written there.
+function tasksArrivalSnapshot(ctx, sessionIds) {
+  try {
+    const git = libRequire('worktree-git.js');
+    const store = libRequire('tasks-board-store.js');
+    const commonDir = git.commonDirFromFs(toolCwd(ctx));
+    const file = store.boardFileIn(commonDir);
+    const snapshot = libRequire('tasks-controller.js').pullRequestSnapshot(file, sessionIds);
+    if (snapshot.ok !== true) return { ok: false, file, commonDir: null, error: snapshot.error };
+    return { ok: true, file, commonDir, cards: snapshot.cards };
+  } catch (err) {
+    return { ok: false, file: null, commonDir: null, error: (err && err.message) || String(err) };
+  }
+}
+
+// S5: a finished `bash` call that ran `gh pr create` and printed the new pull
+// request closes the one task this session has in progress. Text only, behind a
+// cheap check, and fire-and-forget like the rest of the board's bookkeeping.
+function observeTasksPullRequest(event, ctx) {
+  // L22/L23: the instant this result ARRIVED, on the board's own clock, read synchronously
+  // before anything awaits.
+  const observedAt = Date.now();
+  try {
+    if (oddToolNameOf(event) !== 'bash') return;
+    const args = oddArgsOf(event);
+    const command = args && typeof args === 'object' ? args.command : undefined;
+    if (typeof command !== 'string' || !command.includes('pr')) return;
+    const text = Array.isArray(event.content)
+      ? event.content.map((part) => (part && typeof part.text === 'string' ? part.text : '')).join('\n')
+      : '';
+    const number = libRequire('tasks-pr-capture.js').pullRequestNumberFromResult({ command, text, isError: event.isError === true });
+    if (number === null) return;
+    const sessionManager = ctx && ctx.sessionManager ? ctx.sessionManager : null;
+    const header = sessionManager && typeof sessionManager.getHeader === 'function' ? sessionManager.getHeader() : null;
+    // D5: a session forked by `/warp` is the same work as the one it forked from.
+    const sessionIds = libRequire('tasks-sessions.js').sessionLineage(tasksSessionId(ctx), header && header.parentSession);
+    // L23: the board as it stood AT ARRIVAL, before any await. A board this session cannot read
+    // is never guessed: the capture is skipped and the person is told once.
+    const arrival = tasksArrivalSnapshot(ctx, sessionIds);
+    if (arrival.ok !== true) {
+      tasksClaimNotice(ctx, tasksBoardUnreadableLine(number), 'info');
+      return;
+    }
+    // L24(d): nothing was in progress at arrival, so there is nothing to decide and nothing to
+    // say — not even when the directory is one git rejects.
+    if (arrival.cards.length === 0) return;
+    void (async () => {
+      try {
+        // L24: the snapshot only decides WHAT the target is; the repository itself must still be
+        // CONFIRMED by git before anything is written. A directory git rejects (a real checkout
+        // whose `.git/HEAD` was moved aside, which the synchronous `fs` walk above still reads as
+        // a repository), a lookup that throws, or a confirmed identity whose common dir resolves
+        // to a DIFFERENT directory is not this session's board: nothing closes, nothing is
+        // written, and the person is told once. There is no fallback to the snapshot's path.
+        const git = libRequire('worktree-git.js');
+        let known = null;
+        try {
+          known = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+        } catch {
+          known = null;
+        }
+        const confirmed = known !== null && git.sameCommonDir(known.commonDir, arrival.commonDir) === true;
+        if (confirmed !== true) {
+          tasksClaimNotice(ctx, tasksBoardUnreadableLine(number), 'info');
+          return;
+        }
+        await libRequire('tasks-controller.js').onPullRequestCreated(number, {
+          file: arrival.file,
+          sessionIds,
+          now: () => Date.now(),
+          notify: (message, level) => ctx.ui.notify(message, level),
+        }, { cards: arrival.cards, observedAt });
+      } catch {
+        // Bookkeeping: a failure here never touches the result it rides on.
+      }
+    })();
+  } catch {
+    // Same: the call's result is untouched.
+  }
+}
+
+// ---------------------------------------------------------------------------
 // `/identity` (identity-command S1/S2/S4): the user's own name.
 //
 // TRANSVERSAL, like `/files` and `/odd`: it is registered wherever the shell API is
@@ -12040,6 +12318,9 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // S36 (files-picker T15): the picker's ONE key, bound directly on the host and
   // bound once — `alt+p` (S41) unless `GENTLE_PI_FILES_KEY` says otherwise.
   bindFilesShortcut(pi);
+  // tasks-board (S1, S2): the board is the seventh command, transversal like the
+  // picker, with its own key bound after the picker's.
+  registerTasksCommand(pi);
   registerIssuesCommand(pi);
   // S1 (prs): the pull-request sibling, behind the SAME `gh` gate and the same
   // session probe — absent `gh` means it is never registered either.
@@ -12048,6 +12329,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // picker's — bound after its command exists, and therefore never when the
   // `gh`-absent gate left that command unregistered.
   bindIssuesShortcut(pi);
+  bindTasksShortcut(pi);
   if (oddModules.worktrees) {
     pi.registerTool(worktreeCreateTool);
     pi.registerTool(worktreeListTool);
@@ -12252,6 +12534,15 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // is even loaded — and it is separate from the naming handler because the two
   // answer different questions about the same event.
   pi.on("tool_result", (event, ctx) => forceIssuesSidebarRefreshForBash(event, ctx));
+  pi.on("tool_result", (event, ctx) => observeTasksPullRequest(event, ctx));
+  // tasks-board (D19/D22): every prompt the idle board dispatches carries its claim tag,
+  // and the claim is verified HERE, when the text is about to be consumed. This is the one
+  // decider: a card that was deleted, returned, moved on or re-owned while the sender was
+  // paused stops the text instead of the board trying to hold it on the way out. It acts
+  // only on a text that STARTS with a tag, decides that text WHOLE, returns
+  // `{ action: "handled" }` when the claim is gone or already delivered, and never rewrites
+  // anything; it writes nothing to the journal.
+  pi.on("input", (event, ctx) => guardTasksClaimedInput(event, ctx));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for
   // EVERY tool of the session, not only this package's.
   if (oddModules.worktrees) {

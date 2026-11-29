@@ -6,7 +6,7 @@ starts, which rule each change must preserve, and where to begin.
 ## What This Codebase Owns
 
 One Pi extension package, `pi-odd-worktree`: two agent tools (`worktree_create`,
-`worktree_list`), five panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`), the
+`worktree_list`), six panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`, `/tasks`), the
 `/identity` command, two
 optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — and two tool designs on the shell API — the `activity`
 value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
@@ -72,7 +72,7 @@ never added — every other surface keeps working.
    factory calls the shell API's factory first (`lib/shell-api/`, imported as
    `../lib/shell-api/extension.ts`, which published the API slot at module load), so
    the API is published before anything here looks for its object; then, if the slot
-   holds a compatible object, it registers the six commands this package owns
+   holds a compatible object, it registers the seven commands this package owns
    (`/issues` and `/prs`
    only when the
    local `gh` probe finds the CLI), the two tools, the message renderer, the file
@@ -109,6 +109,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | --- | --- | --- |
 | Extension entry point | Registration, renderers, optional shell API surfaces, hooks | `extensions/odd-worktree-tools.ts` |
 | Shell API | This package's own extension point for gentle-shell — the slot and every compat key, rows, the rail, card styles and transforms, tool and message designs, the store — plus its own suite and docs | `lib/shell-api/index.ts`, `lib/shell-api/extension.ts`, `docs/shell-api/` |
+| Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, PR capture, and the claim tag the `input` hook verifies on a consumed text (only when it STARTS with the tag, and then whole). A busy agent is intentionally unsupported: `x` only says to retry, so there is no queue, no marker and no grace | `lib/tasks-board.js` |
 | Worktrees | Create, list, ownership, removal, the `bash` guards | `lib/worktree-create.js` |
 | `/warp` panel | Selector, extended list, create wizard, delete confirmation, queued warp | `lib/warp-selector-view.js` |
 | ODD reader | `odd/tasks/*.md` discovery, ordering and markdown rendering; the grouped model and the `ODD` rail | `lib/odd-view.js` |
@@ -129,7 +130,7 @@ for each is in [`invariants.md`](invariants.md).
 | --- | --- |
 | [1](invariants.md) | One extension entry point: `pi.extensions` is exactly `["./extensions/odd-worktree-tools.ts"]` and `extensions/` holds no other file. |
 | [2](invariants.md) | No customize command, plugin-tools toggle or Herdr panel surface; CodeGraph only as 18 and 19 allow. |
-| [3](invariants.md) | The shipped surface is exactly six commands (`/warp`, `/odd`, `/files`, `/identity`, `/issues` and `/prs`), two tools, two sidebar sections and two tool designs. |
+| [3](invariants.md) | The shipped surface is exactly seven commands (`/warp`, `/odd`, `/files`, `/identity`, `/issues`, `/prs` and `/tasks`), two tools, two sidebar sections and two tool designs. |
 | [4](invariants.md) | Deletion refuses on a live session and discloses every caveat it could not resolve. |
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
@@ -159,6 +160,7 @@ for each is in [`invariants.md`](invariants.md).
 | [30](invariants.md) | ODD activity seeds the session name once, only where there is none. |
 | [31](invariants.md) | The ODD panel is one flat listing, a checkout cell on every row and a count of the rows. |
 | [32](invariants.md) | The shell API is native: `lib/shell-api/` is this package's own code at the same slot and store, loaded first by the entry, with no external dependency, no import by package name and no copy rule. |
+| [33](invariants.md) | The tasks board is one append-only journal read back after every write; an in-progress task goes back to backlog only with its EXACT owner, forward to done with the owner or its `/warp` lineage, done is terminal, anyone deletes, and a deleted session returns an in-progress task to backlog; a busy agent is intentionally unsupported (`x` only says to retry, and no queue, marker or grace exists), and every idle prompt carries a claim tag the host's `input` event verifies before the turn starts — only on a text that STARTS with the tag, decided whole, so a restored or resumed text is swallowed instead of arriving twice and nothing the person wrote is ever rewritten. |
 
 ## Common Change Paths
 
@@ -195,7 +197,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 
 ## Related Decisions / Contracts
 
-- [`invariants.md`](invariants.md) — the 32 rules above, in full, with their tests and limits.
+- [`invariants.md`](invariants.md) — the 33 rules above, in full, with their tests and limits.
 - [`code-map.md`](code-map.md) — every module and the one responsibility it owns.
 - [`../reference.md`](../reference.md) — panel keys, refusals, and how each surface behaves.
 - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) — the Node versions the suite runs on.

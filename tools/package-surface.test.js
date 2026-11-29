@@ -117,7 +117,7 @@ describe('registration', () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
     const { commands, tools, messageRenderers } = await loadExtension({});
     const registered = [...commands.keys()].sort();
-    assert.deepEqual(registered, ['files', 'identity', 'issues', 'odd', 'prs', 'warp'], 'exactly six commands');
+    assert.deepEqual(registered, ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly seven commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
     assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'], 'exactly two agent tools');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);

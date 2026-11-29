@@ -1,0 +1,490 @@
+'use strict';
+// tasks-board T3 (S1, S2, S4, S11, S12): `lib/tasks-panel.js` — the `/tasks`
+// command's body: resolve the clone, mount the overlay, hold the form loop.
+//
+// Contract under test, through a fake `ctx.ui`: no overlay UI or no repository is
+// one line and nothing else; `n` and `e` close the card, ask one editor for the
+// title and description, save, and reopen on the saved board; `x` sends and closes an
+// idle agent, and on a BUSY one it only says to retry (D22) — no claim, no queue, no
+// editor and no write; a change another session writes shows up while the card is open.
+
+const { test, describe, beforeEach, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const board = require('../lib/tasks-board.js');
+const store = require('../lib/tasks-board-store.js');
+const { openTasksPanel, NO_UI_LINE } = require('../lib/tasks-panel.js');
+
+const strip = (value) => String(value).replace(/\x1b\[[0-9;]*m/g, '');
+const helpers = {
+  visibleWidth: (text) => [...strip(text)].length,
+  truncateToWidth: (text, width, ellipsis = '…') => {
+    const chars = [...String(text)];
+    return chars.length > width ? `${chars.slice(0, Math.max(0, width - 1)).join('')}${ellipsis}` : String(text);
+  },
+  matchesKey: (data, name) => data === name,
+  isKeyRelease: () => false,
+};
+
+let dir;
+let file;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-panel-'));
+  file = store.boardFileIn(dir);
+});
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// `scripts` is one function per overlay the panel opens; each receives the mounted
+// view and its `done`, and may press keys or settle it.
+function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0 } = {}) {
+  const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
+  const queue = scripts.slice();
+  const answers = editorAnswers.slice();
+  const selects = selectAnswers.slice();
+  const inputs = inputAnswers.slice();
+  const ctx = {
+    cwd: dir,
+    isIdle: () => idle,
+    sessionManager: { getSessionId: () => 'sess-current', getSessionName: () => 'Current name' },
+    ui: {
+      notify: (text, level) => log.notices.push({ text, level }),
+      editor: async (title, prefill) => {
+        log.editors.push({ title, prefill });
+        return answers.shift();
+      },
+      pasteToEditor: (text) => log.pasted.push(text),
+      select: async (title, options) => {
+        log.selects.push({ title, options });
+        const answer = selects.shift();
+        return typeof answer === 'function' ? answer(options) : answer;
+      },
+      input: async (title) => {
+        log.inputs.push(title);
+        return inputs.shift();
+      },
+      custom: (factory) => new Promise((resolve) => {
+        log.mounts += 1;
+        const tui = { terminal: { rows: 24 }, requestRender: () => {} };
+        const view = factory(tui, { fg: (_r, t) => String(t), bold: (t) => String(t) }, null, resolve);
+        const script = queue.shift();
+        if (script) {
+          log.screens.push(() => view.render(110).map(strip).join('\n'));
+          script(view, resolve);
+        } else resolve(null);
+      }),
+    },
+  };
+  // `pasteToEditor` is the seam this design no longer uses: it stays as a spy so the
+  // tests can prove the board never writes the input again.
+  const pi = { sendUserMessage: (text, options) => { log.sent.push(text); log.deliveries.push(options); } };
+  const seams = {
+    helpers,
+    pollMs: 10,
+    repoIdentity: async () => {
+      if (identity === 'none') throw new Error('not a git repository');
+      return { root: dir, commonDir: dir };
+    },
+    notGitLine: (cwd) => `not a git repository: ${cwd}`,
+    terminalRows: () => 24,
+    repaint: () => {},
+    closeOverlay: (_tui, done) => (value) => done(value),
+    listPullRequests: async () => {
+      if (prs === 'unavailable') return { ok: false, error: 'gh CLI not installed' };
+      return { ok: true, rows: prs || [] };
+    },
+    listSessions: async () => {
+      if (sessionsDelay > 0) await sleep(sessionsDelay);
+      if (sessions === 'failing') return { ok: false, error: 'cannot list sessions' };
+      return { ok: true, sessions: sessions || [] };
+    },
+    openPullRequest: async (_cwd, number) => {
+      log.opened.push(number);
+      return opened || { ok: true };
+    },
+  };
+  return { ctx, pi, seams, log };
+}
+
+async function seed(...inputs) {
+  for (const input of inputs) await store.updateBoard(file, (current) => board.createTask(current, input, 1));
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const tasks = () => store.readBoard(file).board.tasks;
+
+describe('opening', () => {
+  test('a host without overlay support gets one line and nothing else', async () => {
+    const { ctx, pi, seams, log } = harness();
+    delete ctx.ui.custom;
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.notices, [{ text: NO_UI_LINE, level: 'info' }]);
+  });
+
+  test('outside a git repository it says so and mounts nothing', async () => {
+    const { ctx, pi, seams, log } = harness({ identity: 'none' });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.notices[0].text, /not a git repository/);
+    assert.equal(log.mounts, 0);
+  });
+
+  test('a damaged board is refused with its own line and the file is untouched', async () => {
+    fs.writeFileSync(file, '{nope');
+    const { ctx, pi, seams, log } = harness();
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.notices[0].level, 'error');
+    assert.equal(fs.readFileSync(file, 'utf8'), '{nope');
+    assert.equal(log.mounts, 0);
+  });
+
+  test('esc closes and the panel returns', async () => {
+    const { ctx, pi, seams, log } = harness({ scripts: [(view) => view.handleInput('escape')] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.mounts, 1);
+  });
+});
+
+describe('the form loop', () => {
+  test('n asks one editor, saves the task and reopens the card on it', async () => {
+    const { ctx, pi, seams, log } = harness({
+      editorAnswers: ['Fix login\n\nIt fails on Safari.'],
+      scripts: [(view) => view.handleInput('n'), (view) => view.handleInput('escape')],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.mounts, 2);
+    assert.equal(log.editors.length, 1);
+    assert.equal(log.editors[0].prefill, '');
+    assert.equal(tasks()[0].title, 'Fix login');
+    assert.equal(tasks()[0].description, 'It fails on Safari.');
+    assert.match(log.screens[1](), /Fix login/);
+  });
+
+  test('cancelling the editor saves nothing and reopens', async () => {
+    const { ctx, pi, seams, log } = harness({
+      editorAnswers: [undefined],
+      scripts: [(view) => view.handleInput('n'), (view) => view.handleInput('escape')],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks().length, 0);
+    assert.equal(log.mounts, 2);
+  });
+
+  test('e edits the focused backlog task with its text as prefill', async () => {
+    await seed({ title: 'Old', description: 'body' });
+    const { ctx, pi, seams, log } = harness({
+      editorAnswers: ['New title\n\nnew body'],
+      scripts: [(view) => view.handleInput('e'), (view) => view.handleInput('escape')],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.editors[0].prefill, 'Old\n\nbody');
+    assert.equal(tasks()[0].title, 'New title');
+  });
+});
+
+describe('sessions (S17, D14)', () => {
+  async function seedOwned() {
+    await seed({ title: 'Working' }, { title: 'Closed' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'other-0001', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'ghost-0002', now: 6 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 2, 9, 7, { sessionId: 'ghost-0002' }));
+  }
+  const show = (log) => async (view, done) => {
+    await sleep(60);
+    log.after = view.render(110).map(strip).join('\n');
+    done(null);
+  };
+
+  test('a listed session shows its own name under the card', async () => {
+    await seedOwned();
+    const log = {};
+    const { ctx, pi, seams, log: h } = harness({ sessions: [{ id: 'other-0001', name: 'Odd dedupe', path: '/s/o' }, { id: 'ghost-0002', path: '/s/g' }], scripts: [show(log)] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.after, /Odd dedupe/);
+    assert.equal(h.mounts, 1);
+  });
+
+  test('a session that no longer exists: done loses it, in progress returns to backlog (S17)', async () => {
+    await seedOwned();
+    // Six minutes after the task was started: past the grace a new session needs.
+    const log = {};
+    const { ctx, pi, seams } = harness({ sessions: [{ id: 'unrelated', path: '/s/u' }], scripts: [show(log)] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].status, 'backlog');
+    assert.equal(tasks()[0].sessionId, null);
+    assert.equal(tasks()[0].startedAt, null);
+    assert.equal(tasks()[1].status, 'done');
+    assert.equal(tasks()[1].sessionId, null);
+    assert.equal(tasks()[1].prNumber, 9);
+    assert.match(log.after, /Backlog \(1\)/);
+    assert.match(log.after, /Done \(1\)/);
+    assert.doesNotMatch(log.after, /no session/);
+  });
+
+  test('a task started less than five minutes ago is not released yet, and says why', async () => {
+    await seed({ title: 'Just started' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost-0002', now: Date.now() }));
+    const log = {};
+    const { ctx, pi, seams } = harness({ sessions: [{ id: 'unrelated', path: '/s/u' }], scripts: [show(log)] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].status, 'in_progress', 'a session with no message yet has no session file');
+    assert.equal(tasks()[0].sessionId, 'ghost-0002');
+    assert.match(log.after, /no session/);
+  });
+
+  test('an owner another session assigned while the listing was in flight is never cleared', async () => {
+    await seed({ title: 'Re-sent' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost-0002', now: 5 }));
+    const { ctx, pi, seams } = harness({
+      sessions: [{ id: 'unrelated', path: '/s/u' }],
+      sessionsDelay: 120,
+      scripts: [async (_view, done) => {
+        // While the listing is in flight the card goes back to backlog and is sent
+        // again by another session, so the pair the listing read is not this card.
+        await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'ghost-0002', now: 7 }));
+        await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'live-new', now: 8 }));
+        await sleep(250);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].status, 'in_progress');
+    assert.equal(tasks()[0].sessionId, 'live-new');
+  });
+
+  test('a failed or empty listing releases nothing and marks nothing', async () => {
+    for (const listing of ['failing', []]) {
+      await seedOwned();
+      const log = {};
+      const { ctx, pi, seams } = harness({ sessions: listing, scripts: [show(log)] });
+      await openTasksPanel({ ctx, pi, seams });
+      assert.doesNotMatch(log.after, /no session/);
+      assert.equal(tasks()[0].status, 'in_progress', 'an empty answer is not a deleted session');
+      assert.equal(tasks()[1].sessionId, 'ghost-0002');
+      fs.rmSync(file);
+    }
+  });
+
+  test('a /warp fork never takes its ancestor\'s card over, and never returns it (D12)', async () => {
+    await seed({ title: 'Mine by fork' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
+    const parentFile = path.join(dir, 'parent.jsonl');
+    fs.writeFileSync(parentFile, `${JSON.stringify({ type: 'session', id: 'sess-parent' })}\n`);
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('right');
+      log.screen = view.render(110).map(strip).join('\n');
+      view.handleInput('<');
+      await sleep(40);
+      log.afterReturn = tasks()[0];
+      view.handleInput('>');
+      await sleep(40);
+      done(null);
+    }] });
+    ctx.sessionManager = {
+      getSessionId: () => 'sess-child',
+      getSessionName: () => 'Child',
+      getHeader: () => ({ type: 'session', id: 'sess-child', parentSession: parentFile }),
+    };
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.screen, /> done/);
+    assert.doesNotMatch(log.screen, /< backlog/, 'the fork never offers the return to backlog');
+    assert.equal(log.afterReturn.status, 'in_progress');
+    assert.equal(log.afterReturn.sessionId, 'sess-parent', 'the card still belongs to the ancestor');
+    assert.equal(tasks()[0].status, 'done', 'and its forward keys still work');
+    assert.equal(tasks()[0].sessionId, 'sess-parent', 'without ever re-pointing the owner');
+    assert.equal(log.mounts, 1);
+  });
+});
+
+describe('linking a pull request (S9)', () => {
+  const PRS = [
+    { number: 12, title: 'Add the board', state: 'MERGED' },
+    { number: 14, title: 'Fix the card', state: 'OPEN' },
+  ];
+  const press = (key) => (view) => view.handleInput(key);
+  const escape = press('escape');
+  // `p` is offered on an in-progress task this session owns, so every case below
+  // starts from one, with the focus already on it.
+  const seedOwned = async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
+  };
+  const owned = (...keys) => (view) => { view.handleInput('right'); keys.forEach((key) => view.handleInput(key)); };
+
+  test('p lists the project pull requests, open and closed; picking one closes the task with it', async () => {
+    await seedOwned();
+    const { ctx, pi, seams, log } = harness({
+      prs: PRS,
+      selectAnswers: [(options) => options.find((line) => line.includes('#12'))],
+      scripts: [owned('p'), escape],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    const options = log.selects[0].options;
+    assert.match(options.find((line) => line.includes('#12')), /merged/i);
+    assert.match(options.find((line) => line.includes('#14')), /open/i);
+    assert.equal(tasks()[0].status, 'done');
+    assert.equal(tasks()[0].prNumber, 12);
+    assert.equal(log.mounts, 2);
+  });
+
+  test('"Type a PR number" asks for one and accepts #n or a URL', async () => {
+    await seedOwned();
+    const { ctx, pi, seams, log } = harness({
+      prs: PRS,
+      selectAnswers: [(options) => options[0]],
+      inputAnswers: ['https://github.com/o/r/pull/99'],
+      scripts: [owned('p'), escape],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.inputs.length, 1);
+    assert.equal(tasks()[0].prNumber, 99);
+  });
+
+  test('without gh the number is asked directly and the board still works', async () => {
+    await seedOwned();
+    const { ctx, pi, seams, log } = harness({
+      prs: 'unavailable',
+      inputAnswers: ['#7'],
+      scripts: [owned('p'), escape],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.selects.length, 0);
+    assert.equal(tasks()[0].prNumber, 7);
+    assert.match(log.notices.map((entry) => entry.text).join('\n'), /gh CLI not installed/);
+  });
+
+  test('a typed text that is no pull request is refused and nothing changes', async () => {
+    await seedOwned();
+    const { ctx, pi, seams, log } = harness({ prs: 'unavailable', inputAnswers: ['banana'], scripts: [owned('p'), escape] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].prNumber, null);
+    assert.equal(log.notices.at(-1).level, 'error');
+    assert.equal(log.mounts, 2);
+  });
+
+  test('a done task offers no remove: p on it changes nothing', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 5, { sessionId: 'sess-current' }));
+    const { ctx, pi, seams, log } = harness({ prs: PRS, scripts: [(view, done) => {
+      view.handleInput('right');
+      view.handleInput('right');
+      view.handleInput('p');
+      done(null);
+    }] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.selects.length, 0, 'no picker is offered for a done task');
+    assert.equal(log.mounts, 1);
+    assert.equal(tasks()[0].prNumber, 31);
+    assert.equal(tasks()[0].status, 'done');
+  });
+
+  test('o opens the task\'s PR through the seam and keeps the card open', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 5, { sessionId: 'sess-current' }));
+    const { ctx, pi, seams, log } = harness({
+      scripts: [async (view, done) => {
+        view.handleInput('right');
+        view.handleInput('right');
+        view.handleInput('o');
+        await sleep(40);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.opened, [31]);
+    assert.equal(log.mounts, 1);
+  });
+});
+
+describe('sending and live changes', () => {
+  test('x sends the description to an idle agent, moves the task and closes the card', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    const { ctx, pi, seams, log } = harness({ scripts: [(view) => view.handleInput('x')] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(log.mounts, 1);
+    // D19: the claim travels with the text, first line, then a blank line and the text.
+    assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
+    assert.deepEqual(log.sent[0].split('\n').slice(2), ['do the thing']);
+    assert.equal(tasks()[0].status, 'in_progress');
+    assert.equal(tasks()[0].sessionId, 'sess-current');
+    assert.equal(tasks()[0].startedAt, Number(/claim (\d+)-/.exec(log.sent[0])[1]), 'the tag names the claim it landed');
+  });
+
+  test('x on a busy agent says to retry and changes nothing at all (D22)', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    const { ctx, pi, seams, log } = harness({
+      idle: false,
+      scripts: [async (view) => {
+        view.handleInput('x');
+        await sleep(40);
+        // The card stays open: the key is a retry, not a refusal that closes the board.
+        log.stillOpen = view.render(110).map(strip).join('\n');
+        view.handleInput('escape');
+      }],
+    });
+    const before = fs.readFileSync(file, 'utf8');
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the journal is byte-identical');
+    assert.deepEqual(log.sent, [], 'nothing is queued and nothing is dispatched');
+    assert.deepEqual(log.deliveries, []);
+    assert.deepEqual(log.pasted, [], 'the editor is never touched');
+    assert.deepEqual(log.editors, [], 'and no editor is opened');
+    assert.deepEqual(log.notices, [{ text: 'tasks: the agent is busy; press x again when it finishes', level: 'info' }]);
+    assert.match(log.stillOpen, /T/, 'the card is still on screen');
+    const untouched = tasks()[0];
+    assert.equal(untouched.status, 'backlog', 'the card stays in Backlog');
+    assert.equal(untouched.sessionId, null, 'with no owner');
+    assert.equal(untouched.startedAt, null);
+  });
+
+  test('the same card sends once the agent is idle again (D22)', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    const busy = harness({ idle: false, scripts: [async (view) => {
+      view.handleInput('x');
+      await sleep(40);
+      view.handleInput('escape');
+    }] });
+    await openTasksPanel({ ctx: busy.ctx, pi: busy.pi, seams: busy.seams });
+    assert.deepEqual(busy.log.sent, []);
+    const idle = harness({ idle: true, scripts: [(view) => view.handleInput('x')] });
+    await openTasksPanel({ ctx: idle.ctx, pi: idle.pi, seams: idle.seams });
+    assert.equal(idle.log.sent.length, 1, 'the retry is the one dispatch');
+    assert.match(idle.log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
+    assert.equal(tasks()[0].status, 'in_progress');
+    assert.equal(tasks()[0].sessionId, 'sess-current');
+  });
+
+  test('a manual move repaints the card from the saved board and keeps it open', async () => {
+    await seed({ title: 'T' });
+    const { ctx, pi, seams, log } = harness({
+      scripts: [async (view, done) => {
+        view.handleInput('>');
+        await sleep(40);
+        log.after = view.render(110).map(strip).join('\n');
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].status, 'in_progress');
+    assert.match(log.after, /In progress \(1\)/);
+  });
+
+  test('a change another session writes shows up while the card is open', async () => {
+    await seed({ title: 'First' });
+    const { ctx, pi, seams, log } = harness({
+      scripts: [async (view, done) => {
+        await store.updateBoard(file, (current) => board.createTask(current, { title: 'From elsewhere' }, 2));
+        await sleep(80);
+        log.after = view.render(110).map(strip).join('\n');
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.after, /From elsewhere/);
+  });
+});

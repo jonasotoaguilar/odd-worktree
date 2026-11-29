@@ -32,9 +32,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `tools/package-surface.test.js` asserts the loaded surface, the one-line
    registration in the extension, the closed list of `lib/codegraph-*` modules and
    what each may do.
-3. **The shipped surface is exactly six commands, two tools, TWO sidebar
+3. **The shipped surface is exactly seven commands, two tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/issues`, `/prs` — six, with no diagnostics command among
+   `/files`, `/identity`, `/issues`, `/prs`, `/tasks` — seven, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create`, `worktree_list`; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a
@@ -1056,3 +1056,112 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `tools/shell-api/message-design-adoption.test.ts` and
     `tools/shell-api/compatibility-regression.test.mjs` pin the adoption slot, the
     attribution kind and a foreign object that throws when described.
+
+33. **The tasks board is ONE append-only journal, and a task is moved only by its owner, its own PR capture or a delete.**
+    `/tasks` (`alt+t`, moved by `GENTLE_PI_TASKS_KEY`) is transversal like `/files`: git is its only
+    requirement, it takes no module switch, and `gh` serves only the PR picker and `o`, as fixed argv with a
+    bounded timeout — an absent CLI is an answer (the number is typed instead), never a throw. The board is
+    `<git-common-dir>/pi-tasks-board.jsonl`, one per clone, so every worktree and session shares it; this is not
+    a worktree record, which invariant 10 keeps document-free. It is an APPEND-ONLY journal: one JSON record per
+    line, one `appendFileSync` per change, and the file is never rewritten, so no session can overwrite another's
+    work and no lock exists at all — a lease lock was tried first and could lose an acknowledged write when a
+    holder paused before its rename. The board is folded from the records (`create` adds one,
+    `update` changes named fields, `delete` removes one), and the FOLD, not the writer, decides: it allocates
+    the ids in file order and applies a record only while that record's own `when` still matches, so a stale
+    move or release is a no-op instead of an undo; a `when` that names a field a task does not have is damage —
+    refused on read and never written — because an absent field compares equal to null. `rev` is the record count and `nextId` the highest id plus one. An append is not yet a
+    change: the store reads BACK what the file holds and replays the transition against the fresh board until
+    its own values are the folded state, which is what makes two simultaneous creates take two different ids and
+    stops a paused write from undoing an acknowledged one, and it and a journal with any line that
+    does not fold is REFUSED and left byte for byte as it was — never folded into a smaller board, because the
+    person would take the missing tasks for their own deletions. Blank lines carry nothing and are skipped
+    wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
+    `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
+    a task another session already took is never sent twice.
+    **Ownership (S14, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and from
+    then on the card belongs to it: only that EXACT session (`ownsExactly`) moves it back to Backlog, while moving it
+    on to Done or closing it with a PR is the same work and belongs to that session or a session forked from it by
+    `/warp` (`ownsInLineage`, matched by the lineage the fork's session header carries). There is NO claim key and
+    no claim transition, and no adoption either: opening the board never re-points a card to a fork, so a fork acts
+    on the forward actions and the card keeps the session that sent it.
+    **The BUSY path is DISABLED (D22).** `x` while the agent is not idle writes NOTHING and says one line,
+    `tasks: the agent is busy; press x again when it finishes` — no claim, no journal record, no queued follow-up,
+    no editor access — and the card stays in Backlog with no owner. Every mechanism that tried to hold a message for a
+    busy agent is gone with its rule: the pasted draft, the queued follow-up, the queue marker, the ten-second
+    staleness grace, the restored drafts and the block-split text. The busy case is intentionally unsupported.
+    Nothing is ever written to the person's input, so no tab, no paste count, no surrounding text and no capture can
+    make the board act on text it did not produce.
+    Because the way back is the exact owner's alone, a card cannot be re-sent while its sending session is merely
+    paused; the only other path to Backlog is the orphan release after five minutes without the owner.
+    **The claim is verified at CONSUMPTION, on a text that STARTS with it.** Every prompt the idle board dispatches
+    begins with ONE ASCII tag line (`[tasks #<id> - claim <startedAt>-<first 8 characters of the owner session>]`),
+    a blank line, then the fresh text (`lib/tasks-claim-tag.js`). The host's `input` event fires before a turn starts
+    and is awaited, so a handler's `{ action: "handled" }` stops the turn; there the journal is read again and the
+    text is allowed only while the card exists, is in progress, is owned by this EXACT session and its `startedAt` is
+    the tag's. The hook is MINIMAL: it acts ONLY on a text whose first characters are a claim tag (the tag at
+    position 0, nothing before it) and decides that text WHOLE — let through once, or swallowed with ONE notice
+    naming the card (`no longer in progress under this session`, or `already sent to the agent`). It NEVER rewrites a
+    message, NEVER splits it into blocks, NEVER drops a line and NEVER returns `transform`, so a tag quoted in prose,
+    inside a Markdown code fence, after an instruction or in the middle of a line leaves the text byte for byte as
+    the person wrote it. An unreadable journal fails CLOSED for a tag-prefixed text with its cause, while every other
+    text always passes, and the hook APPENDS nothing. One claim reaches a session's agent at most once (a `Set` of
+    PARSED claims — numeric id, numeric `startedAt`, owner prefix — held in a PROCESS GLOBAL, so it is not module-local:
+    it survives the extension's `/reload` and is lost only when the whole process ends, and another spelling of one claim
+    is not a second delivery. It is dropped only when that card leaves in progress or is deleted; a STALE tag never
+    erases the current claim's record, so `[current, stale, current]` is allow, swallow, swallow). The footer offers a key
+    only where it works: `<` to the exact owner of an in-progress card — unconditionally, because nothing holds a
+    card for a busy agent any more — and the forward move and PR keys to its owner or lineage.
+    Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
+    "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
+    for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
+    an in-progress card and the forward move and PR keys to its owner or lineage.
+    A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
+    in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
+    `/warp` lineage; none or several move nothing (several says how to link by hand). Which card that is, is decided
+    from a SNAPSHOT taken the instant the result ARRIVED (L23): the hook reads the git common dir with pure synchronous
+    `fs` reads (`commonDirFromFs`, never `spawnSync('git')` on the host's event loop) and the journal synchronously,
+    before its repository lookup awaits, and keeps the lineage's in-progress cards as `{ id, startedAt }` pairs plus
+    `observedAt`. The snapshot only decides WHAT the target is; the repository itself must be CONFIRMED by git before
+    anything is written (L24): a lookup that fails or throws, a directory git rejects (a real checkout whose
+    `.git/HEAD` was moved aside still looks like a repository to the `fs` walk) and a confirmed identity whose common
+    dir resolves, after realpath normalisation, to a different directory all close nothing, write nothing and say the
+    one guidance line — there is no fallback to the snapshot's path — while a confirmed identity that agrees proceeds
+    with the arrival decision unchanged. None of them is silent; exactly one names a CLAIM, which `completeClaim(current, { id, startedAt },
+    prNumber, now)` applies only while the card is still in progress, still owned in the lineage and carries that same
+    `startedAt` — a card returned and re-sent during the lookup is refused with the guidance, and the completion clears
+    `startedAt` so the journal record's own `when` states the exact claim it closed; two or more are AMBIGUOUS and close
+    nothing, whatever the board looks like when the lookup answers; a board that cannot be resolved or read is never
+    guessed (the capture is skipped with `PR #N opened, but this session could not read the tasks board: open /tasks and
+    press p on the right one`). Only a lineage with no in-progress card at all stays silent.
+    **A deleted session (S17, D14).** An in-progress task whose session is absent from a successful, NON-EMPTY session
+    listing returns to Backlog, with its session and start cleared, so it is never left orphaned; a session that has
+    not sent a message has no session file yet, so this waits five minutes from `startedAt` (`ORPHAN_GRACE_MS`)
+    and until then the card reads `⚠ no session` — which is also why a sender frozen longer than that grace, still
+    without a session file, can be released as an orphan; since D19 the released card's text is swallowed when it is
+    consumed, so such a sender no longer adds a second prompt. Only the EXACT
+    `{ id, sessionId, status }` snapshot taken before the listing is released, and the journal's own `when` refuses
+    a stale actor on top of that, so a slow answer
+    never clears or returns an owner or a column another session changed meanwhile; a failed or empty listing
+    releases nothing. A done task still only drops a deleted session and keeps its PR (S6). A task owned by an
+    ANCESTOR is never re-pointed to a fork: the fork acts on the card's forward actions only, and the way back to
+    Backlog stays the exact owner's (L13).
+    The board never sets or
+    renames a session (invariant 30), and the label under a card is the session's name when it has one, else
+    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Six limits are deliberate: the capture
+    answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
+    `||`, one in the background, one with `--help`, one followed by another command, and one in a
+    command the shell reads as more than one uncommented line: an unquoted shell comment hides the
+    rest of the line, a heredoc or a newline outside quotes leaves a second command), because a
+    false completion is worse than one the person fixes with `p`; automatic capture decides from the board as read
+    when the command's result arrives, so a card swap the owner makes DURING the `gh pr create` run itself, before that
+    result, cannot be detected and `p` is what corrects a card BEFORE it is closed, with Done terminal; the journal only grows,
+    since nothing compacts it, which a task board pays for and a log of this size tolerates; the
+    IDLE path keeps the gap INSIDE the host, from the `input` hook's journal snapshot to the turn
+    start, one turn-start away, where another session's record can still land and an already-allowed
+    prompt would start; two processes under the SAME session id are one session to the board, so
+    every rule and the consumption check is stated per session id and both act as the same owner;
+    and the orphan release can return the card of an IDLE sender frozen longer than the five minute
+    grace (D14) before that sender resumes, whose stale text is then swallowed by the hook, so no
+    second agent receives the task but the frozen sender's turn does not happen either. None of them
+    can be closed without forbidding what the person asked for, recalling a delivered prompt, hooking
+    the host's own turn start, or watching the command's start as well as its result.

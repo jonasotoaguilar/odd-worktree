@@ -109,7 +109,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | --- | --- | --- |
 | Extension entry point | Registration, renderers, optional shell API surfaces, hooks | `extensions/odd-worktree-tools.ts` |
 | Shell API | This package's own extension point for gentle-shell — the slot and every compat key, rows, the rail, card styles and transforms, tool and message designs, the store — plus its own suite and docs | `lib/shell-api/index.ts`, `lib/shell-api/extension.ts`, `docs/shell-api/` |
-| Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, PR capture, and the queued follow-up a busy agent gets instead of a draft | `lib/tasks-board.js` |
+| Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, PR capture, the queued follow-up a busy agent gets instead of a draft, and the claim tag the `input` hook verifies when that text is consumed | `lib/tasks-board.js` |
 | Worktrees | Create, list, ownership, removal, the `bash` guards | `lib/worktree-create.js` |
 | `/warp` panel | Selector, extended list, create wizard, delete confirmation, queued warp | `lib/warp-selector-view.js` |
 | ODD reader | `odd/tasks/*.md` discovery, ordering and markdown rendering; the grouped model and the `ODD` rail | `lib/odd-view.js` |
@@ -160,7 +160,7 @@ for each is in [`invariants.md`](invariants.md).
 | [30](invariants.md) | ODD activity seeds the session name once, only where there is none. |
 | [31](invariants.md) | The ODD panel is one flat listing, a checkout cell on every row and a count of the rows. |
 | [32](invariants.md) | The shell API is native: `lib/shell-api/` is this package's own code at the same slot and store, loaded first by the entry, with no external dependency, no import by package name and no copy rule. |
-| [33](invariants.md) | The tasks board is one append-only journal read back after every write; an in-progress task goes back to backlog only with its EXACT owner, forward to done with the owner or its `/warp` lineage, done is terminal, anyone deletes, and a deleted session returns an in-progress task to backlog; a busy agent gets a queued follow-up, never an editor draft, so a queued card cannot go back to backlog until the host proves the queue empty. |
+| [33](invariants.md) | The tasks board is one append-only journal read back after every write; an in-progress task goes back to backlog only with its EXACT owner, forward to done with the owner or its `/warp` lineage, done is terminal, anyone deletes, and a deleted session returns an in-progress task to backlog; a busy agent gets a queued follow-up, never an editor draft, and every prompt carries a claim tag that the host's `input` event verifies before the turn starts, so a dequeued or restored text is swallowed instead of arriving twice. |
 
 ## Common Change Paths
 

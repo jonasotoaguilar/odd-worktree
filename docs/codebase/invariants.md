@@ -1089,29 +1089,31 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     queued.
     Because the way BACK is the exact owner's
 alone, a card cannot be re-sent while its sending session is merely paused — the only other path to Backlog is
-    the orphan release after five minutes without the owner. **No editor draft exists (D18, L16).** The busy path
-    queues the FRESH description with the host's follow-up delivery (`sendUserMessage(text, { deliverAs:
-    'followUp' })`) and writes nothing to the input: no text is compared, normalized, or cleared, so no tab, no
-    paste count, no surrounding text and no capture can make the board act on the person's own text. A queued
-    follow-up cannot be withdrawn, so the queued cards are tracked by task id in PROCESS MEMORY and such a card
-    cannot go back to Backlog — `<` is refused with `queued for the agent: it will run when the current work
-    finishes` and the footer does not offer it — while `>`, `p` and `d` stay allowed, leaving the already-queued
-    message as the one dispatch. The marker is cleared only on a POSITIVE reading that the queue is empty: a user
-    message starting with nothing pending, a run ending with nothing pending, or opening the board while the session
-    is idle with nothing pending, so a card can never stay stuck. The window
-    is NOT closed by construction in full:
-    any session deletes any card, so a delete between the sender's last check and `env.send` still delivers one
-    prompt for a task that no longer exists; a forward move by a lineage session while the owner is paused before
-    its dispatch can leave one prompt for a card already Done; and the orphan release cannot tell a dead session
-    from a sender that has not written its session file yet and stays frozen for longer than the five minute grace
-    between its last check and its dispatch, so it can return that card and a second session can send it before the
-    frozen sender dispatches on resuming. All three need the sender suspended between two adjacent statements, and
-    a delivered prompt cannot be withdrawn; they are accepted limits, not rules. Two more follow from the queue
-    itself: two processes under the SAME session id are one session to the board, so every rule is stated per
-    session id, and a queued follow-up cannot be recalled — a delete or a forward move to Done by another session
-    while it waits still lets it reach the agent. The footer offers a key only where it works, so `<` is listed only
-    to the exact owner of an in-progress card that is NOT queued, and the forward move and PR keys to its owner or
-    lineage.
+    the orphan release after five minutes without the owner. **No editor draft exists (D18, L16) and no queue
+    marker either (D19, L17).** The busy path queues the FRESH description with the host's follow-up delivery
+    (`sendUserMessage(text, { deliverAs: 'followUp' })`) and writes nothing to the input: no text is compared,
+    normalized, or cleared, so no tab, no paste count, no surrounding text and no capture can make the board act on
+    the person's own text. **The claim is verified at CONSUMPTION.** Every prompt the board dispatches — idle
+    dispatch and busy follow-up alike — begins with ONE ASCII tag line
+    (`[tasks #<id> - claim <startedAt>-<first 8 characters of the owner session>]`), a blank line, then the fresh
+    text (`lib/tasks-claim-tag.js`). The host's `input` event fires before a turn starts for editor text, for a
+    queued follow-up and for `sendUserMessage`, and it is awaited, so a handler's `{ action: "handled" }` stops the
+    turn; there the journal is read again and the text is allowed only while the card exists, is in progress, is
+    owned by this EXACT session and its `startedAt` is the tag's. Anything else is swallowed with one notice naming
+    the card (`no longer in progress under this session`, or `already sent to the agent`), an unreadable journal
+    fails CLOSED with its cause, text with no tag or an unparsable one is never touched, and the hook APPENDS
+    nothing. One claim reaches a session's agent at most once (a by-tag `Set` in process memory, dropped when the
+    card leaves in progress, which is what makes a dequeued follow-up restored into the editor and submitted again
+    harmless). There is no queue marker, so `<` on an in-progress card this session owns is allowed at any time and
+    the footer withholds nothing for a queued message: what the host does with that text later is decided where it
+    is consumed. Two limits remain, and they are accepted: the inside-the-host gap between the hook's read and the
+    turn start (one turn-start away), and a message already sitting in the host's QUEUE, which is checked when it is
+    produced and again if the host gives it back to the editor but not at delivery, because the host drains its own
+    queue without an `input` event — so a delete or a forward move to Done landing after that check can still let it
+    reach the agent. The footer offers a key only where it works: `<` to the exact owner of an in-progress card, and
+    the forward move and PR keys to its owner or lineage. A third limit follows from identity: two processes under
+    the SAME session id are one session to the board, so every rule — the consumption check included — is stated
+    per session id.
     Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
     "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
     for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
@@ -1123,7 +1125,8 @@ alone, a card cannot be re-sent while its sending session is merely paused — t
     listing returns to Backlog, with its session and start cleared, so it is never left orphaned; a session that has
     not sent a message has no session file yet, so this waits five minutes from `startedAt` (`ORPHAN_GRACE_MS`)
     and until then the card reads `⚠ no session` — which is also why a sender frozen longer than that grace, still
-    without a session file, can be released as an orphan (the third accepted limit above). Only the EXACT
+    without a session file, can be released as an orphan; since D19 the released card's text is swallowed when it is
+    consumed, so such a sender no longer adds a second prompt. Only the EXACT
     `{ id, sessionId, status }` snapshot taken before the listing is released, and the journal's own `when` refuses
     a stale actor on top of that, so a slow answer
     never clears or returns an owner or a column another session changed meanwhile; a failed or empty listing
@@ -1137,9 +1140,7 @@ alone, a card cannot be re-sent while its sending session is merely paused — t
     `||`, one in the background, one with `--help`, one followed by another command), because a
     false completion is worse than one the person fixes with `p`; the journal only grows,
     since nothing compacts it, which a task board pays for and a log of this size tolerates; the
-    send window keeps two inherent holes (a delete, or a lineage forward move, landing between the
-    sender's last check and `env.send`), which no rule can close without forbidding what the person asked for or
-    recalling a prompt already delivered; the orphan release can age out a sender that never wrote its session
-    file and was frozen longer than the grace between its last check and its dispatch, after which that sender
-    still dispatches and a second session may have sent the card too; and a queued follow-up cannot be withdrawn,
-    so a delete or a move to Done by another session while it waits still lets it reach the agent.
+    send window keeps two inherent holes: the inside-the-host gap between the `input` hook's read and the turn
+    start, and a message already sitting in the host's own queue, which is not re-checked at delivery, so a delete
+    or a forward move to Done landing while it waits still lets it reach the agent; neither can be closed without
+    forbidding what the person asked for or hooking the host's queue drain.

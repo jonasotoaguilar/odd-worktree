@@ -232,6 +232,63 @@ describe('send', () => {
   });
 });
 
+describe('the queue marker is tied to the message (D21)', () => {
+  test('it is set BEFORE the host is asked to enqueue, and names that claim', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    let seen = null;
+    const { env } = envOf({
+      isIdle: () => false,
+      queue: (text) => { seen = { marked: controller.isQueued(1), text }; },
+    });
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    // The host enqueues asynchronously, so a boundary that reads the queue inside this call
+    // must already find the card held: that is what makes the marker a message identity.
+    assert.deepEqual(seen, { marked: true, text: claims.taggedPrompt(taskOf(1)) });
+  });
+
+  test('delivery clears only the marker of the card whose own prompt it is', async () => {
+    await seed({ title: 'One', description: 'do one' }, { title: 'Two', description: 'do two' });
+    const { env } = envOf({ isIdle: () => false });
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    await controller.apply({ type: 'send', task: taskOf(2) }, env);
+    assert.equal(controller.queuedCount(), 2);
+    // An unrelated message, and a tag no marker was set with, clear nothing.
+    assert.equal(controller.settleQueuedDelivery('a message of my own'), 0);
+    assert.equal(controller.settleQueuedDelivery('[tasks #3 - claim 1-sess-current]\n\nsomething else'), 0);
+    assert.equal(controller.queuedCount(), 2);
+    // The first card's own tagged prompt reaches the agent: only that marker goes.
+    const first = claims.formatClaimTag(taskOf(1));
+    assert.equal(controller.settleQueuedDelivery(`${first}\n\ndo one`), 1);
+    assert.equal(controller.isQueued(1), false);
+    assert.equal(controller.isQueued(2), true, 'the other card keeps its own marker');
+  });
+
+  test('the staleness grace is ten seconds and never less', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    const { env } = envOf({ isIdle: () => false });
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    assert.equal(controller.QUEUED_MARKER_GRACE_MS, 10_000);
+    assert.equal(controller.forgetStaleQueued(1_700_000_000_000 + 9_999), 0);
+    assert.equal(controller.isQueued(1), true, 'a marker still inside the grace survives');
+    assert.equal(controller.forgetStaleQueued(1_700_000_000_000 + 10_000), 1);
+    assert.equal(controller.isQueued(1), false);
+  });
+
+  test('a card that leaves in progress or is deleted takes its marker with it', async () => {
+    await seed({ title: 'Moving', description: 'do it' }, { title: 'Deleted', description: 'do it' });
+    const { env } = envOf({ isIdle: () => false });
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    await controller.apply({ type: 'send', task: taskOf(2) }, env);
+    assert.equal(controller.isQueued(1), true);
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, env);
+    assert.equal(controller.isQueued(1), false, 'the forward move leaves the card in progress');
+    assert.equal(controller.isQueued(2), true);
+    await controller.apply({ type: 'delete', task: taskOf(2) }, env);
+    assert.equal(controller.isQueued(2), false);
+    assert.equal(controller.queuedCount(), 0);
+  });
+});
+
 describe('moves and delete (S14, S15, S16)', () => {
   test('moving a backlog task to in progress takes the current session; making it done keeps it', async () => {
     await seed({ title: 'T' });

@@ -1,20 +1,21 @@
 'use strict';
-// tasks-board T3 (S1, S2, S4), T10 (D19, D20): the `/tasks` registration — command, key,
-// PR capture — the `input` hook that verifies a claim when the text is CONSUMED, and the
-// queue markers that guard the in-queue window, all through the real extension load.
+// tasks-board T3 (S1, S2, S4), T10 (D19, D20, D21): the `/tasks` registration — command,
+// key, PR capture — the `input` hook that verifies a claim when the text is CONSUMED, and
+// the queue markers that guard the in-queue window, all through the real extension load.
 //
 // Contract under test: `/tasks` is a command with no argument, `alt+t` opens the
 // same path (`GENTLE_PI_TASKS_KEY` moves it, a blank override does not), a host
 // with no overlay or a directory outside a repository gets one line, opening the
 // board writes nothing, and a task sent to a busy agent is claimed at once and
 // QUEUED as the host's follow-up (never pasted into the input) carrying its claim
-// tag. The `input` hook decides a CONSUMED tagged text: it starts a turn only
-// while the journal still holds that claim under this exact session, the host giving
-// the same text back (a dequeued follow-up restored into the editor) is swallowed
-// with one notice, and untagged text is never touched. The hook never appends. The
-// markers cover the window the hook cannot see — a follow-up the host drains with no
-// `input` event — so `<` is refused while it waits and offered again at the boundaries
-// that prove the queue empty.
+// tag. The `input` hook decides a CONSUMED tagged text block by block: it lets a
+// valid block through, drops a refused one, and passes the person's own prose on in
+// order; the host giving the same text back (a dequeued follow-up restored into the
+// editor) is swallowed with one notice, and untagged text is never touched. The hook
+// never appends. The markers cover the window the hook cannot see — a follow-up the
+// host drains with no `input` event — so `<` is refused while it waits, the marker goes
+// only when THAT card's prompt is delivered, and a stalled one is released by the
+// staleness grace rather than by any instant reading of the queue (D21).
 
 const { test, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -71,20 +72,24 @@ function installHost() {
     sendUserMessage: async (text, options) => {
       if (typeof surface.beforeSend === 'function') await surface.beforeSend(text, options);
       const ctx = surface.sessionCtx || { cwd: process.cwd(), ui: { notify: () => {} } };
+      // The host chains transforms: a `transform` replaces the text for the handlers after
+      // it and for the message itself, and only `handled` stops it (`_preparePrompt`).
+      let body = text;
       for (const [name, handler] of surface.inputHooks) {
         if (name !== 'input') continue;
         let verdict;
         try {
-          verdict = await handler({ type: 'input', text, source: 'extension', streamingBehavior: options && options.deliverAs }, ctx);
+          verdict = await handler({ type: 'input', text: body, source: 'extension', streamingBehavior: options && options.deliverAs }, ctx);
         } catch {
           verdict = undefined; // the host's runner reports a throwing handler and passes it through
         }
         if (verdict && verdict.action === 'handled') {
-          surface.swallowed.push({ text, options });
+          surface.swallowed.push({ text: body, options });
           return;
         }
+        if (verdict && verdict.action === 'transform' && typeof verdict.text === 'string') body = verdict.text;
       }
-      surface.delivered.push({ text, options });
+      surface.delivered.push({ text: body, options });
     },
   };
   return surface;
@@ -113,16 +118,24 @@ async function load() {
   return { host, loaded };
 }
 
-// What the host does with text a person submits: every `input` handler runs, in order,
-// and the first `handled` stops it. `source`/`streamingBehavior` are the host's own
-// readings ("interactive", undefined when idle).
-async function submit(loaded, ctx, text, extra = {}) {
+// What the host does with text a person submits: every `input` handler runs, in order, a
+// `transform` replaces the text for the ones after it, and the first `handled` stops it.
+// `source`/`streamingBehavior` are the host's own readings ("interactive", undefined when
+// idle).
+async function deliverInput(loaded, ctx, text, extra = {}) {
+  let current = { action: 'continue', text };
   for (const [name, handler] of loaded.hooks) {
     if (name !== 'input') continue;
-    const verdict = await handler({ type: 'input', text, source: 'interactive', streamingBehavior: undefined, ...extra }, ctx);
-    if (verdict && verdict.action === 'handled') return 'handled';
+    const verdict = await handler({ type: 'input', text: current.text, source: 'interactive', streamingBehavior: undefined, ...extra }, ctx);
+    if (verdict && verdict.action === 'handled') return { action: 'handled', text: current.text };
+    if (verdict && verdict.action === 'transform' && typeof verdict.text === 'string') current = { action: 'transform', text: verdict.text };
   }
-  return 'continue';
+  return current;
+}
+
+async function submit(loaded, ctx, text, extra = {}) {
+  const result = await deliverInput(loaded, ctx, text, extra);
+  return result.action === 'handled' ? 'handled' : 'continue';
 }
 
 const until = async (check) => {
@@ -377,13 +390,13 @@ test('interplay 1: `<` is refused while the follow-up waits, B is refused at the
   assert.equal(b.notices.at(-1)[0], 'error');
   assert.equal(tasksOf(file)[0].sessionId, 'sess-a', 'A\'s agent is the one the task reached');
 
-  // The queue drains: the run ends with nothing pending, which is the host's own proof.
-  // The card is returnable again, with no refusal the second time.
-  await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+  // The host delivers A's follow-up: a user message that starts with that card's own claim
+  // tag is the positive proof that THIS message left the queue (D21).
+  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'user', content: host.delivered[0].text } }, a.ctx);
   const told = a.notices.length;
   await press(loaded, host, a.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
   assert.equal(tasksOf(file)[0].status, 'backlog');
-  assert.equal(a.notices.length, told, 'the queue is empty, so the return is the owner\'s');
+  assert.equal(a.notices.length, told, 'the delivery boundary cleared the marker');
 });
 
 test('interplay 2: a dequeued follow-up clears the marker, and A\'s restored text is swallowed once B took the card (D19, D20)', async () => {
@@ -398,10 +411,17 @@ test('interplay 2: a dequeued follow-up clears the marker, and A\'s restored tex
   assert.equal(host.delivered.length, 1);
   const restored = host.delivered[0].text;
   // The host gives the queued follow-up back to the person (Escape while streaming, or
-  // `app.message.dequeue`): the queue is empty and the text is an editable draft. The
-  // marker still holds until a boundary reports that, and then it goes.
+  // `app.message.dequeue`): the text is an editable draft and the queue is empty. The
+  // marker cannot tell that from a message still on its way, so it is released by the
+  // staleness grace instead of by the instant reading (D21).
   a.state.pending = false;
-  await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 10_000;
+  try {
+    await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+  } finally {
+    Date.now = realNow;
+  }
   // A returns the card with `<`: the queue is proven empty, so the return is the owner's.
   const told = a.notices.length;
   await press(loaded, host, a.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
@@ -423,53 +443,61 @@ test('interplay 2: a dequeued follow-up clears the marker, and A\'s restored tex
   assert.equal(tasksOf(file)[0].sessionId, 'sess-b', 'B\'s agent is the one the task reached');
 });
 
-test('interplay 3: a user message starting with nothing pending clears the marker and `<` works (D20)', async () => {
+test('interplay 3: an unrelated user message never clears a marker, delivery does (D20, D21)', async () => {
   const { host, loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
   const { ctx, notices, state } = sessionOf(dir, 'sess-a', host, () => false);
   await press(loaded, host, ctx, ['x']);
-  // The run the follow-up belonged to ends with nothing pending: that is one of the two
-  // positive readings of an empty queue, so `<` is accepted again.
+  // The run the follow-up belonged to ends with nothing pending — but the marker is a
+  // moment old and the host enqueues asynchronously, so that proves nothing yet (D21).
   await fire(loaded, 'agent_end', { type: 'agent_end', messages: [] }, ctx);
+  // Nor does an assistant message, or the person's own message: neither says anything
+  // about this session's queued prompt.
+  state.pending = false;
+  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'assistant', content: [] } }, ctx);
+  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'user', content: 'a message of my own' } }, ctx);
+  const refused = notices.length;
+  await press(loaded, host, ctx, ['right', '<'], () => notices.length > refused);
+  assert.equal(tasksOf(file)[0].status, 'in_progress', 'nothing proved the queue empty, so the card stays');
+  assert.match(notices.at(-1)[1], /queued for the agent: it will run when the current work finishes/);
+  // Delivery of THAT card's prompt is the positive reading: the marker goes and the owner
+  // returns the card with no refusal at all.
+  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'user', content: host.delivered[0].text } }, ctx);
   const told = notices.length;
   await press(loaded, host, ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
   assert.equal(tasksOf(file)[0].status, 'backlog');
-  assert.equal(notices.length, told, 'the run-ending boundary cleared the marker');
-
-  // Queued again: the OTHER boundary is a user message starting while nothing pending,
-  // which is what a delivered follow-up produces. An assistant message says nothing
-  // about the host's queue and never clears it.
-  await press(loaded, host, ctx, ['x'], () => host.delivered.length === 2);
-  state.pending = false;
-  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'assistant' } }, ctx);
-  const refused = notices.length;
-  await press(loaded, host, ctx, ['right', '<'], () => notices.length > refused);
-  assert.equal(tasksOf(file)[0].status, 'in_progress', 'an assistant message clears nothing');
-  assert.match(notices.at(-1)[1], /queued for the agent: it will run when the current work finishes/);
-  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'user' } }, ctx);
-  const cleared = notices.length;
-  await press(loaded, host, ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
-  assert.equal(tasksOf(file)[0].status, 'backlog');
-  assert.equal(notices.length, cleared, 'the user-message boundary cleared the marker');
+  assert.equal(notices.length, told, 'the delivery boundary cleared the marker');
 });
 
-test('interplay 4: a marker never stays stuck — an idle board with nothing pending clears it (D20)', async () => {
+test('interplay 4: a marker never stays stuck — the staleness grace releases it after ten seconds (D21)', async () => {
   const { host, loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
   const busy = sessionOf(dir, 'sess-a', host, () => false);
   await press(loaded, host, busy.ctx, ['x']);
-  // A boundary the host never reported: the same session, idle with nothing pending,
-  // opens the board — the same positive proof, so the marker goes and `<` works.
-  const idle = sessionOf(dir, 'sess-a', host, () => true, false);
-  const told = idle.notices.length;
-  await press(loaded, host, idle.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  // The same session, idle with nothing pending, opens the board right away: still inside
+  // the grace, because the message may be on its way INTO the host's queue.
+  const early = sessionOf(dir, 'sess-a', host, () => true, false);
+  const told = early.notices.length;
+  await press(loaded, host, early.ctx, ['right', '<'], () => early.notices.length > told);
+  assert.equal(tasksOf(file)[0].status, 'in_progress', 'the grace has not elapsed');
+  // Ten seconds later the same positive reading releases it, so no card can stay unable
+  // to go back.
+  const realNow = Date.now;
+  Date.now = () => realNow() + 10_000;
+  let late;
+  try {
+    late = sessionOf(dir, 'sess-a', host, () => true, false);
+    await press(loaded, host, late.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  } finally {
+    Date.now = realNow;
+  }
   assert.equal(tasksOf(file)[0].status, 'backlog');
   assert.equal(tasksOf(file)[0].sessionId, null);
-  assert.equal(idle.notices.length, told, 'no refusal: nothing is stuck');
+  assert.equal(late.notices.length, 0, 'no refusal: the stale marker went');
 });
 
 test('interplay 5: delete and `>` work on a queued card, and the queued message stays the only dispatch (D20)', async () => {
@@ -648,3 +676,183 @@ test('nothing is ever written to the editor on a busy send, and the marker holds
   assert.equal(host.delivered.length, 1);
 });
 
+// D21: the marker is tied to MESSAGE IDENTITY, never to an instant reading of the host's
+// queue. The host enqueues asynchronously, so "nothing pending" is true while a prompt that
+// was just produced is still on its way; only delivery of THAT card's prompt, the card
+// leaving in progress or being deleted, or the staleness grace releases it.
+test('round 15: a boundary that lands before the host enqueues cannot clear the marker (D21)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const a = sessionOf(dir, 'sess-a', host, () => false, false);
+  // The host holds the message between the board's call and its own input handlers: the
+  // enqueue has not happened, so the host reads an empty queue at both boundaries.
+  host.beforeSend = async () => {
+    host.beforeSend = null;
+    await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+    await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'user', content: 'a message of my own' } }, a.ctx);
+  };
+  await press(loaded, host, a.ctx, ['x']);
+  a.state.pending = true;
+  assert.equal(host.delivered.length, 1, 'the follow-up is queued once the host gets to it');
+  // `<` is still refused: the marker belongs to the message that is on its way, and the
+  // journal proves the refusal appended nothing.
+  const before = fs.readFileSync(file, 'utf8');
+  const seen = a.notices.length;
+  await press(loaded, host, a.ctx, ['right', '<'], () => a.notices.length > seen);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the refusal appends nothing');
+  assert.deepEqual(a.notices.at(-1), ['info', 'tasks: "T" is queued for the agent: it will run when the current work finishes']);
+  assert.equal(tasksOf(file)[0].status, 'in_progress');
+  assert.equal(tasksOf(file)[0].sessionId, 'sess-a');
+});
+
+test('round 15: delivery clears only the marker of the card whose prompt it is (D21)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'One', description: 'do one' }, 1));
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Two', description: 'do two' }, 2));
+  const a = sessionOf(dir, 'sess-a', host, () => false, false);
+  await press(loaded, host, a.ctx, ['x']);
+  await press(loaded, host, a.ctx, ['x'], () => host.delivered.length === 2);
+  assert.deepEqual(host.delivered.map((entry) => claimLine(entry.text).match(/#(\d+)/)[1]), ['1', '2'], 'both cards are queued');
+  // The host delivers the FIRST follow-up while the session still reports pending work:
+  // only that card's marker goes.
+  a.state.pending = true;
+  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'user', content: host.delivered[0].text } }, a.ctx);
+  await press(loaded, host, a.ctx, ['right', '<'], () => tasksOf(file).some((task) => task.status === 'backlog'));
+  assert.equal(tasksOf(file).find((task) => task.id === 1).status, 'backlog', 'the delivered card is returnable');
+  // The second card's follow-up still waits, so its marker holds: `<` is refused.
+  const refused = a.notices.length;
+  await press(loaded, host, a.ctx, ['right', '<'], () => a.notices.length > refused);
+  assert.equal(tasksOf(file).find((task) => task.id === 2).status, 'in_progress');
+  assert.deepEqual(a.notices.at(-1), ['info', 'tasks: "Two" is queued for the agent: it will run when the current work finishes']);
+});
+
+test('round 15: the staleness clear waits ten seconds and then releases the card (D21)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const a = sessionOf(dir, 'sess-a', host, () => false, false);
+  await press(loaded, host, a.ctx, ['x']);
+  // Right after the queue, a run ending with nothing pending is not proof: the message may
+  // still be on its way into the queue, so the marker holds.
+  await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+  const seen = a.notices.length;
+  await press(loaded, host, a.ctx, ['right', '<'], () => a.notices.length > seen);
+  assert.equal(tasksOf(file)[0].status, 'in_progress', 'the grace has not elapsed');
+  assert.deepEqual(a.notices.at(-1), ['info', 'tasks: "T" is queued for the agent: it will run when the current work finishes']);
+  // Ten seconds later the same positive reading releases a marker the host never proved.
+  const realNow = Date.now;
+  Date.now = () => realNow() + 10_000;
+  try {
+    await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+  } finally {
+    Date.now = realNow;
+  }
+  const told = a.notices.length;
+  await press(loaded, host, a.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  assert.equal(tasksOf(file)[0].status, 'backlog');
+  assert.equal(a.notices.length, told, 'no refusal once the marker is past the grace');
+});
+
+test('round 15: a restored text keeps its prose and its valid claim and drops only the stale one (D19, D21)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'One', description: 'do one' }, 1));
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Two', description: 'do two' }, 2));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: 1_700_000_000_002 }));
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+  const before = fs.readFileSync(file, 'utf8');
+  const current = '[tasks #1 - claim 1700000000002-sess-a]\n\ndo one';
+  const stale = '[tasks #2 - claim 1700000000001-sess-a]\n\nold body';
+  const result = await deliverInput(loaded, ctx, `my own notes\n\n${stale}\n\n${current}\n\nand a tail`);
+  assert.equal(result.action, 'transform', 'something was dropped, but not everything');
+  assert.equal(result.text, `my own notes\n${current}\n\nand a tail`, 'prose, the valid claim and the tail keep their order');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #2 is no longer in progress under this session, so the text was not sent']);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the hook appends nothing');
+});
+
+test('round 15: prose placed first cannot smuggle an invalid tagged body through (D19, D21)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Two', description: 'do two' }, 2));
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+  const stale = '[tasks #2 - claim 1700000000001-sess-a]\n\nold body';
+  const result = await deliverInput(loaded, ctx, `my own notes\n\n${stale}`);
+  assert.equal(result.action, 'transform');
+  assert.equal(result.text, 'my own notes', 'the person\'s prose stays, the stale block goes');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #2 is no longer in progress under this session, so the text was not sent']);
+});
+
+test('round 15: all-valid blocks pass, and a text of refused blocks is handled with one notice (D19, D21)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'One', description: 'do one' }, 1));
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Two', description: 'do two' }, 2));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: 1_700_000_000_002 }));
+  await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'sess-a', now: 1_700_000_000_003 }));
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+  const one = '[tasks #1 - claim 1700000000002-sess-a]\n\ndo one';
+  const two = '[tasks #2 - claim 1700000000003-sess-a]\n\ndo two';
+  const both = `my notes\n\n${one}\n\n${two}`;
+  assert.equal(await submit(loaded, ctx, both), 'continue', 'every block is current: the text passes untouched');
+  assert.deepEqual(notices, [], 'and nothing is reported');
+  // The same text again is the host handing it back: every block was already sent, so the
+  // prose is all that is left and ONE warning names both cards.
+  const again = await deliverInput(loaded, ctx, both);
+  assert.equal(again.action, 'transform');
+  assert.equal(again.text, 'my notes');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #1 was already sent to the agent, so it was not sent again; #2 was already sent to the agent, so it was not sent again']);
+});
+
+test('round 15: a tab-expanded body is delivered as it is, even next to a dropped block (D19, D21)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'One', description: 'do one' }, 1));
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Two', description: 'do two' }, 2));
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Three', description: 'do three' }, 3));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: 1_700_000_000_002 }));
+  await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'sess-a', now: 1_700_000_000_003 }));
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+  const current = '[tasks #2 - claim 1700000000003-sess-a]\n\nIt passes\t\teverywhere.';
+  // A stale block from card 3 is dropped, and the kept block keeps its tabs exactly,
+  // whatever the person's editor did to them.
+  const stale = '[tasks #3 - claim 1700000000001-sess-a]\n\nold\t\tbody';
+  const result = await deliverInput(loaded, ctx, `prose\n\n${stale}\n\n${current}`);
+  assert.equal(result.action, 'transform');
+  assert.equal(result.text, `prose\n${current}`, 'the kept block keeps its tabs exactly');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #3 is no longer in progress under this session, so the text was not sent']);
+  // A text of only a current, tab-expanded claim passes untouched (card 1's own claim).
+  assert.equal(await submit(loaded, ctx, '[tasks #1 - claim 1700000000002-sess-a]\n\nIt fails\t\ton Safari.'), 'continue');
+});
+
+test('round 15: a stale older tag never erases the current claim, so the current tag arrives once (D19)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+  // Send #1: the card is claimed at start 2 and its text reaches the agent.
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: 2 }));
+  const first = '[tasks #1 - claim 2-sess-a]\n\ndo it';
+  assert.equal(await submit(loaded, ctx, first), 'continue', 'the first claim reaches the agent');
+  // The owner returns the card and sends it again: a NEW claim, a new tag.
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'sess-a', now: 3 }));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: 4 }));
+  const current = '[tasks #1 - claim 4-sess-a]\n\ndo it';
+  assert.equal(await submit(loaded, ctx, current), 'continue', 'the current claim reaches the agent once');
+  // The OLD text comes back through the editor: swallowed, and it leaves the CURRENT
+  // claim's delivery record alone.
+  assert.equal(await submit(loaded, ctx, first), 'handled');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #1 is no longer in progress under this session, so the text was not sent']);
+  // So the current text cannot reach the agent a second time either.
+  assert.equal(await submit(loaded, ctx, current), 'handled');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #1 was already sent to the agent, so it was not sent again']);
+});

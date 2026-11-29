@@ -8252,25 +8252,34 @@ function bindTasksShortcut(pi) {
   }
 }
 
-// tasks-board (D19): the claim is verified where the text is CONSUMED, not where it is
+// tasks-board (D19/D21): the claim is verified where the text is CONSUMED, not where it is
 // produced. Any prompt the board dispatches starts with ONE claim-tag line, and that
 // text can come back as editable person text — Pi lets a person pull a queued follow-up
 // back into the editor (Escape while streaming, `app.message.dequeue`), and `restore`
 // puts it in the input as a plain draft that can be submitted later. Nothing the board
 // does on the way out can prevent that, so this hook, at the host's `input` event, is the
-// one decider: the tag names a claim, the journal is read again, and the turn starts only
-// while that claim is still the card's — in progress, under THIS exact session, with the
-// tag's own start. `{ action: "handled" }` swallows the text; untagged text and a tag
-// that does not parse are never touched. It writes nothing to the journal.
+// one decider: the tag names a claim, the journal is read again, and a tagged block passes
+// only while that claim is still the card's — in progress, under THIS exact session, with
+// the tag's own start. `{ action: "handled" }` swallows text with nothing left; untagged
+// text is never touched. It writes nothing to the journal.
+//
+// One restored text is not always one prompt: it can hold two queued prompts, or the
+// person's own prose around them, so the text is split into BLOCKS at every claim-tag line
+// that starts a line and each tagged block is decided on its own. Only the refused blocks
+// are dropped (with ONE notice naming each card) and everything else passes through in
+// order — the valid blocks plus every untagged line, the prose before the first tag and the
+// body of the last valid one — so `{ action: "transform", text }` keeps the good
+// part instead of swallowing the whole message. A tag-looking string inside a line starts
+// nothing, so prose placed first can never let an invalid tagged body through.
 //
 // The host runs `input` handlers for every path that starts or QUEUES a message — text
 // from the editor (source "interactive"), a queued follow-up/steer (streamingBehavior),
 // and `pi.sendUserMessage` (source "extension", whose own `expandPromptTemplates`
 // default only gates the extension-command check, not this event) — and it AWAITS them,
-// so `handled` really stops the turn. It does NOT fire one when its own queue drains
-// (`_followUpMessages` is delivered inside the loop), so a message that waits in the
-// host is validated here only at queue time: that window belongs to the queue markers
-// registered below (D20).
+// so `handled` really stops the turn and `transform` really replaces the text. It does NOT
+// fire one when its own queue drains (`_followUpMessages` is delivered inside the loop), so
+// a message that waits in the host is validated here only at queue time: that window
+// belongs to the queue markers registered below (D20/D21).
 function tasksClaimNotice(ctx, text, level) {
   try {
     if (ctx && ctx.ui && typeof ctx.ui.notify === 'function') ctx.ui.notify(text, level);
@@ -8293,9 +8302,10 @@ function tasksSessionId(ctx) {
 async function guardTasksClaimedInput(event, ctx) {
   const text = event && typeof event.text === 'string' ? event.text : '';
   const claims = libRequire('tasks-claim-tag.js');
-  // Cheap and side-effect free: text that is not the board's own is never read further,
-  // so nothing the person types or pastes can be swallowed by this hook.
-  if (claims.parseClaimTag(text) === null) return undefined;
+  // Cheap and side-effect free: text with no claim-tag line is never read further, so
+  // nothing the person types or pastes can be swallowed by this hook, and an unreadable
+  // journal cannot touch untagged text either.
+  if (typeof claims.hasClaimTag !== 'function' || claims.hasClaimTag(text) !== true) return undefined;
   let journal = null;
   let cause = '';
   try {
@@ -8307,26 +8317,54 @@ async function guardTasksClaimedInput(event, ctx) {
   } catch (err) {
     cause = (err && err.message) || String(err);
   }
-  const verdict = claims.claimVerdict({ text, board: journal, sessionId: tasksSessionId(ctx), cause });
-  if (verdict.action === 'ignore') return undefined;
-  if (verdict.action === 'deliver') return undefined;
-  // Swallowed: one line names the card (or the cause), and the turn never starts.
+  const verdict = claims.claimTextVerdict({ text, board: journal, sessionId: tasksSessionId(ctx), cause });
+  if (verdict.action === 'continue') return undefined;
+  // Something was dropped: ONE line names each card (or the cause), and the rest of the
+  // text — the person's prose and every valid block — travels on in its own order.
   if (verdict.notice) tasksClaimNotice(ctx, verdict.notice.text, verdict.notice.level);
-  return { action: 'handled' };
+  if (verdict.action === 'handled') return { action: 'handled' };
+  return { action: 'transform', text: verdict.text };
 }
 
-// tasks-board (D20): the marker of a queued follow-up never outlives the host's queue.
-// Both halves of the reading must be observed — the session reports nothing pending —
-// and a missing seam clears nothing, so a card can never be released on a guess. What it
-// protects is the one window the claim tag cannot see: the host delivers a queued
-// follow-up without emitting `input`.
+// tasks-board (D20/D21): the marker of a queued follow-up never outlives the host's queue,
+// but its lifetime is tied to the MESSAGE, not to an instant reading of the queue: the host
+// enqueues asynchronously, so "nothing pending" is routinely true while a prompt that was
+// just produced is still on its way. Delivery of that prompt clears its own marker
+// (`settleTasksQueuedDelivery`); this path is the STALENESS clear, for a marker past the
+// grace whose queue the host says is empty — the grace that bounds how long `<` stays
+// refused after a restored follow-up was discarded. Both halves of the reading must be
+// observed, and a missing seam clears nothing.
 function forgetTasksQueuedCards(ctx) {
   try {
     const controller = libRequire('tasks-controller.js');
     if (typeof controller.queuedCount !== 'function' || controller.queuedCount() === 0) return;
     const pending = ctx && typeof ctx.hasPendingMessages === 'function' ? ctx.hasPendingMessages() : true;
     if (pending !== false) return;
-    controller.clearQueuedCards();
+    controller.forgetStaleQueued(Date.now());
+  } catch {
+    // Bookkeeping: a failure here never touches the turn.
+  }
+}
+
+// The text of a user message as the marker compares it: its first text block, which is
+// where the claim tag sits. A message with no text clears nothing, and an unrelated message
+// never clears ANY marker — only the card whose own tag the text starts with.
+function tasksUserMessageText(message) {
+  const content = message && typeof message === 'object' ? message.content : undefined;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    for (const part of content) {
+      if (part && typeof part === 'object' && typeof part.text === 'string') return part.text;
+    }
+  }
+  return '';
+}
+
+function settleTasksQueuedDelivery(message) {
+  try {
+    const controller = libRequire('tasks-controller.js');
+    if (typeof controller.settleQueuedDelivery !== 'function') return;
+    controller.settleQueuedDelivery(tasksUserMessageText(message));
   } catch {
     // Bookkeeping: a failure here never touches the turn.
   }
@@ -12498,25 +12536,26 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // answer different questions about the same event.
   pi.on("tool_result", (event, ctx) => forceIssuesSidebarRefreshForBash(event, ctx));
   pi.on("tool_result", (event, ctx) => observeTasksPullRequest(event, ctx));
-  // tasks-board (D19): every prompt the board dispatches carries its claim tag, and the
+  // tasks-board (D19/D21): every prompt the board dispatches carries its claim tag, and the
   // claim is verified HERE, when the text is about to be consumed. This is the one
   // decider: a card that was deleted, returned, moved on or re-owned while the text
   // waited (a queued follow-up, a draft restored into the editor, a sender that has just
   // resumed) stops the text instead of the board trying to hold it on the way out. The
-  // handler returns `{ action: "handled" }`, which the host honours before the turn
-  // starts; it writes nothing to the journal.
+  // handler returns `{ action: "handled" }` when nothing is left, or
+  // `{ action: "transform", text }` when only some blocks were refused — both are honoured
+  // before the turn starts; it writes nothing to the journal.
   pi.on("input", (event, ctx) => guardTasksClaimedInput(event, ctx));
-  // tasks-board (D20): the marker that guards the IN-QUEUE window, which is exactly the
+  // tasks-board (D20/D21): the marker that guards the IN-QUEUE window, which is exactly the
   // window the hook above cannot see. A busy agent's follow-up is validated when it is
   // queued, and the host drains its own queue with no `input` event, so that text runs
-  // unless the card is still claimed. A queued message cannot be withdrawn, so its card
-  // may not go back to Backlog while it waits. The marker is dropped at the boundaries
-  // that prove the queue is EMPTY: a user message starting with nothing pending (the
-  // follow-up was delivered) and a run ENDING with nothing pending. `agent_end` rather
-  // than `agent_settled` on purpose — the settle tick belongs to the worktrees module,
-  // and the board takes no module switch.
-  pi.on("message_start", (event, ctx) => {
-    if (event && event.message && event.message.role === "user") forgetTasksQueuedCards(ctx);
+  // unless the card is still claimed. A queued message cannot be withdrawn, so its card may
+  // not go back to Backlog while it waits. The marker is tied to the MESSAGE: it goes when
+  // a user message DELIVERS that card's own tagged prompt, and never because an unrelated
+  // message started. A run ending with nothing pending is the staleness boundary (markers
+  // past the grace only) — `agent_end` rather than `agent_settled` on purpose: the settle
+  // tick belongs to the worktrees module, and the board takes no module switch.
+  pi.on("message_start", (event) => {
+    if (event && event.message && event.message.role === "user") settleTasksQueuedDelivery(event.message);
   });
   pi.on("agent_end", (_event, ctx) => forgetTasksQueuedCards(ctx));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for

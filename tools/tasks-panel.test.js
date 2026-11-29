@@ -460,19 +460,38 @@ describe('sending and live changes', () => {
     assert.equal(claims.claimVerdict({ text: queuedText, board: store.readBoard(file).board, sessionId: 'sess-current' }).action, 'deliver');
   });
 
-  test('opening an idle board with nothing pending clears a marker the host never cleared (D20)', async () => {
+  test('an idle board with nothing pending releases a marker only past the staleness grace (D21)', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const busy = harness({ idle: false, scripts: [(view) => view.handleInput('x')] });
     await openTasksPanel({ ctx: busy.ctx, pi: busy.pi, seams: busy.seams });
     assert.equal(controller.isQueued(1), true);
-    // A boundary the host never reported (an aborted queue, a missed event): an idle
-    // session with nothing pending is the same proof that the queue is empty.
-    const idle = harness({ idle: true, pending: false, scripts: [(view, done) => {
+    // A boundary the host never reported (an aborted queue, a missed event): the same
+    // session, idle with nothing pending, is the same positive reading — but the marker is
+    // a moment old, so it holds: the message may still be on its way INTO the host's queue.
+    const early = harness({ idle: true, pending: false, scripts: [(view, done) => {
       view.handleInput('right');
       view.handleInput('<');
       done(null);
     }] });
-    await openTasksPanel({ ctx: idle.ctx, pi: idle.pi, seams: idle.seams });
+    await openTasksPanel({ ctx: early.ctx, pi: early.pi, seams: early.seams });
+    assert.equal(controller.isQueued(1), true);
+    assert.equal(tasks()[0].status, 'in_progress');
+    assert.match(early.log.notices.at(-1).text, /queued for the agent: it will run when the current work finishes/);
+    // Ten seconds later the same reading releases it, so no card stays unable to go back.
+    const realNow = Date.now;
+    Date.now = () => realNow() + 10_000;
+    try {
+      const late = harness({ idle: true, pending: false, scripts: [(view, done) => {
+        view.handleInput('right');
+        view.handleInput('<');
+        done(null);
+      }] });
+      await openTasksPanel({ ctx: late.ctx, pi: late.pi, seams: late.seams });
+      await sleep(30);
+      assert.equal(late.log.notices.length, 0, 'no refusal: the stale marker went');
+    } finally {
+      Date.now = realNow;
+    }
     assert.equal(controller.isQueued(1), false);
     assert.equal(tasks()[0].status, 'backlog', 'so the owner can return it again');
     assert.equal(tasks()[0].sessionId, null);

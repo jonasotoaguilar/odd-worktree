@@ -51,7 +51,7 @@ L6 (verification rounds, T6). Three independent verification rounds ran against 
 
 Accepted limits, deliberately:
 - A `gh pr create` the capture cannot prove leaves the task in progress and the person links it with `p`: a piped create (`| tee`), one behind `||`, and one that is not the last command are all refused, because a FALSE completion is worse than a missed one.
-- A held lock whose owner is still alive refuses new writes with `the tasks board is busy, try again` until that process exits or releases it; there is no forced reclaim, since reclaiming a live holder is what lost acknowledged writes.
+- The journal only grows: nothing compacts it. A task board pays for that and a log of this size tolerates it; a repair after a torn append is manual (back up the file, then fix or drop only the last fragment).
 
 L7 (T7, user decision). The fourth independent verification proved the lease lock can still lose an acknowledged write when a holder is paused immediately before the rename, and that a recycled pid can block the board. The human chose an append-only journal over keeping the lease or adding an OS lock (D11): every change is appended as one line and the board is folded from the journal, so no write is overwritten and no lock exists. Accepted cost: the file grows with use and is read whole; a task board is small.
 

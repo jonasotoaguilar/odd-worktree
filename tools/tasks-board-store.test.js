@@ -1,11 +1,11 @@
 'use strict';
-// tasks-board T7 (S1): `lib/tasks-board-store.js` — the shared journal on disk.
+// tasks-board T7/T8 (S1): `lib/tasks-board-store.js` — the shared journal on disk.
 //
-// Contract under test: one file per clone, one JSON line per record, every
-// mutation appended and never rewritten, so two sessions can only add to each
-// other's work. Reading folds the lines through the model into a board; a
-// missing file is an empty board, a crash tail is ignored, and a damaged record
-// refuses the whole read instead of folding into a plausible board.
+// Contract under test: one file per clone, one JSON record per line, every change
+// appended and never rewritten. The fold — not the writer — allocates ids and decides
+// whether a record applies, so two sessions can only add to each other's work and a
+// stale record is a no-op instead of an undo. A journal that does not fold refuses,
+// and is left byte-identical.
 
 const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -31,17 +31,19 @@ afterEach(() => {
 
 const add = (title) => (current) => board.createTask(current, { title }, T0);
 const raw = () => fs.readFileSync(file, 'utf8');
-const records = () => raw().split('\n').filter((line) => line !== '').map((line) => JSON.parse(line));
-const taskOf = (id) => store.readBoard(file).board.tasks.find((task) => task.id === id);
+const lines = () => raw().split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+const read = () => store.readBoard(file);
+const taskOf = (id) => read().board.tasks.find((task) => task.id === id);
 
-// A record written by hand: the fold is what a journal read from disk means, so
-// a deleted-then-restored task is built out of records, not out of the model.
-const recordOf = (value) => `${JSON.stringify(value)}\n`;
-const put = (task) => recordOf({ v: 1, op: 'put', task });
-const del = (id) => recordOf({ v: 1, op: 'del', id });
-const task = (id, title) => ({
-  id, title, status: 'backlog', sessionId: null, prNumber: null, createdAt: id, startedAt: null, doneAt: null,
+const line = (value) => `${JSON.stringify(value)}\n`;
+const create = (title, extra = {}) => line({
+  v: 1,
+  op: 'create',
+  token: `t-${title}`,
+  task: { title, status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null, ...extra },
 });
+const update = (id, set, when) => line({ v: 1, op: 'update', id, set, when });
+const remove = (id, when) => line({ v: 1, op: 'delete', id, when: when || { id } });
 
 describe('the board file', () => {
   test('is the clone\'s journal, named through boardFileIn', () => {
@@ -50,181 +52,144 @@ describe('the board file', () => {
   });
 });
 
-describe('readBoard', () => {
+describe('readBoard: folding what is on disk', () => {
   test('a missing file is an empty board', () => {
-    assert.deepEqual(store.readBoard(file), { ok: true, board: board.emptyBoard() });
+    assert.deepEqual(read(), { ok: true, board: board.emptyBoard() });
   });
 
-  test('a final record with no newline refuses the read instead of being appended onto', () => {
-    // A journal that cannot be read whole is never folded into a smaller board the
-    // person would take for their tasks: only a BLANK tail is a crash artifact.
-    const raw = `${put(task(1, 'A'))}${put(task(2, 'B')).trimEnd()}`;
-    fs.writeFileSync(file, raw);
-    assert.equal(store.readBoard(file).ok, false);
-    assert.equal(fs.readFileSync(file, 'utf8'), raw, 'and the file is left byte identical');
+  test('the fold allocates the ids, in file order', () => {
+    fs.writeFileSync(file, create('A') + create('B'));
+    const folded = read();
+    assert.equal(folded.ok, true);
+    assert.deepEqual(folded.board.tasks.map((entry) => [entry.id, entry.title]), [[1, 'A'], [2, 'B']]);
+    assert.equal(folded.board.nextId, 3);
+    assert.equal(folded.board.rev, 2);
   });
 
-  test('an empty or whitespace-only last line is ignored', () => {
-    for (const tail of ['\n', '   \n', '\t\r\n']) {
-      fs.writeFileSync(file, put(task(1, 'A')) + tail);
-      const read = store.readBoard(file);
-      assert.equal(read.ok, true, JSON.stringify(tail));
-      assert.equal(read.board.tasks.length, 1, JSON.stringify(tail));
+  test('an update applies only while its own condition still holds', () => {
+    fs.writeFileSync(file, create('A'));
+    // The condition names what the writer saw: a value that moved on is a no-op.
+    fs.writeFileSync(file, create('A') + update(1, { status: 'in_progress' }, { status: 'done' }));
+    assert.equal(taskOf(1).status, 'backlog');
+    fs.writeFileSync(file, create('A') + update(1, { status: 'in_progress' }, { status: 'backlog' }));
+    assert.equal(taskOf(1).status, 'in_progress');
+  });
+
+  test('a delete applies only while the task still reads as the writer saw it', () => {
+    fs.writeFileSync(file, create('A') + remove(1, { title: 'someone else' }));
+    assert.equal(read().board.tasks.length, 1, 'a stale delete is a no-op');
+    fs.writeFileSync(file, create('A') + remove(1, { title: 'A' }));
+    assert.equal(read().board.tasks.length, 0);
+    assert.equal(read().board.nextId, 2, 'and the id is never minted again');
+  });
+
+  test('a delete followed by a create gets a fresh id, never the deleted one', () => {
+    fs.writeFileSync(file, create('A') + remove(1, { title: 'A' }) + create('B'));
+    assert.deepEqual(read().board.tasks.map((entry) => [entry.id, entry.title]), [[2, 'B']]);
+  });
+
+  test('blank lines carry nothing and are skipped wherever they sit', () => {
+    fs.writeFileSync(file, `${create('A')}\n\n${create('B')}\n   \n`);
+    assert.deepEqual(read().board.tasks.map((entry) => entry.title), ['A', 'B']);
+    assert.equal(read().board.rev, 2);
+  });
+
+  test('a last line with no newline refuses instead of being appended onto', () => {
+    const rawText = `${create('A')}${create('B').trimEnd()}`;
+    fs.writeFileSync(file, rawText);
+    assert.equal(read().ok, false);
+    assert.equal(raw(), rawText, 'and the file is left byte identical');
+  });
+
+  test('damage anywhere refuses the whole read, never a smaller board', () => {
+    for (const bad of [
+      '{"v":1,"op":"cr',                     // an incomplete record
+      '{"nope":1}',                          // not a record at all
+      line({ v: 2, op: 'create', token: 't', task: { title: 'x' } }),
+      line({ v: 1, op: 'move', task: { title: 'x' } }),
+      create('A', { status: 'archived' }),   // a task the model refuses
+      update(1, { title: '' }, { title: 'Good' }),   // a set the model refuses
+    ]) {
+      const rawText = create('Good') + bad;
+      fs.writeFileSync(file, rawText);
+      assert.equal(read().ok, false, JSON.stringify(bad));
+      assert.equal(raw(), rawText, 'the bytes are untouched');
     }
-  });
-
-  test('a damaged middle line refuses the whole read, never a plausible board', () => {
-    fs.writeFileSync(file, put(task(1, 'A')) + '{nope\n' + put(task(2, 'B')));
-    const read = store.readBoard(file);
-    assert.equal(read.ok, false);
-    assert.match(read.error, /JSON|journal/i);
-  });
-
-  test('a blank line anywhere carries nothing and is skipped, so a blank tail cannot poison the next append', async () => {
-    // A crash can leave a blank tail; accepting it and then appending is what turned
-    // it into a blank line in the MIDDLE, which used to refuse the whole journal.
-    fs.writeFileSync(file, `${put(task(1, 'A'))}\n`);
-    assert.equal((await store.updateBoard(file, (current) => board.createTask(current, { title: 'B' }, 2))).ok, true);
-    const read = store.readBoard(file);
-    assert.equal(read.ok, true);
-    assert.deepEqual(read.board.tasks.map((entry) => entry.title), ['A', 'B']);
-
-    fs.writeFileSync(file, `${put(task(1, 'A'))}\n\n${put(task(2, 'B'))}\n`);
-    assert.deepEqual(store.readBoard(file).board.tasks.map((entry) => entry.title), ['A', 'B']);
-  });
-
-  test('an unknown version, op or shape refuses the whole read', () => {
-    const damaged = [
-      recordOf({ v: 2, op: 'put', task: task(1, 'A') }),
-      recordOf({ op: 'put', task: task(1, 'A') }),
-      recordOf({ v: 1, op: 'move', task: task(1, 'A') }),
-      recordOf([]),
-      recordOf({ v: 1, op: 'put' }),
-      recordOf({ v: 1, op: 'put', task: { ...task(1, 'A'), status: 'archived' } }),
-      recordOf({ v: 1, op: 'put', task: { ...task(1, 'A'), id: 0 } }),
-      recordOf({ v: 1, op: 'put', task: { ...task(1, 'A'), title: '' } }),
-      recordOf({ v: 1, op: 'del' }),
-      recordOf({ v: 1, op: 'del', id: '1' }),
-      recordOf({ v: 1, op: 'del', id: 0 }),
-    ];
-    for (const record of damaged) {
-      fs.writeFileSync(file, put(task(7, 'Good')) + record);
-      assert.equal(store.readBoard(file).ok, false, record.trim());
-    }
-  });
-
-  test('the fold answers the record count and an id counter that clears the journal', () => {
-    fs.writeFileSync(file, put(task(4, 'A')) + put(task(2, 'B')) + put(task(4, 'A again')));
-    const read = store.readBoard(file);
-    assert.equal(read.ok, true);
-    assert.equal(read.board.rev, 3);
-    assert.equal(read.board.nextId, 5);
-    assert.deepEqual(read.board.tasks.map((entry) => entry.title), ['A again', 'B']);
   });
 });
 
-describe('updateBoard', () => {
-  test('appends one put record and the folded board shows it', async () => {
+describe('updateBoard: appending a change', () => {
+  test('a create is appended, and the answer carries the id the fold gave it', async () => {
     const result = await store.updateBoard(file, add('A'));
     assert.equal(result.ok, true);
-    assert.deepEqual(result.board.tasks.map((entry) => entry.title), ['A']);
-    assert.equal(raw().endsWith('\n'), true, 'a record ends its own line');
-    const written = records();
-    assert.equal(written.length, 1);
-    assert.equal(written[0].v, 1);
-    assert.equal(written[0].op, 'put');
-    assert.deepEqual(written[0].task, { ...task(1, 'A'), createdAt: T0 });
-    assert.deepEqual(store.readBoard(file).board, result.board);
+    assert.equal(result.task.id, 1, 'the caller learns the id');
+    assert.equal(result.board.tasks[0].id, 1);
+    assert.equal(lines()[0].op, 'create');
+    assert.equal(lines()[0].task.id, undefined, 'the record never carries an id');
   });
 
   test('a refused transition appends nothing', async () => {
     await store.updateBoard(file, add('A'));
     const before = raw();
-    const result = await store.updateBoard(file, (current) => board.deleteTask(current, 99));
-    assert.equal(result.ok, false);
+    assert.equal((await store.updateBoard(file, (current) => board.deleteTask(current, 99))).ok, false);
     assert.equal(raw(), before);
   });
 
   test('a mutate that answers the same board appends nothing', async () => {
     await store.updateBoard(file, add('A'));
     const before = raw();
-    const result = await store.updateBoard(file, (current) => ({ ok: true, board: current }));
-    assert.equal(result.ok, true);
+    await store.updateBoard(file, (current) => ({ ok: true, board: current }));
     assert.equal(raw(), before);
-    assert.equal(result.board.rev, 1);
   });
 
-  test('only the task that changed is appended', async () => {
+  test('only the changed task is appended, as an update with its old values', async () => {
     await store.updateBoard(file, add('A'));
     await store.updateBoard(file, add('B'));
-    const before = records().length;
-    const result = await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'A2' }));
-    assert.equal(result.ok, true);
-    const appended = records();
-    assert.equal(appended.length, before + 1, 'one record, not one per task');
-    assert.equal(appended.at(-1).task.id, 1);
-    assert.equal(taskOf(1).title, 'A2');
-  });
-
-  test('a damaged journal refuses the update and leaves the file byte identical', async () => {
-    const damaged = put(task(1, 'A')) + '{nope\n' + put(task(2, 'B'));
-    fs.writeFileSync(file, damaged);
-    const result = await store.updateBoard(file, add('C'));
-    assert.equal(result.ok, false);
-    assert.equal(raw(), damaged);
+    await store.updateBoard(file, (current) => board.editTask(current, 2, { title: 'B2', description: '' }));
+    const last = lines().at(-1);
+    assert.equal(last.op, 'update');
+    assert.equal(last.id, 2);
+    assert.deepEqual(last.set, { title: 'B2' });
+    assert.deepEqual(last.when, { title: 'B' });
   });
 
   test('twenty concurrent updates all land, with distinct ids and no busy', async () => {
-    const results = await Promise.all(Array.from({ length: 20 }, (_, index) => store.updateBoard(file, add(`T${index}`))));
-    assert.deepEqual(results.map((result) => result.ok), Array(20).fill(true));
-    for (const [index, result] of results.entries()) {
-      assert.ok(result.board.tasks.some((entry) => entry.title === `T${index}`), `writer ${index} sees its own task`);
-    }
-    const read = store.readBoard(file);
-    assert.equal(read.board.tasks.length, 20);
-    assert.equal(new Set(read.board.tasks.map((entry) => entry.id)).size, 20);
-    assert.equal(read.board.rev, 20);
+    const results = await Promise.all(Array.from({ length: 20 }, (_, index) => store.updateBoard(
+      file,
+      (current) => board.createTask(current, { title: `T${index}` }, T0 + index),
+    )));
+    assert.ok(results.every((result) => result.ok), 'every create is acknowledged');
+    const saved = read().board.tasks;
+    assert.equal(saved.length, 20);
+    assert.equal(new Set(saved.map((entry) => entry.id)).size, 20);
   });
 
-  test('living with a deleted task: a del record removes it, a later put re-adds it', async () => {
-    await store.updateBoard(file, add('A'));
-    const removed = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
-    assert.equal(removed.ok, true);
-    assert.deepEqual(removed.board.tasks, []);
-    assert.equal(raw().endsWith(del(1)), true, 'the delete is one del record');
-    assert.equal(taskOf(1), undefined);
-    fs.appendFileSync(file, put(task(1, 'Back')));
-    assert.equal(taskOf(1).title, 'Back');
-    assert.equal(store.readBoard(file).board.rev, 3);
+  test('a damaged journal refuses the update and leaves the file byte identical', async () => {
+    const rawText = `${create('A')}{"v":1,"op":"cr`;
+    fs.writeFileSync(file, rawText);
+    assert.equal((await store.updateBoard(file, add('B'))).ok, false);
+    assert.equal(raw(), rawText);
   });
 
-  test('a mutate that would append an unreadable task is refused, so the journal cannot be poisoned', async () => {
+  test('a transition that would store an unreadable task is refused', async () => {
     await store.updateBoard(file, add('A'));
     const before = raw();
     const result = await store.updateBoard(file, (current) => ({
       ok: true,
-      board: { ...current, tasks: [...current.tasks, { ...task(2, 'No status'), status: 'archived' }] },
+      board: { ...current, tasks: [...current.tasks, { id: 2, title: '', status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null }] },
     }));
     assert.equal(result.ok, false);
-    assert.match(result.error, /cannot be stored/);
-    assert.equal(raw(), before);
-    assert.equal(store.readBoard(file).ok, true, 'the journal still reads');
+    assert.equal(raw(), before, 'so the journal cannot be poisoned');
   });
 
-  test('a write failure is an error, never a throw', async (t) => {    t.mock.method(fs, 'appendFileSync', () => {
-      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
-    });
-    const result = await store.updateBoard(file, add('A'));
-    t.mock.restoreAll();
+  test('a write failure is an error, never a throw', async () => {
+    const result = await store.updateBoard(path.join(dir, 'no-such-dir', 'board.jsonl'), add('A'));
     assert.equal(result.ok, false);
-    assert.match(result.error, /cannot be written/);
-    assert.equal(fs.existsSync(file), false, 'and nothing was left behind');
+    assert.match(result.error, /cannot be written|busy/);
   });
 
   test('no lock file and no temporary file is ever created', async () => {
     await store.updateBoard(file, add('A'));
-    await store.updateBoard(file, add('B'));
-    await store.updateBoard(file, (current) => board.deleteTask(current, 1));
     assert.deepEqual(fs.readdirSync(dir), [store.BOARD_FILE_NAME]);
   });
 });

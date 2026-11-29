@@ -1065,14 +1065,16 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     a worktree record, which invariant 10 keeps document-free. It is an APPEND-ONLY journal: one JSON record per
     line, one `appendFileSync` per change, and the file is never rewritten, so no session can overwrite another's
     work and no lock exists at all — a lease lock was tried first and could lose an acknowledged write when a
-    holder paused before its rename. The board is folded from the records (`put` upserts one task by id, `del`
-    removes one), `rev` is the record count and `nextId` the highest id plus one. An append is not yet a
+    holder paused before its rename. The board is folded from the records (`create` adds one,
+    `update` changes named fields, `delete` removes one), and the FOLD, not the writer, decides: it allocates
+    the ids in file order and applies a record only while that record's own `when` still matches, so a stale
+    move or release is a no-op instead of an undo. `rev` is the record count and `nextId` the highest id plus one. An append is not yet a
     change: the store reads BACK what the file holds and replays the transition against the fresh board until
     its own values are the folded state, which is what makes two simultaneous creates take two different ids and
     stops a paused write from undoing an acknowledged one, and it and a journal with any line that
     does not fold is REFUSED and left byte for byte as it was — never folded into a smaller board, because the
-    person would take the missing tasks for their own deletions. Only a blank tail, which is what a cut-short
-    write leaves, is ignored. Every transition is a pure function of
+    person would take the missing tasks for their own deletions. Blank lines carry nothing and are skipped
+    wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice. A task moves to Done by exactly one machine
     path: a SUCCESSFUL `bash` result whose command runs `gh pr create` in command position and prints a

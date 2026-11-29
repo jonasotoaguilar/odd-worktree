@@ -71,7 +71,8 @@ describe('the shared journal', () => {
     const appended = fs.readFileSync(file, 'utf8').slice(before.length);
     const lines = appended.split('\n').filter((line) => line !== '');
     assert.equal(lines.length, 1, 'exactly the one accepted record, and no refusal');
-    assert.equal(JSON.parse(lines[0]).op, 'put');
+    assert.equal(JSON.parse(lines[0]).op, 'update');
+    assert.deepEqual(JSON.parse(lines[0]).set, { title: 'A2' });
     assert.equal(taskOf(1).title, 'A2');
     assert.equal(taskOf(1).status, 'backlog');
   });
@@ -369,13 +370,15 @@ describe('final gate: the journal never lets two sessions claim one change', () 
     await store.updateBoard(file, add('A'));
     const original = fs.appendFileSync;
     let injected = false;
-    // Simulates the other session landing its record right after ours: without the
-    // read-back the update would answer success while the file holds someone else.
+    // The other session lands its own update right after ours: the fold applies it
+    // because our record set the same field, so ours is no longer the state and the
+    // store must replay instead of answering success.
     t.mock.method(fs, 'appendFileSync', (target, payload, options) => {
       const wrote = original(target, payload, options);
       if (!injected) {
         injected = true;
-        original(target, `${JSON.stringify({ v: 1, op: 'put', task: { ...taskOf(1), title: 'Other session' } })}\n`, options);
+        const shadow = { v: 1, op: 'update', id: 1, set: { title: 'Other session' }, when: { title: 'Mine' } };
+        original(target, `${JSON.stringify(shadow)}\n`, options);
       }
       return wrote;
     });

@@ -109,7 +109,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | --- | --- | --- |
 | Extension entry point | Registration, renderers, optional shell API surfaces, hooks | `extensions/odd-worktree-tools.ts` |
 | Shell API | This package's own extension point for gentle-shell — the slot and every compat key, rows, the rail, card styles and transforms, tool and message designs, the store — plus its own suite and docs | `lib/shell-api/index.ts`, `lib/shell-api/extension.ts`, `docs/shell-api/` |
-| Tasks board | The per-clone kanban: model, locked store, view, controller, panel, PR capture | `lib/tasks-board.js` |
+| Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, PR capture | `lib/tasks-board.js` |
 | Worktrees | Create, list, ownership, removal, the `bash` guards | `lib/worktree-create.js` |
 | `/warp` panel | Selector, extended list, create wizard, delete confirmation, queued warp | `lib/warp-selector-view.js` |
 | ODD reader | `odd/tasks/*.md` discovery, ordering and markdown rendering; the grouped model and the `ODD` rail | `lib/odd-view.js` |

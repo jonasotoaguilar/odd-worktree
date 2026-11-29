@@ -8252,23 +8252,64 @@ function bindTasksShortcut(pi) {
   }
 }
 
-// tasks-board (D18): the busy path queues the fresh description with the host's own
-// follow-up delivery, and a queued message cannot be withdrawn — so the card it belongs
-// to may not go back to Backlog while that message is still waiting (another session
-// could send the card again and two agents would receive one task). The marker holds no
-// text, no draft and no ownership: it only suppresses that one return, and it is dropped
-// here, at the boundaries that prove the queue is empty. A missing seam clears nothing
-// (never a guess), so the reading is always positive.
-function forgetTasksQueuedCards(ctx) {
+// tasks-board (D19): the claim is verified where the text is CONSUMED, not where it is
+// produced. Any prompt the board dispatches starts with ONE claim-tag line, and that
+// text can come back as editable person text — Pi lets a person pull a queued follow-up
+// back into the editor (Escape while streaming, `app.message.dequeue`), and `restore`
+// puts it in the input as a plain draft that can be submitted later. Nothing the board
+// does on the way out can prevent that, so this hook, at the host's `input` event, is the
+// one decider: the tag names a claim, the journal is read again, and the turn starts only
+// while that claim is still the card's — in progress, under THIS exact session, with the
+// tag's own start. `{ action: "handled" }` swallows the text; untagged text and a tag
+// that does not parse are never touched. It writes nothing to the journal.
+//
+// The host runs `input` handlers for every path that starts or queues a message — text
+// from the editor (source "interactive"), a queued follow-up/steer (streamingBehavior),
+// and `pi.sendUserMessage` (source "extension", whose own `expandPromptTemplates`
+// default only gates the extension-command check, not this event) — and it AWAITS them,
+// so `handled` really stops the turn.
+function tasksClaimNotice(ctx, text, level) {
   try {
-    const controller = libRequire('tasks-controller.js');
-    if (typeof controller.queuedCount !== 'function' || controller.queuedCount() === 0) return;
-    const pending = ctx && typeof ctx.hasPendingMessages === 'function' ? ctx.hasPendingMessages() : true;
-    if (pending !== false) return;
-    controller.clearQueuedCards();
+    if (ctx && ctx.ui && typeof ctx.ui.notify === 'function') ctx.ui.notify(text, level);
   } catch {
-    // Bookkeeping: a failure here never touches the turn.
+    // A dead UI never turns a refusal into a throw.
   }
+}
+
+function tasksSessionId(ctx) {
+  try {
+    const id = ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionId === 'function'
+      ? ctx.sessionManager.getSessionId()
+      : '';
+    return typeof id === 'string' ? id : '';
+  } catch {
+    return '';
+  }
+}
+
+async function guardTasksClaimedInput(event, ctx) {
+  const text = event && typeof event.text === 'string' ? event.text : '';
+  const claims = libRequire('tasks-claim-tag.js');
+  // Cheap and side-effect free: text that is not the board's own is never read further,
+  // so nothing the person types or pastes can be swallowed by this hook.
+  if (claims.parseClaimTag(text) === null) return undefined;
+  let journal = null;
+  let cause = '';
+  try {
+    const git = libRequire('worktree-git.js');
+    const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+    const read = libRequire('tasks-board-store.js').readBoard(libRequire('tasks-board-store.js').boardFileIn(repo.commonDir));
+    if (read.ok) journal = read.board;
+    else cause = read.error;
+  } catch (err) {
+    cause = (err && err.message) || String(err);
+  }
+  const verdict = claims.claimVerdict({ text, board: journal, sessionId: tasksSessionId(ctx), cause });
+  if (verdict.action === 'ignore') return undefined;
+  if (verdict.action === 'deliver') return undefined;
+  // Swallowed: one line names the card (or the cause), and the turn never starts.
+  if (verdict.notice) tasksClaimNotice(ctx, verdict.notice.text, verdict.notice.level);
+  return { action: 'handled' };
 }
 
 // S5: a finished `bash` call that ran `gh pr create` and printed the new pull
@@ -12437,18 +12478,14 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // answer different questions about the same event.
   pi.on("tool_result", (event, ctx) => forceIssuesSidebarRefreshForBash(event, ctx));
   pi.on("tool_result", (event, ctx) => observeTasksPullRequest(event, ctx));
-  // tasks-board (D18): a BUSY agent is handed a queued follow-up instead of a pasted
-  // draft, and a queued message cannot be withdrawn. The card it belongs to therefore
-  // stays claimed until the host proves the queue is EMPTY, which two boundaries do:
-  // a user message starting while nothing is pending (the follow-up was delivered) and
-  // a run ENDING with nothing pending (no message is waiting for it). Both are positive
-  // readings of one fact, so no card can stay marked — there is no timer, no text and
-  // no submission here. `agent_end` rather than `agent_settled` on purpose: the settle
-  // tick is the worktrees module's, and the board takes no module switch.
-  pi.on("message_start", (event, ctx) => {
-    if (event && event.message && event.message.role === "user") forgetTasksQueuedCards(ctx);
-  });
-  pi.on("agent_end", (_event, ctx) => forgetTasksQueuedCards(ctx));
+  // tasks-board (D19): every prompt the board dispatches carries its claim tag, and the
+  // claim is verified HERE, when the text is about to be consumed. This is the one
+  // decider: a card that was deleted, returned, moved on or re-owned while the text
+  // waited (a queued follow-up, a draft restored into the editor, a sender that has just
+  // resumed) stops the text instead of the board trying to hold it on the way out. The
+  // handler returns `{ action: "handled" }`, which the host honours before the turn
+  // starts; it writes nothing to the journal.
+  pi.on("input", (event, ctx) => guardTasksClaimedInput(event, ctx));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for
   // EVERY tool of the session, not only this package's.
   if (oddModules.worktrees) {

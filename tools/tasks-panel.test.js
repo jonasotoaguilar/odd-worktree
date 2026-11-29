@@ -16,7 +16,7 @@ const path = require('node:path');
 
 const board = require('../lib/tasks-board.js');
 const store = require('../lib/tasks-board-store.js');
-const controller = require('../lib/tasks-controller.js');
+const claims = require('../lib/tasks-claim-tag.js');
 const { openTasksPanel, NO_UI_LINE } = require('../lib/tasks-panel.js');
 
 const strip = (value) => String(value).replace(/\x1b\[[0-9;]*m/g, '');
@@ -36,7 +36,7 @@ let file;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-panel-'));
   file = store.boardFileIn(dir);
-  controller.clearQueuedCards();
+  claims.resetClaims();
 });
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -44,7 +44,7 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, pending, identity, prs, opened, sessions, sessionsDelay = 0 } = {}) {
+function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0 } = {}) {
   const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
@@ -53,7 +53,6 @@ function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAn
   const ctx = {
     cwd: dir,
     isIdle: () => idle,
-    ...(typeof pending === 'boolean' ? { hasPendingMessages: () => pending } : {}),
     sessionManager: { getSessionId: () => 'sess-current', getSessionName: () => 'Current name' },
     ui: {
       notify: (text, level) => log.notices.push({ text, level }),
@@ -409,71 +408,50 @@ describe('sending and live changes', () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { ctx, pi, seams, log } = harness({ scripts: [(view) => view.handleInput('x')] });
     await openTasksPanel({ ctx, pi, seams });
-    assert.deepEqual(log.sent, ['do the thing']);
     assert.equal(log.mounts, 1);
+    // D19: the claim travels with the text, first line, then a blank line and the text.
+    assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
+    assert.deepEqual(log.sent[0].split('\n').slice(2), ['do the thing']);
     assert.equal(tasks()[0].status, 'in_progress');
     assert.equal(tasks()[0].sessionId, 'sess-current');
+    assert.equal(tasks()[0].startedAt, Number(/claim (\d+)-/.exec(log.sent[0])[1]), 'the tag names the claim it landed');
   });
 
   test('x on a busy agent claims the task and queues the follow-up', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { ctx, pi, seams, log } = harness({ idle: false, scripts: [(view) => view.handleInput('x')] });
     await openTasksPanel({ ctx, pi, seams });
-    assert.deepEqual(log.sent, ['do the thing']);
     assert.deepEqual(log.deliveries, [{ deliverAs: 'followUp' }], 'the host delivers it after the current work');
     assert.deepEqual(log.pasted, [], 'the input is never touched');
-    assert.equal(controller.isQueued(1), true);
+    assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/, 'the queued text carries its claim');
+    assert.deepEqual(log.sent[0].split('\n').slice(2), ['do the thing']);
     assert.equal(tasks()[0].status, 'in_progress', 'the card is bound before anything is delivered');
     assert.equal(tasks()[0].sessionId, 'sess-current');
   });
 
-  test('`<` on a queued card is refused with its notice and the card stays in progress (D18)', async () => {
+  test('`<` returns a queued card at any time, and its text is stopped when it is consumed (D19)', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const busy = harness({ idle: false, scripts: [(view) => view.handleInput('x')] });
     await openTasksPanel({ ctx: busy.ctx, pi: busy.pi, seams: busy.seams });
+    assert.equal(tasks()[0].status, 'in_progress', 'the claim landed with the queue');
+    const queuedText = busy.log.sent[0];
+    // No marker holds the card any more: the exact owner returns it at once, and the
+    // return is not even a refusal any more.
     const reopened = harness({ idle: false, scripts: [(view, done) => {
       view.handleInput('right');
       view.handleInput('<');
       done(null);
     }] });
     await openTasksPanel({ ctx: reopened.ctx, pi: reopened.pi, seams: reopened.seams });
-    assert.equal(tasks()[0].status, 'in_progress');
-    assert.equal(tasks()[0].sessionId, 'sess-current');
-    assert.equal(controller.isQueued(1), true, 'still queued, so still not returnable');
-    assert.match(reopened.log.notices.at(-1).text, /queued for the agent: it will run when the current work finishes/);
-  });
-
-  test('opening an idle board with nothing pending clears a marker the host never cleared (D18)', async () => {
-    await seed({ title: 'T', description: 'do the thing' });
-    const busy = harness({ idle: false, scripts: [(view) => view.handleInput('x')] });
-    await openTasksPanel({ ctx: busy.ctx, pi: busy.pi, seams: busy.seams });
-    assert.equal(controller.isQueued(1), true);
-    // A boundary the host never reported (an aborted queue, a missed event): an idle
-    // session with nothing pending is the same proof that the queue is empty.
-    const idle = harness({ idle: true, pending: false, scripts: [(view, done) => {
-      view.handleInput('right');
-      view.handleInput('<');
-      done(null);
-    }] });
-    await openTasksPanel({ ctx: idle.ctx, pi: idle.pi, seams: idle.seams });
-    assert.equal(controller.isQueued(1), false);
-    assert.equal(tasks()[0].status, 'backlog', 'so the owner can return it again');
+    assert.equal(tasks()[0].status, 'backlog');
     assert.equal(tasks()[0].sessionId, null);
-  });
-
-  test('a busy board that still has messages pending keeps the marker', async () => {
-    await seed({ title: 'T', description: 'do the thing' });
-    const busy = harness({ idle: false, scripts: [(view) => view.handleInput('x')] });
-    await openTasksPanel({ ctx: busy.ctx, pi: busy.pi, seams: busy.seams });
-    // Idle again with our follow-up still pending: the card must stay unreturnable.
-    const still = harness({ idle: true, pending: true, scripts: [(view, done) => {
-      view.handleInput('right');
-      view.handleInput('<');
-      done(null);
-    }] });
-    await openTasksPanel({ ctx: still.ctx, pi: still.pi, seams: still.seams });
-    assert.equal(controller.isQueued(1), true);
-    assert.equal(tasks()[0].status, 'in_progress');
+    assert.equal(tasks()[0].startedAt, null);
+    assert.deepEqual(reopened.log.notices, [], 'the return is not a refusal any more');
+    // What the host does with that text later is decided when it is CONSUMED: the claim
+    // it names is not the card's, so the board swallows it instead of the queue blocking `<`.
+    const verdict = claims.claimVerdict({ text: queuedText, board: store.readBoard(file).board, sessionId: 'sess-current' });
+    assert.equal(verdict.action, 'swallow');
+    assert.match(verdict.notice.text, /^tasks: #1 is no longer in progress under this session/);
   });
 
   test('a manual move repaints the card from the saved board and keeps it open', async () => {

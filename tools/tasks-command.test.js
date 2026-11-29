@@ -1,14 +1,17 @@
 'use strict';
-// tasks-board T3 (S1, S2, S4): the `/tasks` registration — command, key and the
-// one session hook — through the real extension load.
+// tasks-board T3 (S1, S2, S4) and T10 (D19): the `/tasks` registration — command, key,
+// PR capture — and the `input` hook that verifies a claim when the text is CONSUMED,
+// all through the real extension load.
 //
 // Contract under test: `/tasks` is a command with no argument, `alt+t` opens the
 // same path (`GENTLE_PI_TASKS_KEY` moves it, a blank override does not), a host
 // with no overlay or a directory outside a repository gets one line, opening the
 // board writes nothing, and a task sent to a busy agent is claimed at once and
-// QUEUED as the host's follow-up (never pasted into the input), with the marker
-// that keeps the card from going back cleared by the host boundary that proves the
-// queue is empty.
+// QUEUED as the host's follow-up (never pasted into the input) carrying its claim
+// tag. The `input` hook is then the ONE decider: a tagged text starts a turn only
+// while the journal still holds that claim under this exact session, the host giving
+// the same text back (a dequeued follow-up restored into the editor) is swallowed
+// with one notice, and untagged text is never touched. The hook never appends.
 
 const { test, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -52,17 +55,36 @@ function installShellApi() {
   };
 }
 
+// The host double: as many shortcuts as the extension binds, the messages whose turn
+// actually started, and the two arrays the `input` hook's veto leaves behind.
 function installHost() {
-  const shortcuts = [];
-  const delivered = [];
-  return {
-    pi: {
-      registerShortcut: (key, options) => shortcuts.push({ key, options }),
-      sendUserMessage: (text, options) => delivered.push({ text, options }),
+  const surface = { shortcuts: [], delivered: [], swallowed: [], inputHooks: [], sessionCtx: null, beforeSend: null };
+  surface.pi = {
+    registerShortcut: (key, options) => surface.shortcuts.push({ key, options }),
+    // The host's own order (`AgentSession._preparePrompt`): the `input` handlers run
+    // BEFORE the message is queued or starts a turn, they are awaited, and a `handled`
+    // result swallows it — so a test sees the real veto, not a stub. `beforeSend` is the
+    // gap between the board's last check and this call, where another session writes.
+    sendUserMessage: async (text, options) => {
+      if (typeof surface.beforeSend === 'function') await surface.beforeSend(text, options);
+      const ctx = surface.sessionCtx || { cwd: process.cwd(), ui: { notify: () => {} } };
+      for (const [name, handler] of surface.inputHooks) {
+        if (name !== 'input') continue;
+        let verdict;
+        try {
+          verdict = await handler({ type: 'input', text, source: 'extension', streamingBehavior: options && options.deliverAs }, ctx);
+        } catch {
+          verdict = undefined; // the host's runner reports a throwing handler and passes it through
+        }
+        if (verdict && verdict.action === 'handled') {
+          surface.swallowed.push({ text, options });
+          return;
+        }
+      }
+      surface.delivered.push({ text, options });
     },
-    shortcuts,
-    delivered,
   };
+  return surface;
 }
 
 function scratchDir(prefix) {
@@ -84,8 +106,29 @@ async function load() {
   installShellApi();
   const host = installHost();
   const loaded = await loadExtension(host.pi);
+  host.inputHooks = loaded.hooks;
   return { host, loaded };
 }
+
+// What the host does with text a person submits: every `input` handler runs, in order,
+// and the first `handled` stops it. `source`/`streamingBehavior` are the host's own
+// readings ("interactive", undefined when idle).
+async function submit(loaded, ctx, text, extra = {}) {
+  for (const [name, handler] of loaded.hooks) {
+    if (name !== 'input') continue;
+    const verdict = await handler({ type: 'input', text, source: 'interactive', streamingBehavior: undefined, ...extra }, ctx);
+    if (verdict && verdict.action === 'handled') return 'handled';
+  }
+  return 'continue';
+}
+
+const until = async (check) => {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (check()) return;
+    await sleep(10);
+  }
+  throw new Error('the condition never held');
+};
 
 test('/tasks is registered, refuses an argument and says what it does', async () => {
   const { loaded } = await load();
@@ -203,99 +246,263 @@ test('a forked session closes the task its parent owned (D5)', async () => {
   assert.equal(task.sessionId, 'sess-child');
 });
 
-test('a task sent to a busy agent is claimed and queued as a follow-up, never pasted (D18)', async () => {
+// D19: one session's panel, as the host hands it to `/tasks`. `keys` are pressed on the
+// card it mounts, in order, which is how a person sends, moves or returns a task.
+function sessionOf(dir, sessionId, host, isIdle) {
+  const notices = [];
+  const ctx = {
+    cwd: dir,
+    isIdle,
+    sessionManager: { getSessionId: () => sessionId, getSessionName: () => undefined },
+    ui: { notify: (text, level) => notices.push([level, text]) },
+  };
+  host.sessionCtx = ctx;
+  return { ctx, notices };
+}
+
+// Press `keys` on the mounted card, wait for the effect the key promises (a send closes
+// the board by itself; a move does not), and then close the board the way `esc` does, so
+// the panel returns. A key whose effect never lands fails here instead of hanging.
+async function press(loaded, host, ctx, keys, landed = () => host.delivered.length + host.swallowed.length > 0) {
+  let settle = null;
+  ctx.ui.custom = (factory) => new Promise((resolve) => {
+    settle = resolve;
+    const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
+    for (const key of keys) view.handleInput(key);
+  });
+  host.sessionCtx = ctx;
+  const running = Promise.resolve(loaded.commands.get('tasks').handler('', ctx));
+  for (let attempt = 0; landed() !== true; attempt += 1) {
+    if (attempt > 200) throw new Error(`the key ${JSON.stringify(keys)} never landed`);
+    await sleep(10);
+  }
+  if (settle !== null) settle(null);
+  await running;
+}
+
+// Mount one session's board WITHOUT pressing anything, so a test can hold two boards open
+// on the same card and let them race on the journal.
+async function mount(loaded, host, ctx) {
+  let factory = null;
+  let settle = null;
+  ctx.ui.custom = (build) => new Promise((resolve) => {
+    settle = resolve;
+    factory = build;
+  });
+  host.sessionCtx = ctx;
+  const running = Promise.resolve(loaded.commands.get('tasks').handler('', ctx));
+  for (let attempt = 0; factory === null; attempt += 1) {
+    if (attempt > 200) throw new Error('the board never mounted');
+    await sleep(5);
+  }
+  const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, settle);
+  return { view, settle: (value) => settle(value), running };
+}
+
+const claimLine = (text) => String(text).split('\n')[0];
+const tasksOf = (file) => store.readBoard(file).board.tasks;
+
+test('a task sent to a busy agent is claimed and queued with its claim tag, never pasted (D18, D19)', async () => {
   const { host, loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
 
   const pasted = [];
-  const ctx = {
-    cwd: dir,
-    isIdle: () => false,
-    sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
-    ui: {
-      notify: () => {},
-      pasteToEditor: (text) => pasted.push(text),
-      custom: (factory) => new Promise((resolve) => {
-        const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
-        view.handleInput('x');
-      }),
-    },
-  };
-  await loaded.commands.get('tasks').handler('', ctx);
-  await sleep(50);
-  const controller = require('../lib/tasks-controller.js');
-  assert.deepEqual(host.delivered, [{ text: 'do the thing', options: { deliverAs: 'followUp' } }], 'the description waits for the current work to finish');
+  const { ctx } = sessionOf(dir, 'sess-busy', host, () => false);
+  ctx.ui.pasteToEditor = (text) => pasted.push(text);
+  await press(loaded, host, ctx, ['x']);
+  assert.equal(host.delivered.length, 1, 'the hook lets the board\'s own text through');
+  assert.deepEqual(host.delivered[0].options, { deliverAs: 'followUp' }, 'the description waits for the current work to finish');
+  // The claim the text was produced for, on its own first line: that is what lets the
+  // board verify the text again wherever the host puts it (D19).
+  assert.match(claimLine(host.delivered[0].text), /^\[tasks #1 - claim \d+-sess-bus\]$/);
+  assert.equal(host.delivered[0].text.split('\n')[1], '');
+  assert.deepEqual(host.delivered[0].text.split('\n').slice(2), ['do the thing']);
   assert.deepEqual(pasted, [], 'nothing is ever written to the input');
-  const claimed = store.readBoard(file).board.tasks[0];
+  const claimed = tasksOf(file)[0];
   assert.equal(claimed.status, 'in_progress', 'the claim lands with the queue, not with a turn');
   assert.equal(claimed.sessionId, 'sess-busy');
-  assert.equal(controller.isQueued(1), true);
 });
 
-test('the queued card becomes returnable when the delivered message starts with nothing pending (D18)', async () => {
-  const { loaded } = await load();
+test('a follow-up restored into the editor is swallowed once another session took the card (D19)', async () => {
   const dir = gitCheckout();
   const file = boardFileOf(dir);
-  const controller = require('../lib/tasks-controller.js');
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
-  const ctx = {
-    cwd: dir,
-    isIdle: () => false,
-    hasPendingMessages: () => true,
-    sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
-    ui: {
-      notify: () => {},
-      custom: (factory) => new Promise((resolve) => {
-        const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
-        view.handleInput('x');
-      }),
-    },
-  };
-  await loaded.commands.get('tasks').handler('', ctx);
-  await sleep(50);
-  assert.equal(controller.isQueued(1), true);
-  const handlers = loaded.hooks.filter(([name]) => name === 'message_start').map(([, handler]) => handler);
-  // A user message while the follow-up is still queued proves nothing: another message
-  // may have started the run and ours is still waiting.
-  const userMessage = { type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: 'anything' }] } };
-  for (const handler of handlers) handler(userMessage, ctx);
-  await sleep(50);
-  assert.equal(controller.isQueued(1), true, 'still queued, so still not returnable');
-  // The follow-up itself starts and nothing else is pending: the queue is empty.
-  const drained = { ...ctx, hasPendingMessages: () => false };
-  for (const handler of handlers) handler(userMessage, drained);
-  await sleep(50);
-  assert.equal(controller.isQueued(1), false);
-  assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress', 'the card keeps its owner');
+
+  // A is busy and queues the card: the queue holds A's text, nothing has been dispatched.
+  const a = await load();
+  const { ctx: aCtx, notices: aNotices } = sessionOf(dir, 'sess-a', a.host, () => false);
+  await press(a.loaded, a.host, aCtx, ['x']);
+  assert.equal(a.host.delivered.length, 1);
+  const restored = a.host.delivered[0].text;
+  // The host gives the queued follow-up back to the person (Escape while streaming, or
+  // `app.message.dequeue`): the queue is empty and the text is an editable draft.
+  // A returns the card with `<` — allowed again, because nothing is tracked any more.
+  await press(a.loaded, a.host, aCtx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  assert.equal(tasksOf(file)[0].status, 'backlog', 'the owner returned the card');
+  assert.equal(tasksOf(file)[0].sessionId, null);
+
+  // B, idle, sends the card it now sees in Backlog.
+  const b = await load();
+  const { ctx: bCtx } = sessionOf(dir, 'sess-b', b.host, () => true);
+  await press(b.loaded, b.host, bCtx, ['x']);
+  assert.equal(b.host.delivered.length, 1);
+  assert.notEqual(b.host.delivered[0].text, restored);
+
+  // A submits the restored text: the claim it names is not the card's any more, so the
+  // turn never starts — and only B's agent receives the task.
+  assert.equal(await submit(a.loaded, aCtx, restored), 'handled');
+  assert.deepEqual(aNotices.at(-1), ['warning', 'tasks: #1 is no longer in progress under this session, so the text was not sent']);
+  assert.equal(a.host.delivered.length, 1, 'A\'s agent never received the restored text');
+  assert.equal(b.host.delivered.length, 1, 'B\'s agent is the one the task reached');
+  assert.equal(tasksOf(file)[0].sessionId, 'sess-b');
 });
 
-test('a run that ends with nothing pending clears every queued marker, so no card can stay stuck (D18)', async () => {
-  const { loaded } = await load();
+test('the same text submitted again while the card is still ours is swallowed as already sent (D19)', async () => {
+  const { host, loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
-  const controller = require('../lib/tasks-controller.js');
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
-  const ctx = {
-    cwd: dir,
-    isIdle: () => false,
-    sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
-    ui: {
-      notify: () => {},
-      custom: (factory) => new Promise((resolve) => {
-        const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
-        view.handleInput('x');
-      }),
-    },
-  };
-  await loaded.commands.get('tasks').handler('', ctx);
-  await sleep(50);
-  assert.equal(controller.isQueued(1), true);
-  const handlers = loaded.hooks.filter(([name]) => name === 'agent_end').map(([, handler]) => handler);
-  for (const handler of handlers) handler({ type: 'agent_end', messages: [] }, { ...ctx, isIdle: () => true, hasPendingMessages: () => false });
-  await sleep(50);
-  assert.equal(controller.isQueued(1), false, 'a session that settled has no queue left to protect');
-  assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress');
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => false);
+  await press(loaded, host, ctx, ['x']);
+  assert.equal(host.delivered.length, 1);
+  const text = host.delivered[0].text;
+  // The host gives the queue back and A submits it without returning the card. The
+  // claim is current, but this claim already reached the agent: one claim, one turn.
+  assert.equal(await submit(loaded, ctx, text), 'handled');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #1 was already sent to the agent, so it was not sent again']);
+  assert.equal(host.delivered.length, 1);
+  assert.equal(tasksOf(file)[0].status, 'in_progress', 'and the card is untouched');
+  assert.equal(tasksOf(file)[0].sessionId, 'sess-a');
+});
+
+test('a delete or a re-own landing in the gap between the last check and the send is swallowed (D19)', async () => {
+  for (const kind of ['delete', 're-own']) {
+    const { host, loaded } = await load();
+    const dir = gitCheckout();
+    const file = boardFileOf(dir);
+    await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
+    const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+    // The foreign write lands after the board's last ownership check and before the
+    // host consumes the text: exactly the window that used to deliver a ghost prompt.
+    host.beforeSend = async () => {
+      host.beforeSend = null;
+      if (kind === 'delete') {
+        await store.updateBoard(file, (current) => board.deleteTask(current, 1));
+        return;
+      }
+      await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'sess-a', now: 5 }));
+      await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-other', now: 6 }));
+    };
+    await press(loaded, host, ctx, ['x']);
+    const saved = tasksOf(file);
+    if (kind === 'delete') assert.equal(saved.length, 0, kind);
+    else assert.equal(saved[0].sessionId, 'sess-other', kind);
+    assert.equal(host.delivered.length, 0, `${kind}: the turn never starts`);
+    assert.equal(host.swallowed.length, 1, kind);
+    assert.deepEqual(notices.at(-1), ['warning', 'tasks: #1 is no longer in progress under this session, so the text was not sent']);
+  }
+});
+
+test('untagged text, an unparsable tag and a tag in the middle are never touched (D19)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: 2 }));
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+  const before = fs.readFileSync(file, 'utf8');
+  for (const text of [
+    'a message of my own',
+    '[tasks #1] Fix login',
+    '[tasks #1 - claim]',
+    'look: [tasks #1 - claim 2-sess-a]',
+    '\n[tasks #1 - claim 2-sess-a]',
+  ]) {
+    assert.equal(await submit(loaded, ctx, text), 'continue', JSON.stringify(text));
+  }
+  assert.deepEqual(notices, [], 'silence: the person\'s own text is none of the board\'s business');
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'and the hook appends nothing');
+});
+
+test('an unreadable journal swallows the tagged text with its cause and leaves untagged text alone (D19)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  fs.writeFileSync(file, '{not a record}\n');
+  const cause = store.readBoard(file).error;
+  assert.equal(typeof cause, 'string', 'the test needs the journal to be damaged');
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => true);
+  assert.equal(await submit(loaded, ctx, '[tasks #1 - claim 2-sess-a]\n\ndo it'), 'handled', 'fail CLOSED');
+  assert.deepEqual(notices.at(-1), ['warning', `tasks: ${cause}, so the text was not sent`], 'and it names the cause');
+  const told = notices.length;
+  assert.equal(await submit(loaded, ctx, 'my own message'), 'continue');
+  assert.equal(notices.length, told, 'untagged text is untouched even then');
+  assert.equal(fs.readFileSync(file, 'utf8'), '{not a record}\n', 'the damaged journal is never written');
+});
+
+test('the hook writes nothing to the journal, whichever way it decides (D19)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: 2 }));
+  const { ctx } = sessionOf(dir, 'sess-a', host, () => true);
+  const before = fs.readFileSync(file, 'utf8');
+  const current = tasksOf(file)[0];
+  const tagged = `[tasks #1 - claim ${current.startedAt}-sess-a]\n\ndo it`;
+  assert.equal(await submit(loaded, ctx, tagged), 'continue', 'the current claim is delivered');
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'and no record is appended');
+  await store.updateBoard(file, (current2) => board.moveTask(current2, 1, 'backlog', { sessionId: 'sess-a', now: 9 }));
+  const afterRelease = fs.readFileSync(file, 'utf8');
+  assert.equal(await submit(loaded, ctx, tagged), 'handled', 'the stale claim is swallowed');
+  assert.equal(fs.readFileSync(file, 'utf8'), afterRelease, 'still nothing appended');
+});
+
+test('two busy sessions on one card: one queued message, the other refused at the claim (D19)', async () => {
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
+  const a = await load();
+  const b = await load();
+  const { ctx: aCtx, notices: aNotices } = sessionOf(dir, 'sess-a', a.host, () => false);
+  const { ctx: bCtx, notices: bNotices } = sessionOf(dir, 'sess-b', b.host, () => false);
+  // Both boards are open on the same Backlog card before either sends: that is the race.
+  const boardA = await mount(a.loaded, a.host, aCtx);
+  const boardB = await mount(b.loaded, b.host, bCtx);
+  boardA.view.handleInput('x');
+  boardB.view.handleInput('x');
+  await until(() => a.host.delivered.length + b.host.delivered.length === 1);
+  await until(() => aNotices.length + bNotices.length > 0);
+  for (const board of [boardA, boardB]) board.settle(null);
+  await Promise.all([boardA.running, boardB.running]);
+  assert.equal(a.host.delivered.length + b.host.delivered.length, 1, 'one task, one queued message');
+  // Which session won is the journal's to say; the other one is refused at the claim,
+  // queues nothing and never reaches an agent.
+  const winner = a.host.delivered.length === 1 ? a : b;
+  const loser = winner === a ? b : a;
+  const loserNotices = winner === a ? bNotices : aNotices;
+  assert.equal(loser.host.delivered.length, 0, 'the refused session never reaches the agent');
+  assert.equal(loser.host.swallowed.length, 0, 'and there was nothing for the hook to swallow');
+  assert.equal(loserNotices.at(-1)[0], 'error');
+  assert.equal(tasksOf(file)[0].sessionId, winner === a ? 'sess-a' : 'sess-b');
+});
+
+test('nothing is ever written to the editor on a busy send: there is no draft at all (D18)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
+  const pasted = [];
+  const { ctx } = sessionOf(dir, 'sess-a', host, () => false);
+  ctx.ui.pasteToEditor = (text) => pasted.push(text);
+  ctx.ui.setEditorText = (text) => pasted.push(text);
+  await press(loaded, host, ctx, ['x']);
+  assert.deepEqual(pasted, [], 'the busy path never touches the input');
+  const controller = require('../lib/tasks-controller.js');
+  for (const name of ['isQueued', 'queuedCount', 'clearQueuedCards', 'hasPendingSend']) {
+    assert.equal(controller[name], undefined, `the marker machinery is gone: ${name}`);
+  }
 });
 

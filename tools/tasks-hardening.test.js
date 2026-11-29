@@ -285,6 +285,50 @@ describe('re-verification round 2', () => {
     assert.equal(create('gh pr view 41 --json url --jq .url && true |\\\n| gh pr create --fill', 'https://github.com/o/r/pull/41\n'), null, 'a continued || is still ||');
   });
 
+  test('usage and a failed background create cannot capture an earlier URL', () => {
+    const url = 'https://github.com/demo/repo/pull/41\n';
+    for (const [command, suffix] of [
+      ['cat existing-url; gh pr create --fill --help', 'Usage: gh pr create [flags]\n'],
+      ['cat existing-url; gh pr create --fill 2>&1 &', 'Please run: gh auth login\n'],
+      ['gh pr create --fill -h', 'Usage\n'],
+    ]) {
+      assert.equal(pullRequestNumberFromResult({ command, text: url + suffix, isError: false }), null, command);
+    }
+    assert.equal(pullRequestNumberFromResult({ command: 'gh pr create --fill', text: url, isError: false }), 41);
+  });
+
+  test('a title-only edit invalidates a busy paste, and repasting still works', async () => {
+    await store.updateBoard(file, add('Before', 'same instructions'));
+    const { e, calls } = mkEnv({ isIdle: () => false });
+    const send = () => controller.apply({ type: 'send', task: taskOf(1) }, e);
+    await send();
+    await controller.saveText(1, 'After\n\nsame instructions', e);
+    await controller.onUserPrompt(calls.pasted.at(-1), e);
+    assert.equal(taskOf(1).status, 'backlog', 'the edited task was not moved');
+    await send();
+    await controller.onUserPrompt(calls.pasted.at(-1), e);
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, e.sessionId);
+  });
+
+  test('an old lock falls back to age when its token cannot be read', async (t) => {
+    const lock = `${file}.lock`;
+    fs.writeFileSync(lock, 'old token');
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, old, old);
+    const read = fs.readFileSync;
+    t.mock.method(fs, 'readFileSync', (target, ...args) => {
+      // Only the OLD lock is unreadable: once it is replaced, the new token reads.
+      if (target === lock && read(target, 'utf8') === 'old token') {
+        throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      }
+      return read(target, ...args);
+    });
+    const result = await store.updateBoard(file, add('Recovered'), { retries: 3, waitMs: 1 });
+    assert.equal(result.ok, true);
+    assert.equal(taskOf(1).title, 'Recovered');
+  });
+
   test('a lock whose owner is still alive is never taken over, however old it looks', async () => {
     fs.writeFileSync(`${file}.lock`, `${process.pid}:still-here`);
     const old = new Date(Date.now() - 60_000);

@@ -209,7 +209,7 @@ describe('updateBoard: appending a change', () => {
     assert.equal(raw(), before, 'so the journal cannot be poisoned');
   });
 
-  test('a condition naming an unknown field is refused before anything is appended', async () => {
+  test('a change naming an unknown field is refused before anything is appended', async () => {
     fs.writeFileSync(file, create('A', { nonesuch: 1 }));
     const before = raw();
     const changed = await store.updateBoard(file, (current) => ({
@@ -218,10 +218,11 @@ describe('updateBoard: appending a change', () => {
     }));
     assert.equal(changed.ok, false);
     assert.equal(raw(), before, 'an unreadable condition would poison the journal, so it is never written');
-    const deleted = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
-    assert.equal(deleted.ok, false);
-    assert.equal(raw(), before);
     assert.equal(read().board.tasks.length, 1, 'and the task is still there');
+    // Deleting stays possible: its condition names the model's fields only.
+    const deleted = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
+    assert.equal(deleted.ok, true);
+    assert.equal(read().board.tasks.length, 0);
   });
 
   test('a write failure is an error, never a throw', async () => {
@@ -233,5 +234,19 @@ describe('updateBoard: appending a change', () => {
   test('no lock file and no temporary file is ever created', async () => {
     await store.updateBoard(file, add('A'));
     assert.deepEqual(fs.readdirSync(dir), [store.BOARD_FILE_NAME]);
+  });
+});
+
+describe('delete works for every readable task, whatever extra fields it carries', () => {
+  test('a hand-written task with an unknown field can still be deleted', async () => {
+    fs.writeFileSync(file, create('A', { legacyNote: 'from an older tool' }));
+    assert.equal(read().ok, true, 'it is readable and shown');
+    const result = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
+    assert.equal(result.ok, true, result.error);
+    assert.equal(read().board.tasks.length, 0);
+    // The condition the record carries names the model's fields only.
+    const last = lines().at(-1);
+    assert.equal(last.op, 'delete');
+    assert.equal('legacyNote' in last.when, false);
   });
 });

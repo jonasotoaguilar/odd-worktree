@@ -272,13 +272,33 @@ describe('re-verification round 2', () => {
     assert.equal(fs.readFileSync(`${file}.lock`, 'utf8'), 'a-successor', 'and the successor\'s lock stays');
   });
 
-  test('PR capture accepts 2>&1 and a trailing tee, and refuses a create skipped behind ||', () => {
+  // A missing capture is recoverable with `p`; a FALSE one marks a task done for a
+  // PR nobody opened. So every ambiguous shape answers null, deliberately.
+  test('2>&1 is accepted; a piped create, a skipped create and a continued || are not', () => {
     const url = 'https://github.com/o/r/pull/51\n';
-    const create = (command) => pullRequestNumberFromResult({ command, text: url, isError: false });
+    const create = (command, text = url) => pullRequestNumberFromResult({ command, text, isError: false });
     assert.equal(create('gh pr create --fill 2>&1'), 51);
-    assert.equal(create('set -o pipefail; gh pr create --fill | tee capture.txt'), 51);
+    assert.equal(create('gh pr create --fill | tee capture.txt'), null, 'a piped create is a miss, not a false close');
     assert.equal(create("printf '%s\\n' https://github.com/o/r/pull/53 || gh pr create --fill"), null);
     assert.equal(create('true || gh pr create --fill'), null);
+    assert.equal(create('gh pr view 41 --json url --jq .url > existing-url; false && gh pr create --fill; tee pr.log < existing-url', 'https://github.com/o/r/pull/41\n'), null, 'an old URL proves nothing');
+    assert.equal(create('gh pr view 41 --json url --jq .url && true |\\\n| gh pr create --fill', 'https://github.com/o/r/pull/41\n'), null, 'a continued || is still ||');
+  });
+
+  test('a lock whose owner is still alive is never taken over, however old it looks', async () => {
+    fs.writeFileSync(`${file}.lock`, `${process.pid}:still-here`);
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(`${file}.lock`, old, old);
+    const refused = await store.updateBoard(file, add('A'), { retries: 1, waitMs: 1 });
+    assert.equal(refused.ok, false);
+    assert.equal(fs.readFileSync(`${file}.lock`, 'utf8'), `${process.pid}:still-here`);
+    assert.equal(store.readBoard(file).board.tasks.length, 0, 'and nothing was written');
+  });
+
+  test('a lock whose owner is dead is taken over at once, without waiting for age', async () => {
+    fs.writeFileSync(`${file}.lock`, '999999:dead');
+    assert.equal((await store.updateBoard(file, add('A'), { retries: 2, waitMs: 1 })).ok, true);
+    assert.equal(fs.existsSync(`${file}.lock`), false);
   });
 
   test('a busy send pastes the FRESH text, and a paste edited meanwhile moves nothing', async () => {

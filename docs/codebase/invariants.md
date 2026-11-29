@@ -1078,23 +1078,27 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
-    **Ownership (S14, D12-D17).** Sending a backlog task moves it to In progress under that session, and from then on
+    **Ownership (S14, D12-D18).** Sending a backlog task moves it to In progress under that session, and from then on
     the card belongs to it: only that EXACT session (`ownsExactly`) moves it back to Backlog, while moving it on to
     Done or closing it with a PR is the same work and belongs to that session or a session forked from it by
     `/warp` (`ownsInLineage`, matched by the lineage the fork's session header carries). There is NO claim key and
     no claim transition, and no adoption either: opening the board never re-points a card to a fork, so a fork acts
     on the forward actions and the card keeps the session that sent it. A BUSY agent is no exception: its card is
-    claimed BEFORE the text is pasted, exactly as the idle path claims before it dispatches, so the journal, never
-    the turn a person happens to submit, decides the owner and a second session is refused with nothing pasted.
+    claimed BEFORE anything reaches the agent, exactly as the idle path claims before it dispatches, so the journal,
+    never the turn a person happens to submit, decides the owner and a second session is refused with nothing
+    queued.
     Because the way BACK is the exact owner's
-    alone, a card cannot be re-sent while its sending session is merely paused — the only other path to Backlog is
-    the orphan release after five minutes without the owner. A pasted draft belongs to the card that claimed it
-    (L15): the pending slot names the task AND the exact text, and letting that card go in a way this session knows
-    about — the `<` return, a move to Done, a linked PR, its own delete — clears the input through the same seams
-    as the paste (`getEditorText`, `setEditorText('')`) but only while the WHOLE input still equals exactly the
-    pasted text; a draft the person edited or surrounded with other text is left alone and a warning names the
-    card, and the slot is forgotten either way. The `before_agent_start` hook warns when a submitted text IS such a
-    paste for a card this session no longer owns, and writes nothing: a turn cannot be cancelled there. The window
+alone, a card cannot be re-sent while its sending session is merely paused — the only other path to Backlog is
+    the orphan release after five minutes without the owner. **No editor draft exists (D18, L16).** The busy path
+    queues the FRESH description with the host's follow-up delivery (`sendUserMessage(text, { deliverAs:
+    'followUp' })`) and writes nothing to the input: no text is compared, normalized, or cleared, so no tab, no
+    paste count, no surrounding text and no capture can make the board act on the person's own text. A queued
+    follow-up cannot be withdrawn, so the queued cards are tracked by task id in PROCESS MEMORY and such a card
+    cannot go back to Backlog — `<` is refused with `queued for the agent: it will run when the current work
+    finishes` and the footer does not offer it — while `>`, `p` and `d` stay allowed, leaving the already-queued
+    message as the one dispatch. The marker is cleared only on a POSITIVE reading that the queue is empty: a user
+    message starting with nothing pending, a run ending with nothing pending, or opening the board while the session
+    is idle with nothing pending, so a card can never stay stuck. The window
     is NOT closed by construction in full:
     any session deletes any card, so a delete between the sender's last check and `env.send` still delivers one
     prompt for a task that no longer exists; a forward move by a lineage session while the owner is paused before
@@ -1102,11 +1106,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     from a sender that has not written its session file yet and stays frozen for longer than the five minute grace
     between its last check and its dispatch, so it can return that card and a second session can send it before the
     frozen sender dispatches on resuming. All three need the sender suspended between two adjacent statements, and
-    a delivered prompt cannot be withdrawn; they are accepted limits, not rules. Two more belong to the draft
-    itself: two processes under the SAME session id are one session to the board, so each holds the draft it pasted
-    and neither can read or clear the other's input, and a draft for a card another session DELETED stays sendable
-    — anyone may delete, and the draft is visible text the person chose to send — so the turn-boundary warning is
-    all that is left.
+    a delivered prompt cannot be withdrawn; they are accepted limits, not rules. Two more follow from the queue
+    itself: two processes under the SAME session id are one session to the board, so every rule is stated per
+    session id, and a queued follow-up cannot be recalled — a delete or a forward move to Done by another session
+    while it waits still lets it reach the agent. The footer offers a key only where it works, so `<` is listed only
+    to the exact owner of an in-progress card that is NOT queued, and the forward move and PR keys to its owner or
+    lineage.
     Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
     "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
     for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
@@ -1136,6 +1141,5 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     sender's last check and `env.send`), which no rule can close without forbidding what the person asked for or
     recalling a prompt already delivered; the orphan release can age out a sender that never wrote its session
     file and was frozen longer than the grace between its last check and its dispatch, after which that sender
-    still dispatches and a second session may have sent the card too; and the pasted draft is reachable only from
-    the process that pasted it, so a second process under the same session id or a card deleted by another session
-    leaves a sendable draft behind and only the turn boundary warns about it.
+    still dispatches and a second session may have sent the card too; and a queued follow-up cannot be withdrawn,
+    so a delete or a move to Done by another session while it waits still lets it reach the agent.

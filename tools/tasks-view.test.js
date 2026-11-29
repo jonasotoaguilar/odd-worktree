@@ -69,6 +69,7 @@ function mount(options = {}) {
     rowsAvailable: options.rows ?? 24,
     board: options.board ?? sample(),
     sessionOf: options.sessionOf ?? sessions,
+    sessionId: options.sessionId ?? OWNER,
     sessionIds: options.sessionIds ?? [OWNER],
     onAction: (action) => actions.push(action),
     onClose: () => { closed += 1; },
@@ -154,6 +155,30 @@ describe('the footer lists only the keys the focused task can use (S13, D16)', (
     assert.match(line, /> done/);
     assert.match(line, /p pr/);
     assert.doesNotMatch(line, /e edit|x send|c claim/);
+  });
+
+  test('a /warp fork gets the forward keys on its ancestor\'s card, never the return to backlog (S14, D12)', () => {
+    const m = mount({ sessionId: 'sess-child', sessionIds: ['sess-child', OWNER] });
+    m.press('right');
+    const line = footer(m);
+    assert.match(line, /> done/);
+    assert.match(line, /p pr/);
+    assert.doesNotMatch(line, /< backlog/);
+    // Its `<` is refused, not merely hidden, and its forward keys still act.
+    m.press('<');
+    assert.deepEqual(m.actions, []);
+    m.press('>');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'done']]);
+    m.press('p');
+    assert.equal(m.actions.at(-1).type, 'link-pr');
+  });
+
+  test('the return to backlog is the EXACT owner\'s, even when the owner sits in the lineage', () => {
+    const m = mount({ sessionId: 'sess-child', sessionIds: [OWNER, 'sess-child'] });
+    m.press('right');
+    assert.doesNotMatch(footer(m), /< backlog/);
+    m.press('<');
+    assert.deepEqual(m.actions, []);
   });
 
   test('an in-progress task of ANOTHER session offers only delete (S14)', () => {

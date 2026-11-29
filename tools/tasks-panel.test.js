@@ -267,20 +267,33 @@ describe('sessions (S17, D14)', () => {
     }
   });
 
-  test('a /warp fork takes over its ancestor\'s task when the panel opens (D15)', async () => {
+  test('a /warp fork never takes its ancestor\'s card over, and never returns it (D12)', async () => {
     await seed({ title: 'Mine by fork' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
     const parentFile = path.join(dir, 'parent.jsonl');
     fs.writeFileSync(parentFile, `${JSON.stringify({ type: 'session', id: 'sess-parent' })}\n`);
-    const { ctx, pi, seams, log } = harness({ scripts: [(view) => view.handleInput('escape')] });
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('right');
+      log.screen = view.render(110).map(strip).join('\n');
+      view.handleInput('<');
+      await sleep(40);
+      log.afterReturn = tasks()[0];
+      view.handleInput('>');
+      await sleep(40);
+      done(null);
+    }] });
     ctx.sessionManager = {
       getSessionId: () => 'sess-child',
       getSessionName: () => 'Child',
       getHeader: () => ({ type: 'session', id: 'sess-child', parentSession: parentFile }),
     };
     await openTasksPanel({ ctx, pi, seams });
-    assert.equal(tasks()[0].status, 'in_progress');
-    assert.equal(tasks()[0].sessionId, 'sess-child', 'the fork owns the task, so it is never orphaned');
+    assert.match(log.screen, /> done/);
+    assert.doesNotMatch(log.screen, /< backlog/, 'the fork never offers the return to backlog');
+    assert.equal(log.afterReturn.status, 'in_progress');
+    assert.equal(log.afterReturn.sessionId, 'sess-parent', 'the card still belongs to the ancestor');
+    assert.equal(tasks()[0].status, 'done', 'and its forward keys still work');
+    assert.equal(tasks()[0].sessionId, 'sess-parent', 'without ever re-pointing the owner');
     assert.equal(log.mounts, 1);
   });
 });

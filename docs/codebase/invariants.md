@@ -1068,7 +1068,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     holder paused before its rename. The board is folded from the records (`create` adds one,
     `update` changes named fields, `delete` removes one), and the FOLD, not the writer, decides: it allocates
     the ids in file order and applies a record only while that record's own `when` still matches, so a stale
-    move or release is a no-op instead of an undo. `rev` is the record count and `nextId` the highest id plus one. An append is not yet a
+    move or release is a no-op instead of an undo; a `when` that names a field a task does not have is damage —
+    refused on read and never written — because an absent field compares equal to null. `rev` is the record count and `nextId` the highest id plus one. An append is not yet a
     change: the store reads BACK what the file holds and replays the transition against the fresh board until
     its own values are the folded state, which is what makes two simultaneous creates take two different ids and
     stops a paused write from undoing an acknowledged one, and it and a journal with any line that
@@ -1078,14 +1079,21 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
     **Ownership (S14, D12-D16).** Sending a backlog task moves it to In progress under that session, and from then on
-    the card belongs to it: only that session, or a session forked from it by `/warp` (the same work, matched by the
-    lineage the fork's session header carries), moves it back to Backlog, moves it on to Done or closes it with a PR.
-    There is NO claim key and no claim transition: nobody can take an in-progress card over, which is also why the
-    window where a send is in flight needs no rule of its own — while it is open, nobody else can move the card.
+    the card belongs to it: only that EXACT session (`ownsExactly`) moves it back to Backlog, while moving it on to
+    Done or closing it with a PR is the same work and belongs to that session or a session forked from it by
+    `/warp` (`ownsInLineage`, matched by the lineage the fork's session header carries). There is NO claim key and
+    no claim transition, and no adoption either: opening the board never re-points a card to a fork, so a fork acts
+    on the forward actions and the card keeps the session that sent it. Because the way BACK is the exact owner's
+    alone, a card cannot be re-sent while its sending session is merely paused — the only other path to Backlog is
+    the orphan release after five minutes without the owner. The window is NOT closed by construction in full: any
+    session deletes any card, so a delete between the sender's last check and `env.send` still delivers one prompt
+    for a task that no longer exists, and a forward move by a lineage session while the owner is paused before its
+    dispatch can leave one prompt for a card already Done. Both need the sender suspended between two adjacent
+    statements, and a delivered prompt cannot be withdrawn; they are accepted limits, not rules.
     Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
     "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
-    for any session (S15). The footer offers a key only where it works, so it lists the move and PR keys of an
-    in-progress card only to the session that owns it.
+    for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
+    an in-progress card and the forward move and PR keys to its owner or lineage.
     A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
     in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
     `/warp` lineage; none or several move nothing (several says how to link by hand).
@@ -1095,12 +1103,16 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     and until then the card reads `⚠ no session`. Only the EXACT `{ id, sessionId, status }` snapshot taken before
     the listing is released, and the journal's own `when` refuses a stale actor on top of that, so a slow answer
     never clears or returns an owner or a column another session changed meanwhile; a failed or empty listing
-    releases nothing. A done task still only drops a deleted session and keeps its PR (S6). When the panel opens, a
-    task owned by an ANCESTOR of this session is re-pointed to the current session, so a `/warp` never orphans it.
+    releases nothing. A done task still only drops a deleted session and keeps its PR (S6). A task owned by an
+    ANCESTOR is never re-pointed to a fork: the fork acts on the card's forward actions only, and the way back to
+    Backlog stays the exact owner's (L13).
     The board never sets or
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
-    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Two limits are deliberate: the capture
+    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Three limits are deliberate: the capture
     answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
     `||`, one in the background, one with `--help`, one followed by another command), because a
-    false completion is worse than one the person fixes with `p`; and the journal only grows,
-    since nothing compacts it, which a task board pays for and a log of this size tolerates.
+    false completion is worse than one the person fixes with `p`; the journal only grows,
+    since nothing compacts it, which a task board pays for and a log of this size tolerates; and
+    the send window keeps the two inherent holes above (a delete, or a lineage forward move, landing between the
+    sender's last check and `env.send`), which no rule can close without forbidding what the person asked for or
+    recalling a prompt already delivered.

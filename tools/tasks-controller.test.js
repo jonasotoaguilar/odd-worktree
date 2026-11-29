@@ -6,7 +6,8 @@
 // the task in the same step (and puts it back when the agent refuses it); a busy
 // agent gets the text pasted instead and the task moves only when that exact text
 // is submitted; a task another session already took is never sent twice; an
-// in-progress task is moved or closed only by its owner (or its `/warp` lineage);
+// in-progress task is moved or closed only by its owner (or its `/warp` lineage for
+// the FORWARD moves: to done and a linked PR, never back to backlog);
 // and every move, delete and save goes through the one journal update.
 
 const { test, describe, beforeEach, afterEach } = require('node:test');
@@ -164,12 +165,16 @@ describe('moves and delete (S14, S15, S16)', () => {
     assert.equal(calls.notices.at(-1).level, 'error');
   });
 
-  test('a /warp descendant of the owner can return the task to backlog (D15)', async () => {
+  test('a /warp descendant cannot return the owner\'s task to backlog, and appends nothing (S14, D12)', async () => {
     await seed({ title: 'T' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
-    const { env } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
     await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
-    assert.equal(taskOf(1).status, 'backlog');
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, 'sess-parent', 'the card still belongs to the ancestor');
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the refusal is not even a record');
+    assert.equal(calls.notices.at(-1).level, 'error');
   });
 
   test('a done task is moved by nobody, not even its owner', async () => {
@@ -386,22 +391,33 @@ describe('a deleted session (S17, D14)', () => {
   });
 });
 
-describe('a /warp fork (D15)', () => {
-  test('it takes its ancestor\'s in-progress task over when the panel opens, and only that one', async () => {
+describe('a /warp fork (D12)', () => {
+  test('there is no adoption: opening the board changes nothing and the ancestor keeps the card', async () => {
     await seed({ title: 'A' }, { title: 'B' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
     const { env } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
-    const answer = await controller.adoptLineage(env);
-    assert.equal(answer.board.tasks[0].sessionId, 'sess-child');
-    assert.equal(answer.board.tasks[1].sessionId, null);
+    assert.equal(controller.adoptLineage, undefined, 'the adopt-on-open mechanism is gone');
+    const before = fs.readFileSync(file, 'utf8');
+    // A fork that merely works the board writes nothing about a card it does not own.
+    const answer = await controller.releaseGone(env, () => true, []);
+    assert.deepEqual(answer, { ok: true, board: undefined });
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(taskOf(1).sessionId, 'sess-parent');
+    assert.equal(taskOf(2).sessionId, null);
   });
 
-  test('a session with no ancestor writes nothing', async () => {
-    await seed({ title: 'A' });
-    const { env } = envOf();
-    const before = fs.readFileSync(file, 'utf8');
-    assert.deepEqual(await controller.adoptLineage(env), {});
-    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  test('the lineage still authorizes the FORWARD actions: done and a linked PR', async () => {
+    await seed({ title: 'A' }, { title: 'B' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'sess-parent', now: 6 }));
+    const { env } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).sessionId, 'sess-parent', 'a forward action never re-points the owner');
+    await controller.linkPr(2, 33, env);
+    assert.equal(taskOf(2).status, 'done');
+    assert.equal(taskOf(2).prNumber, 33);
+    assert.equal(taskOf(2).sessionId, 'sess-parent');
   });
 });
 

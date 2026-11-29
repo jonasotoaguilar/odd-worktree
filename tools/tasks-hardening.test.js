@@ -351,7 +351,7 @@ describe('re-verification round 2: the card', () => {
   test('the owner of an in-progress card keeps every ownership key', () => {
     let b = board.createTask(board.emptyBoard(), { title: 'A' }, 1).board;
     b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 3 }).board;
-    const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, sessionIds: ['s'] });
+    const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, sessionId: 's', sessionIds: ['s'] });
     view.handleInput('right');
     assert.match(footer(view), /< backlog/);
     assert.match(footer(view), /> done/);
@@ -497,6 +497,40 @@ describe('round 7: the prompt follows the card that is actually ours', () => {
     restore();
     assert.deepEqual(calls.sent, []);
     assert.equal(taskOf(1).sessionId, 'sess-other', 'and the other owner keeps the task');
+  });
+});
+
+describe('round 8: the send window is closed by the exact owner, not by adoption', () => {
+  test('a fork cannot adopt, return or re-send a card whose sending session is paused before its prompt', async (t) => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const ancestor = mkEnv({ sessionId: 'sess-parent', sessionIds: ['sess-parent'] });
+    const fork = mkEnv({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
+    const realUpdate = store.updateBoard;
+    let paused = false;
+    // The ancestor is paused right after its claim landed and before its `env.send`:
+    // that is the only window this test needs, and it is one statement wide.
+    t.mock.method(store, 'updateBoard', async (target, mutate) => {
+      const result = await realUpdate(target, mutate);
+      if (!paused) {
+        paused = true;
+        assert.equal(store.readBoard(file).board.tasks[0].sessionId, 'sess-parent', 'the ancestor holds the card');
+        // The fork opens the board: there is no adoption mechanism to take it over.
+        assert.equal(controller.adoptLineage, undefined);
+        assert.equal(board.adoptByLineage, undefined);
+        // It cannot return the card to backlog, so it can never send it again.
+        await controller.apply({ type: 'move', to: 'backlog', task: store.readBoard(file).board.tasks[0] }, fork.e);
+        await controller.apply({ type: 'send', task: store.readBoard(file).board.tasks[0] }, fork.e);
+        assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress');
+        assert.equal(store.readBoard(file).board.tasks[0].sessionId, 'sess-parent');
+      }
+      return result;
+    });
+    await controller.apply({ type: 'send', task: taskOf(1) }, ancestor.e);
+    t.mock.restoreAll();
+    assert.deepEqual(ancestor.calls.sent, ['do it'], 'the resumed ancestor is the only dispatch');
+    assert.deepEqual(fork.calls.sent, [], 'and the fork never dispatched it');
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, 'sess-parent');
   });
 });
 

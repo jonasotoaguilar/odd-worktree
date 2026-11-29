@@ -107,7 +107,7 @@ describe('moveTask', () => {
     assert.equal(board.moveTask(withTasks('A'), 1, 'blocked', { now: T0 }).ok, false);
   });
 
-  test('an in-progress task is moved only by its owner session or its /warp lineage (S14, D12)', () => {
+  test('an in-progress task goes back only to its exact owner, and forward to its lineage (S14, D12)', () => {
     const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'owner', now: T0 }).board;
     const stranger = board.moveTask(started, 1, 'backlog', { sessionId: 'other', now: T0 + 1 });
     assert.equal(stranger.ok, false);
@@ -120,7 +120,7 @@ describe('moveTask', () => {
     assert.equal(mine.board.tasks[0].sessionId, null);
     assert.equal(mine.board.tasks[0].startedAt, null);
     const forked = board.moveTask(started, 1, 'done', { sessionId: 'child', sessionIds: ['child', 'owner'], now: T0 + 3 });
-    assert.equal(forked.ok, true, 'a /warp descendant is the same owner');
+    assert.equal(forked.ok, true, 'a /warp descendant is the same work');
     assert.equal(forked.board.tasks[0].sessionId, 'owner');
   });
 
@@ -177,18 +177,38 @@ describe('ownership has no claim (D13)', () => {
     assert.equal(started.tasks[0].sessionId, 'old');
   });
 
-  test('a /warp fork re-points an ancestor\'s in-progress task to the current session (D15)', () => {
-    const started = board.moveTask(withTasks('A', 'B'), 1, 'in_progress', { sessionId: 'parent', now: T0 }).board;
-    const one = board.adoptByLineage(started, ['child']);
-    assert.equal(one, started, 'a session with no ancestor changes nothing, and writes nothing');
-    const adopted = board.adoptByLineage(started, ['child', 'parent']);
-    assert.equal(adopted.tasks[0].sessionId, 'child');
-    assert.equal(adopted.tasks[0].status, 'in_progress');
-    assert.equal(adopted.tasks[1].status, 'backlog', 'a backlog task has no owner to adopt');
-    assert.equal(board.adoptByLineage(started, ['child', 'parent']).tasks[0].sessionId, 'child');
-    const withDone = board.moveTask(started, 2, 'in_progress', { sessionId: 'parent', now: T0 + 1 }).board;
-    const done = board.linkPr(withDone, 2, 4, T0 + 2, { sessionId: 'parent' }).board;
-    assert.equal(board.adoptByLineage(done, ['child', 'parent']).tasks[1].sessionId, 'parent', 'done is terminal');
+  test('there is no adoption at all: a fork never takes an ancestor\'s card over (D15 retired)', () => {
+    assert.equal(board.adoptByLineage, undefined, 'the adopt-on-open mechanism is gone');
+    const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'parent', now: T0 }).board;
+    const fork = board.moveTask(started, 1, 'done', { sessionId: 'child', sessionIds: ['child', 'parent'], now: T0 + 1 });
+    assert.equal(fork.ok, true, 'a forward action needs no adoption');
+    assert.equal(fork.board.tasks[0].sessionId, 'parent', 'and it never re-points the owner');
+  });
+
+  test('only the EXACT owner returns an in-progress task to backlog (S14, D12)', () => {
+    const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'parent', now: T0 }).board;
+    const fork = board.moveTask(started, 1, 'backlog', { sessionId: 'child', sessionIds: ['child', 'parent'], now: T0 + 1 });
+    assert.equal(fork.ok, false, 'the lineage does not return a card to backlog');
+    assert.match(fork.error, /backlog/i);
+    // The order of the lineage is not a loophole either: the acting session is
+    // `sessionId`, never whoever happens to sit in the list.
+    const listed = board.moveTask(started, 1, 'backlog', { sessionId: 'child', sessionIds: ['parent', 'child'], now: T0 + 1 });
+    assert.equal(listed.ok, false);
+    const owner = board.moveTask(started, 1, 'backlog', { sessionId: 'parent', sessionIds: ['parent', 'grandparent'], now: T0 + 2 });
+    assert.equal(owner.ok, true);
+    assert.equal(owner.board.tasks[0].status, 'backlog');
+    assert.equal(owner.board.tasks[0].sessionId, null);
+    assert.equal(started.tasks[0].status, 'in_progress', 'and no refusal mutates the board it was given');
+  });
+
+  test('the two ownership readings have names: the exact owner and the lineage', () => {
+    const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'parent', now: T0 }).board;
+    const task = started.tasks[0];
+    assert.equal(board.ownsExactly(task, { sessionId: 'parent' }), true);
+    assert.equal(board.ownsExactly(task, { sessionId: 'child', sessionIds: ['child', 'parent'] }), false);
+    assert.equal(board.ownsInLineage(task, { sessionId: 'child', sessionIds: ['child', 'parent'] }), true);
+    assert.equal(board.ownsInLineage(task, { sessionId: 'other' }), false);
+    assert.equal(board.ownsExactly(task, { sessionId: 'parent', sessionIds: ['parent'] }), true);
   });
 });
 

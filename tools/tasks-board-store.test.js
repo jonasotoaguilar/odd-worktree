@@ -92,6 +92,27 @@ describe('readBoard: folding what is on disk', () => {
     assert.deepEqual(read().board.tasks.map((entry) => [entry.id, entry.title]), [[2, 'B']]);
   });
 
+  test('a condition that names a field a task does not have refuses the read', () => {
+    // An absent field compares equal to null, so `{ nonesuch: null }` used to match
+    // every task. A condition names task fields, and nothing else.
+    for (const bad of [
+      update(1, { title: 'B' }, { nonesuch: null }),
+      remove(1, { nonesuch: null }),
+    ]) {
+      const rawText = create('A') + bad;
+      fs.writeFileSync(file, rawText);
+      assert.equal(read().ok, false, JSON.stringify(bad));
+      assert.equal(raw(), rawText, 'and the file is left byte identical');
+    }
+  });
+
+  test('a delete condition may still name the task id it saw', () => {
+    // A delete states the whole task it read, id included: it is a task field, even
+    // though no record may ever SET one.
+    fs.writeFileSync(file, create('A') + remove(1, { id: 1, title: 'A' }));
+    assert.deepEqual(read().board.tasks, []);
+  });
+
   test('blank lines carry nothing and are skipped wherever they sit', () => {
     fs.writeFileSync(file, `${create('A')}\n\n${create('B')}\n   \n`);
     assert.deepEqual(read().board.tasks.map((entry) => entry.title), ['A', 'B']);
@@ -186,6 +207,21 @@ describe('updateBoard: appending a change', () => {
     }));
     assert.equal(result.ok, false);
     assert.equal(raw(), before, 'so the journal cannot be poisoned');
+  });
+
+  test('a condition naming an unknown field is refused before anything is appended', async () => {
+    fs.writeFileSync(file, create('A', { nonesuch: 1 }));
+    const before = raw();
+    const changed = await store.updateBoard(file, (current) => ({
+      ok: true,
+      board: { ...current, tasks: current.tasks.map((task) => (task.id === 1 ? { ...task, nonesuch: 2 } : task)) },
+    }));
+    assert.equal(changed.ok, false);
+    assert.equal(raw(), before, 'an unreadable condition would poison the journal, so it is never written');
+    const deleted = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
+    assert.equal(deleted.ok, false);
+    assert.equal(raw(), before);
+    assert.equal(read().board.tasks.length, 1, 'and the task is still there');
   });
 
   test('a write failure is an error, never a throw', async () => {

@@ -71,6 +71,7 @@ function mount(options = {}) {
     sessionOf: options.sessionOf ?? sessions,
     sessionId: options.sessionId ?? OWNER,
     sessionIds: options.sessionIds ?? [OWNER],
+    queued: options.queued,
     onAction: (action) => actions.push(action),
     onClose: () => { closed += 1; },
     requestRender: () => { renders += 1; },
@@ -190,6 +191,19 @@ describe('the footer lists only the keys the focused task can use (S13, D16)', (
     // Its keys are refused too, not merely hidden.
     m.press('<', '>', 'p', 'e', 'x');
     assert.deepEqual(m.actions, []);
+  });
+
+  test('a queued in-progress card stops offering `<`: its follow-up cannot be withdrawn (D18)', () => {
+    const m = mount({ queued: (id) => id === 3 });
+    m.press('right');
+    const line = footer(m);
+    assert.doesNotMatch(line, /< backlog/, 'nothing is offered that cannot happen');
+    assert.match(line, /> done/, 'the forward move and the PR link still work');
+    assert.match(line, /p pr/);
+    // The key still hands the intent over, so the wiring can say WHY it was refused:
+    // a silent key would leave the person guessing.
+    m.press('<');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
   });
 
   test('a done task offers only delete and its open PR: done is terminal (S16)', () => {

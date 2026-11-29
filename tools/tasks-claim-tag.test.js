@@ -1,13 +1,16 @@
 'use strict';
-// tasks-board D19 (T10, verification round 13): `lib/tasks-claim-tag.js` — the one tag
-// every board prompt carries, and the verdict taken when that text is CONSUMED.
+// tasks-board D22 (T10, verification round 13): `lib/tasks-claim-tag.js` — the one tag a
+// board prompt carries, and the verdict taken when that text is CONSUMED.
 //
 // Contract under test: the tag is ONE ASCII first line naming the claim, followed by a
 // blank line and the fresh text; the parser reads it only at the very start of the
-// message and tolerates any edit BELOW it, so a tag quoted later is somebody's prose;
-// and the verdict allows a tagged text only while the card is in progress under THIS
-// session with the tag's own start, swallows a repeated delivery of the same claim, and
-// fails CLOSED when the journal cannot be read.
+// message, so a tag quoted in prose, in a code fence, after another line or in the middle
+// of a line is somebody's text and is never the board's business; and the verdict allows
+// a tagged text only while the card is in progress under THIS session with the tag's own
+// start, swallows a repeated delivery of the same claim, and fails CLOSED when the journal
+// cannot be read. Nothing here splits, trims or rewrites a text: there is no `transform`
+// verdict left, because the hook decides one whole message and either lets it pass or
+// swallows it.
 
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -24,16 +27,6 @@ const boardWith = (overrides = {}) => ({
   nextId: 4,
   tasks: [{ id: 3, title: 'Fix login', status: 'in_progress', sessionId: OWNER, startedAt: T0, ...overrides }],
 });
-// Two current claims of this session, so a text can hold more than one VALID block.
-const boardTwo = () => ({
-  rev: 1,
-  nextId: 6,
-  tasks: [
-    { id: 3, title: 'Fix login', status: 'in_progress', sessionId: OWNER, startedAt: T0 },
-    { id: 4, title: 'Fix logout', status: 'in_progress', sessionId: OWNER, startedAt: T0 },
-  ],
-});
-
 beforeEach(() => claims.resetClaims());
 
 test('one ASCII tag line names the claim, then a blank line, then the fresh text', () => {
@@ -163,78 +156,49 @@ test('a stale older tag never erases the current claim\'s delivery (verification
   assert.equal(again.notice.text, 'tasks: #3 was already sent to the agent, so it was not sent again');
 });
 
-test('a restored text is split into blocks at every claim-tag line, never inside a line', () => {
-  const text = `my prose\n\n${TAG}\n\nbody one\n\n${TAG2}\n\nbody two\nand a tail`;
-  const blocks = claims.claimBlocks(text);
-  assert.deepEqual(blocks.map((block) => (block.parsed === null ? 'text' : block.parsed.tag)), ['text', TAG, TAG2]);
-  assert.equal(blocks[0].text, 'my prose\n');
-  assert.equal(blocks[1].text, `${TAG}\n\nbody one\n`);
-  assert.equal(blocks[2].text, `${TAG2}\n\nbody two\nand a tail`);
-  // A tag-looking string inside a line starts nothing, and the cheap check agrees.
-  assert.deepEqual(claims.claimBlocks(`see ${TAG}\n\nbody`).map((block) => block.parsed), [null]);
-  assert.equal(claims.hasClaimTag(`see ${TAG}`), false);
-  assert.equal(claims.hasClaimTag(`prose\n${TAG}`), true);
-  assert.equal(claims.hasClaimTag('my own message'), false);
+test('only a tag at the very start of the text is the board\'s: a quoted one is prose', () => {
+  const quoted = `\`\`\`\n${TAG}\n\`\`\`\nDo not run it.`;
+  const cases = [
+    quoted,
+    `Here is the old claim:\n\n${TAG}\n\nDo not run it.`,
+    `Do not run it. ${TAG}`,
+    `my prose\n\n${TAG}\n\nbody`,
+    `see ${TAG} for the claim`,
+    `> ${TAG}`,
+    `- ${TAG}\n\nbody`,
+  ];
+  for (const text of cases) {
+    assert.equal(claims.startsWithClaimTag(text), false, JSON.stringify(text));
+    assert.deepEqual(claims.claimVerdict({ text, board: boardWith(), sessionId: OWNER }), { action: 'ignore' }, JSON.stringify(text));
+    // Untagged prose is never read, so an unreadable journal cannot touch it either.
+    assert.deepEqual(
+      claims.claimVerdict({ text, board: null, sessionId: OWNER, cause: 'boom' }),
+      { action: 'ignore' },
+      JSON.stringify(text),
+    );
+  }
+  // The one shape that IS the board's: the tag at position 0, with nothing before it.
+  assert.equal(claims.startsWithClaimTag(`${TAG}\n\nbody`), true);
+  assert.equal(claims.startsWithClaimTag(TAG), true);
 });
 
-test('only the refused block is dropped: prose, the valid claim and the tail keep their order', () => {
-  const current = claims.taggedPrompt(task);
-  const stale = `[tasks #4 - claim ${T0}-abcdef12]\n\nold body`;
-  const verdict = claims.claimTextVerdict({ text: `my prose\n\n${stale}\n\n${current}\n\nafterward`, board: boardWith(), sessionId: OWNER });
-  assert.equal(verdict.action, 'transform');
-  assert.equal(verdict.text, `my prose\n${current}\n\nafterward`);
-  assert.deepEqual(verdict.notice, {
-    text: 'tasks: #4 is no longer in progress under this session, so the text was not sent', level: 'warning',
-  });
+test('a tag-prefixed text is judged whole: a fenced tag in its body and its blank lines are its own', () => {
+  const text = `${TAG}\n\nsee this line:\n\n\`\`\`\n${TAG2}\n\`\`\`\nDo not run it.\n\n\n`;
+  assert.equal(claims.startsWithClaimTag(text), true);
+  assert.deepEqual(claims.claimVerdict({ text, board: boardWith(), sessionId: OWNER }), { action: 'deliver', tag: TAG });
+  // The text is never rewritten and never trimmed: a second delivery is swallowed whole.
+  const again = claims.claimVerdict({ text, board: boardWith(), sessionId: OWNER });
+  assert.equal(again.action, 'swallow');
+  assert.equal(again.text, undefined, 'there is no transformed text to hand back');
+  // Only the leading tag names a claim; the fenced one inside the body is body text.
+  assert.equal(claims.parseClaimTag(text).tag, TAG);
 });
 
-test('personal prose placed first cannot smuggle an invalid tagged body past the check', () => {
-  const stale = `[tasks #4 - claim ${T0}-abcdef12]\n\nold body`;
-  const verdict = claims.claimTextVerdict({ text: `my own notes\n\n${stale}`, board: boardWith(), sessionId: OWNER });
-  assert.equal(verdict.action, 'transform');
-  assert.equal(verdict.text, 'my own notes');
-  assert.match(verdict.notice.text, /^tasks: #4 is no longer in progress under this session/);
-});
-
-test('an all-valid text passes untouched, and one claim is still delivered only once', () => {
-  const text = `${TAG}\n\nbody three\n\n${TAG2}\n\nbody four`;
-  assert.deepEqual(claims.claimTextVerdict({ text, board: boardTwo(), sessionId: OWNER }), { action: 'continue' });
-  // The host handing the same text back is not a second task: every block was already
-  // delivered, so nothing is left of it.
-  const again = claims.claimTextVerdict({ text, board: boardTwo(), sessionId: OWNER });
-  assert.equal(again.action, 'handled');
-  assert.equal(again.notice.text, 'tasks: #3 was already sent to the agent, so it was not sent again; #4 was already sent to the agent, so it was not sent again');
-});
-
-test('a text of refused blocks only is handled, with ONE warning naming each card', () => {
-  const one = `[tasks #4 - claim ${T0}-abcdef12]\n\na`;
-  const two = `[tasks #5 - claim ${T0}-abcdef12]\n\nb`;
-  const verdict = claims.claimTextVerdict({ text: `${one}\n\n${two}`, board: boardWith(), sessionId: OWNER });
-  assert.equal(verdict.action, 'handled');
-  assert.equal(
-    verdict.notice.text,
-    'tasks: #4 is no longer in progress under this session, so the text was not sent; #5 is no longer in progress under this session, so the text was not sent',
-  );
-  assert.equal(verdict.notice.level, 'warning');
-  assert.equal(verdict.text, undefined);
-});
-
-test('a tab-expanded body travels untouched, and a dropped block leaves no blank lines behind', () => {
-  const first = `${TAG}\n\nIt fails\t\ton Safari.`;
-  assert.deepEqual(claims.claimTextVerdict({ text: first, board: boardTwo(), sessionId: OWNER }), { action: 'continue' });
-  // A second card, still waiting: its own tab-expanded body survives a dropped block.
-  const kept = `${TAG2}\n\nIt passes\t\teverywhere.`;
-  const stale = `[tasks #5 - claim ${T0}-abcdef12]\n\nold\t\tbody`;
-  const verdict = claims.claimTextVerdict({ text: `prose\n\n${stale}\n\n${kept}`, board: boardTwo(), sessionId: OWNER });
-  assert.equal(verdict.action, 'transform');
-  assert.equal(verdict.text, `prose\n${kept}`);
-});
-
-test('an unreadable journal fails closed for tagged blocks only, and untagged text always passes', () => {
-  const text = `my prose\n\n${claims.taggedPrompt(task)}`;
-  const verdict = claims.claimTextVerdict({ text, board: null, sessionId: OWNER, cause: 'the tasks board is damaged' });
-  assert.equal(verdict.action, 'transform');
-  assert.equal(verdict.text, 'my prose');
-  assert.equal(verdict.notice.text, 'tasks: the tasks board is damaged, so the text was not sent');
-  assert.deepEqual(claims.claimTextVerdict({ text: 'my own message', board: null, sessionId: OWNER, cause: 'boom' }), { action: 'continue' });
+test('the block splitter and its trimmer are gone: the hook decides one whole text', () => {
+  for (const name of ['claimBlocks', 'claimTextVerdict', 'remainingText', 'hasClaimTag']) {
+    assert.equal(claims[name], undefined, name);
+  }
+  for (const name of ['startsWithClaimTag', 'claimVerdict', 'taggedPrompt', 'parseClaimTag', 'forgetClaim', 'resetClaims']) {
+    assert.equal(typeof claims[name], 'function', name);
+  }
 });

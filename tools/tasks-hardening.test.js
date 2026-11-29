@@ -22,7 +22,6 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-hardening-'));
   file = path.join(dir, store.BOARD_FILE_NAME);
   claims.resetClaims();
-  controller.clearQueuedCards();
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -34,17 +33,16 @@ const tagOf = (text) => String(text).split('\n')[0];
 const taskOf = (id, from = file) => store.readBoard(from).board.tasks.find((task) => task.id === id);
 
 // The host seams a key needs, named `e` so no fixture reads like an environment file.
-// `paste` is the editor seam the board no longer has: it stays as a spy, so every test
-// here can prove that nothing is ever written to the input.
+// `paste` is the editor seam the board never had: it stays as a spy, so every test here
+// can prove that nothing is ever written to the input.
 function mkEnv(overrides = {}) {
-  const calls = { sent: [], queued: [], pasted: [], notices: [] };
+  const calls = { sent: [], pasted: [], notices: [] };
   const e = {
     file,
     sessionId: 'sess-current',
     sessionIds: ['sess-current'],
     isIdle: () => true,
     send: (text) => { calls.sent.push(text); },
-    queue: (text) => { calls.queued.push(text); },
     paste: (text) => { calls.pasted.push(text); },
     notify: (text, level) => { calls.notices.push({ text, level }); },
     now: () => T0 + 50,
@@ -161,11 +159,11 @@ describe('finding 4: sending', () => {
     assert.equal(taskOf(1).sessionId, 'sess-other');
   });
 
-  test('a busy task belongs to its clone: a busy send claims its own card and never another board\'s', async () => {
+  test('a send writes only to its own clone\'s board', async () => {
     await store.updateBoard(file, add('T', 'do it'));
     const other = path.join(dir, 'other-board.json');
     await store.updateBoard(other, add('Unrelated', 'do it'));
-    await controller.apply({ type: 'send', task: taskOf(1) }, mkEnv({ isIdle: () => false }).e);
+    await controller.apply({ type: 'send', task: taskOf(1) }, mkEnv().e);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');
     assert.equal(taskOf(1, other).status, 'backlog', 'the other clone is untouched');
@@ -300,35 +298,6 @@ describe('re-verification round 2', () => {
       assert.equal(pullRequestNumberFromResult({ command, text: url + suffix, isError: false }), null, command);
     }
     assert.equal(pullRequestNumberFromResult({ command: 'gh pr create --fill', text: url, isError: false }), 41);
-  });
-
-  test('a busy send claims the card, so an edit afterwards is refused and the queued text stands', async () => {
-    await store.updateBoard(file, add('Before', 'same instructions'));
-    const { e, calls } = mkEnv({ isIdle: () => false });
-    await controller.apply({ type: 'send', task: taskOf(1) }, e);
-    assert.equal(calls.queued.length, 1);
-    assert.equal(body(calls.queued[0]), 'same instructions');
-    await controller.saveText(1, 'After\n\nsame instructions', e);
-    assert.equal(taskOf(1).title, 'Before', 'the card is in progress now, so it cannot be edited');
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, e.sessionId);
-    assert.equal(calls.notices.at(-1).level, 'error');
-  });
-
-  test('a busy send queues the FRESH description and claims the card before it does', async () => {
-    await store.updateBoard(file, add('T', 'old text'));
-    const stale = taskOf(1);
-    await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'T', description: 'new text' }));
-    const { e, calls } = mkEnv({ isIdle: () => false });
-    await controller.apply({ type: 'send', task: stale }, e);
-    assert.equal(calls.queued.length, 1);
-    assert.equal(body(calls.queued[0]), 'new text');
-    // The tag names the claim the text was produced for: the card's own start.
-    assert.deepEqual(claims.parseClaimTag(calls.queued[0]), {
-      tag: tagOf(calls.queued[0]), id: 1, startedAt: taskOf(1).startedAt, ownerPrefix: 'sess-cur',
-    });
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, e.sessionId);
   });
 
   test('an idle send carries the claim tag too (D19)', async () => {
@@ -556,220 +525,6 @@ describe('round 8: the send window is closed by the exact owner, not by adoption
     assert.deepEqual(fork.calls.sent, [], 'and the fork never dispatched it');
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-parent');
-  });
-});
-
-describe('round 13: the claim is verified at consumption while the marker guards the in-queue window (D19, D20)', () => {
-  test('scenario 1: A queues the card, the queue empties, A returns it with `<`, B sends, and A\'s restored text is swallowed', async () => {
-    await store.updateBoard(file, add('T', 'do it'));
-    const a = mkEnv({ sessionId: 'sess-a', sessionIds: ['sess-a'], isIdle: () => false });
-    const answer = await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
-    assert.equal(a.calls.queued.length, 1, 'the busy path queues the fresh description');
-    assert.equal(body(a.calls.queued[0]), 'do it');
-    assert.deepEqual(a.calls.pasted, [], 'and writes nothing to the input');
-    assert.equal(answer.close, true);
-    const queuedText = a.calls.queued[0];
-    // While the follow-up waits in the host queue the card cannot go back (D20).
-    assert.equal(controller.isQueued(1), true);
-    const refused = a.calls.notices.length;
-    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.match(a.calls.notices.at(-1).text, /queued for the agent: it will run when the current work finishes/);
-    // The host gives the queued follow-up back to the person (a dequeue into the editor):
-    // the queue is empty, the boundary clears the marker, and `<` is allowed again.
-    controller.clearQueuedCards();
-    const told = a.calls.notices.length;
-    assert.ok(told > refused);
-    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
-    assert.equal(taskOf(1).status, 'backlog');
-    assert.equal(taskOf(1).sessionId, null);
-    assert.equal(a.calls.notices.length, told, 'the return is not a refusal any more');
-    // B, idle, sends the card it now sees in Backlog.
-    const b = mkEnv({ sessionId: 'sess-b', sessionIds: ['sess-b'] });
-    await controller.apply({ type: 'send', task: taskOf(1) }, b.e);
-    assert.equal(b.calls.sent.length, 1, 'B is the one that reaches an agent');
-    assert.equal(body(b.calls.sent[0]), 'do it');
-    assert.equal(taskOf(1).sessionId, 'sess-b');
-    // A submits the restored text: the claim it names is not the card's any more.
-    const verdict = claims.claimVerdict({ text: queuedText, board: store.readBoard(file).board, sessionId: 'sess-a' });
-    assert.equal(verdict.action, 'swallow');
-    assert.equal(verdict.notice.text, 'tasks: #1 is no longer in progress under this session, so the text was not sent');
-  });
-
-  test('scenario 2: the same claim is delivered once, and a returned card starts a fresh one', async () => {
-    await store.updateBoard(file, add('T', 'do it'));
-    const a = mkEnv({ sessionId: 'sess-a', sessionIds: ['sess-a'], isIdle: () => false });
-    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
-    const queuedText = a.calls.queued[0];
-    // The claim reaches the agent once; the host handing the text back is not a second task.
-    assert.equal(claims.claimVerdict({ text: queuedText, board: store.readBoard(file).board, sessionId: 'sess-a' }).action, 'deliver');
-    const again = claims.claimVerdict({ text: queuedText, board: store.readBoard(file).board, sessionId: 'sess-a' });
-    assert.equal(again.action, 'swallow');
-    assert.match(again.notice.text, /^tasks: #1 was already sent to the agent/);
-    // The owner returns the card once the host proves the queue empty (D20): the claim
-    // leaves with it, and a re-send that happens to
-    // take the very same start is still a NEW claim, not a repeat.
-    controller.clearQueuedCards();
-    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
-    assert.equal(taskOf(1).status, 'backlog');
-    // The same start as the tag names, so only the Set could swallow this one.
-    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-a', now: T0 + 50 }));
-    assert.equal(claims.parseClaimTag(queuedText).startedAt, T0 + 50);
-    assert.equal(claims.claimVerdict({ text: queuedText, board: store.readBoard(file).board, sessionId: 'sess-a' }).action, 'deliver');
-  });
-
-  test('scenario 3: a claim refused because the card is taken or deleted queues nothing', async () => {
-    await store.updateBoard(file, add('Taken', 'do it'));
-    await store.updateBoard(file, add('Gone', 'do it'));
-    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'other', now: T0 }));
-    const gone = taskOf(2);
-    await store.updateBoard(file, (current) => board.deleteTask(current, 2));
-    const { e, calls } = mkEnv({ isIdle: () => false });
-    await controller.apply({ type: 'send', task: { ...taskOf(1), status: 'backlog' } }, e);
-    await controller.apply({ type: 'send', task: gone }, e);
-    assert.deepEqual(calls.queued, [], 'neither the taken nor the deleted card reaches the agent');
-    assert.deepEqual(calls.pasted, []);
-    assert.equal(taskOf(1).sessionId, 'other');
-    assert.equal(calls.notices.at(-1).level, 'error');
-  });
-
-  test('scenario 3b: a card deleted between the claim and the enqueue queues nothing', async (t) => {
-    await store.updateBoard(file, add('T', 'do it'));
-    const restore = await withForeignWriteAfterOurAppend(t, { v: 1, op: 'delete', token: 'other:1', id: 1, when: { title: 'T' } });
-    const { e, calls } = mkEnv({ isIdle: () => false });
-    await controller.apply({ type: 'send', task: taskOf(1) }, e);
-    restore();
-    assert.deepEqual(calls.queued, [], 'the agent is never handed a card nobody owns');
-    assert.equal(calls.notices.at(-1).level, 'error');
-    assert.equal(store.readBoard(file).board.tasks.length, 0);
-  });
-
-  test('scenario 4: an enqueue that throws rolls back this send\'s own claim and leaves another owner alone', async () => {
-    await store.updateBoard(file, add('T', 'do it'));
-    const failing = mkEnv({ isIdle: () => false, queue: () => { throw new Error('the host refused'); } });
-    await controller.apply({ type: 'send', task: taskOf(1) }, failing.e);
-    assert.equal(taskOf(1).status, 'backlog', 'the claim this send took goes back');
-    assert.equal(taskOf(1).sessionId, null);
-    assert.equal(taskOf(1).startedAt, null);
-    assert.match(failing.calls.notices.at(-1).text, /the host refused/);
-    // The claim landed, then another session re-pointed the card while the queue threw.
-    const a = mkEnv({
-      sessionId: 'sess-a',
-      sessionIds: ['sess-a'],
-      isIdle: () => false,
-      queue: () => {
-        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('sess-a').join('sess-other'));
-        throw new Error('boom');
-      },
-    });
-    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, 'sess-other', 'only this send\'s own claim would go back');
-    assert.match(a.calls.notices.at(-1).text, /boom/);
-  });
-
-  test('scenario 5: automatic PR capture, `>`, `p` and delete work on a queued card, and the queue stays the one dispatch', async () => {
-    // One queued card per session: the PR capture closes the ONE task its session owns,
-    // so each scenario needs its own owner (several would be the ambiguous case).
-    const queuedCard = async (title, sessionId) => {
-      await store.updateBoard(file, add(title, 'do it'));
-      const busy = mkEnv({ sessionId, sessionIds: [sessionId], isIdle: () => false });
-      await controller.apply({ type: 'send', task: store.readBoard(file).board.tasks.at(-1) }, busy.e);
-      assert.equal(busy.calls.queued.length, 1, title);
-      return busy;
-    };
-    const captured = await queuedCard('Captured', 'sess-capture');
-    const moved = await queuedCard('Done', 'sess-moved');
-    const linked = await queuedCard('Linked', 'sess-linked');
-    const deleted = await queuedCard('Deleted', 'sess-deleted');
-    const idOf = (title) => store.readBoard(file).board.tasks.find((task) => task.title === title).id;
-    const tagOfCard = (busy) => busy.calls.queued[0];
-    // A PR this session opened closes its queued card by itself.
-    await controller.onPullRequestCreated(12, captured.e);
-    assert.equal(taskOf(idOf('Captured')).status, 'done');
-    assert.equal(taskOf(idOf('Captured')).prNumber, 12);
-    // `>` to Done.
-    await controller.apply({ type: 'move', to: 'done', task: taskOf(idOf('Done')) }, moved.e);
-    assert.equal(taskOf(idOf('Done')).status, 'done');
-    // `p`: linking a PR closes it.
-    await controller.linkPr(idOf('Linked'), 31, linked.e);
-    assert.equal(taskOf(idOf('Linked')).status, 'done');
-    assert.equal(taskOf(idOf('Linked')).prNumber, 31);
-    // `d`: any card, any column, after its own confirmation.
-    await controller.apply({ type: 'delete', task: taskOf(idOf('Deleted')) }, deleted.e);
-    assert.equal(store.readBoard(file).board.tasks.some((task) => task.title === 'Deleted'), false);
-    // Not one of them dispatches anything, and every one of them leaves the queued text
-    // behind as a claim that is no longer the card's: the board stops it at consumption.
-    const folded = store.readBoard(file).board;
-    for (const busy of [captured, moved, linked, deleted]) {
-      assert.deepEqual(busy.calls.sent, []);
-      const verdict = claims.claimVerdict({ text: tagOfCard(busy), board: folded, sessionId: busy.e.sessionId });
-      assert.equal(verdict.action, 'swallow');
-      assert.match(verdict.notice.text, /no longer in progress under this session/);
-    }
-  });
-
-  test('scenario 7: two busy sessions on one card queue exactly one message', async () => {
-    await store.updateBoard(file, add('T', 'do it'));
-    const card = taskOf(1);
-    const first = mkEnv({ sessionId: 'sess-a', sessionIds: ['sess-a'], isIdle: () => false });
-    const second = mkEnv({ sessionId: 'sess-b', sessionIds: ['sess-b'], isIdle: () => false });
-    await Promise.all([
-      controller.apply({ type: 'send', task: card }, first.e),
-      controller.apply({ type: 'send', task: card }, second.e),
-    ]);
-    assert.equal(first.calls.queued.length + second.calls.queued.length, 1, 'one task, one queued message');
-    assert.equal(body(first.calls.queued[0]), 'do it', 'the claim that won is the one queue');
-    assert.deepEqual(second.calls.queued, [], 'the refused session never reaches the agent');
-    assert.equal(second.calls.notices.at(-1).level, 'error');
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, 'sess-a');
-  });
-
-  test('scenario 7b: a busy sender paused between its claim and its enqueue still owns the card: the second queues nothing', async (t) => {
-    await store.updateBoard(file, add('T', 'do it'));
-    const first = mkEnv({ sessionId: 'sess-a', sessionIds: ['sess-a'], isIdle: () => false });
-    const second = mkEnv({ sessionId: 'sess-b', sessionIds: ['sess-b'], isIdle: () => false });
-    const realUpdate = store.updateBoard;
-    let paused = false;
-    // The sender is suspended right after its claim landed and before its `env.queue`:
-    // that window is what an earlier round reproduced, and the claim, not the queue,
-    // decides it.
-    t.mock.method(store, 'updateBoard', async (target, mutate) => {
-      const result = await realUpdate(target, mutate);
-      if (!paused) {
-        paused = true;
-        assert.equal(store.readBoard(file).board.tasks[0].sessionId, 'sess-a', 'the claim landed before the queue');
-        await controller.apply({ type: 'send', task: store.readBoard(file).board.tasks[0] }, second.e);
-      }
-      return result;
-    });
-    await controller.apply({ type: 'send', task: taskOf(1) }, first.e);
-    t.mock.restoreAll();
-    assert.equal(first.calls.queued.length, 1, 'the paused sender still queues once it resumes');
-    assert.equal(body(first.calls.queued[0]), 'do it');
-    assert.deepEqual(second.calls.queued, []);
-    assert.equal(second.calls.notices.at(-1).level, 'error');
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, 'sess-a');
-  });
-
-  test('scenario 8: nothing is ever written to the editor, and the marker is by task id only (D18, D20)', async () => {
-    await store.updateBoard(file, add('T', 'do it'));
-    const { e, calls } = mkEnv({ isIdle: () => false });
-    await controller.apply({ type: 'send', task: taskOf(1) }, e);
-    assert.deepEqual(calls.pasted, [], 'the busy path never touches the input');
-    // D18's draft machinery is GONE — no slot, no editor seams, no turn hook — while
-    // D20's queue marker is back and holds no text at all: one task id per waiting card.
-    for (const name of ['hasPendingSend', 'clearPendingSend', 'onUserPrompt', 'dropDraftIfReleased']) {
-      assert.equal(controller[name], undefined, name);
-    }
-    for (const name of ['isQueued', 'queuedCount', 'clearQueuedCards']) {
-      assert.equal(typeof controller[name], 'function', name);
-    }
-    assert.equal(controller.isQueued(1), true);
-    controller.clearQueuedCards();
-    assert.equal(controller.queuedCount(), 0);
   });
 });
 

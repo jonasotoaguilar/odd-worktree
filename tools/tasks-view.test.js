@@ -71,7 +71,6 @@ function mount(options = {}) {
     sessionOf: options.sessionOf ?? sessions,
     sessionId: options.sessionId ?? OWNER,
     sessionIds: options.sessionIds ?? [OWNER],
-    queued: options.queued,
     onAction: (action) => actions.push(action),
     onClose: () => { closed += 1; },
     requestRender: () => { renders += 1; },
@@ -193,7 +192,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16)', (
     assert.deepEqual(m.actions, []);
   });
 
-  test('an in-progress card the exact session owns offers `<` while nothing waits for it', () => {
+  test('an in-progress card the exact session owns offers `<` unconditionally', () => {
     const m = mount();
     m.press('right');
     const line = footer(m);
@@ -201,19 +200,6 @@ describe('the footer lists only the keys the focused task can use (S13, D16)', (
     assert.match(line, /> done/);
     assert.match(line, /p pr/);
     // The key hands the intent over, so the wiring decides and can say why it refused.
-    m.press('<');
-    assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
-  });
-
-  test('a queued in-progress card stops offering `<`: its follow-up cannot be withdrawn (D20)', () => {
-    const m = mount({ queued: (id) => id === 3 });
-    m.press('right');
-    const line = footer(m);
-    assert.doesNotMatch(line, /< backlog/, 'nothing is offered that cannot happen');
-    assert.match(line, /> done/, 'the forward move and the PR link still work');
-    assert.match(line, /p pr/);
-    // The key still hands the intent over, so the wiring can say WHY it was refused: a
-    // silent key would leave the person guessing.
     m.press('<');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
   });

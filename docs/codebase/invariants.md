@@ -1088,14 +1088,25 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the turn a person happens to submit, decides the owner and a second session is refused with nothing pasted.
     Because the way BACK is the exact owner's
     alone, a card cannot be re-sent while its sending session is merely paused — the only other path to Backlog is
-    the orphan release after five minutes without the owner. The window is NOT closed by construction in full:
+    the orphan release after five minutes without the owner. A pasted draft belongs to the card that claimed it
+    (L15): the pending slot names the task AND the exact text, and letting that card go in a way this session knows
+    about — the `<` return, a move to Done, a linked PR, its own delete — clears the input through the same seams
+    as the paste (`getEditorText`, `setEditorText('')`) but only while the WHOLE input still equals exactly the
+    pasted text; a draft the person edited or surrounded with other text is left alone and a warning names the
+    card, and the slot is forgotten either way. The `before_agent_start` hook warns when a submitted text IS such a
+    paste for a card this session no longer owns, and writes nothing: a turn cannot be cancelled there. The window
+    is NOT closed by construction in full:
     any session deletes any card, so a delete between the sender's last check and `env.send` still delivers one
     prompt for a task that no longer exists; a forward move by a lineage session while the owner is paused before
     its dispatch can leave one prompt for a card already Done; and the orphan release cannot tell a dead session
     from a sender that has not written its session file yet and stays frozen for longer than the five minute grace
     between its last check and its dispatch, so it can return that card and a second session can send it before the
     frozen sender dispatches on resuming. All three need the sender suspended between two adjacent statements, and
-    a delivered prompt cannot be withdrawn; they are accepted limits, not rules.
+    a delivered prompt cannot be withdrawn; they are accepted limits, not rules. Two more belong to the draft
+    itself: two processes under the SAME session id are one session to the board, so each holds the draft it pasted
+    and neither can read or clear the other's input, and a draft for a card another session DELETED stays sendable
+    — anyone may delete, and the draft is visible text the person chose to send — so the turn-boundary warning is
+    all that is left.
     Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
     "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
     for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
@@ -1116,13 +1127,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     Backlog stays the exact owner's (L13).
     The board never sets or
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
-    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Four limits are deliberate: the capture
+    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Five limits are deliberate: the capture
     answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
     `||`, one in the background, one with `--help`, one followed by another command), because a
     false completion is worse than one the person fixes with `p`; the journal only grows,
     since nothing compacts it, which a task board pays for and a log of this size tolerates; the
     send window keeps two inherent holes (a delete, or a lineage forward move, landing between the
     sender's last check and `env.send`), which no rule can close without forbidding what the person asked for or
-    recalling a prompt already delivered; and the orphan release can age out a sender that never wrote its session
+    recalling a prompt already delivered; the orphan release can age out a sender that never wrote its session
     file and was frozen longer than the grace between its last check and its dispatch, after which that sender
-    still dispatches and a second session may have sent the card too.
+    still dispatches and a second session may have sent the card too; and the pasted draft is reachable only from
+    the process that pasted it, so a second process under the same session id or a card deleted by another session
+    leaves a sendable draft behind and only the turn boundary warns about it.

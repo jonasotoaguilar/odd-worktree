@@ -43,8 +43,11 @@ function sample() {
   current = board.moveTask(current, 3, 'in_progress', { sessionId: 'sess-named-0001', now: T0 + 100 }).board;
   current = board.moveTask(current, 4, 'in_progress', { sessionId: 'sess-gone-0002', now: T0 + 101 }).board;
   current = board.moveTask(current, 5, 'in_progress', { sessionId: 'sess-named-0001', now: T0 + 102 }).board;
-  current = board.linkPr(current, 5, 12, T0 + 200).board;
-  current = board.linkPr(current, 6, 13, T0 + 201).board;
+  current = board.moveTask(current, 6, 'in_progress', { sessionId: 'sess-dropped-0003', now: T0 + 103 }).board;
+  current = board.linkPr(current, 5, 12, T0 + 200, { sessionId: 'sess-named-0001' }).board;
+  current = board.linkPr(current, 6, 13, T0 + 201, { sessionId: 'sess-dropped-0003' }).board;
+  // #6 is a done task whose session was deleted: it keeps its PR and loses the label.
+  current = board.releaseGoneSessions(current, (id) => id !== 'sess-dropped-0003', { now: T0 + 500 });
   return current;
 }
 
@@ -53,6 +56,8 @@ const sessions = (id) => {
   if (id === 'sess-gone-0002') return null;
   return undefined;
 };
+// The session the card belongs to in these tests: the owner of #3 and #5.
+const OWNER = 'sess-named-0001';
 
 function mount(options = {}) {
   const actions = [];
@@ -64,6 +69,7 @@ function mount(options = {}) {
     rowsAvailable: options.rows ?? 24,
     board: options.board ?? sample(),
     sessionOf: options.sessionOf ?? sessions,
+    sessionIds: options.sessionIds ?? [OWNER],
     onAction: (action) => actions.push(action),
     onClose: () => { closed += 1; },
     requestRender: () => { renders += 1; },
@@ -129,33 +135,45 @@ describe('what sits under each card', () => {
   });
 });
 
-describe('the footer lists only the keys the focused task can use', () => {
+describe('the footer lists only the keys the focused task can use (S13, D16)', () => {
   const footer = (m) => footerOf(m.screen(170));
 
-  test('a backlog task offers edit and send, and moves to in progress', () => {
+  test('a backlog task offers edit, send and the move to in progress, never a claim', () => {
     const line = footer(mount());
     assert.match(line, /e edit/);
     assert.match(line, /x send/);
     assert.match(line, /> in progress/);
-    assert.doesNotMatch(line, /c claim/);
+    assert.doesNotMatch(line, /c claim|< backlog/);
   });
 
-  test('an in-progress task offers claim and back-to-backlog but neither edit nor send', () => {
+  test('an in-progress task this session owns offers back-to-backlog, done and a PR link', () => {
     const m = mount();
     m.press('right');
     const line = footer(m);
-    assert.match(line, /c claim/);
     assert.match(line, /< backlog/);
-    assert.doesNotMatch(line, /e edit/);
-    assert.doesNotMatch(line, /x send/);
+    assert.match(line, /> done/);
+    assert.match(line, /p pr/);
+    assert.doesNotMatch(line, /e edit|x send|c claim/);
   });
 
-  test('a done task has no edit, send or claim', () => {
+  test('an in-progress task of ANOTHER session offers only delete (S14)', () => {
+    const m = mount();
+    m.press('right', 'down');
+    const line = footer(m);
+    assert.match(line, /d delete/);
+    assert.doesNotMatch(line, /< backlog|> done|p pr|e edit|x send|c claim/);
+    // Its keys are refused too, not merely hidden.
+    m.press('<', '>', 'p', 'e', 'x');
+    assert.deepEqual(m.actions, []);
+  });
+
+  test('a done task offers only delete and its open PR: done is terminal (S16)', () => {
     const m = mount();
     m.press('right', 'right');
     const line = footer(m);
-    assert.doesNotMatch(line, /e edit|x send|c claim/);
-    assert.match(line, /< in progress/);
+    assert.match(line, /d delete/);
+    assert.match(line, /o open pr/);
+    assert.doesNotMatch(line, /< in progress|> done|p pr|e edit|x send|c claim/);
   });
 
   test('open PR appears only when the focused task has one', () => {
@@ -180,7 +198,7 @@ describe('navigation and detail', () => {
     m.press('down');
     m.press('x');
     assert.deepEqual(m.actions.map((a) => a.task.id), [2]);
-    m.press('left', 'right', 'c');
+    m.press('left', 'right', 'p');
     assert.equal(m.actions.at(-1).task.id, 3);
     m.press('right', 'right', 'right', 'o');
     assert.equal(m.actions.at(-1).task.id, 6);
@@ -216,11 +234,11 @@ describe('intents', () => {
     assert.equal(m.actions[0].task.id, 1);
   });
 
-  test('edit and send are ignored outside backlog; claim is ignored outside in progress', () => {
+  test('edit and send are ignored outside backlog', () => {
     const m = mount();
     m.press('right', 'e', 'x');
     assert.deepEqual(m.actions, []);
-    m.press('right', 'c', 'e');
+    m.press('right', 'e');
     assert.deepEqual(m.actions, []);
   });
 
@@ -230,7 +248,7 @@ describe('intents', () => {
     assert.deepEqual(m.actions.map((a) => a.type), ['edit', 'new']);
   });
 
-  test('> and < move one column; from backlog the target is in progress', () => {
+  test('> moves a backlog task to in progress; < returns an owned one to backlog; > makes it done', () => {
     const m = mount();
     m.press('>');
     assert.deepEqual(m.actions[0], { type: 'move', to: 'in_progress', task: m.actions[0].task });
@@ -240,15 +258,25 @@ describe('intents', () => {
     assert.equal(m.actions[2].to, 'done');
   });
 
-  test('c claims, p links a PR, o opens it', () => {
+  test('another session\'s in-progress task moves nowhere, and a done one neither (S14, S16)', () => {
     const m = mount();
-    m.press('right', 'c', 'p');
-    assert.deepEqual(m.actions.map((a) => a.type), ['claim', 'link-pr']);
+    m.press('right', 'down', '<', '>', 'p');
+    assert.deepEqual(m.actions, []);
+    m.press('right', '<', '>', 'p');
+    assert.deepEqual(m.actions, []);
+    m.press('right', 'right', '<', '>', 'p', 'e', 'x');
+    assert.deepEqual(m.actions, []);
+  });
+
+  test('p links a PR on an owned in-progress task, o opens one wherever it is', () => {
+    const m = mount();
+    m.press('right', 'p');
+    assert.deepEqual(m.actions.map((a) => a.type), ['link-pr']);
     m.press('right', 'o');
     assert.equal(m.actions.at(-1).type, 'open-pr');
   });
 
-  test('d asks first; y deletes, anything else cancels', () => {
+  test('d asks first; y deletes from any column, anything else cancels', () => {
     const m = mount();
     m.press('d');
     assert.deepEqual(m.actions, []);
@@ -258,6 +286,11 @@ describe('intents', () => {
     assert.equal(m.closed(), 0);
     m.press('d', 'y');
     assert.deepEqual(m.actions.map((a) => a.type), ['delete']);
+    // A stranger deletes another session's in-progress task the same way.
+    const stranger = mount({ sessionIds: ['sess-nobody'] });
+    stranger.press('right', 'd', 'y');
+    assert.deepEqual(stranger.actions.map((a) => a.type), ['delete']);
+    assert.equal(stranger.actions[0].task.id, 3);
   });
 });
 
@@ -311,7 +344,7 @@ describe('degradation and mouse', () => {
     const x = lines[y].indexOf('Ship it');
     const frame = { type: 'click', button: 'left', x, y, width: 110, height: lines.length };
     m.view.handleMouse(frame);
-    m.press('c');
+    m.press('p');
     assert.equal(m.actions.at(-1).task.id, 3);
   });
 

@@ -92,7 +92,8 @@ describe('finding 7: a stale key never undoes what another session did', () => {
   test('a move pressed on a backlog card is refused once the task is done', async () => {
     await store.updateBoard(file, add('A'));
     const stale = taskOf(1);
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 17, T0 + 1));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: T0 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 17, T0 + 1, { sessionId: 'owner' }));
     const { e, calls } = mkEnv();
     await controller.apply({ type: 'move', to: 'in_progress', task: stale }, e);
     assert.equal(taskOf(1).status, 'done');
@@ -101,13 +102,13 @@ describe('finding 7: a stale key never undoes what another session did', () => {
     assert.equal(calls.notices.at(-1).level, 'error');
   });
 
-  test('a claim pressed on a card whose task moved on is refused', async () => {
+  test('a move pressed on a card whose owner is another session is refused', async () => {
     await store.updateBoard(file, add('A'));
-    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'old', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: 5 }));
     const stale = taskOf(1);
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 3, 6));
-    await controller.apply({ type: 'claim', task: stale }, mkEnv().e);
-    assert.equal(taskOf(1).sessionId, 'old');
+    await controller.apply({ type: 'move', to: 'done', task: stale }, mkEnv({ sessionId: 'sess-other', sessionIds: ['sess-other'] }).e);
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, 'owner');
   });
 });
 
@@ -150,14 +151,15 @@ describe('finding 3: a session listing never erases an owner', () => {
   test('only the pairs the listing started from are released', async () => {
     await store.updateBoard(file, add('A'));
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost', now: 5 }));
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 4, 6));
-    const candidates = [{ id: 1, sessionId: 'ghost' }];
-    // Re-assigned after the listing started: the stale candidate must not clear it.
-    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'new-owner', now: 7 }));
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 4, 8));
+    const candidates = [{ id: 1, sessionId: 'ghost', status: 'in_progress' }];
+    // Its owner closes it with a PR after the listing started: the card that is now
+    // done is not the in-progress card the listing read.
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 4, 6, { sessionId: 'ghost' }));
     await controller.releaseGone(mkEnv().e, () => false, candidates);
-    assert.equal(taskOf(1).sessionId, 'new-owner');
-    await controller.releaseGone(mkEnv().e, () => false, [{ id: 1, sessionId: 'new-owner' }]);
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).sessionId, 'ghost');
+    // The pair it DOES read is released.
+    await controller.releaseGone(mkEnv().e, () => false, [{ id: 1, sessionId: 'ghost', status: 'done' }]);
     assert.equal(taskOf(1).sessionId, null);
     assert.equal(taskOf(1).prNumber, 4);
   });
@@ -225,7 +227,7 @@ describe('findings 2 and 8: the card', () => {
     assert.equal(actions[0].task.id, 1);
   });
 
-  test('without a session id the footer does not offer send, claim or a move to in progress', () => {
+  test('without a session id the footer does not offer send or a move to in progress', () => {
     let b = sample();
     b = board.moveTask(b, 2, 'in_progress', { sessionId: 's', now: 9 }).board;
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, canAssign: false });
@@ -235,13 +237,13 @@ describe('findings 2 and 8: the card', () => {
     };
     assert.doesNotMatch(footer(view), /x send|> in progress/);
     view.handleInput('right');
-    assert.doesNotMatch(footer(view), /c claim/);
+    assert.doesNotMatch(footer(view), /< backlog|> done|p pr/);
   });
 
   test('a wide-character session name is clamped by width and still shown beside the PR', () => {
     let b = board.createTask(board.emptyBoard(), { title: 'T' }, 1).board;
     b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 2 }).board;
-    b = board.linkPr(b, 1, 19, 3).board;
+    b = board.linkPr(b, 1, 19, 3, { sessionId: 's' }).board;
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, sessionOf: (id) => ({ id, name: '漢'.repeat(20) }) });
     const text = view.render(110).map(strip).join('\n');
     assert.match(text, /漢+… · PR #19/);
@@ -327,25 +329,40 @@ describe('re-verification round 2: the card', () => {
     return lines[lines.length - 2];
   };
 
-  test('without a session id: in progress keeps "> done", done offers no "< in progress"', () => {
+  test('without a session id: in progress keeps no move at all, done offers no "< in progress"', () => {
     let b = board.createTask(board.emptyBoard(), { title: 'A' }, 1).board;
     b = board.createTask(b, { title: 'B' }, 2).board;
     b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 3 }).board;
-    b = board.linkPr(b, 2, 5, 4).board;
+    b = board.moveTask(b, 2, 'in_progress', { sessionId: 's', now: 4 }).board;
+    b = board.linkPr(b, 2, 5, 5, { sessionId: 's' }).board;
     const actions = [];
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, canAssign: false, onAction: (a) => actions.push(a) });
     view.handleInput('right');
-    assert.match(footer(view), /> done/);
+    assert.doesNotMatch(footer(view), /> done|< backlog|p pr/);
     view.handleInput('right');
     assert.doesNotMatch(footer(view), /< in progress/);
+    view.handleInput('left');
+    view.handleInput('>');
     view.handleInput('<');
+    view.handleInput('p');
     assert.deepEqual(actions, []);
+  });
+
+  test('the owner of an in-progress card keeps every ownership key', () => {
+    let b = board.createTask(board.emptyBoard(), { title: 'A' }, 1).board;
+    b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 3 }).board;
+    const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, sessionIds: ['s'] });
+    view.handleInput('right');
+    assert.match(footer(view), /< backlog/);
+    assert.match(footer(view), /> done/);
+    assert.match(footer(view), /p pr/);
+    assert.doesNotMatch(footer(view), /c claim/);
   });
 
   test('a long emoji name measured as two cells still leaves room for the PR', () => {
     let b = board.createTask(board.emptyBoard(), { title: 'T' }, 1).board;
     b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 2 }).board;
-    b = board.linkPr(b, 1, 19, 3).board;
+    b = board.linkPr(b, 1, 19, 3, { sessionId: 's' }).board;
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, sessionOf: (id) => ({ id, name: '⚡'.repeat(30) }) });
     const text = view.render(110).map(strip).join('\n');
     assert.match(text, /PR #19/);
@@ -393,7 +410,8 @@ describe('final gate: the journal never lets two sessions claim one change', () 
     await store.updateBoard(file, add('A'));
     const stale = taskOf(1);
     // Another session completes the task between the card and the key.
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 5, T0 + 1));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: T0 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 5, T0 + 1, { sessionId: 'owner' }));
     const result = await controller.apply({ type: 'move', to: 'in_progress', task: stale }, mkEnv().e);
     assert.equal(result.board.tasks[0].status, 'done', 'the fresh board is what answers');
     assert.equal(taskOf(1).prNumber, 5);
@@ -415,7 +433,8 @@ describe('final gate: the journal never lets two sessions claim one change', () 
   test('a paused move cannot undo a completion another session already acknowledged', async () => {
     await store.updateBoard(file, add('A'));
     const stale = taskOf(1);
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 17, T0 + 1));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: T0 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 17, T0 + 1, { sessionId: 'owner' }));
     await controller.apply({ type: 'move', to: 'in_progress', task: stale }, mkEnv().e);
     const task = taskOf(1);
     assert.equal(task.status, 'done');
@@ -426,14 +445,14 @@ describe('final gate: the journal never lets two sessions claim one change', () 
   test('a paused deleted-session release cannot clear a newer owner and its PR', async () => {
     await store.updateBoard(file, add('A'));
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost', now: 5 }));
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 3, 6));
-    const candidates = [{ id: 1, sessionId: 'ghost' }];
-    // The newer owner and its PR land while the release is on its way.
-    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'live', now: 7 }));
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 9, 8));
+    const candidates = [{ id: 1, sessionId: 'ghost', status: 'in_progress' }];
+    // The owner returns it to backlog and another session sends it again while the
+    // release is on its way: a newer owner, under a card the listing never saw.
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'ghost', now: 7 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'live', now: 8 }));
     await controller.releaseGone(mkEnv().e, () => false, candidates);
+    assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'live');
-    assert.equal(taskOf(1).prNumber, 9);
   });
 });
 
@@ -456,7 +475,7 @@ describe('round 7: the prompt follows the card that is actually ours', () => {
     await store.updateBoard(file, add('T', 'do it'));
     const restore = await withForeignWriteAfterOurAppend(t, { v: 1, op: 'delete', token: 'other:1', id: 1, when: { title: 'T' } });
     const { e, calls } = mkEnv();
-    const result = await controller.apply({ type: 'send', task: taskOf(1) }, e);
+    await controller.apply({ type: 'send', task: taskOf(1) }, e);
     restore();
     assert.deepEqual(calls.sent, [], 'the agent receives no ghost task');
     assert.equal(calls.notices.at(-1).level, 'error');

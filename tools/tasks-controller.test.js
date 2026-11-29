@@ -5,8 +5,9 @@
 // Contract under test: send puts the description in front of the agent and moves
 // the task in the same step (and puts it back when the agent refuses it); a busy
 // agent gets the text pasted instead and the task moves only when that exact text
-// is submitted; a task another session already took is never sent twice; and
-// every move, claim, delete and save goes through the one locked update.
+// is submitted; a task another session already took is never sent twice; an
+// in-progress task is moved or closed only by its owner (or its `/warp` lineage);
+// and every move, delete and save goes through the one journal update.
 
 const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -32,9 +33,11 @@ afterEach(() => {
 
 function envOf(overrides = {}) {
   const calls = { sent: [], pasted: [], notices: [] };
+  const sessionId = typeof overrides.sessionId === 'string' ? overrides.sessionId : 'sess-current';
   const env = {
     file,
-    sessionId: 'sess-current',
+    sessionId,
+    sessionIds: sessionId === '' ? [] : [sessionId],
     isIdle: () => true,
     send: (text) => { calls.sent.push(text); },
     paste: (text) => { calls.pasted.push(text); },
@@ -128,31 +131,71 @@ describe('send', () => {
   });
 });
 
-describe('moves, claim and delete', () => {
-  test('moving to in progress takes the current session; back to backlog forgets it', async () => {
+describe('moves and delete (S14, S15, S16)', () => {
+  test('moving a backlog task to in progress takes the current session; making it done keeps it', async () => {
     await seed({ title: 'T' });
     const { env } = envOf();
     await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
     assert.equal(taskOf(1).sessionId, 'sess-current');
-    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
-    assert.equal(taskOf(1).sessionId, null);
-  });
-
-  test('claim re-assigns a task in progress to this session', async () => {
-    await seed({ title: 'T' });
-    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'old', now: 5 }));
-    const { env } = envOf();
-    await controller.apply({ type: 'claim', task: taskOf(1) }, env);
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).status, 'done');
     assert.equal(taskOf(1).sessionId, 'sess-current');
   });
 
-  test('delete removes the task; a refusal is told and the answer carries the board on disk', async () => {
+  test('the owner returns its in-progress task to backlog and loses the session', async () => {
     await seed({ title: 'T' });
+    const { env } = envOf();
+    await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).status, 'backlog');
+    assert.equal(taskOf(1).sessionId, null);
+  });
+
+  test('another session cannot move an in-progress task, and the journal gains no record', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: 5 }));
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionId: 'other' });
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, env);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'a refusal appends nothing');
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, 'owner');
+    assert.equal(calls.notices.at(-1).level, 'error');
+  });
+
+  test('a /warp descendant of the owner can return the task to backlog (D15)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
+    const { env } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).status, 'backlog');
+  });
+
+  test('a done task is moved by nobody, not even its owner', async () => {
+    await seed({ title: 'T' });
+    const { env } = envOf();
+    await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, env);
+    for (const to of ['backlog', 'in_progress', 'done']) {
+      await controller.apply({ type: 'move', to, task: taskOf(1) }, env);
+      assert.equal(taskOf(1).status, 'done', to);
+    }
+    assert.equal(taskOf(1).sessionId, 'sess-current');
+  });
+
+  test('delete removes the task from any column and a refusal is told once', async () => {
+    await seed({ title: 'T' }, { title: 'U' }, { title: 'V' });
     const { env, calls } = envOf();
-    const deleted = await controller.apply({ type: 'delete', task: taskOf(1) }, env);
-    assert.equal(deleted.board.tasks.length, 0);
+    await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
+    await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(2) }, env);
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(2) }, env);
+    for (const id of [1, 2, 3]) {
+      const deleted = await controller.apply({ type: 'delete', task: taskOf(id) }, env);
+      assert.equal(deleted.board.tasks.some((task) => task.id === id), false, `delete ${id}`);
+    }
     const again = await controller.apply({ type: 'delete', task: { id: 1 } }, env);
-    assert.equal(again.board.tasks.length, 0);
+    assert.deepEqual(again.board.tasks, []);
     assert.equal(calls.notices.at(-1).level, 'error');
   });
 
@@ -218,24 +261,117 @@ describe('linkPr and parsePrNumber (S9)', () => {
     for (const text of ['', 'abc', '0', '-3', '1.5', '12 13', undefined]) assert.equal(controller.parsePrNumber(text), null, String(text));
   });
 
-  test('linking a PR closes the task; null unlinks it and leaves the column', async () => {
+  test('a claim key no longer exists, so an unknown action changes nothing', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'old', now: 5 }));
+    const { env } = envOf();
+    const before = fs.readFileSync(file, 'utf8');
+    await controller.apply({ type: 'claim', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).sessionId, 'old');
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  });
+
+  test('linking a PR closes the task; there is no unlink and no relink after done', async () => {
     await seed({ title: 'T' });
     const { env } = envOf();
+    await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
     await controller.linkPr(1, 31, env);
     assert.equal(taskOf(1).status, 'done');
     assert.equal(taskOf(1).prNumber, 31);
     await controller.linkPr(1, null, env);
-    assert.equal(taskOf(1).prNumber, null);
+    assert.equal(taskOf(1).prNumber, 31);
+    await controller.linkPr(1, 32, env);
+    assert.equal(taskOf(1).prNumber, 31);
     assert.equal(taskOf(1).status, 'done');
+  });
+});
+
+describe('a deleted session (S17, D14)', () => {
+  const GRACE = board.ORPHAN_GRACE_MS;
+  const NOW = 1_700_000_000_000;
+
+  async function orphanInProgress(startedAt) {
+    await seed({ title: 'Working' }, { title: 'Closed' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost-0001', now: startedAt }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'ghost-0002', now: startedAt }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 2, 9, startedAt + 1, { sessionId: 'ghost-0002' }));
+  }
+  const candidates = () => [
+    { id: 1, sessionId: 'ghost-0001', status: 'in_progress' },
+    { id: 2, sessionId: 'ghost-0002', status: 'done' },
+  ];
+
+  test('an in-progress task returns to backlog once the grace passed, and a done one only drops the session', async () => {
+    await orphanInProgress(NOW - GRACE - 1);
+    const { env } = envOf();
+    const answer = await controller.releaseGone(env, () => false, candidates());
+    const [working, closed] = answer.board.tasks;
+    assert.equal(working.status, 'backlog');
+    assert.equal(working.sessionId, null);
+    assert.equal(working.startedAt, null);
+    assert.equal(closed.status, 'done');
+    assert.equal(closed.sessionId, null);
+    assert.equal(closed.prNumber, 9);
+  });
+
+  test('inside the grace nothing is released yet, because the session file may not exist', async () => {
+    await orphanInProgress(NOW - 1000);
+    const { env } = envOf();
+    const answer = await controller.releaseGone(env, () => false, candidates());
+    assert.equal(answer.board.tasks[0].status, 'in_progress');
+    assert.equal(answer.board.tasks[0].sessionId, 'ghost-0001');
+  });
+
+  test('nothing is released without a candidate, and a snapshot that went stale touches nothing', async () => {
+    await orphanInProgress(NOW - GRACE - 1);
+    const { env } = envOf();
+    const before = fs.readFileSync(file, 'utf8');
+    await controller.releaseGone(env, () => false, []);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'no candidate, no write');
+    // Another session re-sent card 1 while the listing was in flight.
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'ghost-0001', now: NOW }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'live-owner', now: NOW + 1 }));
+    const answer = await controller.releaseGone(env, () => false, candidates());
+    assert.equal(answer.board.tasks[0].status, 'in_progress');
+    assert.equal(answer.board.tasks[0].sessionId, 'live-owner');
+  });
+
+  test('a live session is never released, whatever the column', async () => {
+    await orphanInProgress(NOW - GRACE - 1);
+    const { env } = envOf();
+    const answer = await controller.releaseGone(env, () => true, candidates());
+    assert.equal(answer.board.tasks[0].status, 'in_progress');
+    assert.equal(answer.board.tasks[0].sessionId, 'ghost-0001');
+    assert.equal(answer.board.tasks[1].sessionId, 'ghost-0002');
+  });
+});
+
+describe('a /warp fork (D15)', () => {
+  test('it takes its ancestor\'s in-progress task over when the panel opens, and only that one', async () => {
+    await seed({ title: 'A' }, { title: 'B' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
+    const { env } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
+    const answer = await controller.adoptLineage(env);
+    assert.equal(answer.board.tasks[0].sessionId, 'sess-child');
+    assert.equal(answer.board.tasks[1].sessionId, null);
+  });
+
+  test('a session with no ancestor writes nothing', async () => {
+    await seed({ title: 'A' });
+    const { env } = envOf();
+    const before = fs.readFileSync(file, 'utf8');
+    assert.deepEqual(await controller.adoptLineage(env), {});
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
   });
 });
 
 describe('open-pr', () => {
   test('opens the task\'s PR through the seam, and tells a failure', async () => {
     await seed({ title: 'T' });
-    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 5));
     const opened = [];
     const { env, calls } = envOf({ openPr: async (number) => { opened.push(number); return { ok: true }; } });
+    await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
+    await controller.linkPr(1, 31, env);
     await controller.apply({ type: 'open-pr', task: taskOf(1) }, env);
     assert.deepEqual(opened, [31]);
     const failing = envOf({ openPr: async () => ({ ok: false, error: 'gh is not installed' }) });
@@ -245,8 +381,7 @@ describe('open-pr', () => {
   });
 });
 
-describe('intents and saved text', () => {
-  test('new, edit and link-pr hand back an intent and change nothing', async () => {
+describe('intents and saved text', () => {  test('new, edit and link-pr hand back an intent and change nothing', async () => {
     await seed({ title: 'T' });
     const { env } = envOf();
     for (const type of ['new', 'edit', 'link-pr']) {

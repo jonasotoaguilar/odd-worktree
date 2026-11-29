@@ -75,26 +75,28 @@ describe('moveTask', () => {
 
   test('in_progress back to backlog clears the session and startedAt', () => {
     const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 's', now: T0 + 1 }).board;
-    const back = board.moveTask(started, 1, 'backlog', { now: T0 + 2 });
+    const back = board.moveTask(started, 1, 'backlog', { sessionId: 's', now: T0 + 2 });
     assert.equal(back.ok, true);
     assert.equal(back.board.tasks[0].status, 'backlog');
     assert.equal(back.board.tasks[0].sessionId, null);
     assert.equal(back.board.tasks[0].startedAt, null);
   });
 
-  test('done back to in_progress keeps the PR and takes the new session', () => {
+  test('done is terminal: nobody moves a task out of it (S16, D13)', () => {
     let current = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 's1', now: T0 + 1 }).board;
-    current = board.linkPr(current, 1, 42, T0 + 2).board;
-    const reopened = board.moveTask(current, 1, 'in_progress', { sessionId: 's2', now: T0 + 3 });
-    assert.equal(reopened.ok, true);
-    assert.equal(reopened.board.tasks[0].sessionId, 's2');
-    assert.equal(reopened.board.tasks[0].prNumber, 42);
-    assert.equal(reopened.board.tasks[0].doneAt, null);
+    current = board.linkPr(current, 1, 42, T0 + 2, { sessionId: 's1' }).board;
+    for (const to of ['backlog', 'in_progress', 'done']) {
+      const moved = board.moveTask(current, 1, to, { sessionId: 's1', sessionIds: ['s1'], now: T0 + 3 });
+      assert.equal(moved.ok, false, `done to ${to}`);
+      assert.match(moved.error, /done/i);
+    }
+    assert.equal(current.tasks[0].prNumber, 42);
+    assert.equal(current.tasks[0].doneAt, T0 + 2);
   });
 
   test('to done stamps doneAt and keeps the session', () => {
     const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 's', now: T0 + 1 }).board;
-    const done = board.moveTask(started, 1, 'done', { now: T0 + 5 });
+    const done = board.moveTask(started, 1, 'done', { sessionId: 's', now: T0 + 5 });
     assert.equal(done.board.tasks[0].status, 'done');
     assert.equal(done.board.tasks[0].doneAt, T0 + 5);
     assert.equal(done.board.tasks[0].sessionId, 's');
@@ -103,6 +105,29 @@ describe('moveTask', () => {
   test('an unknown id or an unknown column is refused', () => {
     assert.equal(board.moveTask(withTasks('A'), 9, 'done', { now: T0 }).ok, false);
     assert.equal(board.moveTask(withTasks('A'), 1, 'blocked', { now: T0 }).ok, false);
+  });
+
+  test('an in-progress task is moved only by its owner session or its /warp lineage (S14, D12)', () => {
+    const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'owner', now: T0 }).board;
+    const stranger = board.moveTask(started, 1, 'backlog', { sessionId: 'other', now: T0 + 1 });
+    assert.equal(stranger.ok, false);
+    assert.match(stranger.error, /owns/i);
+    // Without any session at all, too: nothing is moved by guessing.
+    assert.equal(board.moveTask(started, 1, 'backlog', { now: T0 + 1 }).ok, false);
+    const mine = board.moveTask(started, 1, 'backlog', { sessionId: 'owner', now: T0 + 2 });
+    assert.equal(mine.ok, true);
+    assert.equal(mine.board.tasks[0].status, 'backlog');
+    assert.equal(mine.board.tasks[0].sessionId, null);
+    assert.equal(mine.board.tasks[0].startedAt, null);
+    const forked = board.moveTask(started, 1, 'done', { sessionId: 'child', sessionIds: ['child', 'owner'], now: T0 + 3 });
+    assert.equal(forked.ok, true, 'a /warp descendant is the same owner');
+    assert.equal(forked.board.tasks[0].sessionId, 'owner');
+  });
+
+  test('a backlog task is moved by any session', () => {
+    const moved = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'anyone', now: T0 });
+    assert.equal(moved.ok, true);
+    assert.equal(moved.board.tasks[0].sessionId, 'anyone');
   });
 });
 
@@ -123,7 +148,7 @@ describe('editTask', () => {
   test('an in_progress or done task cannot be edited and nothing changes', () => {
     const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 's', now: T0 }).board;
     assert.equal(board.editTask(started, 1, { title: 'B' }).ok, false);
-    const done = board.linkPr(withTasks('A'), 1, 3, T0).board;
+    const done = board.linkPr(started, 1, 3, T0, { sessionId: 's' }).board;
     assert.equal(board.editTask(done, 1, { title: 'B' }).ok, false);
   });
 
@@ -143,38 +168,61 @@ describe('agentPrompt', () => {
   });
 });
 
-describe('claimTask', () => {
-  test('re-assigns an in_progress task to the given session', () => {
+describe('ownership has no claim (D13)', () => {
+  test('there is no claim transition at all: taking an in-progress task over is gone', () => {
+    assert.equal(board.claimTask, undefined, 'the claim key and its transition are removed');
     const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'old', now: T0 }).board;
-    const claimed = board.claimTask(started, 1, 'new');
-    assert.equal(claimed.ok, true);
-    assert.equal(claimed.board.tasks[0].sessionId, 'new');
+    const taken = board.moveTask(started, 1, 'in_progress', { sessionId: 'new', now: T0 + 1 });
+    assert.equal(taken.ok, false);
+    assert.equal(started.tasks[0].sessionId, 'old');
   });
 
-  test('a backlog or done task cannot be claimed', () => {
-    assert.equal(board.claimTask(withTasks('A'), 1, 'new').ok, false);
+  test('a /warp fork re-points an ancestor\'s in-progress task to the current session (D15)', () => {
+    const started = board.moveTask(withTasks('A', 'B'), 1, 'in_progress', { sessionId: 'parent', now: T0 }).board;
+    const one = board.adoptByLineage(started, ['child']);
+    assert.equal(one, started, 'a session with no ancestor changes nothing, and writes nothing');
+    const adopted = board.adoptByLineage(started, ['child', 'parent']);
+    assert.equal(adopted.tasks[0].sessionId, 'child');
+    assert.equal(adopted.tasks[0].status, 'in_progress');
+    assert.equal(adopted.tasks[1].status, 'backlog', 'a backlog task has no owner to adopt');
+    assert.equal(board.adoptByLineage(started, ['child', 'parent']).tasks[0].sessionId, 'child');
+    const withDone = board.moveTask(started, 2, 'in_progress', { sessionId: 'parent', now: T0 + 1 }).board;
+    const done = board.linkPr(withDone, 2, 4, T0 + 2, { sessionId: 'parent' }).board;
+    assert.equal(board.adoptByLineage(done, ['child', 'parent']).tasks[1].sessionId, 'parent', 'done is terminal');
   });
 });
 
 describe('linkPr', () => {
+  const started = () => board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 's1', now: T0 }).board;
+
   test('records the PR number and moves the task to done', () => {
-    const linked = board.linkPr(withTasks('A'), 1, 7, T0 + 4);
+    const linked = board.linkPr(started(), 1, 7, T0 + 4, { sessionId: 's1' });
     assert.equal(linked.ok, true);
     assert.equal(linked.board.tasks[0].status, 'done');
     assert.equal(linked.board.tasks[0].prNumber, 7);
     assert.equal(linked.board.tasks[0].doneAt, T0 + 4);
   });
 
-  test('null unlinks the PR and leaves the column alone', () => {
-    const linked = board.linkPr(withTasks('A'), 1, 7, T0).board;
-    const unlinked = board.linkPr(linked, 1, null, T0 + 1);
-    assert.equal(unlinked.board.tasks[0].prNumber, null);
-    assert.equal(unlinked.board.tasks[0].status, 'done');
+  test('only the owner closes a task with a PR, and there is no unlink any more', () => {
+    assert.equal(board.linkPr(started(), 1, 7, T0, { sessionId: 'other' }).ok, false);
+    assert.match(board.linkPr(started(), 1, 7, T0, { sessionId: 'other' }).error, /owns/i);
+    assert.equal(board.linkPr(started(), 1, null, T0, { sessionId: 's1' }).ok, false);
+    const linked = board.linkPr(started(), 1, 7, T0, { sessionId: 's1' }).board;
+    const relinked = board.linkPr(linked, 1, 8, T0 + 1, { sessionId: 's1' });
+    assert.equal(relinked.ok, false, 'a done task is never reopened or relinked');
+    assert.equal(board.linkPr(linked, 1, null, T0 + 1, { sessionId: 's1' }).ok, false);
+    assert.equal(linked.tasks[0].prNumber, 7);
+  });
+
+  test('a backlog task takes no PR: it is not the work of this session', () => {
+    const refused = board.linkPr(withTasks('A'), 1, 7, T0, { sessionId: 's1' });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.error.length > 0, true);
   });
 
   test('a non-positive or non-integer number is refused', () => {
     for (const number of [0, -1, 1.5, '7', NaN]) {
-      assert.equal(board.linkPr(withTasks('A'), 1, number, T0).ok, false);
+      assert.equal(board.linkPr(started(), 1, number, T0, { sessionId: 's1' }).ok, false);
     }
   });
 });
@@ -203,7 +251,11 @@ describe('completeBySession', () => {
   });
 
   test('a session that owns two in_progress tasks is ambiguous and closes nothing', () => {
-    const two = board.moveTask(owned(), 2, 'in_progress', { sessionId: 's1', now: T0 + 5 }).board;
+    let two = owned();
+    // Two sends by the same session: an in-progress card is never taken over, so the
+    // second one comes from backlog like the first.
+    two = board.moveTask(two, 2, 'backlog', { sessionId: 's2', now: T0 + 4 }).board;
+    two = board.moveTask(two, 2, 'in_progress', { sessionId: 's1', now: T0 + 5 }).board;
     const done = board.completeBySession(two, ['s1'], 9, T0 + 6);
     assert.equal(done.ok, false);
     assert.equal(done.reason, 'ambiguous');
@@ -216,26 +268,64 @@ describe('completeBySession', () => {
   });
 });
 
-describe('releaseGoneSessions', () => {
+describe('a deleted session (S17, D14)', () => {
+  const GRACE = board.ORPHAN_GRACE_MS;
   const mixed = () => {
     let current = withTasks('A', 'B');
     current = board.moveTask(current, 1, 'in_progress', { sessionId: 'gone', now: T0 + 1 }).board;
     current = board.moveTask(current, 2, 'in_progress', { sessionId: 'gone', now: T0 + 2 }).board;
-    return board.linkPr(current, 2, 5, T0 + 3).board;
+    return board.linkPr(current, 2, 5, T0 + 3, { sessionId: 'gone' }).board;
   };
 
-  test('a done task loses a session that no longer exists; in_progress keeps it', () => {
-    const released = board.releaseGoneSessions(mixed(), () => false);
-    assert.equal(released.tasks[0].status, 'in_progress');
-    assert.equal(released.tasks[0].sessionId, 'gone');
-    assert.equal(released.tasks[1].status, 'done');
-    assert.equal(released.tasks[1].sessionId, null);
-    assert.equal(released.tasks[1].prNumber, 5);
+  test('an in-progress task returns to backlog, but only once the grace since startedAt passed', () => {
+    const start = mixed();
+    const early = board.releaseGoneSessions(start, () => false, { now: T0 + 1 + GRACE - 1 });
+    assert.equal(early.tasks[0].status, 'in_progress');
+    assert.equal(early.tasks[0].sessionId, 'gone');
+    const late = board.releaseGoneSessions(start, () => false, { now: T0 + 1 + GRACE });
+    assert.equal(late.tasks[0].status, 'backlog');
+    assert.equal(late.tasks[0].sessionId, null);
+    assert.equal(late.tasks[0].startedAt, null);
+    assert.equal(late.tasks[0].doneAt, null);
+  });
+
+  test('a done task still only drops the session, and keeps its PR', () => {
+    const late = board.releaseGoneSessions(mixed(), () => false, { now: T0 + GRACE + 1 });
+    assert.equal(late.tasks[1].status, 'done');
+    assert.equal(late.tasks[1].sessionId, null);
+    assert.equal(late.tasks[1].prNumber, 5);
+    assert.equal(late.tasks[1].doneAt, T0 + 3);
   });
 
   test('returns the very same board when nothing changes', () => {
     const start = mixed();
-    assert.equal(board.releaseGoneSessions(start, () => true), start);
+    assert.equal(board.releaseGoneSessions(start, () => true, { now: T0 + GRACE + 1 }), start);
+  });
+
+  test('the paired release touches only the exact {id, sessionId, status} it was given', () => {
+    const start = mixed();
+    const pairs = new Map([
+      [1, { status: 'in_progress', sessionId: 'gone' }],
+      [2, { status: 'done', sessionId: 'gone' }],
+    ]);
+    // Card 1 was re-sent to a live session between the snapshot and the answer.
+    let moved = board.moveTask(start, 1, 'backlog', { sessionId: 'gone', now: T0 + 4 }).board;
+    moved = board.moveTask(moved, 1, 'in_progress', { sessionId: 'live', now: T0 + 5 }).board;
+    const released = board.releaseGonePairs(moved, () => false, pairs, { now: T0 + GRACE + 10 });
+    assert.equal(released.tasks[0].status, 'in_progress');
+    assert.equal(released.tasks[0].sessionId, 'live', 'a newer owner is never released');
+    assert.equal(released.tasks[1].sessionId, null, 'and the done pair it did read is released');
+  });
+
+  test('a pair whose column changed releases nothing', () => {
+    const start = mixed();
+    // Card 2 was in progress when the listing started and its owner closed it with
+    // a PR while the answer was on its way: the done card is not the one it saw.
+    const pairs = new Map([[2, { status: 'in_progress', sessionId: 'gone' }]]);
+    const released = board.releaseGonePairs(start, () => false, pairs, { now: T0 + GRACE + 10 });
+    assert.equal(released, start);
+    assert.equal(start.tasks[1].status, 'done');
+    assert.equal(start.tasks[1].sessionId, 'gone');
   });
 });
 
@@ -246,12 +336,26 @@ describe('deleteTask and columns', () => {
     assert.equal(board.deleteTask(start, 9).ok, false);
   });
 
+  test('any session deletes a task from any of the three columns (S15)', () => {
+    let current = withTasks('A', 'B', 'C');
+    current = board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: T0 }).board;
+    current = board.moveTask(current, 2, 'in_progress', { sessionId: 'owner', now: T0 }).board;
+    current = board.linkPr(current, 2, 9, T0 + 1, { sessionId: 'owner' }).board;
+    for (const id of [1, 2, 3]) {
+      const deleted = board.deleteTask(current, id);
+      assert.equal(deleted.ok, true, `delete ${id}`);
+      assert.equal(deleted.board.tasks.some((task) => task.id === id), false);
+    }
+  });
+
   test('columns: backlog oldest first, in_progress by start, done newest first', () => {
     let current = withTasks('A', 'B', 'C', 'D');
     current = board.moveTask(current, 3, 'in_progress', { sessionId: 's', now: T0 + 20 }).board;
     current = board.moveTask(current, 2, 'in_progress', { sessionId: 's', now: T0 + 30 }).board;
-    current = board.linkPr(current, 1, 1, T0 + 40).board;
-    current = board.linkPr(current, 4, 2, T0 + 50).board;
+    current = board.moveTask(current, 1, 'in_progress', { sessionId: 's', now: T0 + 35 }).board;
+    current = board.linkPr(current, 1, 1, T0 + 40, { sessionId: 's' }).board;
+    current = board.moveTask(current, 4, 'in_progress', { sessionId: 's', now: T0 + 45 }).board;
+    current = board.linkPr(current, 4, 2, T0 + 50, { sessionId: 's' }).board;
     const cols = board.columns(current);
     assert.deepEqual(cols.backlog.map((task) => task.id), []);
     assert.deepEqual(cols.in_progress.map((task) => task.id), [3, 2]);

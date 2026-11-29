@@ -1,17 +1,20 @@
 'use strict';
-// tasks-board T3 (S1, S2, S4) and T10 (D19): the `/tasks` registration — command, key,
-// PR capture — and the `input` hook that verifies a claim when the text is CONSUMED,
-// all through the real extension load.
+// tasks-board T3 (S1, S2, S4), T10 (D19, D20): the `/tasks` registration — command, key,
+// PR capture — the `input` hook that verifies a claim when the text is CONSUMED, and the
+// queue markers that guard the in-queue window, all through the real extension load.
 //
 // Contract under test: `/tasks` is a command with no argument, `alt+t` opens the
 // same path (`GENTLE_PI_TASKS_KEY` moves it, a blank override does not), a host
 // with no overlay or a directory outside a repository gets one line, opening the
 // board writes nothing, and a task sent to a busy agent is claimed at once and
 // QUEUED as the host's follow-up (never pasted into the input) carrying its claim
-// tag. The `input` hook is then the ONE decider: a tagged text starts a turn only
+// tag. The `input` hook decides a CONSUMED tagged text: it starts a turn only
 // while the journal still holds that claim under this exact session, the host giving
 // the same text back (a dequeued follow-up restored into the editor) is swallowed
-// with one notice, and untagged text is never touched. The hook never appends.
+// with one notice, and untagged text is never touched. The hook never appends. The
+// markers cover the window the hook cannot see — a follow-up the host drains with no
+// `input` event — so `<` is refused while it waits and offered again at the boundaries
+// that prove the queue empty.
 
 const { test, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -246,18 +249,34 @@ test('a forked session closes the task its parent owned (D5)', async () => {
   assert.equal(task.sessionId, 'sess-child');
 });
 
-// D19: one session's panel, as the host hands it to `/tasks`. `keys` are pressed on the
-// card it mounts, in order, which is how a person sends, moves or returns a task.
-function sessionOf(dir, sessionId, host, isIdle) {
+// D19/D20: one session's panel, as the host hands it to `/tasks`. `keys` are pressed on
+// the card it mounts, in order, which is how a person sends, moves or returns a task.
+// `pending` is the host's own reading of its queue, mutated by a test that drains it.
+function sessionOf(dir, sessionId, host, isIdle, pending = false) {
   const notices = [];
+  const state = { pending };
   const ctx = {
     cwd: dir,
     isIdle,
+    hasPendingMessages: () => state.pending,
     sessionManager: { getSessionId: () => sessionId, getSessionName: () => undefined },
     ui: { notify: (text, level) => notices.push([level, text]) },
   };
   host.sessionCtx = ctx;
-  return { ctx, notices };
+  return { ctx, notices, state };
+}
+
+// The lifecycle boundaries the extension itself registers: a user message starting with
+// nothing pending and a run ending with nothing pending are the host's positive reading
+// that its queue is EMPTY (D20).
+async function fire(loaded, name, event, ctx) {
+  let ran = 0;
+  for (const [hook, handler] of loaded.hooks) {
+    if (hook !== name) continue;
+    ran += 1;
+    await handler(event, ctx);
+  }
+  assert.ok(ran > 0, `the extension registers ${name}`);
 }
 
 // Press `keys` on the mounted card, wait for the effect the key promises (a send closes
@@ -325,38 +344,162 @@ test('a task sent to a busy agent is claimed and queued with its claim tag, neve
   assert.equal(claimed.sessionId, 'sess-busy');
 });
 
-test('a follow-up restored into the editor is swallowed once another session took the card (D19)', async () => {
+test('interplay 1: `<` is refused while the follow-up waits, B is refused at the claim, and only A\'s agent receives it (D20)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  // B's board is open on the card while it is still Backlog: that stale snapshot is the
+  // race the journal has to decide.
+  const b = sessionOf(dir, 'sess-b', host, () => true);
+  const bBoard = await mount(loaded, host, b.ctx);
+
+  const a = sessionOf(dir, 'sess-a', host, () => false);
+  await press(loaded, host, a.ctx, ['x']);
+  assert.equal(host.delivered.length, 1, 'A queued its follow-up');
+  // `<`: the message already sits in the host queue and cannot be withdrawn, so the card
+  // may not go back while it waits.
+  const before = fs.readFileSync(file, 'utf8');
+  const seen = a.notices.length;
+  await press(loaded, host, a.ctx, ['right', '<'], () => a.notices.length > seen);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the refusal appends nothing');
+  assert.equal(tasksOf(file)[0].status, 'in_progress');
+  assert.deepEqual(a.notices.at(-1), ['info', 'tasks: "T" is queued for the agent: it will run when the current work finishes']);
+
+  // B sends from that stale board: the journal refuses it because A owns the card now.
+  host.sessionCtx = b.ctx;
+  bBoard.view.handleInput('x');
+  await until(() => b.notices.length > 0);
+  bBoard.settle(null);
+  await bBoard.running;
+  assert.equal(host.delivered.length, 1, 'B never reaches an agent');
+  assert.equal(host.swallowed.length, 0, 'and there was nothing for the hook to swallow');
+  assert.equal(b.notices.at(-1)[0], 'error');
+  assert.equal(tasksOf(file)[0].sessionId, 'sess-a', 'A\'s agent is the one the task reached');
+
+  // The queue drains: the run ends with nothing pending, which is the host's own proof.
+  // The card is returnable again, with no refusal the second time.
+  await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+  const told = a.notices.length;
+  await press(loaded, host, a.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  assert.equal(tasksOf(file)[0].status, 'backlog');
+  assert.equal(a.notices.length, told, 'the queue is empty, so the return is the owner\'s');
+});
+
+test('interplay 2: a dequeued follow-up clears the marker, and A\'s restored text is swallowed once B took the card (D19, D20)', async () => {
   const dir = gitCheckout();
   const file = boardFileOf(dir);
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
 
   // A is busy and queues the card: the queue holds A's text, nothing has been dispatched.
-  const a = await load();
-  const { ctx: aCtx, notices: aNotices } = sessionOf(dir, 'sess-a', a.host, () => false);
-  await press(a.loaded, a.host, aCtx, ['x']);
-  assert.equal(a.host.delivered.length, 1);
-  const restored = a.host.delivered[0].text;
+  const { host, loaded } = await load();
+  const a = sessionOf(dir, 'sess-a', host, () => false);
+  await press(loaded, host, a.ctx, ['x']);
+  assert.equal(host.delivered.length, 1);
+  const restored = host.delivered[0].text;
   // The host gives the queued follow-up back to the person (Escape while streaming, or
-  // `app.message.dequeue`): the queue is empty and the text is an editable draft.
-  // A returns the card with `<` — allowed again, because nothing is tracked any more.
-  await press(a.loaded, a.host, aCtx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  // `app.message.dequeue`): the queue is empty and the text is an editable draft. The
+  // marker still holds until a boundary reports that, and then it goes.
+  a.state.pending = false;
+  await fire(loaded, 'agent_end', { type: 'agent_end' }, a.ctx);
+  // A returns the card with `<`: the queue is proven empty, so the return is the owner's.
+  const told = a.notices.length;
+  await press(loaded, host, a.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
   assert.equal(tasksOf(file)[0].status, 'backlog', 'the owner returned the card');
   assert.equal(tasksOf(file)[0].sessionId, null);
+  assert.equal(a.notices.length, told, 'the return is not a refusal');
 
   // B, idle, sends the card it now sees in Backlog.
-  const b = await load();
-  const { ctx: bCtx } = sessionOf(dir, 'sess-b', b.host, () => true);
-  await press(b.loaded, b.host, bCtx, ['x']);
-  assert.equal(b.host.delivered.length, 1);
-  assert.notEqual(b.host.delivered[0].text, restored);
+  const b = sessionOf(dir, 'sess-b', host, () => true);
+  await press(loaded, host, b.ctx, ['x'], () => host.delivered.length === 2);
+  assert.equal(host.delivered.length, 2);
+  assert.notEqual(host.delivered[1].text, restored);
 
   // A submits the restored text: the claim it names is not the card's any more, so the
   // turn never starts — and only B's agent receives the task.
-  assert.equal(await submit(a.loaded, aCtx, restored), 'handled');
-  assert.deepEqual(aNotices.at(-1), ['warning', 'tasks: #1 is no longer in progress under this session, so the text was not sent']);
-  assert.equal(a.host.delivered.length, 1, 'A\'s agent never received the restored text');
-  assert.equal(b.host.delivered.length, 1, 'B\'s agent is the one the task reached');
-  assert.equal(tasksOf(file)[0].sessionId, 'sess-b');
+  assert.equal(await submit(loaded, a.ctx, restored), 'handled');
+  assert.deepEqual(a.notices.at(-1), ['warning', 'tasks: #1 is no longer in progress under this session, so the text was not sent']);
+  assert.equal(host.delivered.length, 2, 'A\'s agent never received the restored text');
+  assert.equal(tasksOf(file)[0].sessionId, 'sess-b', 'B\'s agent is the one the task reached');
+});
+
+test('interplay 3: a user message starting with nothing pending clears the marker and `<` works (D20)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const { ctx, notices, state } = sessionOf(dir, 'sess-a', host, () => false);
+  await press(loaded, host, ctx, ['x']);
+  // The run the follow-up belonged to ends with nothing pending: that is one of the two
+  // positive readings of an empty queue, so `<` is accepted again.
+  await fire(loaded, 'agent_end', { type: 'agent_end', messages: [] }, ctx);
+  const told = notices.length;
+  await press(loaded, host, ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  assert.equal(tasksOf(file)[0].status, 'backlog');
+  assert.equal(notices.length, told, 'the run-ending boundary cleared the marker');
+
+  // Queued again: the OTHER boundary is a user message starting while nothing pending,
+  // which is what a delivered follow-up produces. An assistant message says nothing
+  // about the host's queue and never clears it.
+  await press(loaded, host, ctx, ['x'], () => host.delivered.length === 2);
+  state.pending = false;
+  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'assistant' } }, ctx);
+  const refused = notices.length;
+  await press(loaded, host, ctx, ['right', '<'], () => notices.length > refused);
+  assert.equal(tasksOf(file)[0].status, 'in_progress', 'an assistant message clears nothing');
+  assert.match(notices.at(-1)[1], /queued for the agent: it will run when the current work finishes/);
+  await fire(loaded, 'message_start', { type: 'message_start', message: { role: 'user' } }, ctx);
+  const cleared = notices.length;
+  await press(loaded, host, ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  assert.equal(tasksOf(file)[0].status, 'backlog');
+  assert.equal(notices.length, cleared, 'the user-message boundary cleared the marker');
+});
+
+test('interplay 4: a marker never stays stuck — an idle board with nothing pending clears it (D20)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const busy = sessionOf(dir, 'sess-a', host, () => false);
+  await press(loaded, host, busy.ctx, ['x']);
+  // A boundary the host never reported: the same session, idle with nothing pending,
+  // opens the board — the same positive proof, so the marker goes and `<` works.
+  const idle = sessionOf(dir, 'sess-a', host, () => true, false);
+  const told = idle.notices.length;
+  await press(loaded, host, idle.ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  assert.equal(tasksOf(file)[0].status, 'backlog');
+  assert.equal(tasksOf(file)[0].sessionId, null);
+  assert.equal(idle.notices.length, told, 'no refusal: nothing is stuck');
+});
+
+test('interplay 5: delete and `>` work on a queued card, and the queued message stays the only dispatch (D20)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Forward', description: 'do this' }, 1));
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'Gone', description: 'do that' }, 2));
+  const { ctx, notices } = sessionOf(dir, 'sess-a', host, () => false);
+  await press(loaded, host, ctx, ['x']);
+  await press(loaded, host, ctx, ['x'], () => host.delivered.length === 2);
+  assert.equal(host.delivered.length, 2, 'both cards are queued - the only dispatches');
+  const goneText = host.delivered[1].text;
+
+  // `>` on a queued card: the forward move is not the way back.
+  await press(loaded, host, ctx, ['right', '>'], () => tasksOf(file).find((task) => task.id === 1).status === 'done');
+  assert.equal(tasksOf(file).find((task) => task.id === 1).status, 'done');
+  assert.equal(host.delivered.length, 2, 'and it dispatches nothing');
+
+  // `d` deletes a queued card; the id is never reused, so the marker goes with it.
+  await press(loaded, host, ctx, ['right', 'd', 'y'], () => tasksOf(file).length === 1);
+  assert.equal(tasksOf(file).some((task) => task.id === 2), false);
+  assert.equal(host.delivered.length, 2);
+
+  // The documented limit: a message already inside the host queue cannot be withdrawn,
+  // so it can still reach A's agent. What the tag hook guarantees is that the same text
+  // coming back through the editor is swallowed, because the card is gone.
+  assert.equal(await submit(loaded, ctx, goneText), 'handled');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #2 is no longer in progress under this session, so the text was not sent']);
+  assert.equal(host.delivered.length, 2, 'and the queue itself is still the one dispatch');
 });
 
 test('the same text submitted again while the card is still ours is swallowed as already sent (D19)', async () => {
@@ -489,7 +632,7 @@ test('two busy sessions on one card: one queued message, the other refused at th
   assert.equal(tasksOf(file)[0].sessionId, winner === a ? 'sess-a' : 'sess-b');
 });
 
-test('nothing is ever written to the editor on a busy send: there is no draft at all (D18)', async () => {
+test('nothing is ever written to the editor on a busy send, and the marker holds only a task id (D18, D20)', async () => {
   const { host, loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
@@ -500,9 +643,8 @@ test('nothing is ever written to the editor on a busy send: there is no draft at
   ctx.ui.setEditorText = (text) => pasted.push(text);
   await press(loaded, host, ctx, ['x']);
   assert.deepEqual(pasted, [], 'the busy path never touches the input');
-  const controller = require('../lib/tasks-controller.js');
-  for (const name of ['isQueued', 'queuedCount', 'clearQueuedCards', 'hasPendingSend']) {
-    assert.equal(controller[name], undefined, `the marker machinery is gone: ${name}`);
-  }
+  // The marker that now guards the in-queue window holds one task id and no text, so the
+  // only thing this path writes is the description the host queues.
+  assert.equal(host.delivered.length, 1);
 });
 

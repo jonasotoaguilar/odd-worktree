@@ -22,6 +22,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-hardening-'));
   file = path.join(dir, store.BOARD_FILE_NAME);
   claims.resetClaims();
+  controller.clearQueuedCards();
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -558,8 +559,8 @@ describe('round 8: the send window is closed by the exact owner, not by adoption
   });
 });
 
-describe('round 13: the claim is verified at consumption, so no marker holds a card (D19)', () => {
-  test('scenario 1: A queues the card, returns it with `<`, B sends, and A\'s restored text is swallowed', async () => {
+describe('round 13: the claim is verified at consumption while the marker guards the in-queue window (D19, D20)', () => {
+  test('scenario 1: A queues the card, the queue empties, A returns it with `<`, B sends, and A\'s restored text is swallowed', async () => {
     await store.updateBoard(file, add('T', 'do it'));
     const a = mkEnv({ sessionId: 'sess-a', sessionIds: ['sess-a'], isIdle: () => false });
     const answer = await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
@@ -568,10 +569,17 @@ describe('round 13: the claim is verified at consumption, so no marker holds a c
     assert.deepEqual(a.calls.pasted, [], 'and writes nothing to the input');
     assert.equal(answer.close, true);
     const queuedText = a.calls.queued[0];
+    // While the follow-up waits in the host queue the card cannot go back (D20).
+    assert.equal(controller.isQueued(1), true);
+    const refused = a.calls.notices.length;
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.match(a.calls.notices.at(-1).text, /queued for the agent: it will run when the current work finishes/);
     // The host gives the queued follow-up back to the person (a dequeue into the editor):
-    // the queue is empty and the text is an editable draft. `<` is allowed again — nothing
-    // tracks the queue, because the queued text carries its claim.
+    // the queue is empty, the boundary clears the marker, and `<` is allowed again.
+    controller.clearQueuedCards();
     const told = a.calls.notices.length;
+    assert.ok(told > refused);
     await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
     assert.equal(taskOf(1).status, 'backlog');
     assert.equal(taskOf(1).sessionId, null);
@@ -598,8 +606,10 @@ describe('round 13: the claim is verified at consumption, so no marker holds a c
     const again = claims.claimVerdict({ text: queuedText, board: store.readBoard(file).board, sessionId: 'sess-a' });
     assert.equal(again.action, 'swallow');
     assert.match(again.notice.text, /^tasks: #1 was already sent to the agent/);
-    // The owner returns the card: the claim leaves with it, and a re-send that happens to
+    // The owner returns the card once the host proves the queue empty (D20): the claim
+    // leaves with it, and a re-send that happens to
     // take the very same start is still a NEW claim, not a repeat.
+    controller.clearQueuedCards();
     await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
     assert.equal(taskOf(1).status, 'backlog');
     // The same start as the tag names, so only the Set could swallow this one.
@@ -744,19 +754,22 @@ describe('round 13: the claim is verified at consumption, so no marker holds a c
     assert.equal(taskOf(1).sessionId, 'sess-a');
   });
 
-  test('scenario 8: nothing is ever written to the editor, and no marker machinery exists', async () => {
+  test('scenario 8: nothing is ever written to the editor, and the marker is by task id only (D18, D20)', async () => {
     await store.updateBoard(file, add('T', 'do it'));
     const { e, calls } = mkEnv({ isIdle: () => false });
     await controller.apply({ type: 'send', task: taskOf(1) }, e);
     assert.deepEqual(calls.pasted, [], 'the busy path never touches the input');
-    // The draft machinery is GONE, and so is the queue marker it survived as (D19): no
-    // slot, no editor seams, no turn hook, no by-id queue map.
-    for (const name of [
-      'hasPendingSend', 'clearPendingSend', 'onUserPrompt', 'dropDraftIfReleased',
-      'isQueued', 'queuedCount', 'clearQueuedCards',
-    ]) {
+    // D18's draft machinery is GONE — no slot, no editor seams, no turn hook — while
+    // D20's queue marker is back and holds no text at all: one task id per waiting card.
+    for (const name of ['hasPendingSend', 'clearPendingSend', 'onUserPrompt', 'dropDraftIfReleased']) {
       assert.equal(controller[name], undefined, name);
     }
+    for (const name of ['isQueued', 'queuedCount', 'clearQueuedCards']) {
+      assert.equal(typeof controller[name], 'function', name);
+    }
+    assert.equal(controller.isQueued(1), true);
+    controller.clearQueuedCards();
+    assert.equal(controller.queuedCount(), 0);
   });
 });
 

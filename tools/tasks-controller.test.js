@@ -7,8 +7,9 @@
 // it dispatches begins with the claim tag (D19) and nothing is written to the input; a
 // busy agent gets a FOLLOW-UP queued and the card is claimed BEFORE that queue, exactly
 // as the idle path claims before it dispatches, so no turn and no input decide
-// ownership; the card may go back to Backlog at any time, because the queued or
-// restored text is stopped when it is consumed, never by a marker; a task another
+// ownership; while that follow-up still waits in this process's host queue its card
+// cannot go back to Backlog (D20, the marker), while the queued or restored text itself
+// is stopped when it is consumed (D19, the tag); a task another
 // session already took is never sent or queued twice; an in-progress task is moved or closed only by its owner (or its `/warp`
 // lineage for the FORWARD moves: to done and a linked PR, never back to backlog); and
 // every move, delete and save goes through the one journal update.
@@ -31,6 +32,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-controller-'));
   file = path.join(dir, 'pi-tasks-board.json');
   claims.resetClaims();
+  controller.clearQueuedCards();
 });
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -139,18 +141,67 @@ describe('send', () => {
     assert.equal(taskOf(1).startedAt, env.now());
   });
 
-  test('the owner returns a queued card with `<` at any time; its queued text is the board\'s own claim to stop', async () => {
+  test('a queued card cannot go back to backlog while its follow-up waits (D20)', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { env, calls } = envOf({ isIdle: () => false });
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
-    // D19: no marker guards the way back. The follow-up still waits in the host, and
-    // whatever the host does with that text later, the claim tag is checked again when
-    // it is consumed, so another session's send is the only one that reaches an agent.
+    assert.equal(controller.isQueued(1), true, 'the marker is by task id, in process memory');
+    const before = fs.readFileSync(file, 'utf8');
+    const answer = await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'a refusal appends nothing');
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, 'sess-current');
+    assert.equal(answer.board.tasks[0].status, 'in_progress', 'the answer is the truth on disk');
+    assert.deepEqual(calls.notices.at(-1), {
+      text: 'tasks: "T" is queued for the agent: it will run when the current work finishes', level: 'info',
+    });
+  });
+
+  test('once the queue is proven empty the owner returns the card with `<` again (D20)', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    const { env, calls } = envOf({ isIdle: () => false });
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    // The host boundary that PROVES the queue empty clears every marker; the extension
+    // hooks that read it are pinned in `tools/tasks-command.test.js`.
+    controller.clearQueuedCards();
+    assert.equal(controller.isQueued(1), false);
+    assert.equal(controller.queuedCount(), 0);
     const told = calls.notices.length;
     await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
     assert.equal(taskOf(1).status, 'backlog');
     assert.equal(taskOf(1).sessionId, null);
-    assert.equal(calls.notices.length, told, 'the return is not even a refusal any more');
+    assert.equal(taskOf(1).startedAt, null);
+    assert.equal(calls.notices.length, told, 'no refusal: the return is the owner\'s');
+  });
+
+  test('`>`, `p` and delete stay allowed on a queued card, and delete forgets its marker (D20)', async () => {
+    await seed({ title: 'Done', description: 'do it' }, { title: 'Linked', description: 'do it' }, { title: 'Deleted', description: 'do it' });
+    const envs = ['sess-done', 'sess-linked', 'sess-deleted'].map((sessionId) => {
+      const made = envOf({ sessionId, sessionIds: [sessionId], isIdle: () => false });
+      return made;
+    });
+    for (const [index, made] of envs.entries()) {
+      await controller.apply({ type: 'send', task: taskOf(index + 1) }, made.env);
+      assert.equal(controller.isQueued(index + 1), true);
+    }
+    const before = fs.readFileSync(file, 'utf8');
+    // `>`: the forward move is not the way back, so the marker does not block it.
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, envs[0].env);
+    assert.equal(taskOf(1).status, 'done');
+    // `p`: linking a PR closes the card.
+    await controller.linkPr(2, 31, envs[1].env);
+    assert.equal(taskOf(2).status, 'done');
+    assert.equal(taskOf(2).prNumber, 31);
+    // `d`: a deleted card takes its marker with it, because the id is never reused.
+    await controller.apply({ type: 'delete', task: taskOf(3) }, envs[2].env);
+    assert.equal(taskOf(3), undefined);
+    assert.equal(controller.isQueued(3), false, 'delete forgets the marker');
+    // The already-queued message is the one dispatch: none of the three sent anything.
+    for (const made of envs) {
+      assert.deepEqual(made.calls.sent, []);
+      assert.equal(made.calls.queued.length, 1);
+    }
+    assert.notEqual(fs.readFileSync(file, 'utf8'), before, 'each forward action landed once');
   });
 
   test('a busy send of a card taken or deleted before the claim queues nothing', async () => {
@@ -165,6 +216,7 @@ describe('send', () => {
     assert.deepEqual(calls.queued, [], 'neither the taken nor the deleted card reaches the agent');
     assert.equal(taskOf(1).sessionId, 'other');
     assert.equal(calls.notices.at(-1).level, 'error');
+    assert.equal(controller.queuedCount(), 0, 'and neither is marked as queued');
   });
 
   test('a failed enqueue returns this session\'s own claim to backlog', async () => {
@@ -175,6 +227,7 @@ describe('send', () => {
     assert.equal(taskOf(1).sessionId, null);
     assert.equal(taskOf(1).startedAt, null);
     assert.equal(result.close, undefined);
+    assert.equal(controller.queuedCount(), 0, 'a rolled-back claim leaves no marker');
     assert.match(calls.notices.at(-1).text, /the host refused/);
   });
 });

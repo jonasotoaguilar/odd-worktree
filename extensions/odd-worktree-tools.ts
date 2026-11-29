@@ -8263,11 +8263,14 @@ function bindTasksShortcut(pi) {
 // tag's own start. `{ action: "handled" }` swallows the text; untagged text and a tag
 // that does not parse are never touched. It writes nothing to the journal.
 //
-// The host runs `input` handlers for every path that starts or queues a message — text
+// The host runs `input` handlers for every path that starts or QUEUES a message — text
 // from the editor (source "interactive"), a queued follow-up/steer (streamingBehavior),
 // and `pi.sendUserMessage` (source "extension", whose own `expandPromptTemplates`
 // default only gates the extension-command check, not this event) — and it AWAITS them,
-// so `handled` really stops the turn.
+// so `handled` really stops the turn. It does NOT fire one when its own queue drains
+// (`_followUpMessages` is delivered inside the loop), so a message that waits in the
+// host is validated here only at queue time: that window belongs to the queue markers
+// registered below (D20).
 function tasksClaimNotice(ctx, text, level) {
   try {
     if (ctx && ctx.ui && typeof ctx.ui.notify === 'function') ctx.ui.notify(text, level);
@@ -8310,6 +8313,23 @@ async function guardTasksClaimedInput(event, ctx) {
   // Swallowed: one line names the card (or the cause), and the turn never starts.
   if (verdict.notice) tasksClaimNotice(ctx, verdict.notice.text, verdict.notice.level);
   return { action: 'handled' };
+}
+
+// tasks-board (D20): the marker of a queued follow-up never outlives the host's queue.
+// Both halves of the reading must be observed — the session reports nothing pending —
+// and a missing seam clears nothing, so a card can never be released on a guess. What it
+// protects is the one window the claim tag cannot see: the host delivers a queued
+// follow-up without emitting `input`.
+function forgetTasksQueuedCards(ctx) {
+  try {
+    const controller = libRequire('tasks-controller.js');
+    if (typeof controller.queuedCount !== 'function' || controller.queuedCount() === 0) return;
+    const pending = ctx && typeof ctx.hasPendingMessages === 'function' ? ctx.hasPendingMessages() : true;
+    if (pending !== false) return;
+    controller.clearQueuedCards();
+  } catch {
+    // Bookkeeping: a failure here never touches the turn.
+  }
 }
 
 // S5: a finished `bash` call that ran `gh pr create` and printed the new pull
@@ -12486,6 +12506,19 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // handler returns `{ action: "handled" }`, which the host honours before the turn
   // starts; it writes nothing to the journal.
   pi.on("input", (event, ctx) => guardTasksClaimedInput(event, ctx));
+  // tasks-board (D20): the marker that guards the IN-QUEUE window, which is exactly the
+  // window the hook above cannot see. A busy agent's follow-up is validated when it is
+  // queued, and the host drains its own queue with no `input` event, so that text runs
+  // unless the card is still claimed. A queued message cannot be withdrawn, so its card
+  // may not go back to Backlog while it waits. The marker is dropped at the boundaries
+  // that prove the queue is EMPTY: a user message starting with nothing pending (the
+  // follow-up was delivered) and a run ENDING with nothing pending. `agent_end` rather
+  // than `agent_settled` on purpose — the settle tick belongs to the worktrees module,
+  // and the board takes no module switch.
+  pi.on("message_start", (event, ctx) => {
+    if (event && event.message && event.message.role === "user") forgetTasksQueuedCards(ctx);
+  });
+  pi.on("agent_end", (_event, ctx) => forgetTasksQueuedCards(ctx));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for
   // EVERY tool of the session, not only this package's.
   if (oddModules.worktrees) {

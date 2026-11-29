@@ -1057,7 +1057,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `tools/shell-api/compatibility-regression.test.mjs` pin the adoption slot, the
     attribution kind and a foreign object that throws when described.
 
-33. **The tasks board is ONE shared document, written under a lock, and only a key or the session's own PR moves a task.**
+33. **The tasks board is ONE append-only journal, and only a key or the session's own PR moves a task.**
     `/tasks` (`alt+t`, moved by `GENTLE_PI_TASKS_KEY`) is transversal like `/files`: git is its only
     requirement, it takes no module switch, and `gh` serves only the PR picker and `o`, as fixed argv with a
     bounded timeout — an absent CLI is an answer (the number is typed instead), never a throw. The board is
@@ -1066,7 +1066,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     line, one `appendFileSync` per change, and the file is never rewritten, so no session can overwrite another's
     work and no lock exists at all — a lease lock was tried first and could lose an acknowledged write when a
     holder paused before its rename. The board is folded from the records (`put` upserts one task by id, `del`
-    removes one), `rev` is the record count and `nextId` the highest id plus one, and a journal with any line that
+    removes one), `rev` is the record count and `nextId` the highest id plus one. An append is not yet a
+    change: the store reads BACK what the file holds and replays the transition against the fresh board until
+    its own values are the folded state, which is what makes two simultaneous creates take two different ids and
+    stops a paused write from undoing an acknowledged one, and it and a journal with any line that
     does not fold is REFUSED and left byte for byte as it was — never folded into a smaller board, because the
     person would take the missing tasks for their own deletions. Only a blank tail, which is what a cut-short
     write leaves, is ignored. Every transition is a pure function of

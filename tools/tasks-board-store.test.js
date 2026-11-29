@@ -55,10 +55,10 @@ describe('readBoard', () => {
     assert.deepEqual(store.readBoard(file), { ok: true, board: board.emptyBoard() });
   });
 
-  test('an unterminated fragment with content refuses the read instead of dropping it', () => {
+  test('a final record with no newline refuses the read instead of being appended onto', () => {
     // A journal that cannot be read whole is never folded into a smaller board the
     // person would take for their tasks: only a BLANK tail is a crash artifact.
-    const raw = `${put(task(1, 'A'))}{"v":1,"op":"put","tas`;
+    const raw = `${put(task(1, 'A'))}${put(task(2, 'B')).trimEnd()}`;
     fs.writeFileSync(file, raw);
     assert.equal(store.readBoard(file).ok, false);
     assert.equal(fs.readFileSync(file, 'utf8'), raw, 'and the file is left byte identical');
@@ -80,9 +80,17 @@ describe('readBoard', () => {
     assert.match(read.error, /JSON|journal/i);
   });
 
-  test('an empty line between records is refused, not silently skipped', () => {
-    fs.writeFileSync(file, put(task(1, 'A')) + '\n' + put(task(2, 'B')));
-    assert.equal(store.readBoard(file).ok, false);
+  test('a blank line anywhere carries nothing and is skipped, so a blank tail cannot poison the next append', async () => {
+    // A crash can leave a blank tail; accepting it and then appending is what turned
+    // it into a blank line in the MIDDLE, which used to refuse the whole journal.
+    fs.writeFileSync(file, `${put(task(1, 'A'))}\n`);
+    assert.equal((await store.updateBoard(file, (current) => board.createTask(current, { title: 'B' }, 2))).ok, true);
+    const read = store.readBoard(file);
+    assert.equal(read.ok, true);
+    assert.deepEqual(read.board.tasks.map((entry) => entry.title), ['A', 'B']);
+
+    fs.writeFileSync(file, `${put(task(1, 'A'))}\n\n${put(task(2, 'B'))}\n`);
+    assert.deepEqual(store.readBoard(file).board.tasks.map((entry) => entry.title), ['A', 'B']);
   });
 
   test('an unknown version, op or shape refuses the whole read', () => {

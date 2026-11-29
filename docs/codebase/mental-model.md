@@ -160,7 +160,7 @@ for each is in [`invariants.md`](invariants.md).
 | [30](invariants.md) | ODD activity seeds the session name once, only where there is none. |
 | [31](invariants.md) | The ODD panel is one flat listing, a checkout cell on every row and a count of the rows. |
 | [32](invariants.md) | The shell API is native: `lib/shell-api/` is this package's own code at the same slot and store, loaded first by the entry, with no external dependency, no import by package name and no copy rule. |
-| [33](invariants.md) | The tasks board is one shared document, written under a lock; only a key or the session's own `gh pr create` moves a task, and a deleted session never moves one on its own. |
+| [33](invariants.md) | The tasks board is one append-only journal read back after every write; only a key or the session's own `gh pr create` moves a task, and a deleted session never moves one on its own. |
 
 ## Common Change Paths
 

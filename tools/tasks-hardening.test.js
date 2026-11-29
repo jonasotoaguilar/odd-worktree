@@ -351,3 +351,74 @@ describe('re-verification round 2: the card', () => {
     for (const line of view.render(110)) assert.equal(helpers.visibleWidth(line), 110);
   });
 });
+
+describe('final gate: the journal never lets two sessions claim one change', () => {
+  test('sixteen simultaneous creates all keep their own task, with distinct ids', async () => {
+    const results = await Promise.all(Array.from({ length: 16 }, (_, index) => store.updateBoard(
+      file,
+      (current) => board.createTask(current, { title: `T${index}` }, T0 + index),
+    )));
+    assert.ok(results.every((result) => result.ok), 'every create is acknowledged');
+    const saved = store.readBoard(file).board.tasks;
+    assert.equal(saved.length, 16, 'and every task is in the folded board');
+    assert.equal(new Set(saved.map((task) => task.id)).size, 16, 'under a distinct id');
+    assert.equal(new Set(saved.map((task) => task.title)).size, 16);
+  });
+
+  test('an update whose record is shadowed by a later one is replayed, never reported as done', async (t) => {
+    await store.updateBoard(file, add('A'));
+    const original = fs.appendFileSync;
+    let injected = false;
+    // Simulates the other session landing its record right after ours: without the
+    // read-back the update would answer success while the file holds someone else.
+    t.mock.method(fs, 'appendFileSync', (target, payload, options) => {
+      const wrote = original(target, payload, options);
+      if (!injected) {
+        injected = true;
+        original(target, `${JSON.stringify({ v: 1, op: 'put', task: { ...taskOf(1), title: 'Other session' } })}\n`, options);
+      }
+      return wrote;
+    });
+    const result = await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'Mine', description: '' }));
+    t.mock.restoreAll();
+    assert.equal(result.ok, true, 'the update is replayed until it is the folded state');
+    assert.equal(taskOf(1).title, 'Mine');
+  });
+
+  test('two sessions sending the same card reach the agent exactly once', async () => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const card = taskOf(1);
+    const first = mkEnv({ sessionId: 'sess-a', sessionIds: ['sess-a'] });
+    const second = mkEnv({ sessionId: 'sess-b', sessionIds: ['sess-b'] });
+    await Promise.all([
+      controller.apply({ type: 'send', task: card }, first.e),
+      controller.apply({ type: 'send', task: card }, second.e),
+    ]);
+    assert.equal(first.calls.sent.length + second.calls.sent.length, 1, 'one prompt, one owner');
+    assert.equal(taskOf(1).status, 'in_progress');
+  });
+
+  test('a paused move cannot undo a completion another session already acknowledged', async () => {
+    await store.updateBoard(file, add('A'));
+    const stale = taskOf(1);
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 17, T0 + 1));
+    await controller.apply({ type: 'move', to: 'in_progress', task: stale }, mkEnv().e);
+    const task = taskOf(1);
+    assert.equal(task.status, 'done');
+    assert.equal(task.prNumber, 17);
+    assert.equal(task.doneAt, T0 + 1);
+  });
+
+  test('a paused deleted-session release cannot clear a newer owner and its PR', async () => {
+    await store.updateBoard(file, add('A'));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost', now: 5 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 3, 6));
+    const candidates = [{ id: 1, sessionId: 'ghost' }];
+    // The newer owner and its PR land while the release is on its way.
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'live', now: 7 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 9, 8));
+    await controller.releaseGone(mkEnv().e, () => false, candidates);
+    assert.equal(taskOf(1).sessionId, 'live');
+    assert.equal(taskOf(1).prNumber, 9);
+  });
+});

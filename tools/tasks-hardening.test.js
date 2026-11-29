@@ -436,3 +436,47 @@ describe('final gate: the journal never lets two sessions claim one change', () 
     assert.equal(taskOf(1).prNumber, 9);
   });
 });
+
+describe('round 7: the prompt follows the card that is actually ours', () => {
+  async function withForeignWriteAfterOurAppend(t, record) {
+    const original = fs.appendFileSync;
+    let injected = false;
+    t.mock.method(fs, 'appendFileSync', (target, payload, options) => {
+      const wrote = original(target, payload, options);
+      if (!injected) {
+        injected = true;
+        original(target, `${JSON.stringify(record)}\n`, options);
+      }
+      return wrote;
+    });
+    return () => t.mock.restoreAll();
+  }
+
+  test('a card deleted between the claim and the prompt sends nothing', async (t) => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const restore = await withForeignWriteAfterOurAppend(t, { v: 1, op: 'delete', token: 'other:1', id: 1, when: { title: 'T' } });
+    const { e, calls } = mkEnv();
+    const result = await controller.apply({ type: 'send', task: taskOf(1) }, e);
+    restore();
+    assert.deepEqual(calls.sent, [], 'the agent receives no ghost task');
+    assert.equal(calls.notices.at(-1).level, 'error');
+    assert.equal(store.readBoard(file).board.tasks.length, 0);
+  });
+
+  test('a card reassigned between the claim and the prompt sends nothing', async (t) => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const restore = await withForeignWriteAfterOurAppend(t, {
+      v: 1,
+      op: 'update',
+      token: 'other:1',
+      id: 1,
+      set: { sessionId: 'sess-other' },
+      when: { status: 'in_progress' },
+    });
+    const { e, calls } = mkEnv();
+    await controller.apply({ type: 'send', task: taskOf(1) }, e);
+    restore();
+    assert.deepEqual(calls.sent, []);
+    assert.equal(taskOf(1).sessionId, 'sess-other', 'and the other owner keeps the task');
+  });
+});

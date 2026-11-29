@@ -1149,7 +1149,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
     the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Six limits are deliberate: the capture
     answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
-    `||`, one in the background, one with `--help`, one followed by another command), because a
+    `||`, one in the background, one with `--help`, one followed by another command, and one in a
+    command the shell reads as more than one uncommented line: an unquoted shell comment hides the
+    rest of the line, a heredoc or a newline outside quotes leaves a second command), because a
     false completion is worse than one the person fixes with `p`; automatic capture decides from the board as read
     when the command's result arrives, so a card swap the owner makes DURING the `gh pr create` run itself, before that
     result, cannot be detected and `p` is what corrects a card BEFORE it is closed, with Done terminal; the journal only grows,

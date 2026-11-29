@@ -1117,7 +1117,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     an in-progress card and the forward move and PR keys to its owner or lineage.
     A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
     in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
-    `/warp` lineage; none or several move nothing (several says how to link by hand).
+    `/warp` lineage; none or several move nothing (several says how to link by hand). Which card that is, is decided
+    as of the instant the result ARRIVED (L22): the hook reads that instant SYNCHRONOUSLY, on the board's own
+    millisecond clock and before the repository lookup awaits, and hands it to `completeBySession` as `notAfter`, so a
+    card whose `startedAt` is greater — one the owner took while the lookup ran — is treated exactly as if it did not
+    exist (an equal timestamp counts as already in progress). With nothing eligible the PR closes nothing and one
+    line says how to link it by hand; only a lineage with no in-progress card at all stays silent.
     **A deleted session (S17, D14).** An in-progress task whose session is absent from a successful, NON-EMPTY session
     listing returns to Backlog, with its session and start cleared, so it is never left orphaned; a session that has
     not sent a message has no session file yet, so this waits five minutes from `startedAt` (`ORPHAN_GRACE_MS`)
@@ -1132,10 +1137,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     Backlog stays the exact owner's (L13).
     The board never sets or
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
-    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Five limits are deliberate: the capture
+    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Six limits are deliberate: the capture
     answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
     `||`, one in the background, one with `--help`, one followed by another command), because a
-    false completion is worse than one the person fixes with `p`; the journal only grows,
+    false completion is worse than one the person fixes with `p`; automatic capture attributes the PR to
+    the single in-progress card of the lineage as of the moment the command's result arrives, so a card
+    swap the owner makes DURING the `gh pr create` run itself, before that result, cannot be detected
+    and `p` is what corrects a card BEFORE it is closed, with Done terminal; the journal only grows,
     since nothing compacts it, which a task board pays for and a log of this size tolerates; the
     IDLE path keeps the gap INSIDE the host, from the `input` hook's journal snapshot to the turn
     start, one turn-start away, where another session's record can still land and an already-allowed
@@ -1144,5 +1152,5 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     and the orphan release can return the card of an IDLE sender frozen longer than the five minute
     grace (D14) before that sender resumes, whose stale text is then swallowed by the hook, so no
     second agent receives the task but the frozen sender's turn does not happen either. None of them
-    can be closed without forbidding what the person asked for, recalling a delivered prompt, or
-    hooking the host's own turn start.
+    can be closed without forbidding what the person asked for, recalling a delivered prompt, hooking
+    the host's own turn start, or watching the command's start as well as its result.

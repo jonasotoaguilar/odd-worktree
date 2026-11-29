@@ -286,6 +286,68 @@ describe('completeBySession', () => {
     assert.equal(done.ok, true);
     assert.equal(done.task.id, 2);
   });
+
+  // L22: a PR can only close a card that was ALREADY in progress when the command's
+  // result arrived. `notAfter` is that instant on the board's own clock, so a card
+  // started later is not a candidate at all — exactly as if it did not exist.
+  const started = (sessionId, id, at) => {
+    const moved = board.moveTask(withTasks('A', 'B'), id, 'in_progress', { sessionId, now: at });
+    assert.equal(moved.ok, true, `start ${id} at ${at}`);
+    return moved.board;
+  };
+
+  test('a card started after the result arrived is not a candidate', () => {
+    const current = started('s1', 1, T0 + 10);
+    const late = board.completeBySession(current, ['s1'], 9, T0 + 40, { notAfter: T0 + 9 });
+    assert.equal(late.ok, false);
+    assert.equal(late.reason, 'late');
+    assert.equal(late.board, undefined, 'nothing is closed');
+  });
+
+  test('a card started at or before that instant is completed', () => {
+    for (const start of [T0 + 10, T0 + 9]) {
+      const current = started('s1', 1, start);
+      assert.equal(current.tasks[0].startedAt, start);
+      // An equal timestamp counts as already in progress: the board's clock has one
+      // millisecond of resolution and both readings are on it.
+      const done = board.completeBySession(current, ['s1'], 9, T0 + 40, { notAfter: T0 + 10 });
+      assert.equal(done.ok, true, `start ${start}`);
+      assert.equal(done.task.id, 1);
+      assert.equal(done.board.tasks[0].status, 'done');
+      assert.equal(done.board.tasks[0].prNumber, 9);
+    }
+  });
+
+  test('an excluded card among two leaves the other one eligible, never ambiguous', () => {
+    let current = started('s1', 1, T0 + 10);
+    current = board.moveTask(current, 2, 'in_progress', { sessionId: 's1', now: T0 + 30 }).board;
+    const done = board.completeBySession(current, ['s1'], 9, T0 + 40, { notAfter: T0 + 20 });
+    assert.equal(done.ok, true);
+    assert.equal(done.task.id, 1);
+    assert.equal(done.board.tasks[0].status, 'done');
+    assert.equal(done.board.tasks[1].status, 'in_progress');
+    assert.equal(done.board.tasks[1].prNumber, null);
+  });
+
+  test('nothing eligible is its own reason, distinct from a session with no card at all', () => {
+    const current = started('s1', 1, T0 + 30);
+    const late = board.completeBySession(current, ['s1'], 9, T0 + 40, { notAfter: T0 + 20 });
+    assert.equal(late.ok, false);
+    assert.equal(late.reason, 'late');
+    assert.notEqual(late.reason, 'ambiguous');
+    const none = board.completeBySession(current, ['other'], 9, T0 + 40, { notAfter: T0 + 20 });
+    assert.equal(none.reason, 'none');
+  });
+
+  test('the comparison is in milliseconds, the clock startedAt is written with', () => {
+    // One millisecond apart: a seconds reading (or a rounded instant) would make these
+    // two equal and complete a card that had not started yet.
+    const base = Date.now();
+    const current = started('s1', 1, base + 1);
+    assert.equal(board.completeBySession(current, ['s1'], 9, base + 2, { notAfter: base }).reason, 'late');
+    const earlier = started('s1', 1, base);
+    assert.equal(board.completeBySession(earlier, ['s1'], 9, base + 2, { notAfter: base }).ok, true);
+  });
 });
 
 describe('a deleted session (S17, D14)', () => {

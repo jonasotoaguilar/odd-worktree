@@ -279,6 +279,51 @@ describe('onPullRequestCreated (S5)', () => {
     assert.equal(taskOf(2).status, 'in_progress');
     assert.match(calls.notices.at(-1).text, /several/i);
   });
+
+  // L22: (as of the moment the command's result arrived) only. `observedAt` is captured
+  // synchronously when the `gh pr create` result lands, and a card started after it is not
+  // a candidate, however long the repository lookup takes.
+  async function startAt(sessionId, times) {
+    await seed(...times.map(() => ({ title: 'T' })));
+    for (const [index, at] of times.entries()) {
+      await store.updateBoard(file, (current) => board.moveTask(current, index + 1, 'in_progress', { sessionId, now: at }));
+    }
+  }
+
+  test('the card that was already in progress when the result arrived still completes', async () => {
+    await inProgress('sess-current', 'A');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'], now: () => 1_700_000_000_000 });
+    await controller.onPullRequestCreated(12, env, { observedAt: 5 });
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).prNumber, 12);
+    assert.match(calls.notices.at(-1).text, /PR #12/);
+  });
+
+  test('a card started after the result arrived is left alone, and the earlier one closes', async () => {
+    await startAt('sess-current', [100, 300]);
+    const { env } = envOf({ sessionIds: ['sess-current'], now: () => 400 });
+    await controller.onPullRequestCreated(12, env, { observedAt: 200 });
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).prNumber, 12);
+    assert.equal(taskOf(2).status, 'in_progress');
+    assert.equal(taskOf(2).prNumber, null);
+  });
+
+  test('nothing eligible gets the guidance notice; no in-progress card at all stays silent', async () => {
+    await startAt('sess-current', [300]);
+    const { env, calls } = envOf({ sessionIds: ['sess-current'], now: () => 400 });
+    await controller.onPullRequestCreated(12, env, { observedAt: 200 });
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).prNumber, null);
+    assert.equal(calls.notices.length, 1);
+    assert.equal(calls.notices[0].level, 'info');
+    assert.match(calls.notices[0].text, /^PR #12 opened, but .*open \/tasks and press p on the right one$/);
+    // A session with nothing in progress has nothing to be told about.
+    const other = envOf({ sessionIds: ['sess-other'], now: () => 400 });
+    await controller.onPullRequestCreated(13, other.env, { observedAt: 200 });
+    assert.deepEqual(other.calls.notices, []);
+    assert.equal(taskOf(1).status, 'in_progress');
+  });
 });
 
 describe('linkPr and parsePrNumber (S9)', () => {

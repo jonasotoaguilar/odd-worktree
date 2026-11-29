@@ -8315,6 +8315,11 @@ async function guardTasksClaimedInput(event, ctx) {
 // request closes the one task this session has in progress. Text only, behind a
 // cheap check, and fire-and-forget like the rest of the board's bookkeeping.
 function observeTasksPullRequest(event, ctx) {
+  // L22: the instant this result ARRIVED, on the board's own clock and read synchronously
+  // before the repository lookup below awaits. Between the result and that lookup's answer the
+  // owner can return its card and take another, so only a card already in progress NOW is a
+  // candidate — otherwise an old PR result would close the next card, and Done is terminal.
+  const observedAt = Date.now();
   try {
     if (oddToolNameOf(event) !== 'bash') return;
     const args = oddArgsOf(event);
@@ -8337,7 +8342,7 @@ function observeTasksPullRequest(event, ctx) {
           sessionIds: libRequire('tasks-sessions.js').sessionLineage(sessionId, header && header.parentSession),
           now: () => Date.now(),
           notify: (message, level) => ctx.ui.notify(message, level),
-        });
+        }, { observedAt });
       } catch {
         // Bookkeeping: a failure here never touches the result it rides on.
       }

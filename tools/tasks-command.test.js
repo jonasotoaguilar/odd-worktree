@@ -368,6 +368,72 @@ test('the idle path still tags its prompt, the hook allows it once and swallows 
   assert.equal(tasksOf(file)[0].status, 'in_progress', 'and the card is untouched');
 });
 
+test('the delivered record survives a fresh extension load: the replayed claim starts no second turn (verification round 16)', async () => {
+  const first = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const { ctx, notices } = sessionOf(dir, 'sess-reload', first.host, () => true);
+  await press(first.loaded, first.host, ctx, ['x']);
+  assert.equal(first.host.delivered.length, 1, 'the claim reaches the agent once');
+  const text = first.host.delivered[0].text;
+  const before = fs.readFileSync(file, 'utf8');
+  // `/reload`: the host loads this extension AGAIN in the same process, and one load reads
+  // this package's lib/ from disk fresh (it drops that subtree from the require cache), so
+  // the hook now runs a NEW module instance for the claim record too.
+  const second = await load();
+  assert.notEqual(second.loaded, first.loaded, 'the test needs a second extension load');
+  assert.equal(await submit(second.loaded, ctx, text), 'handled', 'the replayed claim does not start a second turn');
+  assert.equal(second.host.delivered.length, 0);
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #1 was already sent to the agent, so it was not sent again']);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'and the journal is untouched');
+  assert.equal(tasksOf(file)[0].status, 'in_progress');
+});
+
+test('a padded id or startedAt is the same claim, delivered once (verification round 16)', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const { ctx, notices } = sessionOf(dir, 'sess-alias', host, () => true);
+  const aliasOf = (startedAt) => `[tasks #01 - claim 0${startedAt}-sess-ali]\n\ndo the thing`;
+  await press(loaded, host, ctx, ['x']);
+  assert.equal(host.delivered.length, 1);
+  const first = tasksOf(file)[0];
+  assert.equal(await submit(loaded, ctx, aliasOf(first.startedAt)), 'handled', 'the alias is the same claim');
+  assert.deepEqual(notices.at(-1), ['warning', 'tasks: #1 was already sent to the agent, so it was not sent again']);
+  assert.equal(host.delivered.length, 1);
+  // The other order: the alias reaches the agent first, then the canonical spelling repeats.
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'sess-alias', now: first.startedAt + 5 }));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-alias', now: first.startedAt + 6 }));
+  const again = tasksOf(file)[0];
+  assert.equal(await submit(loaded, ctx, aliasOf(again.startedAt)), 'continue', 'the alias of the new claim reaches the agent');
+  const canonical = `[tasks #1 - claim ${again.startedAt}-sess-ali]\n\ndo the thing`;
+  assert.equal(await submit(loaded, ctx, canonical), 'handled', 'the canonical spelling of it repeats');
+});
+
+test('a re-sent card is a different claim: still delivered once after a reload and a repeat (verification round 16)', async () => {
+  const first = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const { ctx } = sessionOf(dir, 'sess-new-claim', first.host, () => true);
+  await press(first.loaded, first.host, ctx, ['x']);
+  assert.equal(first.host.delivered.length, 1);
+  const delivered = first.host.delivered[0].text;
+  const second = await load();
+  assert.equal(await submit(second.loaded, ctx, delivered), 'handled', 'the replayed claim is swallowed');
+  // The owner returns the card and sends it again: a NEW claim, and therefore a new tag.
+  second.host.sessionCtx = ctx;
+  await press(second.loaded, second.host, ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  await press(second.loaded, second.host, ctx, ['x']);
+  assert.equal(second.host.delivered.length, 1, 'the new claim reaches the agent');
+  const resent = second.host.delivered[0].text;
+  assert.notEqual(claimLine(resent), claimLine(delivered), 'a re-send takes a new startedAt');
+  assert.equal(await submit(second.loaded, ctx, resent), 'handled', 'and it reaches the agent exactly once');
+  assert.equal(second.host.delivered.length, 1);
+});
+
 test('a delete or a re-own landing in the gap between the last check and the send is swallowed (D19)', async () => {
   for (const kind of ['delete', 're-own']) {
     const { host, loaded } = await load();

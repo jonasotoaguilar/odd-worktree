@@ -21,6 +21,9 @@ const T0 = 1_700_000_000_000;
 const OWNER = 'abcdef12-3456-7890-abcd-ef1234567890';
 const TAG = '[tasks #3 - claim 1700000000000-abcdef12]';
 const TAG2 = '[tasks #4 - claim 1700000000000-abcdef12]';
+// The same claim in another spelling: a padded id and a padded `startedAt` parse to the
+// same numbers, so they are the same claim, never a second one.
+const ALIAS_TAG = '[tasks #03 - claim 01700000000000-abcdef12]';
 const task = { id: 3, title: 'Fix login', description: 'It fails on Safari.', startedAt: T0, sessionId: OWNER };
 const boardWith = (overrides = {}) => ({
   rev: 1,
@@ -28,6 +31,20 @@ const boardWith = (overrides = {}) => ({
   tasks: [{ id: 3, title: 'Fix login', status: 'in_progress', sessionId: OWNER, startedAt: T0, ...overrides }],
 });
 beforeEach(() => claims.resetClaims());
+
+// A fresh module instance, the way the shipped extension gets one: it drops this package's
+// lib subtree from the require cache on every load, so `/reload` hands the hook a NEW set
+// of module objects.
+function freshModule() {
+  const file = require.resolve('../lib/tasks-claim-tag.js');
+  const cached = require.cache[file];
+  delete require.cache[file];
+  try {
+    return require('../lib/tasks-claim-tag.js');
+  } finally {
+    if (cached !== undefined) require.cache[file] = cached;
+  }
+}
 
 test('one ASCII tag line names the claim, then a blank line, then the fresh text', () => {
   const tagged = claims.taggedPrompt(task);
@@ -125,6 +142,50 @@ test('an unreadable journal fails CLOSED with the cause, and only for a tagged t
   assert.deepEqual(claims.claimVerdict({ text: 'Fix login', board: null, sessionId: OWNER, cause: 'boom' }), { action: 'ignore' });
   // Without a cause the verdict still fails closed, with a reading of its own.
   assert.match(claims.claimVerdict({ text, board: null, sessionId: OWNER }).notice.text, /cannot be read/);
+});
+
+test('one claim reached the agent once, whichever spelling the text carries (verification round 16)', () => {
+  const canonical = claims.taggedPrompt(task);
+  const alias = `${ALIAS_TAG}\n\nIt fails on Safari.`;
+  const opts = { board: boardWith(), sessionId: OWNER };
+  // The alias parses to the claim the journal holds, so it is not a second delivery.
+  assert.deepEqual(claims.parseClaimTag(alias), { tag: ALIAS_TAG, id: 3, startedAt: T0, ownerPrefix: 'abcdef12' });
+  assert.equal(claims.claimVerdict({ text: canonical, ...opts }).action, 'deliver');
+  const repeat = claims.claimVerdict({ text: alias, ...opts });
+  assert.equal(repeat.action, 'swallow');
+  assert.equal(repeat.notice.text, 'tasks: #3 was already sent to the agent, so it was not sent again');
+  // The other order is the same claim too: the alias is what reached the agent.
+  claims.resetClaims();
+  assert.equal(claims.claimVerdict({ text: alias, ...opts }).action, 'deliver');
+  assert.equal(claims.claimVerdict({ text: canonical, ...opts }).action, 'swallow');
+  // A stale tag still touches neither record, and the forget key is the parsed task id:
+  // forgetting the claim forgets every spelling of it.
+  const stale = claims.taggedPrompt({ ...task, startedAt: T0 - 1 });
+  assert.equal(claims.claimVerdict({ text: stale, ...opts }).action, 'swallow');
+  assert.equal(claims.claimVerdict({ text: canonical, ...opts }).action, 'swallow');
+  claims.forgetClaim(3);
+  assert.equal(claims.claimVerdict({ text: canonical, ...opts }).action, 'deliver');
+});
+
+test('the formatter writes the canonical spelling, never a padded one', () => {
+  assert.equal(claims.formatClaimTag(task), TAG);
+  assert.equal(claims.formatClaimTag({ ...task, id: '03', startedAt: '01700000000000' }), TAG);
+});
+
+test('the delivered record is a process global, so a freshly loaded module still knows the claim (verification round 16)', () => {
+  const text = claims.taggedPrompt(task);
+  const opts = { board: boardWith(), sessionId: OWNER };
+  assert.equal(claims.claimVerdict({ text, ...opts }).action, 'deliver');
+  // `/reload`: the extension drops this file from the require cache, so the hook runs a NEW
+  // module instance. A module-local Set would be empty here and dispatch the claim twice.
+  const reloaded = freshModule();
+  assert.notEqual(reloaded, claims, 'the test needs a different module instance');
+  const again = reloaded.claimVerdict({ text, ...opts });
+  assert.equal(again.action, 'swallow');
+  assert.equal(again.notice.text, 'tasks: #3 was already sent to the agent, so it was not sent again');
+  // The test helper clears the SAME global, whichever instance calls it.
+  reloaded.resetClaims();
+  assert.equal(claims.claimVerdict({ text, ...opts }).action, 'deliver');
 });
 
 test('a claim leaves its record only when the card leaves in progress or is deleted', () => {

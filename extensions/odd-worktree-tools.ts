@@ -8311,14 +8311,34 @@ async function guardTasksClaimedInput(event, ctx) {
   return { action: 'handled' };
 }
 
+// S5/L23: the PR capture's snapshot, taken the instant a `bash` result arrives.
+//
+// The repository lookup below is asynchronous, so between the result and the board write the
+// exact owner can return its card and take another. Reading the clock was not enough: a card
+// that was ALREADY in progress then survived that reading and closed the wrong one. So the board
+// is read HERE, synchronously and before any await, and the snapshot decides everything: none
+// means silence, one names the exact `{ id, startedAt }` claim, and two or more are ambiguous and
+// close NOTHING, whatever the board looks like when the lookup answers. `commonDirFromFs` walks
+// the checkout with pure `fs` reads; `spawnSync('git')` here would freeze the host's event loop.
+function tasksArrivalSnapshot(ctx, sessionIds) {
+  try {
+    const git = libRequire('worktree-git.js');
+    const store = libRequire('tasks-board-store.js');
+    const file = store.boardFileIn(git.commonDirFromFs(toolCwd(ctx)));
+    const snapshot = libRequire('tasks-controller.js').pullRequestSnapshot(file, sessionIds);
+    if (snapshot.ok !== true) return { ok: false, file, error: snapshot.error };
+    return { ok: true, file, cards: snapshot.cards };
+  } catch (err) {
+    return { ok: false, file: null, error: (err && err.message) || String(err) };
+  }
+}
+
 // S5: a finished `bash` call that ran `gh pr create` and printed the new pull
 // request closes the one task this session has in progress. Text only, behind a
 // cheap check, and fire-and-forget like the rest of the board's bookkeeping.
 function observeTasksPullRequest(event, ctx) {
-  // L22: the instant this result ARRIVED, on the board's own clock and read synchronously
-  // before the repository lookup below awaits. Between the result and that lookup's answer the
-  // owner can return its card and take another, so only a card already in progress NOW is a
-  // candidate — otherwise an old PR result would close the next card, and Done is terminal.
+  // L22/L23: the instant this result ARRIVED, on the board's own clock, read synchronously
+  // before anything awaits.
   const observedAt = Date.now();
   try {
     if (oddToolNameOf(event) !== 'bash') return;
@@ -8330,19 +8350,39 @@ function observeTasksPullRequest(event, ctx) {
       : '';
     const number = libRequire('tasks-pr-capture.js').pullRequestNumberFromResult({ command, text, isError: event.isError === true });
     if (number === null) return;
+    const sessionManager = ctx && ctx.sessionManager ? ctx.sessionManager : null;
+    const header = sessionManager && typeof sessionManager.getHeader === 'function' ? sessionManager.getHeader() : null;
+    // D5: a session forked by `/warp` is the same work as the one it forked from.
+    const sessionIds = libRequire('tasks-sessions.js').sessionLineage(tasksSessionId(ctx), header && header.parentSession);
+    // L23: the board as it stood AT ARRIVAL, before any await. A board this session cannot read
+    // is never guessed: the capture is skipped and the person is told once.
+    const arrival = tasksArrivalSnapshot(ctx, sessionIds);
+    if (arrival.ok !== true) {
+      tasksClaimNotice(ctx, `PR #${number} opened, but this session could not read the tasks board: open /tasks and press p on the right one`, 'info');
+      return;
+    }
+    if (arrival.cards.length === 0) return;
     void (async () => {
       try {
-        const git = libRequire('worktree-git.js');
-        const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
-        const sessionId = ctx.sessionManager.getSessionId();
-        const header = typeof ctx.sessionManager.getHeader === 'function' ? ctx.sessionManager.getHeader() : null;
+        // The repository lookup stays, so the hook resolves the checkout the way it always
+        // did; the DECISION is already fixed above. If it cannot answer, the snapshot's own
+        // location is used, so a git failure cannot turn the capture into a guess.
+        let file = arrival.file;
+        if (arrival.cards.length === 1) {
+          try {
+            const git = libRequire('worktree-git.js');
+            const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+            file = libRequire('tasks-board-store.js').boardFileIn(repo.commonDir);
+          } catch {
+            file = arrival.file;
+          }
+        }
         await libRequire('tasks-controller.js').onPullRequestCreated(number, {
-          file: libRequire('tasks-board-store.js').boardFileIn(repo.commonDir),
-          // D5: a session forked by `/warp` is the same work as the one it forked from.
-          sessionIds: libRequire('tasks-sessions.js').sessionLineage(sessionId, header && header.parentSession),
+          file,
+          sessionIds,
           now: () => Date.now(),
           notify: (message, level) => ctx.ui.notify(message, level),
-        }, { observedAt });
+        }, { cards: arrival.cards, observedAt });
       } catch {
         // Bookkeeping: a failure here never touches the result it rides on.
       }

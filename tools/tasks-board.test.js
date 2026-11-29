@@ -350,6 +350,73 @@ describe('completeBySession', () => {
   });
 });
 
+// L23: the PR capture decides from a SNAPSHOT of the board taken the instant the command's
+// result arrived (the lineage's in-progress cards as `{ id, startedAt }`). Two or more there
+// are ambiguous and close nothing; exactly one names a CLAIM, and it is applied only while the
+// card is still that same claim — in progress, still owned by the lineage, same `startedAt`.
+describe('completeClaim', () => {
+  const claimed = () => {
+    let current = withTasks('A', 'B');
+    current = board.moveTask(current, 1, 'in_progress', { sessionId: 's1', now: T0 + 10 }).board;
+    current = board.moveTask(current, 2, 'in_progress', { sessionId: 's2', now: T0 + 20 }).board;
+    return current;
+  };
+  const taskOf = (current, id) => current.tasks.find((task) => task.id === id);
+
+  test('the snapshot claim is the card that closes, and only it', () => {
+    const done = board.completeClaim(claimed(), { id: 1, startedAt: T0 + 10 }, 9, T0 + 30, { sessionIds: ['s1'] });
+    assert.equal(done.ok, true);
+    assert.equal(done.task.id, 1);
+    assert.equal(done.task.status, 'done');
+    assert.equal(done.task.prNumber, 9);
+    assert.equal(done.board.tasks[1].status, 'in_progress', 'another session\'s card is untouched');
+    assert.equal(done.board.tasks[1].prNumber, null);
+    // The start is cleared with the completion, so the record's journal `when` carries the
+    // exact claim it applied to and a replay against a re-sent card is a no-op.
+    assert.equal(done.task.startedAt, null);
+  });
+
+  test('a card sent again under the same owner is a different claim and is not closed', () => {
+    let current = claimed();
+    current = board.moveTask(current, 1, 'backlog', { sessionId: 's1', now: T0 + 40 }).board;
+    current = board.moveTask(current, 1, 'in_progress', { sessionId: 's1', now: T0 + 50 }).board;
+    const stale = board.completeClaim(current, { id: 1, startedAt: T0 + 10 }, 9, T0 + 60, { sessionIds: ['s1'] });
+    assert.equal(stale.ok, false);
+    assert.equal(stale.reason, 'stale');
+    assert.equal(stale.board, undefined, 'nothing is closed');
+    assert.equal(taskOf(current, 1).status, 'in_progress');
+    assert.equal(taskOf(current, 1).startedAt, T0 + 50);
+  });
+
+  test('a claim that left progress, was deleted or is done is refused', () => {
+    let returned = board.moveTask(claimed(), 1, 'backlog', { sessionId: 's1', now: T0 + 40 }).board;
+    assert.equal(board.completeClaim(returned, { id: 1, startedAt: T0 + 10 }, 9, T0 + 50, { sessionIds: ['s1'] }).reason, 'stale');
+    const deleted = board.deleteTask(claimed(), 1).board;
+    assert.equal(board.completeClaim(deleted, { id: 1, startedAt: T0 + 10 }, 9, T0 + 50, { sessionIds: ['s1'] }).reason, 'stale');
+    const done = board.completeClaim(claimed(), { id: 1, startedAt: T0 + 10 }, 9, T0 + 30, { sessionIds: ['s1'] }).board;
+    assert.equal(board.completeClaim(done, { id: 1, startedAt: T0 + 10 }, 10, T0 + 50, { sessionIds: ['s1'] }).reason, 'stale');
+  });
+
+  test('a card now owned outside the lineage is refused, and the lineage is what authorizes it', () => {
+    const other = board.moveTask(claimed(), 1, 'backlog', { sessionId: 's1', now: T0 + 40 }).board;
+    const owned = board.moveTask(other, 1, 'in_progress', { sessionId: 'stranger', now: T0 + 50 }).board;
+    assert.equal(board.completeClaim(owned, { id: 1, startedAt: T0 + 10 }, 9, T0 + 60, { sessionIds: ['s1'] }).reason, 'stale');
+    const done = board.completeClaim(claimed(), { id: 1, startedAt: T0 + 10 }, 9, T0 + 30, { sessionIds: ['child', 's1'] });
+    assert.equal(done.ok, true, 'a /warp descendant closes the same work');
+    assert.equal(done.task.sessionId, 'child', 'and the card follows the session that opened the PR');
+  });
+
+  test('a claim needs a whole card: no id, a non-positive number or a bad PR is refused', () => {
+    const current = claimed();
+    for (const claim of [null, { id: 99, startedAt: T0 + 10 }, { id: 1 }]) {
+      const refused = board.completeClaim(current, claim, 9, T0 + 30, { sessionIds: ['s1'] });
+      assert.equal(refused.ok, false, JSON.stringify(claim));
+    }
+    assert.equal(board.completeClaim(current, { id: 1, startedAt: T0 + 10 }, 0, T0 + 30, { sessionIds: ['s1'] }).ok, false);
+    assert.equal(taskOf(current, 1).status, 'in_progress', 'and no refusal mutates the board');
+  });
+});
+
 describe('a deleted session (S17, D14)', () => {
   const GRACE = board.ORPHAN_GRACE_MS;
   const mixed = () => {

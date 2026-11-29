@@ -227,12 +227,10 @@ test('a bash result that opened a PR closes the one task this session has in pro
   assert.match(notices.at(-1)[1], /PR #7/);
 });
 
-// D22/L22: the `tool_result` hook resolves the repository identity asynchronously, so the
-// instant the command's result ARRIVED is read synchronously, before any await, and only a
-// card already in progress at that instant can be completed by the PR. The lookup is held
-// open by a slow `git` (the fixture's own lever for `gh`), so the card swap below happens
-// INSIDE it: an instant read after the await would find the next card already in progress and
-// close it, which is the reproduced blocker.
+// D22/L23: the capture reads the board SYNCHRONOUSLY when the command's result arrives, before
+// any await, and decides from that snapshot. The lookup below is held open by a slow `git` (the
+// fixture's own lever), so the card swap happens INSIDE it; a snapshot taken after the await
+// would see the next card alone and close it, which is the reproduced blocker.
 function withSlowGit(run) {
   const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
   const dir = scratchDir('tasks-command-slow-git-');
@@ -245,6 +243,17 @@ function withSlowGit(run) {
     else process.env.PATH = saved;
   });
 }
+
+// The real `tool_result` hook that captures a PR, as this extension load holds it, and the
+// `gh pr create` result it reads.
+function captureOf(loaded) {
+  return loaded.hooks.find(([name, fn]) => name === 'tool_result' && fn.toString().includes('observeTasksPullRequest'))[1];
+}
+
+const prResult = (number) => ({
+  type: 'tool_result', toolName: 'bash', input: { command: 'gh pr create --fill' },
+  content: [{ type: 'text', text: `https://github.com/o/r/pull/${number}` }], isError: false,
+});
 
 test('a delayed PR result never completes the next card', async () => {
   const { loaded } = await load();
@@ -281,16 +290,12 @@ test('a delayed PR result never completes the next card', async () => {
   assert.match(notices.at(-1)[1], /PR #17 opened, but .*open \/tasks and press p on the right one/);
 });
 
-// The same hook on the board's own clock: `startedAt` is milliseconds and the instant the
-// result arrived is read with the same `Date.now()`. Two cards, one scenario each, so an
-// ambiguity can never stand in for the clock.
-test('the PR capture reads its instant on the clock startedAt is written with', async () => {
+// The same hook on the board's own clock: `startedAt` is milliseconds and the snapshot is
+// read with the same `Date.now()`, so a card sent in the arrival millisecond is the claim.
+test('a card started in the arrival millisecond is the claim that closes', async () => {
   const { loaded } = await load();
-  const capture = loaded.hooks.find(([name, fn]) => name === 'tool_result' && fn.toString().includes('observeTasksPullRequest'))[1];
-  const result = {
-    type: 'tool_result', toolName: 'bash', input: { command: 'gh pr create --fill' },
-    content: [{ type: 'text', text: 'https://github.com/o/r/pull/21' }], isError: false,
-  };
+  const capture = captureOf(loaded);
+  const result = prResult(21);
   const fire = async (dir, notices) => {
     capture(result, {
       cwd: dir,
@@ -304,8 +309,8 @@ test('the PR capture reads its instant on the clock startedAt is written with', 
     return made.ok ? board.moveTask(made.board, made.task.id, 'in_progress', { sessionId: 'sess-ms', now: startedAt }) : made;
   });
 
-  // A card started at this very millisecond IS in progress when the result arrives: a
-  // seconds reading of the instant would sit far below `startedAt` and exclude it.
+  // A card started at this very millisecond IS the claim the snapshot names: a seconds
+  // reading of either side would not match it and would close nothing.
   const nowDir = gitCheckout();
   await start(boardFileOf(nowDir), Date.now());
   const nowNotices = [];
@@ -313,17 +318,115 @@ test('the PR capture reads its instant on the clock startedAt is written with', 
   const closed = store.readBoard(boardFileOf(nowDir)).board.tasks[0];
   assert.equal(closed.status, 'done');
   assert.equal(closed.prNumber, 21);
+});
 
-  // A card that has NOT started yet is never closed: a seconds reading of its start would
-  // sit far below the instant and close it.
-  const laterDir = gitCheckout();
-  await start(boardFileOf(laterDir), Date.now() + 60_000);
-  const laterNotices = [];
-  await fire(laterDir, laterNotices);
-  const untouched = store.readBoard(boardFileOf(laterDir)).board.tasks[0];
-  assert.equal(untouched.status, 'in_progress');
-  assert.equal(untouched.prNumber, null);
-  assert.match(laterNotices.at(-1)[1], /PR #21 opened, but .*open \/tasks and press p on the right one/);
+// L23, verification round 16: ambiguity is judged from the board AT ARRIVAL. Both cards are in
+// progress when the result lands, and the owner returns the card the PR belongs to while the
+// lookup runs; the surviving unrelated card is NOT closed, and the existing guidance says so.
+// A snapshot taken after the await would see only the survivor and close it, so this fails then.
+test('two cards in progress at arrival are ambiguous, and the survivor is never closed (round 16)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  const owner = 'sess-owner';
+  for (const title of ['Original', 'Next']) {
+    assert.equal((await store.updateBoard(file, (b) => board.createTask(b, { title }, Date.now()))).ok, true);
+  }
+  for (const id of [1, 2]) {
+    assert.equal((await store.updateBoard(file, (b) => board.moveTask(b, id, 'in_progress', { sessionId: owner, now: Date.now() }))).ok, true);
+  }
+  const notices = [];
+  const ctx = { cwd: dir, sessionManager: { getSessionId: () => owner }, ui: { notify: (text, level) => notices.push([level, text]) } };
+  let afterReturn = '';
+  await withSlowGit(async () => {
+    captureOf(loaded)(prResult(17), ctx);
+    await sleep(60);
+    assert.equal((await store.updateBoard(file, (b) => board.moveTask(b, 1, 'backlog', { sessionId: owner, now: Date.now() }))).ok, true);
+    afterReturn = fs.readFileSync(file, 'utf8');
+    await sleep(900);
+  });
+  assert.deepEqual(notices, [['info', 'PR #17 opened, but this session has several tasks in progress: open /tasks and press p on the right one']]);
+  assert.deepEqual(tasksOf(file).map((task) => [task.status, task.prNumber]), [['backlog', null], ['in_progress', null]]);
+  assert.equal(fs.readFileSync(file, 'utf8'), afterReturn, 'the capture appended nothing');
+});
+
+// L23: one card at arrival names a CLAIM (`{ id, startedAt }`), and the result closes only that
+// claim. Returning and re-sending it inside the lookup makes a new claim, so the old result
+// closes nothing and the guidance is shown.
+test('a card returned and re-sent while the lookup runs is not closed by the old result', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  const owner = 'sess-owner';
+  const startedAt = Date.now();
+  const made = await store.updateBoard(file, (b) => board.createTask(b, { title: 'Original' }, startedAt));
+  assert.equal((await store.updateBoard(file, (b) => board.moveTask(b, made.task.id, 'in_progress', { sessionId: owner, now: startedAt }))).ok, true);
+  const notices = [];
+  const ctx = { cwd: dir, sessionManager: { getSessionId: () => owner }, ui: { notify: (text, level) => notices.push([level, text]) } };
+  let afterResend = '';
+  await withSlowGit(async () => {
+    captureOf(loaded)(prResult(18), ctx);
+    await sleep(60);
+    assert.equal((await store.updateBoard(file, (b) => board.moveTask(b, 1, 'backlog', { sessionId: owner, now: startedAt + 10 }))).ok, true);
+    assert.equal((await store.updateBoard(file, (b) => board.moveTask(b, 1, 'in_progress', { sessionId: owner, now: startedAt + 20 }))).ok, true);
+    afterResend = fs.readFileSync(file, 'utf8');
+    await sleep(900);
+  });
+  const task = tasksOf(file)[0];
+  assert.equal(task.status, 'in_progress', 'the re-sent card is not closed');
+  assert.equal(task.prNumber, null);
+  assert.equal(task.startedAt, startedAt + 20);
+  assert.equal(fs.readFileSync(file, 'utf8'), afterResend, 'and the capture appended nothing');
+  assert.deepEqual(notices, [['info', 'PR #18 opened, but no task was in progress for this session when its result arrived: open /tasks and press p on the right one']]);
+});
+
+// L23: a card started LATER, while the lookup runs, is never touched: the snapshot named the
+// card that was in progress at arrival, and that card is still the same claim.
+test('a card started while the lookup runs is never touched, and the arrival card closes', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  const owner = 'sess-owner';
+  const startedAt = Date.now();
+  for (const title of ['Arrival work', 'Later work']) {
+    assert.equal((await store.updateBoard(file, (b) => board.createTask(b, { title }, startedAt))).ok, true);
+  }
+  assert.equal((await store.updateBoard(file, (b) => board.moveTask(b, 1, 'in_progress', { sessionId: owner, now: startedAt }))).ok, true);
+  const notices = [];
+  const ctx = { cwd: dir, sessionManager: { getSessionId: () => owner }, ui: { notify: (text, level) => notices.push([level, text]) } };
+  await withSlowGit(async () => {
+    captureOf(loaded)(prResult(19), ctx);
+    await sleep(60);
+    assert.equal((await store.updateBoard(file, (b) => board.moveTask(b, 2, 'in_progress', { sessionId: owner, now: startedAt + 10 }))).ok, true);
+    await sleep(900);
+  });
+  const [first, later] = tasksOf(file);
+  assert.deepEqual([first.status, first.prNumber], ['done', 19]);
+  assert.deepEqual([later.status, later.prNumber, later.startedAt], ['in_progress', null, startedAt + 10]);
+  assert.deepEqual(notices, [['info', 'Task "Arrival work" is done: PR #19']]);
+});
+
+// L23: a board this session cannot read is never guessed around. The capture is skipped, once,
+// with one line; the damaged journal is left byte for byte. A directory outside every
+// repository cannot even be located, and gets the same line.
+test('a board this session cannot read skips the capture and says so once', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  fs.writeFileSync(file, '{not a record}\n');
+  const capture = captureOf(loaded);
+  const notices = [];
+  const ctx = { cwd: dir, sessionManager: { getSessionId: () => 'sess-unreadable' }, ui: { notify: (text, level) => notices.push([level, text]) } };
+  capture(prResult(20), ctx);
+  await sleep(200);
+  assert.deepEqual(notices, [['info', 'PR #20 opened, but this session could not read the tasks board: open /tasks and press p on the right one']]);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{not a record}\n', 'the damaged journal is never written');
+
+  const outside = scratchDir('tasks-command-outside-');
+  const outsideNotices = [];
+  capture(prResult(21), { ...ctx, cwd: outside, ui: { notify: (text, level) => outsideNotices.push([level, text]) } });
+  await sleep(200);
+  assert.deepEqual(outsideNotices, [['info', 'PR #21 opened, but this session could not read the tasks board: open /tasks and press p on the right one']]);
 });
 
 test('a forked session closes the task its parent owned (D5)', async () => {

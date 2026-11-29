@@ -326,6 +326,96 @@ describe('onPullRequestCreated (S5)', () => {
   });
 });
 
+// L23: the capture decides from the board as it stood when the command's result ARRIVED,
+// before the asynchronous repository lookup. The hook hands the controller that snapshot as
+// `{ cards }`: the lineage's in-progress cards as `{ id, startedAt }` pairs.
+describe('the arrival snapshot (L23)', () => {
+  const startedAt = 5;
+  async function inProgress(sessionId, ...titles) {
+    await seed(...titles.map((title) => ({ title })));
+    for (const task of store.readBoard(file).board.tasks) {
+      await store.updateBoard(file, (current) => board.moveTask(current, task.id, 'in_progress', { sessionId, now: startedAt }));
+    }
+  }
+  const lastRecord = () => JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1));
+
+  test('pullRequestSnapshot reads the lineage\'s in-progress cards and nothing else', async () => {
+    await inProgress('sess-current', 'A', 'B');
+    await store.updateBoard(file, (current) => board.createTask(current, { title: 'Backlog' }, 1));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-current', now: 6 }));
+    const snapshot = controller.pullRequestSnapshot(file, ['sess-child', 'sess-current']);
+    assert.equal(snapshot.ok, true);
+    assert.deepEqual(snapshot.cards, [{ id: 2, startedAt }], 'the done card and a later backlog card are not in progress');
+    const other = controller.pullRequestSnapshot(file, ['someone-else']);
+    assert.deepEqual(other.cards, []);
+  });
+
+  test('an unreadable journal is an error the capture never guesses around', async () => {
+    fs.writeFileSync(file, '{not a record}\n');
+    const snapshot = controller.pullRequestSnapshot(file, ['sess-current']);
+    assert.equal(snapshot.ok, false);
+    assert.match(snapshot.error, /JSON|record|board/i);
+  });
+
+  test('two cards at arrival are ambiguous and close nothing, whatever the board looks like now', async () => {
+    await inProgress('sess-current', 'A', 'B');
+    // The owner returned the card the PR belongs to while the lookup ran: only #2 is left.
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'sess-current', now: 7 }));
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'], now: () => 8 });
+    await controller.onPullRequestCreated(12, env, { cards: [{ id: 1, startedAt }, { id: 2, startedAt }] });
+    assert.deepEqual(calls.notices, [{
+      text: 'PR #12 opened, but this session has several tasks in progress: open /tasks and press p on the right one',
+      level: 'info',
+    }]);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the capture appended nothing');
+    assert.equal(taskOf(2).status, 'in_progress');
+    assert.equal(taskOf(2).prNumber, null);
+  });
+
+  test('one claim still in progress closes and its journal record carries the exact claim', async () => {
+    await inProgress('sess-current', 'A');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'], now: () => 8 });
+    await controller.onPullRequestCreated(12, env, { cards: [{ id: 1, startedAt }] });
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(taskOf(1).prNumber, 12);
+    assert.match(calls.notices.at(-1).text, /PR #12/);
+    const record = lastRecord();
+    assert.equal(record.op, 'update');
+    // The journal's own condition states what the capture closed: a record that loses the
+    // race against a re-send (a new `startedAt`) is a no-op, not the next card's PR.
+    assert.equal(record.when.startedAt, startedAt);
+    assert.equal(record.when.status, 'in_progress');
+    assert.equal(record.when.sessionId, 'sess-current');
+    assert.equal(record.when.prNumber, null);
+    assert.equal(record.set.startedAt, null, 'the completion closes the claim it named');
+  });
+
+  test('a claim re-sent while the lookup ran is refused with the guidance, and nothing appends', async () => {
+    await inProgress('sess-current', 'A');
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'sess-current', now: 7 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 8 }));
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'], now: () => 9 });
+    await controller.onPullRequestCreated(12, env, { cards: [{ id: 1, startedAt }] });
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the stale claim appends nothing');
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).prNumber, null);
+    assert.equal(calls.notices.length, 1);
+    assert.equal(calls.notices[0].level, 'info');
+    assert.equal(calls.notices[0].text, 'PR #12 opened, but no task was in progress for this session when its result arrived: open /tasks and press p on the right one');
+  });
+
+  test('an empty snapshot is silent and writes nothing', async () => {
+    await inProgress('someone-else', 'A');
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionIds: ['sess-current'], now: () => 8 });
+    await controller.onPullRequestCreated(12, env, { cards: [] });
+    assert.deepEqual(calls.notices, []);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  });
+});
+
 describe('linkPr and parsePrNumber (S9)', () => {
   test('parsePrNumber reads a number, #number or a pull request URL, and nothing else', () => {
     assert.equal(controller.parsePrNumber('12'), 12);

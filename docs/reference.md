@@ -60,6 +60,14 @@ how the package is tested and released. The repository invariants live in
      how setup went, so the answer says nothing about either: the one setup
      notification follows the child process outcome and belongs to the caller that
      asked for it. A setup problem is never reported as a failed create.
+   - **The checkout is also prepared for CodeGraph, behind the same answer.** Once the
+     hooks and the setup chain above were started, the create asks for that path's
+     index the way the rest of the package does — `init`, `seed`, `index` or `sync`,
+     whichever the checkout's state calls for — so a path explored right after the
+     create is already indexed. It needs the `codegraph` CLI, starts nothing with
+     `ODD_WORKTREE_CODEGRAPH_INDEX=0` or in a read-only session, and the create prints
+     no line about it: the `CodeGraph ready: …` notice belongs to the caller that asked
+     for a UI notification, which the agent tool does not.
    - **The create writes nothing.** The checkout's directory
      (`<repo-name>-worktrees/<odd>`) is the whole record; there is no list file,
      no lock file and no record to keep in step.

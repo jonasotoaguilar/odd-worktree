@@ -97,7 +97,7 @@ first case everything but the shell surfaces keeps working.
 
 ## Core Workflow
 
-1. **Create** a checkout with `worktree_create` (an `odd` and a `branch`) or press `c` in `/warp`. It answers at once; the install continues in the background.
+1. **Create** a checkout with `worktree_create` (an `odd` and a `branch`) or press `c` in `/warp`. It answers at once; the install continues in the background, and so does the checkout's CodeGraph index (`init`, `seed`, `index` or `sync`, whichever its state calls for — only with the `codegraph` CLI, and printed nowhere).
 2. **List** with `worktree_list` or by opening `/warp`.
 3. **Move** with `/warp <name>`, or pick a checkout in the selector.
 4. **Delete** with `ctrl+d` on a checkout in `/warp`, after its confirmation.

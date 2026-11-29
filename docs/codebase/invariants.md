@@ -1104,9 +1104,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     message, NEVER splits it into blocks, NEVER drops a line and NEVER returns `transform`, so a tag quoted in prose,
     inside a Markdown code fence, after an instruction or in the middle of a line leaves the text byte for byte as
     the person wrote it. An unreadable journal fails CLOSED for a tag-prefixed text with its cause, while every other
-    text always passes, and the hook APPENDS nothing. One claim reaches a session's agent at most once (a by-tag
-    `Set` in process memory, dropped only when that card leaves in progress or is deleted; a STALE tag never erases
-    the current claim's record, so `[current, stale, current]` is allow, swallow, swallow). The footer offers a key
+    text always passes, and the hook APPENDS nothing. One claim reaches a session's agent at most once (a `Set` of
+    PARSED claims — numeric id, numeric `startedAt`, owner prefix — held in a PROCESS GLOBAL, so it is not module-local:
+    it survives the extension's `/reload` and is lost only when the whole process ends, and another spelling of one claim
+    is not a second delivery. It is dropped only when that card leaves in progress or is deleted; a STALE tag never
+    erases the current claim's record, so `[current, stale, current]` is allow, swallow, swallow). The footer offers a key
     only where it works: `<` to the exact owner of an in-progress card — unconditionally, because nothing holds a
     card for a busy agent any more — and the forward move and PR keys to its owner or lineage.
     Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no

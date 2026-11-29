@@ -29,6 +29,7 @@ Decisions (L2): D1 command `/tasks`, shortcut `alt+t` (env override). D2 storage
 | T2 | S3, S4, S5, S11, S13 | Kanban view: three columns, counts, title on the card, grey session/PR line, detail view, footer showing only the focused task's available keys, tests | `c29dbf3` |
 | T3 | S2, S4, S7, S8, S11, S12 | `/tasks` command, `alt+t`, overlay mount, create/edit form (title + description, edit only in backlog), send (`x`), claim, manual moves | `e701004` |
 | T4 | S5, S9 | PR capture from `gh pr create` bash result and the PR picker (`p`) | `71b2af7` |
+| T6 | S1, S5 | Document the accepted limits (conservative PR misses, a hung writer blocking updates) in the feature document and invariant 33 | |
 | T5 | S6, S7, S10 | Session resolution: live names with short-id fallback and clamping, deleted sessions, `/warp` descendants; docs and invariants | `c28b0da` |
 
 ## Log
@@ -38,3 +39,9 @@ L3. "[Image#2] lo nombres algunos no los setea el agente y quedan muy largos, co
 L4. "o quizas ni mostrar el nombre, quizas el id es mas corto, o ninguno y guarda id por detras nomas, la idea es que se vea bien" Resolved as D7: name when set, else short id, clamped; full id stored.
 L5. "igual que para task pondria un titulo y descripcion, y al agente se le manda la descripcion, y en el panel \"kanban\" se ve el tittle, y con una tecla o algo vemos el detalle. Tambien ocpion para editarla las de backlog (las in progress y done no), igual el keybindin atajos solo mostrar los disponibles en base a focus, si no puede editarla no muestra edit por ejemplo" Appended as S11-S13, D8-D10.
 L2. Proposal answered with "si, adelante" after the user clarified "pi tasks es ejemplo te dije, no lo tengo ni instalare, no es dependencia". Defaults D1-D6 above were proposed and accepted.
+
+L6 (verification rounds, T6). Three independent verification rounds ran against the implementation. Fixed and pinned by `tools/tasks-hardening.test.js`: lock ownership by pid (an alive holder is never displaced, a dead one is reclaimed at once), a failed token write releasing the lock, a write refused when the lock or the file changed underneath, the delete confirmation bound to its task id, session-listing candidates captured per listing before the await, the busy paste carrying the fresh text and refusing a task edited since (title included), stale moves carrying the expected column, a damaged board with duplicate ids or a bad counter refused, wide names clamped by columns, and the footer offering only keys that work without a session id.
+
+Accepted limits, deliberately:
+- A `gh pr create` the capture cannot prove leaves the task in progress and the person links it with `p`: a piped create (`| tee`), one behind `||`, and one that is not the last command are all refused, because a FALSE completion is worse than a missed one.
+- A held lock whose owner is still alive refuses new writes with `the tasks board is busy, try again` until that process exits or releases it; there is no forced reclaim, since reclaiming a live holder is what lost acknowledged writes.

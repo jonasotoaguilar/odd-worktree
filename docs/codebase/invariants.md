@@ -1074,4 +1074,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     NEVER moved on its own — it shows `⚠ no session` and the person claims it (`c`) or sends it back; a done
     task drops a deleted session only after a successful, non-empty session listing. The board never sets or
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
-    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule.
+    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Two limits are deliberate: the capture
+    answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
+    `||`, one followed by another command), because a false completion is worse than one the
+    person fixes with `p`; and a lock whose owner process is still alive refuses new writes with
+    `busy` until that process releases it, because reclaiming a live holder is what lost
+    acknowledged writes.

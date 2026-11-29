@@ -151,7 +151,7 @@ describe('finding 3: a session listing never erases an owner', () => {
   test('only the pairs the listing started from are released', async () => {
     await store.updateBoard(file, add('A'));
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost', now: 5 }));
-    const candidates = [{ id: 1, sessionId: 'ghost', status: 'in_progress' }];
+    const candidates = [{ id: 1, sessionId: 'ghost', status: 'in_progress', startedAt: 5, at: 6 }];
     // Its owner closes it with a PR after the listing started: the card that is now
     // done is not the in-progress card the listing read.
     await store.updateBoard(file, (current) => board.linkPr(current, 1, 4, 6, { sessionId: 'ghost' }));
@@ -159,7 +159,7 @@ describe('finding 3: a session listing never erases an owner', () => {
     assert.equal(taskOf(1).status, 'done');
     assert.equal(taskOf(1).sessionId, 'ghost');
     // The pair it DOES read is released.
-    await controller.releaseGone(mkEnv().e, () => false, [{ id: 1, sessionId: 'ghost', status: 'done' }]);
+    await controller.releaseGone(mkEnv().e, () => false, [{ id: 1, sessionId: 'ghost', status: 'done', startedAt: 5, at: 6 }]);
     assert.equal(taskOf(1).sessionId, null);
     assert.equal(taskOf(1).prNumber, 4);
   });
@@ -445,7 +445,7 @@ describe('final gate: the journal never lets two sessions claim one change', () 
   test('a paused deleted-session release cannot clear a newer owner and its PR', async () => {
     await store.updateBoard(file, add('A'));
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost', now: 5 }));
-    const candidates = [{ id: 1, sessionId: 'ghost', status: 'in_progress' }];
+    const candidates = [{ id: 1, sessionId: 'ghost', status: 'in_progress', startedAt: 5, at: 6 }];
     // The owner returns it to backlog and another session sends it again while the
     // release is on its way: a newer owner, under a card the listing never saw.
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'ghost', now: 7 }));

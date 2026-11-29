@@ -296,15 +296,18 @@ describe('a deleted session (S17, D14)', () => {
     await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'ghost-0002', now: startedAt }));
     await store.updateBoard(file, (current) => board.linkPr(current, 2, 9, startedAt + 1, { sessionId: 'ghost-0002' }));
   }
-  const candidates = () => [
-    { id: 1, sessionId: 'ghost-0001', status: 'in_progress' },
-    { id: 2, sessionId: 'ghost-0002', status: 'done' },
+  // The listing's own snapshot: `startedAt` is the start each card had when the
+  // board was read, and `at` is the instant it was read.
+  const candidates = (startedAt, at = NOW) => [
+    { id: 1, sessionId: 'ghost-0001', status: 'in_progress', startedAt, at },
+    { id: 2, sessionId: 'ghost-0002', status: 'done', startedAt, at },
   ];
 
-  test('an in-progress task returns to backlog once the grace passed, and a done one only drops the session', async () => {
-    await orphanInProgress(NOW - GRACE - 1);
+  test('an untouched card past the grace when the snapshot was read is released, and the record states what it saw', async () => {
+    const startedAt = NOW - GRACE - 1;
+    await orphanInProgress(startedAt);
     const { env } = envOf();
-    const answer = await controller.releaseGone(env, () => false, candidates());
+    const answer = await controller.releaseGone(env, () => false, candidates(startedAt));
     const [working, closed] = answer.board.tasks;
     assert.equal(working.status, 'backlog');
     assert.equal(working.sessionId, null);
@@ -312,14 +315,51 @@ describe('a deleted session (S17, D14)', () => {
     assert.equal(closed.status, 'done');
     assert.equal(closed.sessionId, null);
     assert.equal(closed.prNumber, 9);
+    // The journal rule: the record a release appends carries the column, the owner
+    // and the old start it was based on, so it can never clear a later send.
+    const released = fs.readFileSync(file, 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line))
+      .find((record) => record.op === 'update' && record.id === 1 && record.set.status === 'backlog');
+    assert.deepEqual(released.when, { status: 'in_progress', sessionId: 'ghost-0001', startedAt, prNumber: null });
+    assert.equal(released.set.startedAt, null);
   });
 
   test('inside the grace nothing is released yet, because the session file may not exist', async () => {
     await orphanInProgress(NOW - 1000);
     const { env } = envOf();
-    const answer = await controller.releaseGone(env, () => false, candidates());
+    const answer = await controller.releaseGone(env, () => false, candidates(NOW - 1000));
     assert.equal(answer.board.tasks[0].status, 'in_progress');
     assert.equal(answer.board.tasks[0].sessionId, 'ghost-0001');
+  });
+
+  test('a listing slower than the grace never ages a card it read young', async () => {
+    const startedAt = NOW - 1000;
+    await orphanInProgress(startedAt);
+    // The answer arrives well past the grace, but the snapshot saw a fresh send.
+    const { env } = envOf({ now: () => NOW + GRACE + 10 });
+    const answer = await controller.releaseGone(env, () => false, candidates(startedAt));
+    assert.equal(answer.board.tasks[0].status, 'in_progress');
+    assert.equal(answer.board.tasks[0].sessionId, 'ghost-0001');
+    assert.equal(answer.board.tasks[0].startedAt, startedAt);
+    // The grace guards a send in flight; a done card whose session is gone just drops
+    // it, whatever the clock says.
+    assert.equal(answer.board.tasks[1].status, 'done');
+    assert.equal(answer.board.tasks[1].sessionId, null);
+    assert.equal(answer.board.tasks[1].prNumber, 9);
+  });
+
+  test('the same owner returning the card to backlog and sending it again during the listing is never released', async () => {
+    const startedAt = NOW - GRACE - 1;
+    await orphanInProgress(startedAt);
+    // The owner sends it again while the listing runs: same id, same session, a NEW
+    // start. The snapshot the listing read is an older send, however slow it was.
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'ghost-0001', now: NOW + 1 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost-0001', now: NOW + 2 }));
+    const { env } = envOf({ now: () => NOW + GRACE + 10 });
+    const answer = await controller.releaseGone(env, () => false, candidates(startedAt));
+    assert.equal(answer.board.tasks[0].status, 'in_progress');
+    assert.equal(answer.board.tasks[0].sessionId, 'ghost-0001');
+    assert.equal(answer.board.tasks[0].startedAt, NOW + 2, 'the new send keeps its own start');
   });
 
   test('nothing is released without a candidate, and a snapshot that went stale touches nothing', async () => {
@@ -331,7 +371,7 @@ describe('a deleted session (S17, D14)', () => {
     // Another session re-sent card 1 while the listing was in flight.
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'ghost-0001', now: NOW }));
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'live-owner', now: NOW + 1 }));
-    const answer = await controller.releaseGone(env, () => false, candidates());
+    const answer = await controller.releaseGone(env, () => false, candidates(NOW - GRACE - 1));
     assert.equal(answer.board.tasks[0].status, 'in_progress');
     assert.equal(answer.board.tasks[0].sessionId, 'live-owner');
   });
@@ -339,7 +379,7 @@ describe('a deleted session (S17, D14)', () => {
   test('a live session is never released, whatever the column', async () => {
     await orphanInProgress(NOW - GRACE - 1);
     const { env } = envOf();
-    const answer = await controller.releaseGone(env, () => true, candidates());
+    const answer = await controller.releaseGone(env, () => true, candidates(NOW - GRACE - 1));
     assert.equal(answer.board.tasks[0].status, 'in_progress');
     assert.equal(answer.board.tasks[0].sessionId, 'ghost-0001');
     assert.equal(answer.board.tasks[1].sessionId, 'ghost-0002');

@@ -302,16 +302,16 @@ describe('a deleted session (S17, D14)', () => {
     assert.equal(board.releaseGoneSessions(start, () => true, { now: T0 + GRACE + 1 }), start);
   });
 
-  test('the paired release touches only the exact {id, sessionId, status} it was given', () => {
+  test('the paired release touches only the exact {id, sessionId, status, startedAt} it was given', () => {
     const start = mixed();
     const pairs = new Map([
-      [1, { status: 'in_progress', sessionId: 'gone' }],
-      [2, { status: 'done', sessionId: 'gone' }],
+      [1, { status: 'in_progress', sessionId: 'gone', startedAt: T0 + 1, at: T0 + 1 + GRACE }],
+      [2, { status: 'done', sessionId: 'gone', startedAt: T0 + 2, at: T0 + 2 + GRACE }],
     ]);
     // Card 1 was re-sent to a live session between the snapshot and the answer.
     let moved = board.moveTask(start, 1, 'backlog', { sessionId: 'gone', now: T0 + 4 }).board;
     moved = board.moveTask(moved, 1, 'in_progress', { sessionId: 'live', now: T0 + 5 }).board;
-    const released = board.releaseGonePairs(moved, () => false, pairs, { now: T0 + GRACE + 10 });
+    const released = board.releaseGonePairs(moved, () => false, pairs);
     assert.equal(released.tasks[0].status, 'in_progress');
     assert.equal(released.tasks[0].sessionId, 'live', 'a newer owner is never released');
     assert.equal(released.tasks[1].sessionId, null, 'and the done pair it did read is released');
@@ -321,11 +321,45 @@ describe('a deleted session (S17, D14)', () => {
     const start = mixed();
     // Card 2 was in progress when the listing started and its owner closed it with
     // a PR while the answer was on its way: the done card is not the one it saw.
-    const pairs = new Map([[2, { status: 'in_progress', sessionId: 'gone' }]]);
-    const released = board.releaseGonePairs(start, () => false, pairs, { now: T0 + GRACE + 10 });
+    const pairs = new Map([[2, { status: 'in_progress', sessionId: 'gone', startedAt: T0 + 2, at: T0 + 2 + GRACE }]]);
+    const released = board.releaseGonePairs(start, () => false, pairs);
     assert.equal(released, start);
     assert.equal(start.tasks[1].status, 'done');
     assert.equal(start.tasks[1].sessionId, 'gone');
+  });
+
+  test('a pair untouched and past the grace when it was read is released', () => {
+    const start = mixed();
+    const pairs = new Map([
+      [1, { status: 'in_progress', sessionId: 'gone', startedAt: T0 + 1, at: T0 + 1 + GRACE }],
+      [2, { status: 'done', sessionId: 'gone', startedAt: T0 + 2, at: T0 + 2 + GRACE }],
+    ]);
+    const released = board.releaseGonePairs(start, () => false, pairs);
+    assert.equal(released.tasks[0].status, 'backlog');
+    assert.equal(released.tasks[0].startedAt, null);
+    assert.equal(released.tasks[1].sessionId, null);
+  });
+
+  test('a pair read before the card was sent again releases nothing, even for the same owner', () => {
+    const start = mixed();
+    // Same id, same owner, a NEW start: the card went back to backlog and was sent
+    // again while the listing ran, so it is not the send the snapshot read.
+    let again = board.moveTask(start, 1, 'backlog', { sessionId: 'gone', now: T0 + 4 }).board;
+    again = board.moveTask(again, 1, 'in_progress', { sessionId: 'gone', now: T0 + 5 }).board;
+    const pairs = new Map([[1, { status: 'in_progress', sessionId: 'gone', startedAt: T0 + 1, at: T0 + 1 + GRACE }]]);
+    const released = board.releaseGonePairs(again, () => false, pairs);
+    assert.equal(released, again, 'the old snapshot is not this send');
+    assert.equal(again.tasks[0].startedAt, T0 + 5);
+  });
+
+  test('the grace is judged when the pair was read, not when the answer came back', () => {
+    const start = mixed();
+    // Younger than the grace when the listing started, and the listing itself took
+    // longer than the grace: waiting never ages a send the snapshot saw young.
+    const pairs = new Map([[1, { status: 'in_progress', sessionId: 'gone', startedAt: T0 + 1, at: T0 + 1 + GRACE - 1 }]]);
+    const released = board.releaseGonePairs(start, () => false, pairs, { now: T0 + 1 + GRACE + 12 });
+    assert.equal(released, start);
+    assert.equal(start.tasks[0].status, 'in_progress');
   });
 });
 

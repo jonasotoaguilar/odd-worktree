@@ -1089,8 +1089,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     queued.
     Because the way BACK is the exact owner's
 alone, a card cannot be re-sent while its sending session is merely paused — the only other path to Backlog is
-    the orphan release after five minutes without the owner. **No editor draft exists (D18, L16) and no queue
-    marker either (D19, L17).** The busy path queues the FRESH description with the host's follow-up delivery
+    the orphan release after five minutes without the owner. **No editor draft exists (D18, L16), and a queued
+    card is held by a marker while its follow-up waits (D20, L18).** The busy path queues the FRESH description
+    with the host's follow-up delivery
     (`sendUserMessage(text, { deliverAs: 'followUp' })`) and writes nothing to the input: no text is compared,
     normalized, or cleared, so no tab, no paste count, no surrounding text and no capture can make the board act on
     the person's own text. **The claim is verified at CONSUMPTION.** Every prompt the board dispatches — idle
@@ -1104,16 +1105,24 @@ alone, a card cannot be re-sent while its sending session is merely paused — t
     fails CLOSED with its cause, text with no tag or an unparsable one is never touched, and the hook APPENDS
     nothing. One claim reaches a session's agent at most once (a by-tag `Set` in process memory, dropped when the
     card leaves in progress, which is what makes a dequeued follow-up restored into the editor and submitted again
-    harmless). There is no queue marker, so `<` on an in-progress card this session owns is allowed at any time and
-    the footer withholds nothing for a queued message: what the host does with that text later is decided where it
-    is consumed. Two limits remain, and they are accepted: the inside-the-host gap between the hook's read and the
-    turn start (one turn-start away), and a message already sitting in the host's QUEUE, which is checked when it is
-    produced and again if the host gives it back to the editor but not at delivery, because the host drains its own
-    queue without an `input` event — so a delete or a forward move to Done landing after that check can still let it
-    reach the agent. The footer offers a key only where it works: `<` to the exact owner of an in-progress card, and
-    the forward move and PR keys to its owner or lineage. A third limit follows from identity: two processes under
-    the SAME session id are one session to the board, so every rule — the consumption check included — is stated
-    per session id.
+    harmless). **The tag cannot see the host's own queue, so a marker guards that window (D20, L18).** The host
+    emits `input` when a message is queued and never when its queue drains, so a follow-up that stays inside the
+    host is validated once. The cards this process queued are therefore remembered by task id, in process memory
+    and with no text anywhere: `<` on one is refused with `queued for the agent: it will run when the current work
+    finishes`, the footer stops offering it, and `>`, `p` and `d` stay allowed (the already-queued message is the
+    one dispatch). The marker is dropped only on a positive reading that the queue is EMPTY — a user message
+    starting with nothing pending, an `agent_end` with nothing pending, or opening the board while the session is
+    idle with nothing pending — so no card can stay stuck, and a delete forgets it at once. Every prompt is still
+    the tag's to decide where it is consumed, so a dequeued follow-up restored into the editor and submitted after
+    another session took the card is swallowed. Three limits remain, and they are accepted: the inside-the-host gap
+    between the hook's read and the turn start (one turn-start away); a message already sitting in the host's QUEUE,
+    which a delete or a forward move to Done by another session can still let reach the agent — the marker keeps
+    that card out of Backlog, but a message inside the host cannot be withdrawn; and the marker of a card whose
+    orphan release passed the grace while its message still waits. The footer offers a key only where it works: `<`
+    to the exact owner of an in-progress card with nothing queued for it, and
+    the forward move and PR keys to its owner or lineage. A fourth limit follows from identity: two processes under
+    the SAME session id are one session to the board, so every rule — the consumption check and the marker
+    included — is stated per session id.
     Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
     "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
     for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
@@ -1141,6 +1150,7 @@ alone, a card cannot be re-sent while its sending session is merely paused — t
     false completion is worse than one the person fixes with `p`; the journal only grows,
     since nothing compacts it, which a task board pays for and a log of this size tolerates; the
     send window keeps two inherent holes: the inside-the-host gap between the `input` hook's read and the turn
-    start, and a message already sitting in the host's own queue, which is not re-checked at delivery, so a delete
-    or a forward move to Done landing while it waits still lets it reach the agent; neither can be closed without
-    forbidding what the person asked for or hooking the host's queue drain.
+    start, and a message already sitting in the host's own queue, which is not re-checked at delivery — the queue
+    marker keeps that card out of Backlog, but a delete or a forward move to Done landing while it waits still lets
+    it reach the agent; neither can be closed without forbidding what the person asked for or hooking the host's
+    queue drain.

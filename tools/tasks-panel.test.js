@@ -34,7 +34,7 @@ let file;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-panel-'));
-  file = path.join(dir, 'pi-tasks-board.json');
+  file = store.boardFileIn(dir);
   controller.clearPendingSend();
 });
 afterEach(() => {

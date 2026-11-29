@@ -67,7 +67,7 @@ function gitCheckout() {
   return dir;
 }
 
-const boardFileOf = (dir) => path.join(dir, '.git', 'pi-tasks-board.json');
+const boardFileOf = (dir) => path.join(dir, '.git', store.BOARD_FILE_NAME);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function load() {

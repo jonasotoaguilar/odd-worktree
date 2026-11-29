@@ -19,7 +19,7 @@ let dir;
 let file;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-hardening-'));
-  file = path.join(dir, 'pi-tasks-board.json');
+  file = path.join(dir, store.BOARD_FILE_NAME);
   controller.clearPendingSend();
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -45,37 +45,35 @@ function mkEnv(overrides = {}) {
   return { e, calls };
 }
 
-describe('finding 1: the lock', () => {
-  test('a live lock held by someone else is respected and left untouched', async () => {
-    fs.writeFileSync(`${file}.lock`, 'someone-elses-token');
-    const result = await store.updateBoard(file, add('A'), { retries: 1, waitMs: 1 });
-    assert.equal(result.ok, false);
-    assert.match(result.error, /busy/i);
-    assert.equal(fs.readFileSync(`${file}.lock`, 'utf8'), 'someone-elses-token');
-  });
-
-  test('a release never removes a lock another holder took over', async () => {
-    // The transition sees the file change underneath it: refusal, not overwrite.
+describe('the shared journal', () => {
+  test('two sessions editing different tasks both keep their change', async () => {
     await store.updateBoard(file, add('A'));
-    const result = await store.updateBoard(file, (current) => {
-      fs.writeFileSync(file, `${JSON.stringify({ ...current, rev: current.rev + 1, tasks: [] })}\n`);
-      return board.createTask(current, { title: 'B' }, T0);
-    });
-    assert.equal(result.ok, false);
-    assert.match(result.error, /changed/i);
-    assert.deepEqual(store.readBoard(file).board.tasks, []);
-    assert.equal(fs.existsSync(`${file}.lock`), false, 'and the lock is released');
+    await store.updateBoard(file, add('B'));
+    await Promise.all([
+      store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'A2' })),
+      store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 's', now: T0 })),
+    ]);
+    assert.equal(taskOf(1).title, 'A2');
+    assert.equal(taskOf(2).status, 'in_progress');
+    assert.equal(taskOf(2).sessionId, 's');
+    assert.deepEqual(store.readBoard(file).board.tasks.map((task) => task.id), [1, 2]);
   });
 
-  test('many writers around a stale lock all land exactly once', async () => {
-    fs.writeFileSync(`${file}.lock`, 'dead');
-    const old = new Date(Date.now() - 60_000);
-    fs.utimesSync(`${file}.lock`, old, old);
-    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => store.updateBoard(file, add(`T${i}`))));
-    const landed = results.filter((r) => r.ok).length;
-    const saved = store.readBoard(file).board.tasks;
-    assert.equal(saved.length, landed, 'every success is on disk, and no success is lost');
-    assert.equal(new Set(saved.map((task) => task.id)).size, landed, 'with distinct ids');
+  test('a writer whose mutate refuses appends nothing while another writer\'s line still lands', async () => {
+    await store.updateBoard(file, add('A'));
+    const before = fs.readFileSync(file, 'utf8');
+    const [refused, landed] = await Promise.all([
+      store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: '', now: T0 })),
+      store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'A2' })),
+    ]);
+    assert.equal(refused.ok, false);
+    assert.equal(landed.ok, true);
+    const appended = fs.readFileSync(file, 'utf8').slice(before.length);
+    const lines = appended.split('\n').filter((line) => line !== '');
+    assert.equal(lines.length, 1, 'exactly the one accepted record, and no refusal');
+    assert.equal(JSON.parse(lines[0]).op, 'put');
+    assert.equal(taskOf(1).title, 'A2');
+    assert.equal(taskOf(1).status, 'backlog');
   });
 });
 
@@ -251,27 +249,6 @@ describe('findings 2 and 8: the card', () => {
 });
 
 describe('re-verification round 2', () => {
-  test('a failed token write releases the lock instead of stranding it', async (t) => {
-    t.mock.method(fs, 'writeSync', () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); });
-    const failed = await store.updateBoard(file, add('A'), { retries: 1, waitMs: 1 });
-    assert.equal(failed.ok, false);
-    t.mock.restoreAll();
-    assert.equal(fs.existsSync(`${file}.lock`), false, 'no lock is left behind');
-    assert.equal((await store.updateBoard(file, add('A'))).ok, true);
-  });
-
-  test('a write is refused when the lock is no longer this holder\'s', async () => {
-    await store.updateBoard(file, add('A'));
-    const before = fs.readFileSync(file, 'utf8');
-    const result = await store.updateBoard(file, (current) => {
-      fs.writeFileSync(`${file}.lock`, 'a-successor');
-      return board.createTask(current, { title: 'B' }, T0);
-    });
-    assert.equal(result.ok, false);
-    assert.equal(fs.readFileSync(file, 'utf8'), before);
-    assert.equal(fs.readFileSync(`${file}.lock`, 'utf8'), 'a-successor', 'and the successor\'s lock stays');
-  });
-
   // A missing capture is recoverable with `p`; a FALSE one marks a task done for a
   // PR nobody opened. So every ambiguous shape answers null, deliberately.
   test('2>&1 is accepted; a piped create, a skipped create and a continued || are not', () => {
@@ -309,40 +286,6 @@ describe('re-verification round 2', () => {
     await controller.onUserPrompt(calls.pasted.at(-1), e);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, e.sessionId);
-  });
-
-  test('an old lock falls back to age when its token cannot be read', async (t) => {
-    const lock = `${file}.lock`;
-    fs.writeFileSync(lock, 'old token');
-    const old = new Date(Date.now() - 60_000);
-    fs.utimesSync(lock, old, old);
-    const read = fs.readFileSync;
-    t.mock.method(fs, 'readFileSync', (target, ...args) => {
-      // Only the OLD lock is unreadable: once it is replaced, the new token reads.
-      if (target === lock && read(target, 'utf8') === 'old token') {
-        throw Object.assign(new Error('denied'), { code: 'EACCES' });
-      }
-      return read(target, ...args);
-    });
-    const result = await store.updateBoard(file, add('Recovered'), { retries: 3, waitMs: 1 });
-    assert.equal(result.ok, true);
-    assert.equal(taskOf(1).title, 'Recovered');
-  });
-
-  test('a lock whose owner is still alive is never taken over, however old it looks', async () => {
-    fs.writeFileSync(`${file}.lock`, `${process.pid}:still-here`);
-    const old = new Date(Date.now() - 60_000);
-    fs.utimesSync(`${file}.lock`, old, old);
-    const refused = await store.updateBoard(file, add('A'), { retries: 1, waitMs: 1 });
-    assert.equal(refused.ok, false);
-    assert.equal(fs.readFileSync(`${file}.lock`, 'utf8'), `${process.pid}:still-here`);
-    assert.equal(store.readBoard(file).board.tasks.length, 0, 'and nothing was written');
-  });
-
-  test('a lock whose owner is dead is taken over at once, without waiting for age', async () => {
-    fs.writeFileSync(`${file}.lock`, '999999:dead');
-    assert.equal((await store.updateBoard(file, add('A'), { retries: 2, waitMs: 1 })).ok, true);
-    assert.equal(fs.existsSync(`${file}.lock`), false);
   });
 
   test('a busy send pastes the FRESH text, and a paste edited meanwhile moves nothing', async () => {

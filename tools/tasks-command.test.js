@@ -5,8 +5,10 @@
 // Contract under test: `/tasks` is a command with no argument, `alt+t` opens the
 // same path (`GENTLE_PI_TASKS_KEY` moves it, a blank override does not), a host
 // with no overlay or a directory outside a repository gets one line, opening the
-// board writes nothing, and a task pasted into a busy agent moves to In progress
-// when the agent's next turn starts with exactly that text.
+// board writes nothing, and a task sent to a busy agent is claimed at once and
+// QUEUED as the host's follow-up (never pasted into the input), with the marker
+// that keeps the card from going back cleared by the host boundary that proves the
+// queue is empty.
 
 const { test, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -52,7 +54,15 @@ function installShellApi() {
 
 function installHost() {
   const shortcuts = [];
-  return { pi: { registerShortcut: (key, options) => shortcuts.push({ key, options }) }, shortcuts };
+  const delivered = [];
+  return {
+    pi: {
+      registerShortcut: (key, options) => shortcuts.push({ key, options }),
+      sendUserMessage: (text, options) => delivered.push({ text, options }),
+    },
+    shortcuts,
+    delivered,
+  };
 }
 
 function scratchDir(prefix) {
@@ -193,22 +203,20 @@ test('a forked session closes the task its parent owned (D5)', async () => {
   assert.equal(task.sessionId, 'sess-child');
 });
 
-test('a task sent to a busy agent is in progress under that session before any turn starts', async () => {
-  const { loaded } = await load();
+test('a task sent to a busy agent is claimed and queued as a follow-up, never pasted (D18)', async () => {
+  const { host, loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
 
-  const editor = { text: '' };
+  const pasted = [];
   const ctx = {
     cwd: dir,
     isIdle: () => false,
     sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
     ui: {
       notify: () => {},
-      pasteToEditor: (text) => { editor.text = text; },
-      getEditorText: () => editor.text,
-      setEditorText: (text) => { editor.text = text; },
+      pasteToEditor: (text) => pasted.push(text),
       custom: (factory) => new Promise((resolve) => {
         const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
         view.handleInput('x');
@@ -217,78 +225,28 @@ test('a task sent to a busy agent is in progress under that session before any t
   };
   await loaded.commands.get('tasks').handler('', ctx);
   await sleep(50);
-  assert.equal(editor.text, 'do the thing');
+  const controller = require('../lib/tasks-controller.js');
+  assert.deepEqual(host.delivered, [{ text: 'do the thing', options: { deliverAs: 'followUp' } }], 'the description waits for the current work to finish');
+  assert.deepEqual(pasted, [], 'nothing is ever written to the input');
   const claimed = store.readBoard(file).board.tasks[0];
-  assert.equal(claimed.status, 'in_progress', 'the claim lands with the paste, not with a turn');
+  assert.equal(claimed.status, 'in_progress', 'the claim lands with the queue, not with a turn');
   assert.equal(claimed.sessionId, 'sess-busy');
-
-  // The turn boundary only forgets the pasted text: whatever the person submits, the
-  // card already belongs to this session and its column does not change.
-  const handlers = loaded.hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
-  const fire = async (prompt) => {
-    for (const handler of handlers) handler({ type: 'before_agent_start', messageType: 'user', prompt, systemPrompt: '', systemPromptOptions: {} }, ctx);
-    await sleep(150);
-  };
-  await fire('something else');
-  assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress');
-  await fire('do the thing');
-  const task = store.readBoard(file).board.tasks[0];
-  assert.equal(task.status, 'in_progress');
-  assert.equal(task.sessionId, 'sess-busy');
-  assert.equal(task.startedAt, claimed.startedAt, 'and no second claim is made');
+  assert.equal(controller.isQueued(1), true);
 });
 
-test('returning the pasted card with `<` clears exactly that draft from the input', async () => {
+test('the queued card becomes returnable when the delivered message starts with nothing pending (D18)', async () => {
   const { loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
+  const controller = require('../lib/tasks-controller.js');
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
-  const editor = { text: '' };
   const ctx = {
     cwd: dir,
     isIdle: () => false,
+    hasPendingMessages: () => true,
     sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
     ui: {
       notify: () => {},
-      pasteToEditor: (text) => { editor.text = text; },
-      getEditorText: () => editor.text,
-      setEditorText: (text) => { editor.text = text; },
-      custom: (factory) => new Promise((resolve) => {
-        const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
-        if (store.readBoard(file).board.tasks[0].status === 'backlog') view.handleInput('x');
-        else {
-          view.handleInput('right');
-          view.handleInput('<');
-        }
-        setTimeout(() => resolve(null), 300);
-      }),
-    },
-  };
-  await loaded.commands.get('tasks').handler('', ctx);
-  await sleep(50);
-  assert.equal(editor.text, 'do the thing', 'the busy paste is in the input');
-  await loaded.commands.get('tasks').handler('', ctx);
-  await sleep(400);
-  assert.equal(editor.text, '', 'the returned card took its own draft back');
-  assert.equal(store.readBoard(file).board.tasks[0].status, 'backlog');
-});
-
-test('a submitted paste for a card this session no longer owns is warned about (L15)', async () => {
-  const { loaded } = await load();
-  const dir = gitCheckout();
-  const file = boardFileOf(dir);
-  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
-  const editor = { text: '' };
-  const notices = [];
-  const ctx = {
-    cwd: dir,
-    isIdle: () => false,
-    sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
-    ui: {
-      notify: (text, level) => notices.push([level, text]),
-      pasteToEditor: (text) => { editor.text = text; },
-      getEditorText: () => editor.text,
-      setEditorText: (text) => { editor.text = text; },
       custom: (factory) => new Promise((resolve) => {
         const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
         view.handleInput('x');
@@ -297,15 +255,47 @@ test('a submitted paste for a card this session no longer owns is warned about (
   };
   await loaded.commands.get('tasks').handler('', ctx);
   await sleep(50);
-  assert.equal(editor.text, 'do the thing');
-  // The card closes by another hand while the paste stays unsent: this process's
-  // slot knows nothing, so the turn boundary is the only warning left.
-  await store.updateBoard(file, (current) => board.linkPr(current, 1, 9, 2, { sessionId: 'sess-busy' }));
-  const before = fs.readFileSync(file, 'utf8');
-  const handlers = loaded.hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
-  for (const handler of handlers) handler({ type: 'before_agent_start', messageType: 'user', prompt: 'do the thing', systemPrompt: '', systemPromptOptions: {} }, ctx);
-  await sleep(300);
-  assert.match(notices.at(-1)[1], /"T"/);
-  assert.equal(notices.at(-1)[0], 'warning');
-  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the hook changes no card');
+  assert.equal(controller.isQueued(1), true);
+  const handlers = loaded.hooks.filter(([name]) => name === 'message_start').map(([, handler]) => handler);
+  // A user message while the follow-up is still queued proves nothing: another message
+  // may have started the run and ours is still waiting.
+  const userMessage = { type: 'message_start', message: { role: 'user', content: [{ type: 'text', text: 'anything' }] } };
+  for (const handler of handlers) handler(userMessage, ctx);
+  await sleep(50);
+  assert.equal(controller.isQueued(1), true, 'still queued, so still not returnable');
+  // The follow-up itself starts and nothing else is pending: the queue is empty.
+  const drained = { ...ctx, hasPendingMessages: () => false };
+  for (const handler of handlers) handler(userMessage, drained);
+  await sleep(50);
+  assert.equal(controller.isQueued(1), false);
+  assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress', 'the card keeps its owner');
 });
+
+test('a run that ends with nothing pending clears every queued marker, so no card can stay stuck (D18)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  const controller = require('../lib/tasks-controller.js');
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const ctx = {
+    cwd: dir,
+    isIdle: () => false,
+    sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
+    ui: {
+      notify: () => {},
+      custom: (factory) => new Promise((resolve) => {
+        const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
+        view.handleInput('x');
+      }),
+    },
+  };
+  await loaded.commands.get('tasks').handler('', ctx);
+  await sleep(50);
+  assert.equal(controller.isQueued(1), true);
+  const handlers = loaded.hooks.filter(([name]) => name === 'agent_end').map(([, handler]) => handler);
+  for (const handler of handlers) handler({ type: 'agent_end', messages: [] }, { ...ctx, isIdle: () => true, hasPendingMessages: () => false });
+  await sleep(50);
+  assert.equal(controller.isQueued(1), false, 'a session that settled has no queue left to protect');
+  assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress');
+});
+

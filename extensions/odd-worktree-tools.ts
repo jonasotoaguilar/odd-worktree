@@ -8252,33 +8252,20 @@ function bindTasksShortcut(pi) {
   }
 }
 
-// The env a board bookkeeping path needs OUTSIDE the panel: the shared file of this
-// clone, who this session is (with its `/warp` lineage) and one notice seam. The turn
-// boundary needs exactly this to warn about a submitted paste for a card this session
-// no longer owns; it changes no card.
-async function tasksBoardEnv(ctx) {
-  const git = libRequire('worktree-git.js');
-  const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
-  const sessionId = typeof ctx.sessionManager.getSessionId() === 'string' ? ctx.sessionManager.getSessionId() : '';
-  const header = typeof ctx.sessionManager.getHeader === 'function' ? ctx.sessionManager.getHeader() : null;
-  return {
-    file: libRequire('tasks-board-store.js').boardFileIn(repo.commonDir),
-    sessionId,
-    sessionIds: libRequire('tasks-sessions.js').sessionLineage(sessionId, header && header.parentSession),
-    notify: (text, level) => ctx.ui.notify(text, level),
-  };
-}
-
-// A task pasted into a busy agent's input was ALREADY In progress under this session,
-// because the board claims the card before it pastes the text (S14). Nothing here
-// decides ownership and no card is written: a submitted text that IS such a paste for a
-// card this session no longer owns earns a warning (a turn cannot be cancelled here),
-// and the controller's slot is forgotten so it never outlives the send it belongs to.
-function forgetTasksPastedText(event, ctx) {
+// tasks-board (D18): the busy path queues the fresh description with the host's own
+// follow-up delivery, and a queued message cannot be withdrawn — so the card it belongs
+// to may not go back to Backlog while that message is still waiting (another session
+// could send the card again and two agents would receive one task). The marker holds no
+// text, no draft and no ownership: it only suppresses that one return, and it is dropped
+// here, at the boundaries that prove the queue is empty. A missing seam clears nothing
+// (never a guess), so the reading is always positive.
+function forgetTasksQueuedCards(ctx) {
   try {
     const controller = libRequire('tasks-controller.js');
-    if (!event || event.messageType !== 'user' || !controller.hasPendingSend()) return;
-    void controller.onUserPrompt(event.prompt, () => tasksBoardEnv(ctx)).catch(() => {});
+    if (typeof controller.queuedCount !== 'function' || controller.queuedCount() === 0) return;
+    const pending = ctx && typeof ctx.hasPendingMessages === 'function' ? ctx.hasPendingMessages() : true;
+    if (pending !== false) return;
+    controller.clearQueuedCards();
   } catch {
     // Bookkeeping: a failure here never touches the turn.
   }
@@ -12450,6 +12437,18 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // answer different questions about the same event.
   pi.on("tool_result", (event, ctx) => forceIssuesSidebarRefreshForBash(event, ctx));
   pi.on("tool_result", (event, ctx) => observeTasksPullRequest(event, ctx));
+  // tasks-board (D18): a BUSY agent is handed a queued follow-up instead of a pasted
+  // draft, and a queued message cannot be withdrawn. The card it belongs to therefore
+  // stays claimed until the host proves the queue is EMPTY, which two boundaries do:
+  // a user message starting while nothing is pending (the follow-up was delivered) and
+  // a run ENDING with nothing pending (no message is waiting for it). Both are positive
+  // readings of one fact, so no card can stay marked — there is no timer, no text and
+  // no submission here. `agent_end` rather than `agent_settled` on purpose: the settle
+  // tick is the worktrees module's, and the board takes no module switch.
+  pi.on("message_start", (event, ctx) => {
+    if (event && event.message && event.message.role === "user") forgetTasksQueuedCards(ctx);
+  });
+  pi.on("agent_end", (_event, ctx) => forgetTasksQueuedCards(ctx));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for
   // EVERY tool of the session, not only this package's.
   if (oddModules.worktrees) {
@@ -12532,7 +12531,6 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // T13: and like the turn boundary, it reads only while the section is drawn.
     rememberIssuesSidebarSession(ctx);
     refreshIssuesSidebarIfDrawn();
-    forgetTasksPastedText(event, ctx);
     if (oddModules.worktrees) {
       try {
         libRequire("odd-worktrees-prompt.js").appendOddWorktreesSection(event);

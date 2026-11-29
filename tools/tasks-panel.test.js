@@ -411,13 +411,14 @@ describe('sending and live changes', () => {
     assert.equal(tasks()[0].sessionId, 'sess-current');
   });
 
-  test('x on a busy agent pastes the text instead', async () => {
+  test('x on a busy agent claims the task and pastes the text', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { ctx, pi, seams, log } = harness({ idle: false, scripts: [(view) => view.handleInput('x')] });
     await openTasksPanel({ ctx, pi, seams });
     assert.deepEqual(log.pasted, ['do the thing']);
     assert.deepEqual(log.sent, []);
-    assert.equal(tasks()[0].status, 'backlog');
+    assert.equal(tasks()[0].status, 'in_progress', 'the card is bound before the person submits');
+    assert.equal(tasks()[0].sessionId, 'sess-current');
   });
 
   test('a manual move repaints the card from the saved board and keeps it open', async () => {

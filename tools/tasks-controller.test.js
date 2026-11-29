@@ -4,11 +4,12 @@
 //
 // Contract under test: send puts the description in front of the agent and moves
 // the task in the same step (and puts it back when the agent refuses it); a busy
-// agent gets the text pasted instead and the task moves only when that exact text
-// is submitted; a task another session already took is never sent twice; an
-// in-progress task is moved or closed only by its owner (or its `/warp` lineage for
-// the FORWARD moves: to done and a linked PR, never back to backlog);
-// and every move, delete and save goes through the one journal update.
+// agent gets the text pasted and the card is claimed BEFORE that paste, exactly as
+// the idle path claims before it dispatches, so a turn decides no ownership; a task
+// another session already took is never sent or pasted twice; an in-progress task is
+// moved or closed only by its owner (or its `/warp` lineage for the FORWARD moves:
+// to done and a linked PR, never back to backlog); and every move, delete and save
+// goes through the one journal update.
 
 const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -113,22 +114,57 @@ describe('send', () => {
     assert.match(calls.notices.at(-1).text, /backlog/i);
   });
 
-  test('a busy agent gets the text pasted; the task stays until that exact text is submitted', async () => {
+  test('a busy agent is claimed before the text is pasted, so the card is in progress before any turn starts', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { env, calls } = envOf({ isIdle: () => false });
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, env);
     assert.deepEqual(calls.pasted, ['do the thing']);
     assert.deepEqual(calls.sent, []);
     assert.equal(result.close, true);
-    assert.equal(taskOf(1).status, 'backlog');
-
-    await controller.onUserPrompt('something else', env);
-    assert.equal(taskOf(1).status, 'backlog');
-    await controller.onUserPrompt('  do the thing \n', env);
+    // S14: the session uses the card the moment it pastes it, so it is bound then,
+    // not when the person happens to submit the text.
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');
-    await controller.onUserPrompt('do the thing', env);
-    assert.equal(taskOf(1).startedAt, 1_700_000_000_000);
+    assert.equal(taskOf(1).startedAt, env.now());
+    assert.equal(controller.hasPendingSend(), true);
+  });
+
+  test('the turn that submits the pasted text decides no ownership, it only forgets it', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    const { env } = envOf({ isIdle: () => false });
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    await controller.onUserPrompt('do the thing');
+    assert.equal(controller.hasPendingSend(), false, 'the pasted text is forgotten');
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, 'sess-current');
+    assert.equal(taskOf(1).startedAt, env.now(), 'and the claim it already made stands');
+  });
+
+  test('a busy send of a card taken or deleted before the claim pastes nothing', async () => {
+    await seed({ title: 'Taken' }, { title: 'Gone' });
+    const taken = taskOf(1);
+    const gone = taskOf(2);
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'other', now: 5 }));
+    await store.updateBoard(file, (current) => board.deleteTask(current, 2));
+    const { env, calls } = envOf({ isIdle: () => false });
+    await controller.apply({ type: 'send', task: taken }, env);
+    await controller.apply({ type: 'send', task: gone }, env);
+    assert.deepEqual(calls.pasted, [], 'neither the taken nor the deleted card reaches the input');
+    assert.equal(taskOf(1).sessionId, 'other');
+    assert.equal(calls.notices.at(-1).level, 'error');
+    assert.equal(controller.hasPendingSend(), false);
+  });
+
+  test('a failed paste returns this session\'s own claim to backlog', async () => {
+    await seed({ title: 'T', description: 'do the thing' });
+    const { env, calls } = envOf({ isIdle: () => false, paste: () => { throw new Error('the editor refused'); } });
+    const result = await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).status, 'backlog');
+    assert.equal(taskOf(1).sessionId, null);
+    assert.equal(taskOf(1).startedAt, null);
+    assert.equal(result.close, undefined);
+    assert.equal(controller.hasPendingSend(), false);
+    assert.match(calls.notices.at(-1).text, /the editor refused/);
   });
 });
 

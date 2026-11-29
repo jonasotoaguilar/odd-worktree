@@ -193,7 +193,7 @@ test('a forked session closes the task its parent owned (D5)', async () => {
   assert.equal(task.sessionId, 'sess-child');
 });
 
-test('a task pasted into a busy agent moves when the next turn starts with exactly that text', async () => {
+test('a task sent to a busy agent is in progress under that session before any turn starts', async () => {
   const { loaded } = await load();
   const dir = gitCheckout();
   const file = boardFileOf(dir);
@@ -216,17 +216,22 @@ test('a task pasted into a busy agent moves when the next turn starts with exact
   await loaded.commands.get('tasks').handler('', ctx);
   await sleep(50);
   assert.deepEqual(pasted, ['do the thing']);
-  assert.equal(store.readBoard(file).board.tasks[0].status, 'backlog');
+  const claimed = store.readBoard(file).board.tasks[0];
+  assert.equal(claimed.status, 'in_progress', 'the claim lands with the paste, not with a turn');
+  assert.equal(claimed.sessionId, 'sess-busy');
 
+  // The turn boundary only forgets the pasted text: whatever the person submits, the
+  // card already belongs to this session and its column does not change.
   const handlers = loaded.hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
   const fire = async (prompt) => {
     for (const handler of handlers) handler({ type: 'before_agent_start', messageType: 'user', prompt, systemPrompt: '', systemPromptOptions: {} }, ctx);
     await sleep(150);
   };
   await fire('something else');
-  assert.equal(store.readBoard(file).board.tasks[0].status, 'backlog');
+  assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress');
   await fire('do the thing');
   const task = store.readBoard(file).board.tasks[0];
   assert.equal(task.status, 'in_progress');
   assert.equal(task.sessionId, 'sess-busy');
+  assert.equal(task.startedAt, claimed.startedAt, 'and no second claim is made');
 });

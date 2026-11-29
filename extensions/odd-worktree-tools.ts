@@ -8252,30 +8252,17 @@ function bindTasksShortcut(pi) {
   }
 }
 
-// A task pasted into a busy agent's input moves to In progress when that exact
-// text is submitted. Fire-and-forget on the turn's start, and only while a paste
-// is waiting, so no turn pays for it otherwise.
-function observeTasksPrompt(event, ctx, pi) {
+// A task pasted into a busy agent's input is ALREADY In progress under this session,
+// because the board claims the card before it pastes the text (S14). Nothing here
+// decides ownership: the one thing left is forgetting the pasted text when a turn
+// starts, so the controller's slot never outlives the send it belongs to.
+function forgetTasksPastedText(event) {
   try {
     const controller = libRequire('tasks-controller.js');
-    if (!controller.hasPendingSend() || !event || event.messageType !== 'user' || typeof event.prompt !== 'string') return;
-    void (async () => {
-      try {
-        const git = libRequire('worktree-git.js');
-        const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
-        const file = libRequire('tasks-board-store.js').boardFileIn(repo.commonDir);
-        await controller.onUserPrompt(event.prompt, {
-          file,
-          sessionId: ctx.sessionManager.getSessionId(),
-          now: () => Date.now(),
-          notify: (text, level) => ctx.ui.notify(text, level),
-        });
-      } catch {
-        // Bookkeeping: a failure here never touches the turn.
-      }
-    })();
+    if (!event || event.messageType !== 'user' || !controller.hasPendingSend()) return;
+    controller.onUserPrompt();
   } catch {
-    // Same: the turn goes on.
+    // Bookkeeping: a failure here never touches the turn.
   }
 }
 
@@ -12527,7 +12514,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // T13: and like the turn boundary, it reads only while the section is drawn.
     rememberIssuesSidebarSession(ctx);
     refreshIssuesSidebarIfDrawn();
-    observeTasksPrompt(event, ctx, pi);
+    forgetTasksPastedText(event);
     if (oddModules.worktrees) {
       try {
         libRequire("odd-worktrees-prompt.js").appendOddWorktreesSection(event);

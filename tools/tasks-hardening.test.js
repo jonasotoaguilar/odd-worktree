@@ -366,26 +366,37 @@ describe('final gate: the journal never lets two sessions claim one change', () 
     assert.equal(new Set(saved.map((task) => task.title)).size, 16);
   });
 
-  test('an update whose record is shadowed by a later one is replayed, never reported as done', async (t) => {
+  test('an update that APPLIED stays applied when a later write wins, and nothing is lost', async (t) => {
     await store.updateBoard(file, add('A'));
     const original = fs.appendFileSync;
     let injected = false;
-    // The other session lands its own update right after ours: the fold applies it
-    // because our record set the same field, so ours is no longer the state and the
-    // store must replay instead of answering success.
+    // The other session lands its own edit right after ours. Both records applied, so
+    // the last one is the state — and ours must still be in the journal, not replayed
+    // away as if it had never happened.
     t.mock.method(fs, 'appendFileSync', (target, payload, options) => {
       const wrote = original(target, payload, options);
       if (!injected) {
         injected = true;
-        const shadow = { v: 1, op: 'update', id: 1, set: { title: 'Other session' }, when: { title: 'Mine' } };
+        const shadow = { v: 1, op: 'update', token: 'other:1', id: 1, set: { title: 'Other session' }, when: { title: 'Mine' } };
         original(target, `${JSON.stringify(shadow)}\n`, options);
       }
       return wrote;
     });
     const result = await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'Mine', description: '' }));
     t.mock.restoreAll();
-    assert.equal(result.ok, true, 'the update is replayed until it is the folded state');
-    assert.equal(taskOf(1).title, 'Mine');
+    assert.equal(result.ok, true);
+    assert.equal(taskOf(1).title, 'Other session', 'the later edit is the state');
+    assert.equal(store.readBoard(file).board.rev, 3, 'and both records are in the journal');
+  });
+
+  test('an update that never applied is replayed against the fresh board', async () => {
+    await store.updateBoard(file, add('A'));
+    const stale = taskOf(1);
+    // Another session completes the task between the card and the key.
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 5, T0 + 1));
+    const result = await controller.apply({ type: 'move', to: 'in_progress', task: stale }, mkEnv().e);
+    assert.equal(result.board.tasks[0].status, 'done', 'the fresh board is what answers');
+    assert.equal(taskOf(1).prNumber, 5);
   });
 
   test('two sessions sending the same card reach the agent exactly once', async () => {

@@ -603,6 +603,111 @@ describe('round 9: a busy card is claimed before it is pasted', () => {
   });
 });
 
+describe('round 10: a returned card takes its own pasted draft with it', () => {
+  // A busy session with the input in the test's hands: the paste writes it, and the
+  // board reads and clears it through the same seams the host has.
+  function busyEnv(sessionId) {
+    const calls = { sent: [], pasted: [], notices: [] };
+    const editor = { text: '' };
+    const e = {
+      file,
+      sessionId,
+      sessionIds: [sessionId],
+      isIdle: () => false,
+      send: (text) => { calls.sent.push(text); },
+      paste: (text) => { editor.text = text; calls.pasted.push(text); },
+      editorText: () => editor.text,
+      clearEditor: () => { editor.text = ''; },
+      notify: (text, level) => { calls.notices.push({ text, level }); },
+      now: () => T0 + 50,
+    };
+    return { e, calls, editor };
+  }
+
+  test('A returns the card with `<`, B sends it, and A\'s unchanged draft never reaches an agent', async () => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const a = busyEnv('sess-a');
+    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
+    assert.equal(a.editor.text, 'do it', 'the busy paste lands in the input');
+    assert.equal(controller.hasPendingSend(), true);
+    // A returns the card it never sent: that is a release this session knows about.
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
+    assert.equal(taskOf(1).status, 'backlog');
+    assert.equal(a.editor.text, '', 'the draft goes with the card it was pasted for');
+    assert.equal(controller.hasPendingSend(), false, 'and the pending slot is forgotten');
+    // B, idle, sends the same card.
+    const b = mkEnv({ sessionId: 'sess-b', sessionIds: ['sess-b'] });
+    await controller.apply({ type: 'send', task: taskOf(1) }, b.e);
+    assert.deepEqual(b.calls.sent, ['do it']);
+    assert.equal(taskOf(1).sessionId, 'sess-b');
+    // A presses Enter on whatever its input holds now: the task is not there any more.
+    await controller.onUserPrompt(a.editor.text, () => a.e);
+    assert.deepEqual(a.calls.sent, [], 'one task, one agent');
+  });
+
+  test('the unsubmitted paste still stays owned, and `<` still returns it', async () => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const a = busyEnv('sess-a');
+    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).sessionId, 'sess-a');
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
+    const task = taskOf(1);
+    assert.equal(task.status, 'backlog');
+    assert.equal(task.sessionId, null);
+    assert.equal(task.startedAt, null);
+  });
+
+  test('a draft the person edited is never cut, and a warning names the card', async () => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const a = busyEnv('sess-a');
+    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
+    a.editor.text = 'do it, and add tests';
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
+    assert.equal(a.editor.text, 'do it, and add tests', 'unrelated text is never removed');
+    const notice = a.calls.notices.at(-1);
+    assert.match(notice.text, /"T"/);
+    assert.match(notice.text, /must not be sent/);
+    assert.equal(notice.level, 'warning');
+    assert.equal(controller.hasPendingSend(), false);
+  });
+
+  test('a paste surrounded by other text is left alone and warned about', async () => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const a = busyEnv('sess-a');
+    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
+    a.editor.text = 'before\n\ndo it\n\nafter';
+    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, a.e);
+    assert.equal(a.editor.text, 'before\n\ndo it\n\nafter', 'only the whole editor is ever cleared');
+    assert.match(a.calls.notices.at(-1).text, /must not be sent/);
+  });
+
+  test('a submitted paste for a card this session no longer owns warns and writes nothing', async () => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const a = busyEnv('sess-a');
+    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
+    // The card moves forward by another hand: this process's slot knows nothing.
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 9, T0 + 1, { sessionId: 'sess-a' }));
+    const before = fs.readFileSync(file, 'utf8');
+    await controller.onUserPrompt('do it', () => a.e);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the hook changes no card');
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal(a.calls.notices.at(-1).level, 'warning');
+    assert.match(a.calls.notices.at(-1).text, /"T"/);
+    assert.equal(controller.hasPendingSend(), false);
+  });
+
+  test('a card this session deletes takes its own draft too', async () => {
+    await store.updateBoard(file, add('T', 'do it'));
+    const a = busyEnv('sess-a');
+    await controller.apply({ type: 'send', task: taskOf(1) }, a.e);
+    await controller.apply({ type: 'delete', task: taskOf(1) }, a.e);
+    assert.equal(a.editor.text, '', 'a card this session deleted is a release it knows about');
+    assert.equal(controller.hasPendingSend(), false);
+    assert.equal(store.readBoard(file).board.tasks.length, 0);
+  });
+});
+
 describe('round 7: malformed records are refused even when they would not apply', () => {
   const rawDoc = (record) => `${JSON.stringify({ v: 1, op: 'create', token: 't-1', task: { title: 'A', status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null } })}\n${JSON.stringify(record)}\n`;
 

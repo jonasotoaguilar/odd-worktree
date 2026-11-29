@@ -8252,15 +8252,33 @@ function bindTasksShortcut(pi) {
   }
 }
 
-// A task pasted into a busy agent's input is ALREADY In progress under this session,
+// The env a board bookkeeping path needs OUTSIDE the panel: the shared file of this
+// clone, who this session is (with its `/warp` lineage) and one notice seam. The turn
+// boundary needs exactly this to warn about a submitted paste for a card this session
+// no longer owns; it changes no card.
+async function tasksBoardEnv(ctx) {
+  const git = libRequire('worktree-git.js');
+  const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+  const sessionId = typeof ctx.sessionManager.getSessionId() === 'string' ? ctx.sessionManager.getSessionId() : '';
+  const header = typeof ctx.sessionManager.getHeader === 'function' ? ctx.sessionManager.getHeader() : null;
+  return {
+    file: libRequire('tasks-board-store.js').boardFileIn(repo.commonDir),
+    sessionId,
+    sessionIds: libRequire('tasks-sessions.js').sessionLineage(sessionId, header && header.parentSession),
+    notify: (text, level) => ctx.ui.notify(text, level),
+  };
+}
+
+// A task pasted into a busy agent's input was ALREADY In progress under this session,
 // because the board claims the card before it pastes the text (S14). Nothing here
-// decides ownership: the one thing left is forgetting the pasted text when a turn
-// starts, so the controller's slot never outlives the send it belongs to.
-function forgetTasksPastedText(event) {
+// decides ownership and no card is written: a submitted text that IS such a paste for a
+// card this session no longer owns earns a warning (a turn cannot be cancelled here),
+// and the controller's slot is forgotten so it never outlives the send it belongs to.
+function forgetTasksPastedText(event, ctx) {
   try {
     const controller = libRequire('tasks-controller.js');
     if (!event || event.messageType !== 'user' || !controller.hasPendingSend()) return;
-    controller.onUserPrompt();
+    void controller.onUserPrompt(event.prompt, () => tasksBoardEnv(ctx)).catch(() => {});
   } catch {
     // Bookkeeping: a failure here never touches the turn.
   }
@@ -12514,7 +12532,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // T13: and like the turn boundary, it reads only while the section is drawn.
     rememberIssuesSidebarSession(ctx);
     refreshIssuesSidebarIfDrawn();
-    forgetTasksPastedText(event);
+    forgetTasksPastedText(event, ctx);
     if (oddModules.worktrees) {
       try {
         libRequire("odd-worktrees-prompt.js").appendOddWorktreesSection(event);

@@ -199,14 +199,16 @@ test('a task sent to a busy agent is in progress under that session before any t
   const file = boardFileOf(dir);
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
 
-  const pasted = [];
+  const editor = { text: '' };
   const ctx = {
     cwd: dir,
     isIdle: () => false,
     sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
     ui: {
       notify: () => {},
-      pasteToEditor: (text) => pasted.push(text),
+      pasteToEditor: (text) => { editor.text = text; },
+      getEditorText: () => editor.text,
+      setEditorText: (text) => { editor.text = text; },
       custom: (factory) => new Promise((resolve) => {
         const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
         view.handleInput('x');
@@ -215,7 +217,7 @@ test('a task sent to a busy agent is in progress under that session before any t
   };
   await loaded.commands.get('tasks').handler('', ctx);
   await sleep(50);
-  assert.deepEqual(pasted, ['do the thing']);
+  assert.equal(editor.text, 'do the thing');
   const claimed = store.readBoard(file).board.tasks[0];
   assert.equal(claimed.status, 'in_progress', 'the claim lands with the paste, not with a turn');
   assert.equal(claimed.sessionId, 'sess-busy');
@@ -234,4 +236,76 @@ test('a task sent to a busy agent is in progress under that session before any t
   assert.equal(task.status, 'in_progress');
   assert.equal(task.sessionId, 'sess-busy');
   assert.equal(task.startedAt, claimed.startedAt, 'and no second claim is made');
+});
+
+test('returning the pasted card with `<` clears exactly that draft from the input', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const editor = { text: '' };
+  const ctx = {
+    cwd: dir,
+    isIdle: () => false,
+    sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
+    ui: {
+      notify: () => {},
+      pasteToEditor: (text) => { editor.text = text; },
+      getEditorText: () => editor.text,
+      setEditorText: (text) => { editor.text = text; },
+      custom: (factory) => new Promise((resolve) => {
+        const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
+        if (store.readBoard(file).board.tasks[0].status === 'backlog') view.handleInput('x');
+        else {
+          view.handleInput('right');
+          view.handleInput('<');
+        }
+        setTimeout(() => resolve(null), 300);
+      }),
+    },
+  };
+  await loaded.commands.get('tasks').handler('', ctx);
+  await sleep(50);
+  assert.equal(editor.text, 'do the thing', 'the busy paste is in the input');
+  await loaded.commands.get('tasks').handler('', ctx);
+  await sleep(400);
+  assert.equal(editor.text, '', 'the returned card took its own draft back');
+  assert.equal(store.readBoard(file).board.tasks[0].status, 'backlog');
+});
+
+test('a submitted paste for a card this session no longer owns is warned about (L15)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do the thing' }, 1));
+  const editor = { text: '' };
+  const notices = [];
+  const ctx = {
+    cwd: dir,
+    isIdle: () => false,
+    sessionManager: { getSessionId: () => 'sess-busy', getSessionName: () => undefined },
+    ui: {
+      notify: (text, level) => notices.push([level, text]),
+      pasteToEditor: (text) => { editor.text = text; },
+      getEditorText: () => editor.text,
+      setEditorText: (text) => { editor.text = text; },
+      custom: (factory) => new Promise((resolve) => {
+        const view = factory({ terminal: { rows: 24 }, requestRender: () => {} }, {}, null, resolve);
+        view.handleInput('x');
+      }),
+    },
+  };
+  await loaded.commands.get('tasks').handler('', ctx);
+  await sleep(50);
+  assert.equal(editor.text, 'do the thing');
+  // The card closes by another hand while the paste stays unsent: this process's
+  // slot knows nothing, so the turn boundary is the only warning left.
+  await store.updateBoard(file, (current) => board.linkPr(current, 1, 9, 2, { sessionId: 'sess-busy' }));
+  const before = fs.readFileSync(file, 'utf8');
+  const handlers = loaded.hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
+  for (const handler of handlers) handler({ type: 'before_agent_start', messageType: 'user', prompt: 'do the thing', systemPrompt: '', systemPromptOptions: {} }, ctx);
+  await sleep(300);
+  assert.match(notices.at(-1)[1], /"T"/);
+  assert.equal(notices.at(-1)[0], 'warning');
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'the hook changes no card');
 });

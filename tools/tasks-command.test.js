@@ -474,8 +474,8 @@ test('untagged text, an unparsable tag and a tag in the middle are never touched
     'a message of my own',
     '[tasks #1] Fix login',
     '[tasks #1 - claim]',
-    'look: [tasks #1 - claim 2-sess-quiet]',
-    '\n[tasks #1 - claim 2-sess-quiet]',
+    'look: [tasks #1 - claim 2-sess-qui]',
+    '\n[tasks #1 - claim 2-sess-qui]',
   ]) {
     assert.equal(await submit(loaded, ctx, text), 'continue', JSON.stringify(text));
   }
@@ -490,7 +490,7 @@ test('a claim tag anywhere but the first characters leaves the text byte for byt
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
   await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-loss', now: 2 }));
   const { ctx, notices } = sessionOf(dir, 'sess-loss', host, () => true);
-  const stale = '[tasks #1 - claim 1-sess-loss]';
+  const stale = '[tasks #1 - claim 1-sess-los]';
   const texts = [
     // The verifier's data loss, verbatim: a stale tag quoted inside a fence used to be a
     // block delimiter, so the closing fence and the instruction after it disappeared.
@@ -519,7 +519,7 @@ test('a tag-prefixed text is never split, trimmed or transformed (D22)', async (
   const { ctx, notices } = sessionOf(dir, 'sess-whole', host, () => true);
   // A current leading tag, with a fenced look-alike and blank lines below it: the whole
   // text is the board's, and the whole text passes with every line and blank intact.
-  const text = `[tasks #1 - claim 2-sess-whole]\n\nsee this:\n\n\`\`\`\n[tasks #2 - claim 1-sess-whole]\n\`\`\`\nDo not run it.\n\n\n`;
+  const text = `[tasks #1 - claim 2-sess-who]\n\nsee this:\n\n\`\`\`\n[tasks #2 - claim 1-sess-who]\n\`\`\`\nDo not run it.\n\n\n`;
   const result = await deliverInput(loaded, ctx, text);
   assert.equal(result.action, 'continue');
   assert.equal(result.text, text);
@@ -559,7 +559,7 @@ test('the hook writes nothing to the journal, whichever way it decides (D19)', a
   const { ctx } = sessionOf(dir, 'sess-write', host, () => true);
   const before = fs.readFileSync(file, 'utf8');
   const current = tasksOf(file)[0];
-  const tagged = `[tasks #1 - claim ${current.startedAt}-sess-write]\n\ndo it`;
+  const tagged = `[tasks #1 - claim ${current.startedAt}-sess-wri]\n\ndo it`;
   assert.equal(await submit(loaded, ctx, tagged), 'continue', 'the current claim is delivered');
   assert.equal(fs.readFileSync(file, 'utf8'), before, 'and no record is appended');
   await store.updateBoard(file, (current2) => board.moveTask(current2, 1, 'backlog', { sessionId: 'sess-write', now: 9 }));
@@ -574,13 +574,13 @@ test('a stale tag is swallowed while the current tag stays deduplicated: current
   const file = boardFileOf(dir);
   await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
   const { ctx, notices } = sessionOf(dir, 'sess-stale', host, () => true);
-  const first = '[tasks #1 - claim 2-sess-stale]\n\ndo it';
+  const first = '[tasks #1 - claim 2-sess-sta]\n\ndo it';
   await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-stale', now: 2 }));
   assert.equal(await submit(loaded, ctx, first), 'continue', 'the first claim reaches the agent once');
   // The owner returns the card and sends it again: a NEW claim, a new tag.
   await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'sess-stale', now: 3 }));
   await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-stale', now: 4 }));
-  const current = '[tasks #1 - claim 4-sess-stale]\n\ndo it';
+  const current = '[tasks #1 - claim 4-sess-sta]\n\ndo it';
   assert.equal(await submit(loaded, ctx, current), 'continue', 'the current claim reaches the agent once');
   // The OLD text comes back: swallowed, and it leaves the CURRENT claim's record alone.
   assert.equal(await submit(loaded, ctx, first), 'handled');

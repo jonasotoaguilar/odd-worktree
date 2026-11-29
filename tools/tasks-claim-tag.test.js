@@ -263,3 +263,17 @@ test('the block splitter and its trimmer are gone: the hook decides one whole te
     assert.equal(typeof claims[name], 'function', name);
   }
 });
+
+test('a tag naming ANOTHER owner prefix is never this session\'s claim', () => {
+  // The prefix is part of the claim: a text whose tag says another session started it
+  // is not what this session produced, even when the card is in progress under THIS one
+  // and the id and start match. It is refused, and it never reaches the delivered record.
+  const wrong = '[tasks #3 - claim 1700000000000-z9y8x7w6]';
+  const verdict = claims.claimVerdict({ text: `${wrong}\n\nbody`, board: boardWith(), sessionId: OWNER });
+  assert.equal(verdict.action, 'swallow');
+  assert.match(verdict.notice.text, /no longer in progress under this session/);
+  // After the genuine delivery, the same wrong-prefix text is still refused, not a second turn.
+  assert.equal(claims.claimVerdict({ text: `${TAG}\n\nbody`, board: boardWith(), sessionId: OWNER }).action, 'deliver');
+  assert.equal(claims.claimVerdict({ text: `${wrong}\n\nbody`, board: boardWith(), sessionId: OWNER }).action, 'swallow');
+  assert.equal(claims.claimVerdict({ text: `${TAG}\n\nbody`, board: boardWith(), sessionId: OWNER }).action, 'swallow');
+});

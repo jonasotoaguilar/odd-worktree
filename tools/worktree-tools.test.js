@@ -702,6 +702,143 @@ describe('the create starts its setup behind the answer and persists no state', 
   });
 });
 
+// ---------------------------------------------------------------------------
+// T2 (S1, S2, S5): the create prepares the created checkout's own CodeGraph index
+// in the background, through the one init/seed/index/sync decision the rest of the
+// package uses, and prints nothing about it. The tool front supplies no notify, so
+// the answer, its details and its notification list stay exactly what they were; the
+// panel supplies the UI, and it is the only caller that hears `CodeGraph ready: ...`.
+// ---------------------------------------------------------------------------
+describe('the create prepares the created checkout for CodeGraph behind the answer', { concurrency: false }, () => {
+  function binWith(name, script) {
+    const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-wt-cgbin-')));
+    fs.writeFileSync(path.join(dir, name), script, { mode: 0o755 });
+    return dir;
+  }
+
+  // A codegraph CLI stub on PATH with the automatic index ON for the length of one call.
+  //
+  // The shared fixture keeps that index OFF for every suite (`ODD_WORKTREE_CODEGRAPH_INDEX=0`), so no
+  // suite spawns the developer's real CLI; this is the one test that OPTS IN, explicitly, against a stub.
+  // The CLI probe is also answered once per process, so the fresh extension load below is what makes it
+  // see THIS PATH: an older load's cached answer could only speak for a PATH this call no longer has.
+  async function withCodegraphStub(run) {
+    const markers = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-wt-cgmark-')));
+    const argvLog = path.join(markers, 'argv.log');
+    const stub = path.resolve(__dirname, 'fixtures', 'codegraph-cli-stub.js');
+    const bin = binWith('codegraph', process.platform === 'win32'
+      ? `@echo off\r\n"${process.execPath}" "${stub}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${stub}" "$@"\n`);
+    const saved = {
+      PATH: process.env.PATH,
+      optOut: process.env.ODD_WORKTREE_CODEGRAPH_INDEX,
+      log: process.env.CODEGRAPH_STUB_LOG,
+      index: process.env.CODEGRAPH_STUB_INDEX,
+    };
+    process.env.ODD_WORKTREE_CODEGRAPH_INDEX = '1';
+    process.env.PATH = `${bin}${path.delimiter}${saved.PATH}`;
+    process.env.CODEGRAPH_STUB_LOG = argvLog;
+    process.env.CODEGRAPH_STUB_INDEX = '1';
+    try {
+      return await run({ argvLog });
+    } finally {
+      process.env.PATH = saved.PATH;
+      if (saved.optOut === undefined) delete process.env.ODD_WORKTREE_CODEGRAPH_INDEX;
+      else process.env.ODD_WORKTREE_CODEGRAPH_INDEX = saved.optOut;
+      if (saved.log === undefined) delete process.env.CODEGRAPH_STUB_LOG;
+      else process.env.CODEGRAPH_STUB_LOG = saved.log;
+      if (saved.index === undefined) delete process.env.CODEGRAPH_STUB_INDEX;
+      else process.env.CODEGRAPH_STUB_INDEX = saved.index;
+    }
+  }
+
+  // A background effect is waited for, never slept past: the loop is bounded and the
+  // assertion states what did not arrive.
+  async function waitFor(check, message) {
+    const deadline = Date.now() + 20_000;
+    while (!check() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(check(), true, message);
+  }
+
+  function recordedRuns(argvLog) {
+    if (!fs.existsSync(argvLog)) return [];
+    return fs.readFileSync(argvLog, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  }
+
+  test('the created path is indexed in the background and the answer does not change', async () => {
+    const repo = makeRepo();
+    const target = path.join(path.dirname(repo), `${path.basename(repo)}-worktrees`, 'cg');
+    await withCodegraphStub(async ({ argvLog }) => {
+      const { tools: freshTools } = await loadExtensionWithModule({});
+      const { ctx, notifications } = makeCtx(repo);
+      const created = await freshTools.get('worktree_create').execute(
+        'cg-1',
+        { branch: 'feat/cg', odd: 'cg' },
+        undefined,
+        undefined,
+        ctx,
+      );
+      assert.notEqual(created.isError, true, resultText(created));
+      // S2: no line and no field about the preparation, exactly as the create answered before it.
+      assert.deepEqual(resultText(created).split('\n'), [
+        `worktree created: ${target}`,
+        'branch: feat/cg (created)',
+        'odd: cg',
+        `base: main@${shortHead(repo)}`,
+        'worktree register failed',
+      ]);
+      assert.deepEqual(
+        Object.keys(created.details).sort(),
+        ['base', 'baseSha', 'branch', 'branchState', 'name', 'odd', 'path', 'registered'],
+        'the details carry no preparation field',
+      );
+      assert.equal(created.details.name, 'cg');
+
+      // The preparation is BEHIND the answer: its effect arrives afterwards.
+      const db = path.join(target, '.codegraph', 'codegraph.db');
+      await waitFor(() => fs.existsSync(db), 'the created checkout was prepared');
+      assert.equal(fs.readFileSync(db, 'utf8').startsWith('SQLite format 3'), true, 'the index the stub built is there');
+      const inits = recordedRuns(argvLog).filter((args) => args.includes('init') && args.includes('-y'));
+      assert.equal(inits.length, 1, 'exactly one init ran');
+      assert.ok(
+        inits[0].some((arg) => arg.replace(/^"|"$/g, '') === target),
+        `the init ran in the created checkout: ${JSON.stringify(inits[0])}`,
+      );
+      assert.deepEqual(notifications, [], 'the tool front never notifies a UI its call did not ask for');
+    });
+  });
+
+  test('a caller that supplied a notify hears the CodeGraph notice, and the answer still says nothing', async () => {
+    const repo = makeRepo();
+    const target = path.join(path.dirname(repo), `${path.basename(repo)}-worktrees`, 'cg-panel');
+    await withCodegraphStub(async () => {
+      const { mod } = await loadExtensionWithModule({});
+      const notices = [];
+      const { ctx } = makeCtx(repo);
+      // The /warp front: the caller supplies the UI a human is watching, so this is the one
+      // create that reports the preparation — as the module's notice, in `(text, level)` shape.
+      const created = await mod.executeWorktreeCreate(
+        { branch: 'feat/cg-panel', odd: 'cg-panel' },
+        ctx,
+        { notify: (text, level) => notices.push([level, text]) },
+      );
+      assert.notEqual(created.isError, true, resultText(created));
+      assert.deepEqual(resultText(created).split('\n'), [
+        `worktree created: ${target}`,
+        'branch: feat/cg-panel (created)',
+        'odd: cg-panel',
+        `base: main@${shortHead(repo)}`,
+        'worktree register failed',
+      ], 'the panel\u2019s answer carries no preparation line either');
+      await waitFor(() => notices.length > 0, 'the notice never arrived');
+      assert.deepEqual(notices, [['info', 'CodeGraph ready: init']], 'one notice naming the action taken');
+      assert.equal(fs.existsSync(path.join(target, '.codegraph', 'codegraph.db')), true);
+    });
+  });
+});
+
 // ---- S5: the two tools draw their own cards ----
 //
 // The card module and the substrate have their own suites; this block proves the

@@ -560,8 +560,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     that file's checkout is requested, unless a live daemon watches it. Every write
     goes through the one init lock and the per-project sync lease, so a queued,
     coalesced or failed run is never reported as synced. Verify and the judges (a
-    command tool and no file-writing tool) never start an index write.
-    `worktree_create` is not involved: it already starts CodeGraph for its checkout.
+    command tool and no file-writing tool) never start an index write. (f) A create
+    prepares the checkout it produced or claimed, in the background, through
+    `lib/codegraph-worktree.js`: the step starts
+    once the checkout's hooks and setup chain were started, goes through this same
+    init/seed/index/sync decision and never takes a second one, and adds no line and
+    no field to the create's answer, because at call time the create knows nothing
+    about it. The CLI is the gate — absent, with `ODD_WORKTREE_CODEGRAPH_INDEX=0` or in
+    a read-only role, nothing starts — and the `CodeGraph ready: …` notice belongs to
+    the caller that supplied a UI, never to the agent tool.
     Nothing awaits an index, a daemon or the configuration on the host's path, and
     every child is a fixed argv with a bounded timeout (invariant 9).
 

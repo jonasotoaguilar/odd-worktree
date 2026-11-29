@@ -298,17 +298,24 @@ describe('removed surface', () => {
     // The extension mentions CodeGraph to require the prompt section, the one registration (made with the
     // module Off too, where it only keeps the agents' tools.json clean), the wiring a kept `Codegraph+` switch
     // runs and the CARD — which is a design of the `Card tool` line, registered outside the module switch;
-    // the `Codegraph+` switch's own lines (`oddModules`) are the gate in front of the first two.
+    // the `Codegraph+` switch's own lines (`oddModules`) are the gate in front of the first two. The FIRST
+    // four are the create's own post-create step (`lib/codegraph-worktree.js`): the checkout
+    // `worktree_create` produced is prepared for CodeGraph in the background, through the same
+    // init/seed/index/sync decision, and not through `lib/worktree-hooks.js`.
     const mentions = source.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
     assert.deepEqual(
       mentions.map((line) => line.trim()),
       [
+        'function planPortedWorktreeCodegraph(input) {',
+        'const worktreeCodegraph = libRequire("codegraph-worktree.js");',
+        'const started = worktreeCodegraph.startWorktreeCodegraph({',
+        'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
         'onChange: (key, on) => libRequire("codegraph-session.js").onCodegraphSwitch(key, on),',
         'libRequire("codegraph-rules.js").appendCodegraphSection(event);',
         'libRequire("codegraph-session.js").registerCodegraph(pi, { enabled: codegraphOn, metrics: () => resolveWorktreeToolCardMetrics() });',
         'libRequire("codegraph-card.js").registerCodegraphCard(pi, {',
       ],
-      'the CodeGraph references in the extension are the prompt section, the one registration, the switch wiring and the card',
+      'the CodeGraph references in the extension are the prompt section, the one registration, the switch wiring, the card and the create\u2019s post-create step',
     );
     const { commands, tools } = await loadExtension({});
     for (const gone of ['codegraph-hook', 'codegraph-init', 'codegraph-sync', 'codegraph']) {
@@ -346,6 +353,7 @@ describe('removed surface', () => {
       'codegraph-edit-sync.js', 'codegraph-guard-target.js', 'codegraph-guard.js', 'codegraph-index.js',
       'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-paths.js', 'codegraph-prompt',
       'codegraph-role.js', 'codegraph-rules.js', 'codegraph-session.js', 'codegraph-status.js', 'codegraph-warmup.js',
+      'codegraph-worktree.js',
     ];
     for (const entry of shipped) assert.ok(allowed.includes(entry), `lib/${entry} is not an allowed CodeGraph module`);
     const read = (name) => fs.readFileSync(path.join(lib, name), 'utf8');

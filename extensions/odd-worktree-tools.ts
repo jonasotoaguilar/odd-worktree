@@ -560,6 +560,41 @@ async function planPortedWorktreeSetup(input) {
   });
 }
 
+// S2 (create-codegraph-index): the created checkout's own CodeGraph index is prepared
+// BESIDE the setup chain, in the background and never awaited. This is NOT a hook of
+// lib/worktree-hooks.js: that chain is awaited, reaches the world only through its
+// seams and each of its records is part of the create's result, while this step answers
+// nothing the create prints. lib/codegraph-worktree.js decides init/seed/index/sync
+// itself through the module the session wiring already uses, and refuses without the
+// CLI, on the documented opt-out and in a read-only role. A preparation that fails is
+// never a failed create.
+function planPortedWorktreeCodegraph(input) {
+  try {
+    const worktreeCodegraph = libRequire("codegraph-worktree.js");
+    const started = worktreeCodegraph.startWorktreeCodegraph({
+      cwd: input.path,
+      env: process.env,
+      // The notice belongs to the caller that asked for one: the panel supplies the UI a
+      // human is watching, the tool supplies none and so is never notified. The module
+      // speaks the CodeGraph notice shape `{ text, level }` (the one lib/codegraph-session.js
+      // uses); a create's caller supplies Pi's `(text, level)`, so this is where the two
+      // shapes meet and nothing is delivered as an object a UI cannot print.
+      ...(typeof input.notify === "function"
+        ? { notify: (notice) => input.notify(notice && notice.text, notice && notice.level) }
+        : {}),
+    });
+    // The caller never waits. The promise is joined only so a rejection cannot surface as
+    // an unhandled one; the module's own answer never rejects either.
+    if (started && started.settled && typeof started.settled.then === "function") {
+      started.settled.then(() => {}, () => {});
+    }
+    return started ? started.started === true : false;
+  } catch {
+    // A preparation that cannot even be started never fails a create.
+    return false;
+  }
+}
+
 /**
  * S1: the whole create, from the canonical main worktree to the printed view.
  *
@@ -781,6 +816,10 @@ async function runPortedWorktreeCreate(input, ctx) {
     copiedChanges,
     notify,
   });
+  // S2 (create-codegraph-index): the checkout is prepared for CodeGraph after the hooks
+  // and the setup chain were started, so the index sees the final tree. Not awaited, and
+  // it adds no line or field to the answer below.
+  planPortedWorktreeCodegraph({ path: decision.plan.path, notify });
 
   const view = create.worktreeCreateView({
     plan: decision.plan,

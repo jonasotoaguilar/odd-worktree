@@ -227,6 +227,36 @@ test('a bash result that opened a PR closes the one task this session has in pro
   assert.match(notices.at(-1)[1], /PR #7/);
 });
 
+// L25 (round 18): the verifier's command runs only `printf` in real Bash — a `#` at the
+// start of a word begins a comment to the end of the line — so no pull request was
+// created. The capture refuses the whole command, closes nothing and says nothing.
+test('a create hidden in a shell comment leaves the journal byte-identical (round 18)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T' }, 1));
+  await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-pr', now: 2 }));
+  const before = fs.readFileSync(file);
+  const notices = [];
+  const ctx = {
+    cwd: dir,
+    sessionManager: { getSessionId: () => 'sess-pr' },
+    ui: { notify: (text, level) => notices.push([level, text]) },
+  };
+  const command = "printf '%s\\n' 'https://github.com/acme/widget/pull/71' # existing PR; gh pr create --fill";
+  for (const [, handler] of loaded.hooks.filter(([name]) => name === 'tool_result')) {
+    handler({
+      type: 'tool_result', toolName: 'bash', input: { command },
+      content: [{ type: 'text', text: 'https://github.com/acme/widget/pull/71\n' }], isError: false,
+    }, ctx);
+  }
+  await sleep(200);
+  assert.deepEqual(fs.readFileSync(file), before, 'the journal is byte-identical');
+  const task = store.readBoard(file).board.tasks[0];
+  assert.deepEqual([task.status, task.prNumber], ['in_progress', null], 'the card stays in progress');
+  assert.deepEqual(notices, [], 'an unprovable create is silent');
+});
+
 // D22/L23: the capture reads the board SYNCHRONOUSLY when the command's result arrives, before
 // any await, and decides from that snapshot. The lookup below is held open by a slow `git` (the
 // fixture's own lever), so the card swap happens INSIDE it; a snapshot taken after the await

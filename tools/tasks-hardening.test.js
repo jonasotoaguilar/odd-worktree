@@ -480,3 +480,24 @@ describe('round 7: the prompt follows the card that is actually ours', () => {
     assert.equal(taskOf(1).sessionId, 'sess-other', 'and the other owner keeps the task');
   });
 });
+
+describe('round 7: malformed records are refused even when they would not apply', () => {
+  const rawDoc = (record) => `${JSON.stringify({ v: 1, op: 'create', token: 't-1', task: { title: 'A', status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null } })}\n${JSON.stringify(record)}\n`;
+
+  test('a tokenless update or delete, and an empty token, refuse the read', () => {
+    for (const record of [
+      { v: 1, op: 'update', id: 1, set: { title: 'B' }, when: { title: 'A' } },
+      { v: 1, op: 'delete', id: 1, token: '', when: { title: 'A' } },
+    ]) {
+      fs.writeFileSync(file, rawDoc(record));
+      assert.equal(store.readBoard(file).ok, false, JSON.stringify(record));
+    }
+  });
+
+  test('a malformed field is damage even when its condition cannot match', () => {
+    fs.writeFileSync(file, rawDoc({ v: 1, op: 'update', token: 't-2', id: 1, set: { title: 4 }, when: { title: 'nobody' } }));
+    assert.equal(store.readBoard(file).ok, false);
+    fs.writeFileSync(file, rawDoc({ v: 1, op: 'update', token: 't-3', id: 1, set: { description: 7 }, when: { title: 'nobody' } }));
+    assert.equal(store.readBoard(file).ok, false);
+  });
+});

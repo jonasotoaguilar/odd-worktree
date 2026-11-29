@@ -42,8 +42,12 @@ const create = (title, extra = {}) => line({
   token: `t-${title}`,
   task: { title, status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null, ...extra },
 });
-const update = (id, set, when) => line({ v: 1, op: 'update', id, set, when });
-const remove = (id, when) => line({ v: 1, op: 'delete', id, when: when || { id } });
+// Every record carries its own token: it is how a writer proves it applied, so a
+// record without one is damage.
+let nextToken = 0;
+const token = () => `t-${(nextToken += 1)}`;
+const update = (id, set, when) => line({ v: 1, op: 'update', token: token(), id, set, when });
+const remove = (id, when) => line({ v: 1, op: 'delete', token: token(), id, when: when || { id } });
 
 describe('the board file', () => {
   test('is the clone\'s journal, named through boardFileIn', () => {

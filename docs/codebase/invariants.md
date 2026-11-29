@@ -1078,64 +1078,37 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
-    **Ownership (S14, D12-D18).** Sending a backlog task moves it to In progress under that session, and from then on
-    the card belongs to it: only that EXACT session (`ownsExactly`) moves it back to Backlog, while moving it on to
-    Done or closing it with a PR is the same work and belongs to that session or a session forked from it by
+    **Ownership (S14, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and from
+    then on the card belongs to it: only that EXACT session (`ownsExactly`) moves it back to Backlog, while moving it
+    on to Done or closing it with a PR is the same work and belongs to that session or a session forked from it by
     `/warp` (`ownsInLineage`, matched by the lineage the fork's session header carries). There is NO claim key and
     no claim transition, and no adoption either: opening the board never re-points a card to a fork, so a fork acts
-    on the forward actions and the card keeps the session that sent it. A BUSY agent is no exception: its card is
-    claimed BEFORE anything reaches the agent, exactly as the idle path claims before it dispatches, so the journal,
-    never the turn a person happens to submit, decides the owner and a second session is refused with nothing
-    queued.
-    Because the way BACK is the exact owner's
-alone, a card cannot be re-sent while its sending session is merely paused — the only other path to Backlog is
-    the orphan release after five minutes without the owner. **No editor draft exists (D18, L16), and a queued
-    card is held by a marker while its follow-up waits (D20, L18).** The busy path queues the FRESH description
-    with the host's follow-up delivery
-    (`sendUserMessage(text, { deliverAs: 'followUp' })`) and writes nothing to the input: no text is compared,
-    normalized, or cleared, so no tab, no paste count, no surrounding text and no capture can make the board act on
-    the person's own text. **The claim is verified at CONSUMPTION.** Every prompt the board dispatches — idle
-    dispatch and busy follow-up alike — begins with ONE ASCII tag line
-    (`[tasks #<id> - claim <startedAt>-<first 8 characters of the owner session>]`), a blank line, then the fresh
-    text (`lib/tasks-claim-tag.js`). The host's `input` event fires before a turn starts for editor text, for a
-    queued follow-up and for `sendUserMessage`, and it is awaited, so a handler's `{ action: "handled" }` stops the
-    turn; there the journal is read again and a tagged BLOCK is allowed only while the card exists, is in progress,
-    is owned by this EXACT session and its `startedAt` is the tag's. ONE text is not necessarily one prompt: it is
-    split into blocks at every claim-tag line that starts a line (the start of the text or right after a newline,
-    never a tag inside a line), each tagged block is decided on its own, only the refused blocks are dropped — with
-    ONE notice naming each card (`no longer in progress under this session`, or `already sent to the agent`) — and
-    everything else, including the person's prose before the first tag and every valid block in its original order,
-    is passed on as `{ action: "transform", text }`; `{ action: "handled" }` only when nothing remains and
-    `continue` when nothing was dropped. An unreadable journal fails CLOSED for tagged blocks with its cause, while
-    untagged text always passes, and the hook APPENDS nothing. One claim reaches a session's agent at most once (a
-    by-tag `Set` in process memory, dropped only when that card leaves in progress or is deleted; a STALE tag never
-    erases the current claim's record, which is what makes a dequeued follow-up restored into the editor and
-    submitted again harmless). What the hook cannot verify, because the host's interactive-mode source was not
-    read: how real Pi coalesces restored queued texts into one editor text (Escape/Alt+Up) and whether the editor
-    keeps its content after a handler handles the text; the hook decides on the one text the host documents.
-    **The tag cannot see the host's own queue, so a marker guards that window (D20, L18, lifetime by D21, L19).**
-    The host emits `input` when a message is queued and never when its queue drains, so a follow-up that stays inside
-    the host is validated once. The cards this process queued are therefore remembered by task id, in process memory,
-    with the claim tag that prompt was produced for and no editable text anywhere: `<` on one is refused with
-    `queued for the agent: it will run when the current work finishes`, the footer stops offering it, and `>`, `p`
-    and `d` stay allowed (the already-queued message is the one dispatch). The marker is tied to the MESSAGE, never
-    to an instant reading of the queue — the host enqueues asynchronously, after it awaits the `input` handlers and
-    while its queue is still empty — so it is set BEFORE `sendUserMessage` is called (and removed again when the
-    call throws or the claim rolls back) and cleared only by (i) DELIVERY of that card's own tagged prompt, seen as
-    a user message whose first text block starts with that tag (another card's waiting message keeps its marker,
-    and an unrelated user message never clears one), (ii) the card leaving in progress or being deleted, or
-    (iii) a STALENESS clear at an `agent_end` or an idle board-open that also reads nothing pending, for a marker at
-    least ten seconds old. The grace is a heuristic and is stated as one: it bounds how long `<` can be refused
-    after the person pulled a queued follow-up back into the editor and discarded it, and delete, `>` and `p` always
-    work. Every prompt is still the tag's to decide where it is consumed, so a dequeued follow-up restored into the
-    editor and submitted after another session took the card is swallowed. Two limits remain, and they are
-    accepted: the IDLE path's inside-the-host gap — from the hook's journal snapshot to the turn start, one
-    turn-start away — and a message already sitting in the host's QUEUE, which a delete or a forward move to Done by
-    another session can still let reach the agent: the marker keeps that card out of Backlog, but a message inside
-    the host cannot be withdrawn. The footer offers a key only where it works: `<` to the exact owner of an
-    in-progress card with nothing queued for it, and the forward move and PR keys to its owner or lineage. A further
-    limit follows from identity: two processes under the SAME session id are one session to the board, so every
-    rule — the consumption check and the marker included — is stated per session id.
+    on the forward actions and the card keeps the session that sent it.
+    **The BUSY path is DISABLED (D22).** `x` while the agent is not idle writes NOTHING and says one line,
+    `tasks: the agent is busy; press x again when it finishes` — no claim, no journal record, no queued follow-up,
+    no editor access — and the card stays in Backlog with no owner. Every mechanism that tried to hold a message for a
+    busy agent is gone with its rule: the pasted draft, the queued follow-up, the queue marker, the ten-second
+    staleness grace, the restored drafts and the block-split text. The busy case is intentionally unsupported.
+    Nothing is ever written to the person's input, so no tab, no paste count, no surrounding text and no capture can
+    make the board act on text it did not produce.
+    Because the way back is the exact owner's alone, a card cannot be re-sent while its sending session is merely
+    paused; the only other path to Backlog is the orphan release after five minutes without the owner.
+    **The claim is verified at CONSUMPTION, on a text that STARTS with it.** Every prompt the idle board dispatches
+    begins with ONE ASCII tag line (`[tasks #<id> - claim <startedAt>-<first 8 characters of the owner session>]`),
+    a blank line, then the fresh text (`lib/tasks-claim-tag.js`). The host's `input` event fires before a turn starts
+    and is awaited, so a handler's `{ action: "handled" }` stops the turn; there the journal is read again and the
+    text is allowed only while the card exists, is in progress, is owned by this EXACT session and its `startedAt` is
+    the tag's. The hook is MINIMAL: it acts ONLY on a text whose first characters are a claim tag (the tag at
+    position 0, nothing before it) and decides that text WHOLE — let through once, or swallowed with ONE notice
+    naming the card (`no longer in progress under this session`, or `already sent to the agent`). It NEVER rewrites a
+    message, NEVER splits it into blocks, NEVER drops a line and NEVER returns `transform`, so a tag quoted in prose,
+    inside a Markdown code fence, after an instruction or in the middle of a line leaves the text byte for byte as
+    the person wrote it. An unreadable journal fails CLOSED for a tag-prefixed text with its cause, while every other
+    text always passes, and the hook APPENDS nothing. One claim reaches a session's agent at most once (a by-tag
+    `Set` in process memory, dropped only when that card leaves in progress or is deleted; a STALE tag never erases
+    the current claim's record, so `[current, stale, current]` is allow, swallow, swallow). The footer offers a key
+    only where it works: `<` to the exact owner of an in-progress card — unconditionally, because nothing holds a
+    card for a busy agent any more — and the forward move and PR keys to its owner or lineage.
     Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
     "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
     for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
@@ -1162,8 +1135,12 @@ alone, a card cannot be re-sent while its sending session is merely paused — t
     `||`, one in the background, one with `--help`, one followed by another command), because a
     false completion is worse than one the person fixes with `p`; the journal only grows,
     since nothing compacts it, which a task board pays for and a log of this size tolerates; the
-    send window keeps two inherent holes: the IDLE path's gap inside the host, from the `input` hook's journal
-    snapshot to the turn start, and a message already sitting in the host's own queue, which is not re-checked at
-    delivery — the queue marker keeps that card out of Backlog, but a delete or a forward move to Done landing while
-    it waits still lets it reach the agent; neither can be closed without forbidding what the person asked for or
-    hooking the host's queue drain.
+    IDLE path keeps the gap INSIDE the host, from the `input` hook's journal snapshot to the turn
+    start, one turn-start away, where another session's record can still land and an already-allowed
+    prompt would start; two processes under the SAME session id are one session to the board, so
+    every rule and the consumption check is stated per session id and both act as the same owner;
+    and the orphan release can return the card of an IDLE sender frozen longer than the five minute
+    grace (D14) before that sender resumes, whose stale text is then swallowed by the hook, so no
+    second agent receives the task but the frozen sender's turn does not happen either. None of them
+    can be closed without forbidding what the person asked for, recalling a delivered prompt, or
+    hooking the host's own turn start.

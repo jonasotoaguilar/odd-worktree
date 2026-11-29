@@ -373,7 +373,7 @@ describe('completeClaim', () => {
     assert.equal(done.board.tasks[1].prNumber, null);
     // The start is cleared with the completion, so the record's journal `when` carries the
     // exact claim it applied to and a replay against a re-sent card is a no-op.
-    assert.equal(done.task.startedAt, null);
+    assert.equal(done.task.startedAt, T0 + 10, 'the card keeps when it was started: the detail view shows it');
   });
 
   test('a card sent again under the same owner is a different claim and is not closed', () => {

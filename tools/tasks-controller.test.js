@@ -388,7 +388,7 @@ describe('the arrival snapshot (L23)', () => {
     assert.equal(record.when.status, 'in_progress');
     assert.equal(record.when.sessionId, 'sess-current');
     assert.equal(record.when.prNumber, null);
-    assert.equal(record.set.startedAt, null, 'the completion closes the claim it named');
+    assert.equal('startedAt' in record.set, false, 'the claim is the condition, not something the completion rewrites');
   });
 
   test('a claim re-sent while the lookup ran is refused with the guidance, and nothing appends', async () => {

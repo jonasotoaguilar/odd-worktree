@@ -177,7 +177,7 @@ describe('updateBoard: appending a change', () => {
     assert.deepEqual(last.set, { title: 'B2' });
     // The condition states the changed field AND what the transition decided on, so a
     // record cannot apply after another session claimed or completed the task.
-    assert.deepEqual(last.when, { title: 'B', status: 'backlog', sessionId: null, prNumber: null });
+    assert.deepEqual(last.when, { title: 'B', status: 'backlog', sessionId: null, prNumber: null, startedAt: null });
   });
 
   test('twenty concurrent updates all land, with distinct ids and no busy', async () => {

@@ -1118,11 +1118,16 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
     in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
     `/warp` lineage; none or several move nothing (several says how to link by hand). Which card that is, is decided
-    as of the instant the result ARRIVED (L22): the hook reads that instant SYNCHRONOUSLY, on the board's own
-    millisecond clock and before the repository lookup awaits, and hands it to `completeBySession` as `notAfter`, so a
-    card whose `startedAt` is greater — one the owner took while the lookup ran — is treated exactly as if it did not
-    exist (an equal timestamp counts as already in progress). With nothing eligible the PR closes nothing and one
-    line says how to link it by hand; only a lineage with no in-progress card at all stays silent.
+    from a SNAPSHOT taken the instant the result ARRIVED (L23): the hook reads the git common dir with pure synchronous
+    `fs` reads (`commonDirFromFs`, never `spawnSync('git')` on the host's event loop) and the journal synchronously,
+    before its repository lookup awaits, and keeps the lineage's in-progress cards as `{ id, startedAt }` pairs plus
+    `observedAt`. None of them is silent; exactly one names a CLAIM, which `completeClaim(current, { id, startedAt },
+    prNumber, now)` applies only while the card is still in progress, still owned in the lineage and carries that same
+    `startedAt` — a card returned and re-sent during the lookup is refused with the guidance, and the completion clears
+    `startedAt` so the journal record's own `when` states the exact claim it closed; two or more are AMBIGUOUS and close
+    nothing, whatever the board looks like when the lookup answers; a board that cannot be resolved or read is never
+    guessed (the capture is skipped with `PR #N opened, but this session could not read the tasks board: open /tasks and
+    press p on the right one`). Only a lineage with no in-progress card at all stays silent.
     **A deleted session (S17, D14).** An in-progress task whose session is absent from a successful, NON-EMPTY session
     listing returns to Backlog, with its session and start cleared, so it is never left orphaned; a session that has
     not sent a message has no session file yet, so this waits five minutes from `startedAt` (`ORPHAN_GRACE_MS`)
@@ -1140,10 +1145,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Six limits are deliberate: the capture
     answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
     `||`, one in the background, one with `--help`, one followed by another command), because a
-    false completion is worse than one the person fixes with `p`; automatic capture attributes the PR to
-    the single in-progress card of the lineage as of the moment the command's result arrives, so a card
-    swap the owner makes DURING the `gh pr create` run itself, before that result, cannot be detected
-    and `p` is what corrects a card BEFORE it is closed, with Done terminal; the journal only grows,
+    false completion is worse than one the person fixes with `p`; automatic capture decides from the board as read
+    when the command's result arrives, so a card swap the owner makes DURING the `gh pr create` run itself, before that
+    result, cannot be detected and `p` is what corrects a card BEFORE it is closed, with Done terminal; the journal only grows,
     since nothing compacts it, which a task board pays for and a log of this size tolerates; the
     IDLE path keeps the gap INSIDE the host, from the `input` hook's journal snapshot to the turn
     start, one turn-start away, where another session's record can still land and an already-allowed

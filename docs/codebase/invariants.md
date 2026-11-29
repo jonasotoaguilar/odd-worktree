@@ -1121,7 +1121,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     from a SNAPSHOT taken the instant the result ARRIVED (L23): the hook reads the git common dir with pure synchronous
     `fs` reads (`commonDirFromFs`, never `spawnSync('git')` on the host's event loop) and the journal synchronously,
     before its repository lookup awaits, and keeps the lineage's in-progress cards as `{ id, startedAt }` pairs plus
-    `observedAt`. None of them is silent; exactly one names a CLAIM, which `completeClaim(current, { id, startedAt },
+    `observedAt`. The snapshot only decides WHAT the target is; the repository itself must be CONFIRMED by git before
+    anything is written (L24): a lookup that fails or throws, a directory git rejects (a real checkout whose
+    `.git/HEAD` was moved aside still looks like a repository to the `fs` walk) and a confirmed identity whose common
+    dir resolves, after realpath normalisation, to a different directory all close nothing, write nothing and say the
+    one guidance line — there is no fallback to the snapshot's path — while a confirmed identity that agrees proceeds
+    with the arrival decision unchanged. None of them is silent; exactly one names a CLAIM, which `completeClaim(current, { id, startedAt },
     prNumber, now)` applies only while the card is still in progress, still owned in the lineage and carries that same
     `startedAt` — a card returned and re-sent during the lookup is refused with the guidance, and the completion clears
     `startedAt` so the journal record's own `when` states the exact claim it closed; two or more are AMBIGUOUS and close

@@ -40,7 +40,7 @@ Decisions (L10): D12 ownership: a backlog task is moved by any session; an in-pr
 | T4 | S5, S9 | PR capture from `gh pr create` bash result and the PR picker (`p`) | `71b2af7` |
 | T6 | S1, S5 | Document the accepted limits (conservative PR misses, a hung writer blocking updates) in the feature document and invariant 33 | |
 | T5 | S6, S7, S10 | Session resolution: live names with short-id fallback and clamping, deleted sessions, `/warp` descendants; docs and invariants | `c28b0da` |
-| T10 | S14, S15, S16, S17 | Ownership model: only the owner session returns an in-progress task to backlog, done is terminal, any task can be deleted, an orphan in progress returns to backlog; drop the claim key and every move out of done; a busy card is claimed and then QUEUED as a follow-up, with no draft at all (L14, L16) | `7e464e8`, `eb2f014`, `07b7f9b`, `0a1d074`, `7c8d556`, `f9cb741`, `91b4789`, `T10-queue` |
+| T10 | S14, S15, S16, S17 | Ownership model: only the owner session returns an in-progress task to backlog, done is terminal, any task can be deleted, an orphan in progress returns to backlog; drop the claim key and every move out of done; a busy card is claimed and then QUEUED as a follow-up, with no draft at all (L14, L16) | `7e464e8`, `eb2f014`, `07b7f9b`, `0a1d074`, `7c8d556`, `f9cb741`, `91b4789`, `4bb73dd`, `1496eb6` |
 ## Delivery slices
 
 Ten commits, ~4200 authored lines: one feature, cut for review as one PR with these slices in

@@ -2630,7 +2630,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph â€
 
 ## `/tasks`: a shared kanban board
 
-`/tasks` (and `alt+t`, which `GENTLE_PI_TASKS_KEY` overrides; a blank override keeps `alt+t`) opens a popup like `/files`: three columns, `Backlog (n)`, `In progress (n)` and `Done (n)`. The board is ONE document per git clone, `<git-common-dir>/pi-tasks-board.json`, so every worktree and every session of the project reads and edits the same tasks. While the card is open the file is re-read every 1.5 s, so a task another session creates or moves appears without reopening. It needs only git: `gh` serves the PR picker and `o`, and without it the number is typed.
+`/tasks` (and `alt+t`, which `GENTLE_PI_TASKS_KEY` overrides; a blank override keeps `alt+t`) opens a popup like `/files`: three columns, `Backlog (n)`, `In progress (n)` and `Done (n)`. The board is ONE append-only journal per git clone, `<git-common-dir>/pi-tasks-board.jsonl`, so every worktree and every session of the project reads and edits the same tasks: each change appends one record and nothing is ever rewritten, so two sessions can never overwrite each other and there is no lock to wait on. While the card is open the file is re-read every 1.5 s, so a task another session creates or moves appears without reopening. It needs only git: `gh` serves the PR picker and `o`, and without it the number is typed.
 
 **A task** has a title and a description. The card shows the title and, in muted text under it, `#id` (backlog), the session that works it (in progress) or the session and `PR #N` (done). The session label is its name when it has one and otherwise the first 8 characters of its id, clamped to the column; the full id is what is stored, so a rename shows up at once. `enter` opens the whole task (every field and the description, `â†‘/â†“` scroll, `esc` back). On a narrow terminal only the focused column is drawn.
 
@@ -2656,7 +2656,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph â€
 
 **A deleted session.** The panel reads the host's session list in the background. A done task whose session no longer exists simply loses it (the PR stays). A task still in progress is never moved on its own: it shows `âš  no session`, and `c` claims it or `<` sends it back to backlog. A failed or empty listing changes nothing.
 
-A damaged or unknown-version board file is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
+A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
 
 ## Deliberately absent
 

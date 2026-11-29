@@ -19,7 +19,16 @@ S13. "el keybindin atajos solo mostrar los disponibles en base a focus, si no pu
 S10. "lo nombres algunos no los setea el agente y quedan muy largos, consideralo, para acortarlo o algo asi"
 S9. "la opcion para agregar manual la pr asociada (tenemos un panel de prs o un mecanimos para obtener las prs del proyecto, aqui podria asignarle una aberta o cerrada a la tarea)"
 
+S14. "cuando una sesion usa un backlog esta pasa a in progress y se asocia a la session, esa sesion lo reclama y solo esa puede devolverlo a backlog"
+S15. "cualquiera puede eliminarla. se puede eliminar cualquiera de entre los 3 stados"
+S16. "Las que estan en done se queda ahi, no se pueden sacar, cualquier detalle o fix seria una nueva task"
+S17. "Si la sesion de una in progress desaparecce/elimina esta task vuelve a backlog"
+
+S14-S17 (L10) supersede S7 and S8 where they disagree: no claim key, no moving a task out of done, and an orphan in progress is not kept but returned to backlog.
+
 Decisions (L2): D1 command `/tasks`, shortcut `alt+t` (env override). D2 storage `<git-common-dir>/pi-tasks-board.jsonl`, an append-only journal folded on read (L8 supersedes the locked JSON document). D3 send with `x`: direct when the agent is idle, else paste into the input and move to In progress only when the person sends. D4 orphaned In progress stays with a "no session" mark, `c` claims it, `<` returns it to Backlog. D5 a session forked by `/warp` counts as the owner's descendant and takes over the task. D6 the board works without `gh`; only the PR picker and open-in-browser need it. D7 the session label under a card is the session name when it has one (clamped to one line with an ellipsis), else the short id (first 8 characters); never the first message. The full id is always what is stored (S10, L4). D8 the prompt sent to the agent is the task's description, or its title when it has none (S11). D9 only a backlog task can be edited (S12). D10 the footer lists only the keys the focused task can use (S13).
+
+Decisions (L10): D12 ownership: a backlog task is moved by any session; an in-progress task is moved (back to backlog, to done, or closed with a PR) only by its owner session or its `/warp` lineage; a done task is moved by nobody; any task in any column can be deleted by anyone. D13 removed: the `c` claim key, `<` out of done, "Remove the linked PR", and `p` on a done task; done is terminal and a fix or detail is a NEW task. D14 an in-progress task whose session is absent from a successful, non-empty session listing returns to backlog, matched by the exact `{id, sessionId, status}` snapshot taken before the listing and only after a 5 minute grace since `startedAt` (a session that has not sent a message has no file yet); a done task still drops a deleted session to null. D15 a task owned by an ancestor of the current session is re-pointed to the current session when the panel opens, so a `/warp` fork never orphans it. D16 this closes the in-flight send window: while a send is in flight nobody but the owner can return the card to backlog.
 
 ## Tasks
 
@@ -58,3 +67,11 @@ L7 (T7, user decision). The fourth independent verification proved the lease loc
 L8 (T8). The final gate proved the journal ALONE is not enough, because a record is still computed from a snapshot: sixteen processes creating at once all took id 1 and fifteen vanished, a paused move undid an acknowledged one, a paused deleted-session release cleared a newer owner and its PR, and a blank tail accepted by one read poisoned the next append. The store therefore reads BACK what it wrote and replays the transition against the fresh board until its own values are the folded state, which is what makes two simultaneous creates take two different ids; a replay the model refuses is reported as that refusal. Blanks are skipped wherever they sit, and a journal whose last line has no newline is refused rather than appended onto.
 
 L9 (T9). The gate after L8 proved two more holes: a create whose task had been edited or deleted by another session was replayed, so an acknowledged delete came back as a second task; and a condition could be missing, empty or absent-valued, so some records applied when they should not. Now the fold records which record tokens it APPLIED, and a write is done when its own records applied — a later record legitimately superseding them is not a reason to replay. Every update and delete must carry a non-empty condition, `set` may not rewrite an id, a cleared field travels as `unset`, and absent and null compare equal. Accepted limit: sending and moving by hand on the same card at the same moment is a person's own race (the agent may receive a prompt for a task they just returned).
+
+L10. "pero es no es un bug, es un fallo en el diseno, hay que arreglarlo.
+
+lo que haremos sera que cuando una sesion usa un backlog esta pasa a in progress y se asocia a la session, esa sesion lo reclama y solo esa puede devolverlo a backlog. Lo que si es que cualquiera puede eliminarla. se puede eliminar cualquiera de entre los 3 stados.
+
+Las que estan en done se queda ahi, no se pueden sacar, cualquier detalle o fix seria una nueva task.
+
+Si la sesion de una in progress desaparecce/elimina esta task vuelve a backlog."

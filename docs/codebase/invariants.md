@@ -1057,7 +1057,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `tools/shell-api/compatibility-regression.test.mjs` pin the adoption slot, the
     attribution kind and a foreign object that throws when described.
 
-33. **The tasks board is ONE append-only journal, and only a key or the session's own PR moves a task.**
+33. **The tasks board is ONE append-only journal, and a task is moved only by its owner, its own PR capture or a delete.**
     `/tasks` (`alt+t`, moved by `GENTLE_PI_TASKS_KEY`) is transversal like `/files`: git is its only
     requirement, it takes no module switch, and `gh` serves only the PR picker and `o`, as fixed argv with a
     bounded timeout — an absent CLI is an answer (the number is typed instead), never a throw. The board is
@@ -1076,12 +1076,28 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     person would take the missing tasks for their own deletions. Blank lines carry nothing and are skipped
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
-    a task another session already took is never sent twice. A task moves to Done by exactly one machine
-    path: a SUCCESSFUL `bash` result whose command runs `gh pr create` in command position and prints a
-    pull request URL closes the ONE in-progress task owned by that session or its `/warp` lineage; none or
-    several move nothing (several says how to link by hand). An in-progress task whose session was deleted is
-    NEVER moved on its own — it shows `⚠ no session` and the person claims it (`c`) or sends it back; a done
-    task drops a deleted session only after a successful, non-empty session listing. The board never sets or
+    a task another session already took is never sent twice.
+    **Ownership (S14, D12-D16).** Sending a backlog task moves it to In progress under that session, and from then on
+    the card belongs to it: only that session, or a session forked from it by `/warp` (the same work, matched by the
+    lineage the fork's session header carries), moves it back to Backlog, moves it on to Done or closes it with a PR.
+    There is NO claim key and no claim transition: nobody can take an in-progress card over, which is also why the
+    window where a send is in flight needs no rule of its own — while it is open, nobody else can move the card.
+    Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
+    "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
+    for any session (S15). The footer offers a key only where it works, so it lists the move and PR keys of an
+    in-progress card only to the session that owns it.
+    A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
+    in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
+    `/warp` lineage; none or several move nothing (several says how to link by hand).
+    **A deleted session (S17, D14).** An in-progress task whose session is absent from a successful, NON-EMPTY session
+    listing returns to Backlog, with its session and start cleared, so it is never left orphaned; a session that has
+    not sent a message has no session file yet, so this waits five minutes from `startedAt` (`ORPHAN_GRACE_MS`)
+    and until then the card reads `⚠ no session`. Only the EXACT `{ id, sessionId, status }` snapshot taken before
+    the listing is released, and the journal's own `when` refuses a stale actor on top of that, so a slow answer
+    never clears or returns an owner or a column another session changed meanwhile; a failed or empty listing
+    releases nothing. A done task still only drops a deleted session and keeps its PR (S6). When the panel opens, a
+    task owned by an ANCESTOR of this session is re-pointed to the current session, so a `/warp` never orphans it.
+    The board never sets or
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
     the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Two limits are deliberate: the capture
     answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind

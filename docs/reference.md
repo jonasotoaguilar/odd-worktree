@@ -2634,7 +2634,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 **A task** has a title and a description. The card shows the title and, in muted text under it, `#id` (backlog), the session that works it (in progress) or the session and `PR #N` (done). The session label is its name when it has one and otherwise the first 8 characters of its id, clamped to the column; the full id is what is stored, so a rename shows up at once. `enter` opens the whole task (every field and the description, `↑/↓` scroll, `esc` back). On a narrow terminal only the focused column is drawn.
 
-**The footer lists only what the focused task can do.** A key that would do nothing is not offered:
+**The footer lists only what the focused task can do, for this session.** A key that would do nothing is not offered, and it is refused when pressed anyway:
 
 | Key | Offered for | Does |
 | --- | --- | --- |
@@ -2643,18 +2643,23 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 | `n` | always | new task: one editor, the first line is the title and the rest the description |
 | `e` | backlog | edit the task the same way |
 | `x` | backlog | send the description to the agent (the title when there is none) |
-| `>` / `<` | a task | move to the next / previous column; the destination is named in the footer. Moving to `In progress` takes the current session |
-| `c` | in progress | claim the task for the current session |
-| `p` | a task | link a pull request, open or closed (`gh pr list`), or type `n`, `#n` or a URL; linking closes the task. A linked task also offers `Remove the linked PR` |
+| `>` | backlog | move to `In progress` under the current session |
+| `>` | in progress, owned by this session | move to `Done` |
+| `<` | in progress, owned by this session | send it back to `Backlog` |
+| `p` | in progress, owned by this session | link a pull request, open or closed (`gh pr list`), or type `n`, `#n` or a URL; linking closes the task |
 | `o` | a task with a PR | open it in the browser (`gh pr view --web`) |
-| `d` | a task | delete, after one `y` |
+| `d` | a task, in any column | delete, after one `y` |
 | `esc` | always | close |
 
-**Sending.** `x` moves the task to `In progress` under the current session and sends its description with `sendUserMessage`, in one step; if the agent refuses it the task goes back to backlog. A task another session already took is never sent twice, because the write reads the fresh document first. If the agent is busy the text is pasted in the input instead and the task stays in backlog until that exact text starts a turn.
+**Ownership: the session that works a task owns it.** Sending a backlog task moves it to `In progress` under this session, and from then on ONLY that session — or a session forked from it by `/warp`, which is the same work — can send it back to `Backlog`, move it to `Done` or close it with a PR. There is no claim key: another session's in-progress card offers only its delete (and `o` when it already names a PR). Since nobody else can move the card at all, the window where a send is in flight is closed by construction rather than by a rule. Any task in any of the three columns can be deleted by any session.
+
+**Done is terminal.** Nothing moves a done task: no `<`, no relink with `p`, and no "remove the linked PR" — that entry is gone. A detail or a fix is a NEW task.
+
+**Sending.** `x` moves the task to `In progress` under the current session and sends its description with `sendUserMessage`, in one step; if the agent refuses it the task goes back to backlog. A task another session already took is never sent twice, because the write reads the fresh journal first. If the agent is busy the text is pasted in the input instead and the task stays in backlog until that exact text starts a turn.
 
 **Done.** A successful `bash` call that runs `gh pr create` and prints the new pull request closes the one task in progress that this session owns, and the card names the PR. A session forked by `/warp` counts as the session it forked from, and the task then follows the fork. A session that owns no task closes nothing; one that owns several cannot say which, closes none and says to press `p` on the right one.
 
-**A deleted session.** The panel reads the host's session list in the background. A done task whose session no longer exists simply loses it (the PR stays). A task still in progress is never moved on its own: it shows `⚠ no session`, and `c` claims it or `<` sends it back to backlog. A failed or empty listing changes nothing.
+**A deleted session.** The panel reads the host's session list in the background — once, and only a successful, non-empty answer counts. A done task whose session no longer exists simply loses it (the PR stays). A task still in progress whose session is gone RETURNS TO `Backlog`, with its session and its start cleared, so nothing sits orphaned; a session that has not sent a message yet has no session file, so this waits five minutes after the task was started, and until then the card shows `⚠ no session`. Only the exact `{id, sessionId, status}` a listing started from is touched, so a slow answer never releases an owner, or a column, another session changed meanwhile. A task owned by an ancestor is re-pointed to the forked session when the panel opens, so a `/warp` never leaves its own task behind.
 
 A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
 

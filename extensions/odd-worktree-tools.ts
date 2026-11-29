@@ -8311,6 +8311,9 @@ async function guardTasksClaimedInput(event, ctx) {
   return { action: 'handled' };
 }
 
+// L23/L24: the guidance line for a capture that could not locate or confirm its board.
+const tasksBoardUnreadableLine = (number) => `PR #${number} opened, but this session could not read the tasks board: open /tasks and press p on the right one`;
+
 // S5/L23: the PR capture's snapshot, taken the instant a `bash` result arrives.
 //
 // The repository lookup below is asynchronous, so between the result and the board write the
@@ -8320,16 +8323,19 @@ async function guardTasksClaimedInput(event, ctx) {
 // means silence, one names the exact `{ id, startedAt }` claim, and two or more are ambiguous and
 // close NOTHING, whatever the board looks like when the lookup answers. `commonDirFromFs` walks
 // the checkout with pure `fs` reads; `spawnSync('git')` here would freeze the host's event loop.
+// The `commonDir` it returns is the SECOND half of that snapshot (L24): the directory the journal
+// was read from, which git still has to confirm before anything is written there.
 function tasksArrivalSnapshot(ctx, sessionIds) {
   try {
     const git = libRequire('worktree-git.js');
     const store = libRequire('tasks-board-store.js');
-    const file = store.boardFileIn(git.commonDirFromFs(toolCwd(ctx)));
+    const commonDir = git.commonDirFromFs(toolCwd(ctx));
+    const file = store.boardFileIn(commonDir);
     const snapshot = libRequire('tasks-controller.js').pullRequestSnapshot(file, sessionIds);
-    if (snapshot.ok !== true) return { ok: false, file, error: snapshot.error };
-    return { ok: true, file, cards: snapshot.cards };
+    if (snapshot.ok !== true) return { ok: false, file, commonDir: null, error: snapshot.error };
+    return { ok: true, file, commonDir, cards: snapshot.cards };
   } catch (err) {
-    return { ok: false, file: null, error: (err && err.message) || String(err) };
+    return { ok: false, file: null, commonDir: null, error: (err && err.message) || String(err) };
   }
 }
 
@@ -8358,27 +8364,34 @@ function observeTasksPullRequest(event, ctx) {
     // is never guessed: the capture is skipped and the person is told once.
     const arrival = tasksArrivalSnapshot(ctx, sessionIds);
     if (arrival.ok !== true) {
-      tasksClaimNotice(ctx, `PR #${number} opened, but this session could not read the tasks board: open /tasks and press p on the right one`, 'info');
+      tasksClaimNotice(ctx, tasksBoardUnreadableLine(number), 'info');
       return;
     }
+    // L24(d): nothing was in progress at arrival, so there is nothing to decide and nothing to
+    // say — not even when the directory is one git rejects.
     if (arrival.cards.length === 0) return;
     void (async () => {
       try {
-        // The repository lookup stays, so the hook resolves the checkout the way it always
-        // did; the DECISION is already fixed above. If it cannot answer, the snapshot's own
-        // location is used, so a git failure cannot turn the capture into a guess.
-        let file = arrival.file;
-        if (arrival.cards.length === 1) {
-          try {
-            const git = libRequire('worktree-git.js');
-            const repo = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
-            file = libRequire('tasks-board-store.js').boardFileIn(repo.commonDir);
-          } catch {
-            file = arrival.file;
-          }
+        // L24: the snapshot only decides WHAT the target is; the repository itself must still be
+        // CONFIRMED by git before anything is written. A directory git rejects (a real checkout
+        // whose `.git/HEAD` was moved aside, which the synchronous `fs` walk above still reads as
+        // a repository), a lookup that throws, or a confirmed identity whose common dir resolves
+        // to a DIFFERENT directory is not this session's board: nothing closes, nothing is
+        // written, and the person is told once. There is no fallback to the snapshot's path.
+        const git = libRequire('worktree-git.js');
+        let known = null;
+        try {
+          known = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
+        } catch {
+          known = null;
+        }
+        const confirmed = known !== null && git.sameCommonDir(known.commonDir, arrival.commonDir) === true;
+        if (confirmed !== true) {
+          tasksClaimNotice(ctx, tasksBoardUnreadableLine(number), 'info');
+          return;
         }
         await libRequire('tasks-controller.js').onPullRequestCreated(number, {
-          file,
+          file: arrival.file,
           sessionIds,
           now: () => Date.now(),
           notify: (message, level) => ctx.ui.notify(message, level),

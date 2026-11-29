@@ -82,3 +82,26 @@ describe('commonDirFromFs', { concurrency: false }, () => {
     assert.throws(() => git.commonDirFromFs(outside), /not a git repository/);
   });
 });
+
+// L24: `sameCommonDir` — the PR capture confirms with git the repository its arrival snapshot
+// located, and the two spellings are one repository only after both resolve through the
+// filesystem: a symlinked checkout is the same board, another checkout is not.
+describe('sameCommonDir', { concurrency: false }, () => {
+  test('two spellings of one repository agree and another checkout does not', () => {
+    const root = makeRepo('same-common');
+    const other = makeRepo('same-common-other');
+    const link = path.join(scratch('worktree-git-same-common-link-'), 'linked');
+    fs.symlinkSync(root, link);
+    assert.equal(git.sameCommonDir(git.commonDirFromFs(link), gitCommonDir(root)), true);
+    assert.equal(git.sameCommonDir(path.join(root, '.git'), fs.realpathSync(path.join(link, '.git'))), true);
+    assert.equal(git.sameCommonDir(git.commonDirFromFs(other), gitCommonDir(root)), false);
+  });
+
+  test('a value that is not a path is never the same repository', () => {
+    const root = makeRepo('same-common-bad');
+    for (const bad of [null, undefined, '', 7, {}]) {
+      assert.equal(git.sameCommonDir(bad, git.commonDirFromFs(root)), false);
+      assert.equal(git.sameCommonDir(git.commonDirFromFs(root), bad), false);
+    }
+  });
+});

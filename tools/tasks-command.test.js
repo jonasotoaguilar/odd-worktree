@@ -429,6 +429,105 @@ test('a board this session cannot read skips the capture and says so once', asyn
   assert.deepEqual(outsideNotices, [['info', 'PR #21 opened, but this session could not read the tasks board: open /tasks and press p on the right one']]);
 });
 
+// S5/L24: the arrival snapshot only decides WHAT the target is. The repository itself must be
+// CONFIRMED by git before anything is written, so a directory git rejects — here a real checkout
+// whose `.git/HEAD` was moved aside, which a pure `fs` walk still reads as a repository — is a
+// skip with the guidance line, and the journal is left byte for byte.
+const unreadableLine = (number) => ['info', `PR #${number} opened, but this session could not read the tasks board: open /tasks and press p on the right one`];
+
+async function claimedCard(file, owner) {
+  const made = await store.updateBoard(file, (current) => board.createTask(current, { title: 'Work in flight' }, 100));
+  assert.equal(made.ok, true);
+  const moved = await store.updateBoard(file, (current) => board.moveTask(current, made.task.id, 'in_progress', { sessionId: owner, now: 101 }));
+  assert.equal(moved.ok, true);
+  return made.task.id;
+}
+
+function captureCtx(dir, owner, notices) {
+  return { cwd: dir, sessionManager: { getSessionId: () => owner }, ui: { notify: (text, level) => notices.push([level, text]) } };
+}
+
+test('a directory git rejects closes nothing and says the board is unreadable (S5/L24)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  const owner = 'sess-owner';
+  await claimedCard(file, owner);
+  const before = fs.readFileSync(file);
+  fs.renameSync(path.join(dir, '.git', 'HEAD'), path.join(dir, 'HEAD.saved'));
+  assert.throws(
+    () => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dir, stdio: 'pipe' }),
+    (err) => err.status === 128,
+    'git itself rejects this directory as a repository',
+  );
+  const notices = [];
+  captureOf(loaded)(prResult(17), captureCtx(dir, owner, notices));
+  await sleep(200);
+  assert.deepEqual(notices, [unreadableLine(17)]);
+  assert.deepEqual(fs.readFileSync(file), before, 'the journal is untouched');
+  assert.deepEqual([tasksOf(file)[0].status, tasksOf(file)[0].prNumber], ['in_progress', null], 'the card did not close');
+});
+
+// S5/L24(b): git CONFIRMS a repository but names a common dir that is not the snapshot's — the
+// person's own `GIT_DIR` points at another checkout. The realpaths differ, so it is not this
+// session's board: the capture is skipped instead of writing into the snapshot's journal.
+test('a confirmed repository whose common dir differs from the snapshot closes nothing (L24)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const other = gitCheckout();
+  const file = boardFileOf(dir);
+  const owner = 'sess-owner';
+  await claimedCard(file, owner);
+  const before = fs.readFileSync(file);
+  const notices = [];
+  const saved = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(other, '.git');
+  try {
+    captureOf(loaded)(prResult(18), captureCtx(dir, owner, notices));
+    await sleep(200);
+  } finally {
+    if (saved === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = saved;
+  }
+  assert.deepEqual(notices, [unreadableLine(18)]);
+  assert.deepEqual(fs.readFileSync(file), before, 'the snapshot\'s journal is untouched');
+  assert.deepEqual([tasksOf(file)[0].status, tasksOf(file)[0].prNumber], ['in_progress', null], 'the card did not close');
+});
+
+// S5/L24(b): the other half — two spellings of ONE repository still agree after realpath
+// normalisation, so a symlinked cwd closes the card exactly as a plain one does.
+test('a symlinked cwd that resolves to the same repository still closes the card (L24)', async () => {
+  const { loaded } = await load();
+  const real = gitCheckout();
+  const link = path.join(scratchDir('tasks-command-link-'), 'linked-checkout');
+  fs.symlinkSync(real, link);
+  const file = boardFileOf(real);
+  const owner = 'sess-owner';
+  const id = await claimedCard(file, owner);
+  const notices = [];
+  captureOf(loaded)(prResult(19), captureCtx(link, owner, notices));
+  await sleep(200);
+  assert.deepEqual(notices, [['info', 'Task "Work in flight" is done: PR #19']]);
+  const task = tasksOf(file).find((entry) => entry.id === id);
+  assert.deepEqual([task.status, task.prNumber], ['done', 19]);
+});
+
+// S5/L24(d): with no card in progress at arrival there is nothing to decide and nothing to say,
+// so a directory git rejects stays SILENT — the skip line is for a capture that had a target.
+test('a directory git rejects stays silent when no card was in progress at arrival (L24)', async () => {
+  const { loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  assert.equal((await store.updateBoard(file, (current) => board.createTask(current, { title: 'Backlog only' }, 100))).ok, true);
+  const before = fs.readFileSync(file);
+  fs.renameSync(path.join(dir, '.git', 'HEAD'), path.join(dir, 'HEAD.saved'));
+  const notices = [];
+  captureOf(loaded)(prResult(20), captureCtx(dir, 'sess-owner', notices));
+  await sleep(200);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(fs.readFileSync(file), before, 'the journal is untouched');
+});
+
 test('a forked session closes the task its parent owned (D5)', async () => {
   const { loaded } = await load();
   const dir = gitCheckout();

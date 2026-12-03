@@ -1,15 +1,18 @@
 'use strict';
-// tasks-board T2 (S3, S4, S5, S11, S13): `lib/tasks-view.js` — the kanban card.
+// tasks-board T2 (S3, S4, S5, S11, S13) and T1a (S1, S2, S12):
+// `lib/tasks-view.js` — the kanban card.
 //
 // Contract under test, as observable output only: the three columns with their
-// counts, what sits under each card, the detail view, the footer that lists only
-// the keys the focused task can use, and the intents the keys hand to the
-// wiring. The view never touches the board file or the session.
+// counts, what sits under each card, the detail view, the create/edit popup drawn
+// inside the box, the footer that lists only the keys the focused task can use,
+// and the intents the keys hand to the wiring. The view never touches the board
+// file or the session.
 
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
 const board = require('../lib/tasks-board.js');
+const controller = require('../lib/tasks-controller.js');
 const { createTasksView } = require('../lib/tasks-view.js');
 
 const T0 = 1_700_000_000_000;
@@ -279,10 +282,29 @@ describe('intents', () => {
     assert.deepEqual(m.actions, []);
   });
 
-  test('e edits a backlog task, n asks for a new one', () => {
+  test('n new is offered on backlog focus alone, and does nothing elsewhere (S2)', () => {
     const m = mount();
-    m.press('e', 'n');
-    assert.deepEqual(m.actions.map((a) => a.type), ['edit', 'new']);
+    assert.match(footerOf(m.screen(170)), /n new/);
+    // In progress and done never offer it, and the key is refused there too.
+    for (const column of ['in progress', 'done']) {
+      const other = mount();
+      other.press('right', 'right');
+      assert.doesNotMatch(footerOf(other.screen(170)), /n new/, column);
+    }
+    m.press('right', 'n');
+    m.press('right', 'n');
+    assert.deepEqual(m.actions, []);
+    assert.doesNotMatch(m.text(), /New task/);
+  });
+
+  test('e opens the edit popup and n the new one, instead of handing an intent out', () => {
+    const m = mount();
+    m.press('e');
+    assert.deepEqual(m.actions, []);
+    assert.match(m.text(), /Edit task #1/);
+    m.press('escape', 'n');
+    assert.match(m.text(), /New task/);
+    assert.deepEqual(m.actions, []);
   });
 
   test('> moves a backlog task to in progress; < returns an owned one to backlog; > makes it done', () => {
@@ -328,6 +350,142 @@ describe('intents', () => {
     stranger.press('right', 'd', 'y');
     assert.deepEqual(stranger.actions.map((a) => a.type), ['delete']);
     assert.equal(stranger.actions[0].task.id, 3);
+  });
+});
+
+describe('the create/edit popup (S1, S2, S12)', () => {
+  // The popup's own footer: the row inside its box, directly above its bottom rule.
+  const modalFooter = (m, width = 110) => {
+    const lines = m.screen(width);
+    const bottom = lines.findIndex((line, at) => at > 0 && line.includes('╰'));
+    return bottom < 0 ? '' : lines[bottom - 1];
+  };
+
+  test('n on a backlog card opens a boxed popup titled New task, drawn inside the board', () => {
+    const m = mount();
+    m.press('n');
+    const lines = m.screen();
+    const top = lines.findIndex((line) => line.includes('New task'));
+    assert.match(lines[top], /╭─ ✿ New task/);
+    // Inside the board's own frame: not on the first or the last row, and every row
+    // keeps the requested width.
+    assert.ok(top > 0 && top < lines.length - 1, 'drawn inside the board frame');
+    assert.match(lines.join('\n'), /Tasks/);
+    for (const line of m.view.render(110)) assert.equal(helpers.visibleWidth(line), 110);
+    assert.equal(m.closed(), 0);
+  });
+
+  test('the popup is centered, never wider than the board, and truncates at 60 or a short terminal', () => {
+    for (const [width, rows] of [[60, 24], [110, 24], [60, 7], [110, 7], [24, 7]]) {
+      const m = mount({ rows });
+      m.press('n');
+      const lines = m.view.render(width);
+      assert.ok(lines.length <= rows, `${width}x${rows} paints ${lines.length} rows`);
+      for (const line of lines) assert.equal(helpers.visibleWidth(line), width, `${width}x${rows}`);
+      // The box stays inside the frame it is drawn in: its rules never reach the edges.
+      const top = lines.map(strip).findIndex((line) => line.includes('╭─ ✿ New task'));
+      assert.ok(top >= 1 && top < lines.length - 1, `${width}x${rows}`);
+    }
+  });
+
+  test('its own footer lists exactly scroll, save and cancel, never a ctrl variant', () => {
+    const m = mount();
+    m.press('n');
+    const footer = modalFooter(m);
+    assert.match(footer, /↑\/↓ scroll/);
+    assert.match(footer, /enter save/);
+    assert.match(footer, /esc cancel/);
+    assert.equal((footer.match(/·/g) || []).length, 2, 'exactly three entries');
+    assert.doesNotMatch(m.text(), /ctrl\+/);
+  });
+
+  test('e on a backlog card prefills the popup with the text saveText parses', () => {
+    const m = mount();
+    m.press('e');
+    const text = m.text();
+    assert.match(text, /Edit task #1/);
+    assert.match(text, /Write docs/);
+    assert.match(text, /Document the board in the README\./);
+    assert.match(text, /Second line\./);
+    m.press('enter');
+    const action = m.actions[0];
+    assert.equal(action.type, 'save');
+    assert.equal(action.id, 1);
+    assert.equal(action.text, controller.taskText({ title: 'Write docs', description: 'Document the board in the README.\nSecond line.' }));
+    assert.deepEqual(controller.parseTaskText(action.text), { title: 'Write docs', description: 'Document the board in the README.\nSecond line.' });
+    // Saved: the popup is gone and the board is back.
+    assert.doesNotMatch(m.text(), /Edit task #/);
+    assert.match(m.text(), /Backlog \(2\)/);
+  });
+
+  test('typing lands at the end of the text area and enter hands the save back', () => {
+    const m = mount();
+    m.press('n');
+    m.press('B', 'u', 'y');
+    m.press('Buy\n\nIt breaks on Safari.');
+    m.press('enter');
+    assert.equal(m.actions.length, 1);
+    const action = m.actions[0];
+    assert.equal(action.type, 'save');
+    assert.equal(action.id, null);
+    assert.deepEqual(controller.parseTaskText(action.text), { title: 'BuyBuy', description: 'It breaks on Safari.' });
+  });
+
+  test('esc closes the popup and returns to the board with nothing handed out', () => {
+    const m = mount();
+    m.press('n', 't', 'y', 'p', 'e', 'd', 'escape');
+    assert.deepEqual(m.actions, []);
+    assert.equal(m.closed(), 0);
+    assert.doesNotMatch(m.text(), /New task/);
+    assert.match(m.text(), /Backlog \(2\)/);
+  });
+
+  test('no board key acts while the popup is open', () => {
+    const m = mount();
+    // A printable board key is consumed by the text area instead of the board.
+    m.press('n', 'right', 'right', 'left', 'x', '>', 'p', 'o', 'd', 'y', '<', 'e');
+    assert.deepEqual(m.actions, [], 'nothing reaches the board');
+    assert.equal(m.closed(), 0);
+    m.press('escape');
+    assert.deepEqual(m.actions, []);
+    // The focus never moved and no confirmation was left behind: x still sends card 1.
+    m.press('x');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.task.id]), [['send', 1]]);
+  });
+
+  test('a click on a card does nothing while the popup is open', () => {
+    const m = mount();
+    const before = m.screen();
+    const y = before.findIndex((line) => line.includes('Ship it'));
+    if (y >= 0) m.view.handleMouse({ type: 'click', button: 'left', x: before[y].indexOf('Ship it'), y, width: 110, height: before.length });
+    m.press('n');
+    const frame = m.screen();
+    m.view.handleMouse({ type: 'click', button: 'left', x: 2, y: 3, width: 110, height: frame.length });
+    m.press('escape', 'x');
+    assert.equal(m.actions[0].task.id, 1, 'the click did not move the focus');
+  });
+
+  test('a multi-line text longer than the area scrolls with the arrows', () => {
+    const m = mount({ rows: 14 });
+    m.press('n');
+    const text = Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n');
+    m.press(text);
+    // The end of the text is what the caret shows, and `↑` walks back through it.
+    assert.match(m.text(), /line 39/);
+    m.press('up', 'up', 'up', 'up', 'up');
+    assert.doesNotMatch(m.text(), /line 39/);
+    m.press('down', 'down', 'down', 'down', 'down');
+    assert.match(m.text(), /line 39/);
+  });
+
+  test('the popup never throws on a hostile theme', () => {
+    const view = createTasksView({
+      theme: { fg: () => { throw new Error('boom'); }, bold: () => { throw new Error('boom'); } },
+      helpers, rowsAvailable: 24, board: sample(), sessionOf: sessions, sessionId: OWNER, sessionIds: [OWNER],
+      onAction: () => {},
+    });
+    view.handleInput('n');
+    assert.match(view.render(110).map(strip).join('\n'), /New task/);
   });
 });
 

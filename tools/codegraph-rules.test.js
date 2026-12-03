@@ -10,14 +10,17 @@ const os = require('node:os');
 const path = require('node:path');
 
 const rules = require('../lib/codegraph-rules.js');
+const index = require('../lib/codegraph-index.js');
 
 const DIR = rules.PROMPT_DIR;
 const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8').trim();
 const MCP = 'mcp__codegraph__codegraph_explore';
+const ALL_TOOLS = ['explore', 'search', 'callers', 'impact', 'node'].map((name) => `mcp__codegraph__codegraph_${name}`);
 
+// S10: what an index is belongs to `lib/codegraph-index.js`; the session's caller injects that answer.
 function run(options, env, argv, cwd) {
   const event = { systemPromptOptions: options };
-  const returned = rules.appendCodegraphSection(event, { env, argv, cwd });
+  const returned = rules.appendCodegraphSection(event, { env, argv, cwd, indexed: (dir) => index.isIndexed(dir) });
   assert.equal(returned, undefined, 'the mutation is the whole contract');
   return options.appendSystemPrompt;
 }
@@ -48,6 +51,12 @@ describe('the seven texts on disk', () => {
     for (const variant of rules.VARIANTS) {
       assert.doesNotMatch(prose(variant), /\bis for\b|\breturns\b|one or two calls|locations only|verbatim source/i, variant);
     }
+  });
+
+  // S8c: `node`'s own MCP description already says it lists the importers, so the clause is gone from
+  // `orchestrator.md` and `explore.md` and no other role restates it either.
+  test("no text restates what `node` returns, so the importers clause is gone", () => {
+    for (const variant of rules.VARIANTS) assert.doesNotMatch(file(variant), /which adds who imports it/, variant);
   });
 
   test('direct lookups use the dedicated tools, never their shell equivalents', () => {
@@ -85,7 +94,7 @@ describe('the seven texts on disk', () => {
 
   test('each role keeps its native scope and purpose', () => {
     const goals = {
-      orchestrator: [/Before sizing work or preparing a handoff/, /allowed edit surfaces and checks/, /Set `projectPath`/],
+      orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/],
       explore: [/assigned checkout/, /follow call paths/, /in the handoff/],
       worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Apply the edits that do not depend on each other in the same `codemode` turn/, /Use `read` for the files you will edit/],
       verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/],
@@ -148,13 +157,13 @@ describe('selection', () => {
       'jd-judge-b': 'judge',
     };
     for (const [agent, variant] of Object.entries(cases)) {
-      const { env, argv } = child(agent);
+      const { env, argv } = child(agent, ALL_TOOLS);
       assert.equal(run({ selectedTools: [] }, env, argv), file(variant), agent);
     }
   });
 
   test('a child whose name is unknown or unreadable gets the generic text', () => {
-    const unknown = child('some-other-agent');
+    const unknown = child('some-other-agent', ALL_TOOLS);
     assert.equal(run({ selectedTools: [] }, unknown.env, unknown.argv), file('generic'));
     assert.equal(run({ selectedTools: [] }, unknown.env, ['node', 'no-directory-here']), file('generic'));
   });
@@ -259,7 +268,8 @@ describe('a file that cannot be used', () => {
 });
 
 // The text is cost without a project to use it in: it is omitted when the session's directory is neither inside an
-// indexed project nor inside a git checkout (where the package would create the index). An unknown directory advises.
+// indexed project (the index FILE, not an empty `.codegraph`) nor inside a git checkout (where the package would create
+// the index). An unknown directory advises, and the orchestrator's own text is not scoped at all (S8d).
 describe('index scope', () => {
   const scratch = [];
   const make = (...marks) => {
@@ -268,13 +278,33 @@ describe('index scope', () => {
     for (const mark of marks) fs.mkdirSync(path.join(root, mark), { recursive: true });
     return root;
   };
-  const section = (cwd, tools = ['codegraph']) => run({ selectedTools: tools }, {}, ['node'], cwd);
+  const write = (root, relative) => {
+    fs.mkdirSync(path.join(root, path.dirname(relative)), { recursive: true });
+    fs.writeFileSync(path.join(root, relative), '');
+  };
+  const section = (cwd, tools = [MCP]) => {
+    const { env, argv } = child('gentle-ai-worker', tools);
+    return run({ selectedTools: [] }, env, argv, cwd);
+  };
+
+  // S8a: an interrupted init leaves an empty `.codegraph/` behind, and the section would point at a tool with nothing
+  // to answer. The file upstream's `indexExists` reads is what makes a project indexed.
+  test('the index file is what makes a project indexed, never the `.codegraph` directory', () => {
+    const empty = make('.codegraph');
+    assert.equal(section(empty), undefined, 'a `.codegraph` with no database is not an index');
+    write(empty, '.codegraph/codegraph.db');
+    assert.ok(section(empty), 'the same directory, once it holds the index file');
+  });
+
   test('a directory inside an index or a git checkout gets the text, a nested one too', () => {
-    assert.ok(section(make('.codegraph')));
     assert.ok(section(make('.git')));
     const nested = make('.git');
     fs.mkdirSync(path.join(nested, 'src', 'deep'), { recursive: true });
     assert.ok(section(path.join(nested, 'src', 'deep')));
+    const indexed = make();
+    write(indexed, '.codegraph/codegraph.db');
+    fs.mkdirSync(path.join(indexed, 'src'), { recursive: true });
+    assert.ok(section(path.join(indexed, 'src')));
   });
   test('a linked worktree, whose .git is a file, counts as a checkout', () => {
     const root = make();
@@ -283,12 +313,54 @@ describe('index scope', () => {
   });
   test('a directory with neither gets nothing, and the walk goes up to the filesystem root', () => {
     const seen = [];
-    assert.equal(rules.inIndexScope('/a/b/c', (candidate) => (seen.push(candidate), false)), false);
-    assert.ok(seen.includes(path.join('/a/b/c', '.git')) && seen.includes(path.join('/a', '.codegraph')));
-    assert.equal(rules.inIndexScope('/a/b/c', (candidate) => candidate === path.join('/a', '.git')), true);
-    const event = { systemPromptOptions: { selectedTools: ['codegraph'] } };
-    rules.appendCodegraphSection(event, { env: {}, argv: ['node'], cwd: '/a/b/c', exists: () => false });
+    const indexed = (dir) => (seen.push(dir), false);
+    const exists = (candidate) => (seen.push(candidate), false);
+    assert.equal(rules.inIndexScope('/a/b/c', { indexed, exists }), false);
+    assert.ok(seen.includes('/a/b/c') && seen.includes(path.join('/a/b/c', '.git')));
+    assert.ok(seen.includes('/a') && seen.includes(path.join('/a', '.git')));
+    assert.equal(rules.inIndexScope('/a/b/c', { indexed: () => false, exists: (candidate) => candidate === path.join('/a', '.git') }), true);
+    assert.equal(rules.inIndexScope('/a/b/c', { indexed: (dir) => dir === '/a', exists: () => false }), true);
+    const event = { systemPromptOptions: { selectedTools: [] } };
+    const worker = child('gentle-ai-worker');
+    rules.appendCodegraphSection(event, {
+      env: worker.env, argv: worker.argv, cwd: '/a/b/c', indexed: () => false, exists: () => false,
+    });
     assert.equal(event.systemPromptOptions.appendSystemPrompt, undefined);
+  });
+
+  // S10: the index question is the caller's to answer; an unanswered one keeps the section, like an unknown directory.
+  test('an unanswered index question keeps the section', () => {
+    const outside = make();
+    assert.equal(rules.inIndexScope(outside, { exists: () => false }), true);
+    assert.equal(rules.inIndexScope('/a/b/c', {}), true);
+    const event = { systemPromptOptions: { selectedTools: [] } };
+    const worker = child('gentle-ai-worker');
+    rules.appendCodegraphSection(event, { env: worker.env, argv: worker.argv, cwd: outside });
+    assert.ok(event.systemPromptOptions.appendSystemPrompt);
+  });
+
+  // S10: the knowledge lives in `lib/codegraph-index.js`; this module only asks through the injected predicate.
+  test('the prompt module holds no index file name of its own', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'codegraph-rules.js'), 'utf8');
+    assert.doesNotMatch(source, /codegraph\.db|\.codegraph/);
+  });
+
+  test('`isIndexed` answers for one directory, never an empty index directory', () => {
+    const empty = make('.codegraph');
+    assert.equal(index.isIndexed(empty), false);
+    write(empty, '.codegraph/codegraph.db');
+    assert.equal(index.isIndexed(empty), true);
+    const seen = [];
+    assert.equal(index.isIndexed('/elsewhere', (candidate) => (seen.push(candidate), false)), false);
+    assert.ok(seen.includes(path.join('/elsewhere', '.codegraph', 'codegraph.db')));
+  });
+  // S8d: the orchestrator may point `projectPath` at another checkout, which the real MCP supports, so the omission
+  // is the child roles' business alone.
+  test('a primary session keeps the orchestrator text outside any checkout', () => {
+    const outside = make();
+    assert.equal(run({ selectedTools: ['codegraph'] }, {}, ['node'], outside), file('orchestrator'));
+    assert.match(run({ selectedTools: [MCP] }, {}, ['node'], outside), /`mcp__codegraph__codegraph_explore`/);
+    assert.equal(section(outside), undefined, 'a child role is still omitted there');
   });
   test('an unknown directory keeps advising', () => {
     for (const cwd of [undefined, '', 7, null]) assert.ok(section(cwd), String(cwd));
@@ -297,6 +369,99 @@ describe('index scope', () => {
     assert.equal(section(make('.git'), ['read']), undefined);
   });
   after(() => scratch.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+});
+
+// S8b: a text never names a CodeGraph tool the session does not hold. A numbered step whose tool is absent is dropped
+// and the survivors renumber from 1; `explore` is the gate, so its step always stays and the prose around it is kept.
+describe('the text follows the tools the session holds', () => {
+  const lines = (text) => text.split('\n').filter((line) => /^\d+\. /.test(line));
+  const numbers = (text) => lines(text).map((line) => Number(/^(\d+)\./.exec(line)[1]));
+  const AGENTS = {
+    'gentle-ai-explore': 'explore',
+    'gentle-ai-verify': 'verify',
+    'gentle-ai-worker': 'worker',
+    'jd-fix-agent': 'fix',
+    'jd-judge-a': 'judge',
+    'some-other-agent': 'generic',
+  };
+
+  test('a step naming a tool the session does not hold is dropped, and the survivors renumber from 1', () => {
+    const text = [
+      '## CodeGraph',
+      '',
+      '1. `mcp__codegraph__codegraph_explore` with a focused question.',
+      '2. Who calls it: `mcp__codegraph__codegraph_callers`.',
+      '3. A source file: `mcp__codegraph__codegraph_node` with `file`.',
+      '',
+      'Use `grep` for literal text.',
+    ].join('\n');
+    assert.equal(
+      rules.toolBoundedText(text, [MCP]),
+      ['## CodeGraph', '', '1. `mcp__codegraph__codegraph_explore` with a focused question.', '', 'Use `grep` for literal text.'].join('\n'),
+    );
+    // A session that holds the named tools keeps the text byte for byte.
+    assert.equal(rules.toolBoundedText(text, [MCP, 'mcp__codegraph__codegraph_callers']).split('\n').filter((line) => /^\d+\. /.test(line)).length, 2);
+  });
+
+  test('an explore-only session is told to use no other CodeGraph tool, in every role', () => {
+    for (const [agent, variant] of Object.entries(AGENTS)) {
+      const { env, argv } = child(agent, [MCP]);
+      const text = run({ selectedTools: [] }, env, argv);
+      assert.doesNotMatch(text, /mcp__codegraph__codegraph_(?!explore`)/, variant);
+      assert.match(text, /`mcp__codegraph__codegraph_explore`/, `${variant} still names the gate`);
+      assert.deepEqual(numbers(text), numbers(text).map((_, index) => index + 1), `${variant} renumbers from 1`);
+    }
+    const primary = run({ selectedTools: [MCP] }, {}, ['node']);
+    assert.doesNotMatch(primary, /mcp__codegraph__codegraph_(?!explore`)/, 'orchestrator');
+    assert.deepEqual(numbers(primary), [1], 'the orchestrator keeps the one step it can take');
+  });
+
+  test('the five tools, and the MCP wildcard, leave every text unchanged', () => {
+    assert.equal(run({ selectedTools: ALL_TOOLS }, {}, ['node']), file('orchestrator'));
+    for (const agent of Object.keys(AGENTS)) {
+      const variant = AGENTS[agent];
+      const full = child(agent, ALL_TOOLS);
+      assert.equal(run({ selectedTools: [] }, full.env, full.argv), file(variant), agent);
+      const wildcard = child(agent, ['mcp__codegraph__*']);
+      assert.equal(run({ selectedTools: [] }, wildcard.env, wildcard.argv), file(variant), `${agent} wildcard`);
+    }
+  });
+});
+
+// S8c and S9: what the prose says, in the words the findings asked for.
+describe('what the words say', () => {
+  const root = path.join(__dirname, '..');
+  const doc = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+  const prose = (variant) => file(variant).replace(/\s+/g, ' ');
+
+  test('the orchestrator says what `impact` reaches is not an authorized edit (S9a)', () => {
+    assert.match(prose('orchestrator'), /not authorized edits/);
+    assert.match(prose('orchestrator'), /never widen the allowed edit surfaces/);
+  });
+
+  test('the worker identifies the symbol before `impact` and chooses an implementation before adding code (S9b)', () => {
+    const text = file('worker');
+    assert.ok(text.indexOf('codegraph_explore') < text.indexOf('codegraph_impact'), 'the symbol comes first');
+    assert.match(prose('worker'), /The symbol the change touches, when the task does not name it/);
+    assert.match(prose('worker'), /Before adding code, choose an existing implementation over a new one/);
+    assert.match(prose('worker'), /Before editing shared code: `mcp__codegraph__codegraph_impact`/);
+    assert.match(prose('worker'), /an ordinary edit reads the file it changes/);
+  });
+
+  test('the reference states the index-file rule, the renumbering, the orchestrator exemption and the blank list (S8, S9c)', () => {
+    const text = doc('docs/reference.md').replace(/\s+/g, ' ');
+    assert.match(text, /indexed project \(`.codegraph\/codegraph\.db` at or above it\)/);
+    assert.match(text, /renumbered from 1/);
+    assert.match(text, /orchestrator's rule is added everywhere/);
+    assert.match(text, /blank or whitespace-only/);
+  });
+
+  test('the README says the block is omitted for a child role outside an index or a checkout (S9d)', () => {
+    assert.match(
+      doc('README.md').replace(/\s+/g, ' '),
+      /omitted for a child role unless its directory is inside an indexed project or a git checkout/,
+    );
+  });
 });
 
 describe('extension wiring', () => {

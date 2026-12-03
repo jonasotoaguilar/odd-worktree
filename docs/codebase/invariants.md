@@ -517,9 +517,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     handing off or editing shared code, `node` with `file` to read a source file in a read-only role,
     `read` for the files a writer will edit), names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and says when to batch
-    independent calls in one `codemode` turn. The section is omitted when the session's directory is
-    neither inside an indexed project (`.codegraph`) nor a git checkout (`.git`), looking upward; an unknown
-    directory keeps it. No text explains how CodeGraph works: indexing, sync and init belong to the
+    independent calls in one `codemode` turn. A text names no tool its session does not hold: a numbered step
+    naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
+    `explore` being the gate so its step always stays. The section is omitted, for a child role, when the
+    session's directory is neither inside an indexed project (`.codegraph/codegraph.db`, the index file
+    upstream's `indexExists` reads — an empty `.codegraph/` is not an index) nor a git checkout (`.git`),
+    looking upward; an unknown directory keeps it, and the orchestrator's text is never scoped, since it may
+    point `projectPath` at another checkout. No text explains how CodeGraph works: indexing, sync and init belong to the
     package (invariant 19) and never to the agent. The tool is support, not authority: it never
     widens a scope, an edit surface or an authorized batch, and scoped re-judgment leaves it aside.
     Only the orchestrator points `projectPath` at another checkout.

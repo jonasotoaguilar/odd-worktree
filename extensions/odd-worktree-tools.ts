@@ -12835,7 +12835,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // advises a session that already holds a CodeGraph tool.
     if (oddModules.codegraph) {
       try {
-        libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd });
+        libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir) });
       } catch {
         // The prompt block is best effort.
       }

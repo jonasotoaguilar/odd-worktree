@@ -2475,19 +2475,23 @@ short hint; it can never land inside or in place of another extension's text.
 ## The `## CodeGraph` block in the system prompt
 
 A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role, read from
-`lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project or a git checkout
-(looking upward; anywhere else the text would only cost context). The MCP server already declares what
-each tool does, so a rule is an ordered workflow, never a description: `explore` first, with known
-symbols or a focused question; `search` when only part of a name is known; `callers`, confirmed with
-`explore` when the call may go through an injected object or a callback; `impact` before sizing,
-handing off or editing shared code; `node` with `file` to read a source file in the read-only roles.
-Each role names only the tools that fit its work and uses its own terms:
+`lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project
+(`.codegraph/codegraph.db` at or above it) or a git checkout (looking upward; anywhere else the text
+would only cost context). A text never names a tool its session does not hold: a numbered step naming
+an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered from 1, `explore` being
+the gate so its step always stays. The orchestrator's rule is added everywhere, because it may point
+`projectPath` at another checkout; the omission is the child roles' alone. The MCP server already
+declares what each tool does, so a rule is an ordered workflow, never a description: `explore` first,
+with known symbols or a focused question; `search` when only part of a name is known; `callers`,
+confirmed with `explore` when the call may go through an injected object or a callback; `impact`
+before sizing, handing off or editing shared code; `node` with `file` to read a source file in the
+read-only roles. Each role names only the tools that fit its work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
-| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (the files and tests go into the allowed edit surfaces and checks), `node` for source files; batches lookups in `codemode`; sets `projectPath` |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `node` for source files; batches lookups in `codemode`; sets `projectPath` |
 | explore | the same five, listing what a change reaches in the handoff |
-| worker | `impact` before editing shared code, `search` before adding code and after a rename, `read` the files it will edit, independent edits in one `codemode` turn |
+| worker | `explore` or `search` for the symbol first, `impact` on it before editing shared code, `search` before adding code and after a rename, `read` the files it will edit (an ordinary edit too), independent edits in one `codemode` turn |
 | fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
 | verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers` |
 | judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; scoped re-judgment leaves it aside |
@@ -2563,7 +2567,8 @@ names another) has these fields:
 `CODEGRAPH_MCP_TOOLS` is the server's own allowlist: it lists exactly those five tools, and
 `exposure: "direct"` declares each of them to the model like a built-in tool. Other CodeGraph
 tools (`callees`, `files`, `status`) stay unlisted. The values yield to the user: a server
-set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there is kept.
+set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there and not blank
+is kept — a blank or whitespace-only one is replaced with the five, because it would list nothing.
 An entry an earlier version wrote (with `toolExposure.codegraph_explore`) gains the two fields
 and keeps its per-tool entry.
 

@@ -31,6 +31,7 @@ const http = require('node:http');
 
 const {
   ACCOUNT_CLAIM,
+  ACCOUNT_MISMATCH_MESSAGE,
   ACCOUNT_MISSING_MESSAGE,
   AUTHORIZE_URL,
   CALLBACK_AUTHORITY,
@@ -761,8 +762,8 @@ describe('the login flow', () => {
 });
 
 describe('the refresh hook', () => {
-  test('rotates the credential at the fixed token endpoint', async () => {
-    const rotated = accountToken('acct-2');
+  test('rotates the credential at the fixed token endpoint, for the same account', async () => {
+    const rotated = accountToken('acct-1');
     const { fetchImpl, calls } = recordingFetch(() =>
       tokenAnswer({ access_token: rotated, refresh_token: 'refresh-2', expires_in: 1800 }),
     );
@@ -787,7 +788,30 @@ describe('the refresh hook', () => {
     assert.equal(credential.type, 'oauth');
     assert.equal(credential.access === rotated, true, 'the rotated token replaces the old one');
     assert.equal(credential.refresh === 'refresh-2', true, 'and the rotated refresh token too');
-    assert.equal(credential.accountId, 'acct-2');
+    assert.equal(credential.accountId, 'acct-1', 'the renewal stays on the account the login is bound to');
+  });
+
+  test('refuses a renewal that comes back for a different account', async () => {
+    // A rotated token for another ChatGPT account is not a renewal of this login: it is refused
+    // before it can be stored, and the sentence names the image login only — renewing it is the one
+    // remedy this state can reach, and no second account is ever offered.
+    for (const claimed of ['acct-2', 'acct-11', 'acct-different']) {
+      setAuthFetch(
+        recordingFetch(() => tokenAnswer({ access_token: accountToken(claimed), refresh_token: 'refresh-2' })).fetchImpl,
+      );
+      await rejectsSanitized(
+        oauth().refresh(
+          { type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0, accountId: 'acct-1' },
+          new AbortController().signal,
+        ),
+        { code: 'account_mismatch', message: ACCOUNT_MISMATCH_MESSAGE },
+      );
+    }
+    // One remedy, the one this state can reach, and no bare provider id anywhere else.
+    const stripped = ACCOUNT_MISMATCH_MESSAGE.split(PREFERRED_REMEDY).join('');
+    assert.equal(ACCOUNT_MISMATCH_MESSAGE.includes(PREFERRED_REMEDY), true, 'renewing the image login is the remedy');
+    assert.equal(ACCOUNT_MISMATCH_MESSAGE.includes(FALLBACK_REMEDY), false, 'the account login is not offered here');
+    assert.equal(/[a-z][a-z0-9]*(?:-[a-z0-9]+)+/.test(stripped), false, 'and no id appears outside that remedy');
   });
 
   test('keeps the account and the refresh token the rotation did not replace', async () => {

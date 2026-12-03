@@ -597,8 +597,9 @@ function sessionOf(dir, sessionId, host, isIdle) {
 }
 
 // Press `keys` on the mounted card, wait for the effect the key promises (a send closes
-// the board by itself; a move does not), and then close the board the way `esc` does, so
-// the panel returns. A key whose effect never lands fails here instead of hanging.
+// the board by itself; a manual move only asks first, so the keys that complete one include
+// its `y` confirmation), and then close the board the way `esc` does, so the panel returns.
+// A key whose effect never lands fails here instead of hanging.
 async function press(loaded, host, ctx, keys, landed = () => host.delivered.length + host.swallowed.length > 0) {
   let settle = null;
   ctx.ui.custom = (factory) => new Promise((resolve) => {
@@ -755,8 +756,10 @@ test('a re-sent card is a different claim: still delivered once after a reload a
   const second = await load();
   assert.equal(await submit(second.loaded, ctx, delivered), 'handled', 'the replayed claim is swallowed');
   // The owner returns the card and sends it again: a NEW claim, and therefore a new tag.
+  // S15: that return is a manual move, so it asks first — the `y` is the confirmation, and
+  // the card is back in backlog only once it is pressed.
   second.host.sessionCtx = ctx;
-  await press(second.loaded, second.host, ctx, ['right', '<'], () => tasksOf(file)[0].status === 'backlog');
+  await press(second.loaded, second.host, ctx, ['right', '<', 'y'], () => tasksOf(file)[0].status === 'backlog');
   await press(second.loaded, second.host, ctx, ['x']);
   assert.equal(second.host.delivered.length, 1, 'the new claim reaches the agent');
   const resent = second.host.delivered[0].text;

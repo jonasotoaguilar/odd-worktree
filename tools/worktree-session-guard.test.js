@@ -233,6 +233,58 @@ describe('readGentlePresence: bounded, validated, read-only', () => {
   });
 });
 
+describe('readPresenceHeartbeats: the one reading the live-status circle makes (S14)', () => {
+  // S14/L4: the `/tasks` panel asks this store one question — is this session OPEN
+  // right now — and the answer is the heartbeat of the published header. The record
+  // is judged fresh at PAINT time by the one predicate this module already applies to
+  // `recent`, so the panel never keeps a second TTL.
+  test('a fresh header is live, one older than the freshness window is idle', async () => {
+    const home = agentHome();
+    const fresh = publish(home, { sessionId: 'fresh', heartbeat: NOW - 1000 });
+    const stale = publish(home, { sessionId: 'stale', heartbeat: NOW - guard.PRESENCE_FRESH_MS - 1, incarnationIndex: 2 });
+    const beats = await guard.readPresenceHeartbeats({ env: { PI_CODING_AGENT_DIR: home }, now: NOW });
+    assert.equal(beats.get(fresh.sessionHash), NOW - 1000);
+    assert.equal(beats.get(stale.sessionHash), NOW - guard.PRESENCE_FRESH_MS - 1);
+    assert.equal(guard.presenceIsFresh(beats.get(fresh.sessionHash), NOW), true);
+    assert.equal(guard.presenceIsFresh(beats.get(stale.sessionHash), NOW), false);
+  });
+
+  test('a missing presence directory names nobody, and nothing throws', async () => {
+    const home = agentHome();
+    const beats = await guard.readPresenceHeartbeats({ env: { PI_CODING_AGENT_DIR: home }, now: NOW });
+    assert.equal(beats.size, 0);
+  });
+
+  test('a malformed header is skipped, never thrown', async () => {
+    const home = agentHome();
+    const good = publish(home, { sessionId: 'good', heartbeat: NOW });
+    const dir = presenceDir(home);
+    fs.writeFileSync(path.join(dir, `${hash('bad')}.${incarnation(2)}.header.json`), '{"schema":1}');
+    fs.writeFileSync(path.join(dir, `${hash('junk')}.${incarnation(3)}.header.json`), 'not json at all');
+    const beats = await guard.readPresenceHeartbeats({ env: { PI_CODING_AGENT_DIR: home }, now: NOW });
+    assert.deepEqual([...beats.keys()], [good.sessionHash]);
+  });
+
+  test('the freshest incarnation is the one the panel reads', async () => {
+    const home = agentHome();
+    publish(home, { sessionId: 'same', heartbeat: NOW - 9000 });
+    publish(home, { sessionId: 'same', heartbeat: NOW - 1000, incarnationIndex: 2 });
+    const beats = await guard.readPresenceHeartbeats({ env: { PI_CODING_AGENT_DIR: home }, now: NOW });
+    assert.equal(beats.size, 1);
+    assert.equal(beats.get(hash('same')), NOW - 1000);
+  });
+
+  test('freshness is the one window, at both edges, and a future beat is never fresh', () => {
+    assert.equal(guard.presenceIsFresh(NOW, NOW), true);
+    assert.equal(guard.presenceIsFresh(NOW - guard.PRESENCE_FRESH_MS, NOW), true);
+    assert.equal(guard.presenceIsFresh(NOW - guard.PRESENCE_FRESH_MS - 1, NOW), false);
+    assert.equal(guard.presenceIsFresh(NOW + 1, NOW), false, 'a heartbeat stamped ahead of the clock proves nothing');
+    for (const missing of [null, undefined, 'soon', 1.5, Number.NaN]) {
+      assert.equal(guard.presenceIsFresh(missing, NOW), false, JSON.stringify(missing));
+    }
+  });
+});
+
 describe('evaluateCheckoutSessions: who is working in the checkout', () => {
   test('a live session in an unrelated checkout never blocks', async () => {
     const home = agentHome();

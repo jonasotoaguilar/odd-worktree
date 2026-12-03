@@ -175,32 +175,52 @@ describe('moves and delete (S14, S15, S16)', () => {
     assert.equal(taskOf(1).sessionId, null);
   });
 
-  test('another session cannot move an in-progress task, and the journal gains no record', async () => {
+  test('another session moves an in-progress task by hand, and the record states the card it saw (S15)', async () => {
     await seed({ title: 'T' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: 5 }));
-    const before = fs.readFileSync(file, 'utf8');
-    const { env, calls } = envOf({ sessionId: 'other' });
-    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
-    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, env);
-    assert.equal(fs.readFileSync(file, 'utf8'), before, 'a refusal appends nothing');
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, 'owner');
-    assert.equal(calls.notices.at(-1).level, 'error');
+    const { env } = envOf({ sessionId: 'other', sessionIds: ['other'] });
+    const answer = await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
+    assert.equal(answer.ok, true, answer.error);
+    assert.equal(taskOf(1).status, 'backlog');
+    assert.equal(taskOf(1).sessionId, null);
+    const record = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1));
+    assert.equal(record.op, 'update');
+    assert.equal(record.set.status, 'backlog');
+    assert.equal(record.when.status, 'in_progress');
+    assert.equal(record.when.sessionId, 'owner');
   });
 
-  test('a /warp descendant cannot return the owner\'s task to backlog, and appends nothing (S14, D12)', async () => {
+  test('a /warp descendant returns the owner\'s task by hand, and never takes the card over (S15)', async () => {
     await seed({ title: 'T' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
-    const before = fs.readFileSync(file, 'utf8');
-    const { env, calls } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
-    await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, 'sess-parent', 'the card still belongs to the ancestor');
-    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the refusal is not even a record');
-    assert.equal(calls.notices.at(-1).level, 'error');
+    const { env } = envOf({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
+    const answer = await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, env);
+    assert.equal(answer.ok, true, answer.error);
+    assert.equal(taskOf(1).status, 'backlog');
+    assert.equal(taskOf(1).sessionId, null, 'the fork never becomes the owner of the card');
   });
 
-  test('a done task is moved by nobody, not even its owner', async () => {
+  // S15/L2: the three manual moves are ANY session's, and each one is the key the footer
+  // offers wherever it works.
+  test('the three manual moves are any session\'s: in progress to backlog, in progress to done and backlog to in progress', async () => {
+    await seed({ title: 'A' }, { title: 'B' }, { title: 'C' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'owner', now: 6 }));
+    const first = envOf({ sessionId: 'sess-one', sessionIds: ['sess-one'], now: () => 10 });
+    const second = envOf({ sessionId: 'sess-two', sessionIds: ['sess-two'], now: () => 11 });
+    const third = envOf({ sessionId: 'sess-three', sessionIds: ['sess-three'], now: () => 12 });
+    assert.equal((await controller.apply({ type: 'move', to: 'backlog', task: taskOf(1) }, first.env)).ok, true);
+    assert.equal(taskOf(1).status, 'backlog');
+    assert.equal((await controller.apply({ type: 'move', to: 'done', task: taskOf(2) }, second.env)).ok, true);
+    assert.equal(taskOf(2).status, 'done');
+    assert.equal(taskOf(2).doneAt, 11);
+    assert.equal((await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(3) }, third.env)).ok, true);
+    assert.equal(taskOf(3).status, 'in_progress');
+    assert.equal(taskOf(3).sessionId, 'sess-three');
+    for (const { calls } of [first, second, third]) assert.deepEqual(calls.notices, [], 'no refusal is told');
+  });
+
+  test('a done task is moved by nobody, not even its owner: its one move is reopen (S16)', async () => {
     await seed({ title: 'T' });
     const { env } = envOf();
     await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
@@ -233,6 +253,139 @@ describe('moves and delete (S14, S15, S16)', () => {
     await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
     assert.equal(taskOf(1).status, 'backlog');
     assert.equal(calls.notices.at(-1).level, 'error');
+  });
+});
+
+// S16/L3: `reopen` is the human's own word for the one move a done card has. It puts the
+// card back in backlog, takes its session and its associated PR away, KEEPS the original
+// date record and adds its own reopen stamp.
+describe('reopen (S16)', () => {
+  const doneByHand = async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-owner', now: 6 }));
+  };
+  const lastRecord = () => JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1));
+
+  test('reopen returns the card to backlog without its session or PR, and keeps the dates', async () => {
+    await doneByHand();
+    const { env, calls } = envOf({ now: () => 50 });
+    const answer = await controller.apply({ type: 'reopen', task: taskOf(1) }, env);
+    assert.equal(answer.ok, true, answer.error);
+    const task = taskOf(1);
+    assert.equal(task.status, 'backlog');
+    assert.equal(task.sessionId, null);
+    assert.equal(task.startedAt, null);
+    assert.equal(task.prNumber, null);
+    assert.equal(task.createdAt, 1, 'the creation is never erased');
+    assert.equal(task.doneAt, 6, 'nor the close instant');
+    assert.equal(task.reopenedAt, 50);
+    assert.deepEqual(calls.notices, []);
+    const record = lastRecord();
+    assert.equal(record.op, 'update');
+    assert.equal(record.set.reopenedAt, 50);
+    assert.equal(record.when.status, 'done', 'the record states the done card it read');
+  });
+
+  test('a second reopen replaces reopenedAt and keeps both original instants', async () => {
+    await doneByHand();
+    const first = envOf({ now: () => 50 });
+    await controller.apply({ type: 'reopen', task: taskOf(1) }, first.env);
+    // Done again, by the manual moves, at a later instant.
+    const again = envOf({ now: () => 60 });
+    await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, again.env);
+    await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, again.env);
+    assert.equal(taskOf(1).status, 'done');
+    const third = envOf({ now: () => 70 });
+    const answer = await controller.apply({ type: 'reopen', task: taskOf(1) }, third.env);
+    assert.equal(answer.ok, true, answer.error);
+    const task = taskOf(1);
+    assert.equal(task.reopenedAt, 70, 'the newest instant, never a list');
+    assert.equal(task.createdAt, 1);
+    assert.equal(task.doneAt, 60);
+    assert.equal(task.status, 'backlog');
+  });
+
+  // S16/D13: a reopen another session won the race with must refuse, never overwrite. The
+  // rival's record lands between this reopen's read of the journal and its append, which is
+  // exactly the interleaving the record's own `when` exists for.
+  test('a reopen overtaken by another session is refused instead of overwriting it (S16)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 6, { sessionId: 'sess-owner' }));
+    const rival = `${JSON.stringify({
+      v: 1,
+      op: 'update',
+      token: 'rival-1',
+      id: 1,
+      set: { status: 'backlog', sessionId: null, startedAt: null, prNumber: null, reopenedAt: 40 },
+      when: { status: 'done', sessionId: 'sess-owner', prNumber: 31, startedAt: 5 },
+    })}\n`;
+    let landed = false;
+    const answer = await store.updateBoard(file, (current) => {
+      if (!landed) {
+        landed = true;
+        fs.appendFileSync(file, rival);
+      }
+      return board.reopen(current, 1, { now: 50 });
+    });
+    assert.equal(answer.ok, false);
+    assert.match(answer.error, /done/i);
+    const task = taskOf(1);
+    assert.equal(task.status, 'backlog');
+    assert.equal(task.reopenedAt, 40, 'the reopen that landed first stands');
+    assert.equal(task.doneAt, 6);
+    // The losing record is in the append-only journal, and it applied to nothing.
+    const attempted = fs.readFileSync(file, 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.op === 'update' && record.id === 1 && record.set !== undefined && record.set.reopenedAt === 50);
+    assert.equal(attempted.length, 1);
+    assert.equal(attempted[0].when.status, 'done');
+    assert.equal(attempted[0].when.reopenedAt, null);
+  });
+});
+
+// S15: only the MANUAL gate was relaxed. Every automatic path keeps its own reading, and
+// these are the paths a key or a hook reaches without asking anybody.
+describe('the automatic paths keep their rules (S15)', () => {
+  const owned = async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+  };
+
+  test('a move written without the manual reading still needs the exact owner or its lineage', async () => {
+    await owned();
+    const before = fs.readFileSync(file, 'utf8');
+    const back = await store.updateBoard(file, (current) => board.moveTask(current, 1, 'backlog', { sessionId: 'sess-stranger', now: 7 }));
+    assert.equal(back.ok, false);
+    assert.equal(back.error, 'only the session that owns this task can move it back to backlog');
+    const forward = await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-stranger', now: 8 }));
+    assert.equal(forward.ok, false);
+    assert.equal(forward.error, 'only the session that owns this task can move it');
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'a refusal appends nothing');
+  });
+
+  test('the PR capture still closes only the lineage\'s card', async () => {
+    await owned();
+    const bySession = envOf({ sessionIds: ['sess-stranger'] });
+    await controller.onPullRequestCreated(31, bySession.env);
+    assert.equal(bySession.calls.notices.length, 0, 'a session that owns nothing is silent');
+    assert.equal(taskOf(1).status, 'in_progress');
+    assert.equal(taskOf(1).prNumber, null);
+    const claim = envOf({ sessionIds: ['sess-stranger'] });
+    const answer = await controller.onPullRequestCreated(31, claim.env, { cards: [{ id: 1, startedAt: 5 }] });
+    assert.equal(answer.board.tasks[0].status, 'in_progress');
+    assert.match(claim.calls.notices[0].text, /no task was in progress for this session/);
+    assert.equal(taskOf(1).prNumber, null, 'the snapshot of another session closes nothing');
+  });
+
+  test('linking a PR to an in-progress card still belongs to the owner or its lineage', async () => {
+    await owned();
+    const { env } = envOf({ sessionId: 'sess-stranger', sessionIds: ['sess-stranger'] });
+    const answer = await controller.linkPr(1, 31, env);
+    assert.equal(answer.ok, false);
+    assert.equal(taskOf(1).prNumber, null);
+    assert.equal(taskOf(1).status, 'in_progress');
   });
 });
 
@@ -447,6 +600,75 @@ describe('linkPr and parsePrNumber (S9)', () => {
     assert.equal(taskOf(1).prNumber, 31);
     assert.equal(taskOf(1).status, 'done');
   });
+
+  // S8: a done card that has NO PR takes one from ANY session — the owner, a stranger
+  // and a session with no lineage at all are the same — and the record replaces ONLY
+  // `prNumber`: the close instant and the session stay exactly as they were.
+  test('a done card with no PR takes one from another session, without re-closing it (S8)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-owner', now: 6 }));
+    const { env, calls } = envOf({ sessionId: 'sess-stranger', sessionIds: ['sess-stranger'] });
+    const answer = await controller.linkPr(1, 41, env);
+    assert.equal(answer.ok, true);
+    const task = taskOf(1);
+    assert.equal(task.status, 'done');
+    assert.equal(task.prNumber, 41);
+    assert.equal(task.doneAt, 6, 'the close instant is not rewritten');
+    assert.equal(task.sessionId, 'sess-owner', 'and no session is re-pointed');
+    assert.deepEqual(calls.notices, []);
+    const record = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1));
+    assert.equal(record.op, 'update');
+    assert.equal(record.id, 1);
+    assert.deepEqual(record.set, { prNumber: 41 });
+    // The record states what it replaced, so an overtaken link is a no-op.
+    assert.deepEqual(record.when, { status: 'done', sessionId: 'sess-owner', prNumber: null, startedAt: 5 });
+  });
+
+  test('a done card that already has a PR is refused with a sentence and appends nothing (S8)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 6, { sessionId: 'sess-owner' }));
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionId: 'sess-stranger', sessionIds: ['sess-stranger'] });
+    const answer = await controller.linkPr(1, 32, env);
+    assert.equal(answer.ok, false);
+    assert.deepEqual(calls.notices, [{ text: 'this task is done and already has a pull request, so no other one is linked', level: 'error' }]);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the stored board is unchanged');
+    assert.equal(taskOf(1).prNumber, 31);
+    assert.equal(taskOf(1).status, 'done');
+  });
+
+  // S8/D13: a link another session won the race with must refuse, never overwrite.
+  // The rival's record lands between this link's read of the journal and its append,
+  // which is exactly the interleaving the record's own `when` exists for.
+  test('a link overtaken by another session is refused instead of overwriting it (S8)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-owner', now: 6 }));
+    const rival = `${JSON.stringify({ v: 1, op: 'update', token: 'rival-1', id: 1, set: { prNumber: 99 }, when: { status: 'done', prNumber: null } })}\n`;
+    let landed = false;
+    const answer = await store.updateBoard(file, (current) => {
+      if (!landed) {
+        landed = true;
+        fs.appendFileSync(file, rival);
+      }
+      return board.linkPr(current, 1, 41, 1_700_000_000_000, { sessionIds: ['sess-stranger'] });
+    });
+    assert.equal(answer.ok, false);
+    assert.equal(answer.error, 'this task is done and already has a pull request, so no other one is linked');
+    const task = taskOf(1);
+    assert.equal(task.prNumber, 99, 'the link that landed first stands');
+    assert.equal(task.doneAt, 6);
+    // The journal is append-only, so the losing record is there — and it applied to
+    // nothing, because its own condition states the `prNumber: null` it wanted to replace.
+    const attempted = fs.readFileSync(file, 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.op === 'update' && record.id === 1 && record.set !== undefined && record.set.prNumber === 41);
+    assert.equal(attempted.length, 1);
+    assert.equal(attempted[0].when.prNumber, null);
+    assert.equal(attempted[0].when.status, 'done');
+  });
 });
 
 describe('a deleted session (S17, D14)', () => {
@@ -623,5 +845,57 @@ describe('intents and saved text', () => {  test('new, edit and link-pr hand bac
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 's', now: 5 }));
     await controller.saveText(1, 'Too late', env);
     assert.equal(taskOf(1).title, 'Renamed');
+  });
+});
+
+// S10/S11: the RELATED ISSUE travels BESIDE the one title-and-description text, never
+// inside it. `saveText` takes it as its own argument: a number assigns, `null` clears, and
+// no argument leaves whatever the card has alone.
+describe('the related issue (S10, S11)', () => {
+  test('the text format carries no issue: a title and a description, nothing more', () => {
+    assert.deepEqual(controller.parseTaskText('#6 Broken pane\n\nSteps to reproduce'), {
+      title: '#6 Broken pane', description: 'Steps to reproduce',
+    });
+    assert.equal(controller.taskText({ title: 'A', description: 'body', issue: 6 }), 'A\n\nbody');
+  });
+
+  test('saveText creates a task that records the issue it was given', async () => {
+    const { env } = envOf();
+    const result = await controller.saveText(null, 'Fix login\n\nbody', env, 12);
+    assert.equal(result.ok, true);
+    assert.equal(result.board.tasks[0].issue, 12);
+    assert.equal(result.board.tasks[0].title, 'Fix login');
+    assert.equal(result.board.tasks[0].description, 'body');
+  });
+
+  test('saveText creates no issue field when the form named none', async () => {
+    const { env } = envOf();
+    await controller.saveText(null, 'Fix login', env, null);
+    assert.equal('issue' in taskOf(1), false);
+  });
+
+  test('saveText assigns on backlog, clears with null, and leaves it alone when it says nothing', async () => {
+    await seed({ title: 'T' });
+    const { env } = envOf();
+    await controller.saveText(1, 'T', env, 9);
+    assert.equal(taskOf(1).issue, 9);
+    // An edit that does not speak about the issue keeps it.
+    await controller.saveText(1, 'T renamed', env);
+    assert.equal(taskOf(1).issue, 9);
+    assert.equal(taskOf(1).title, 'T renamed');
+    await controller.saveText(1, 'T renamed', env, null);
+    assert.equal(taskOf(1).issue, null);
+  });
+
+  test('an assignment is refused once the card left backlog, and nothing is written', async () => {
+    await seed({ title: 'T' });
+    const { env, calls } = envOf();
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 's', now: 5 }));
+    const before = fs.readFileSync(file, 'utf8');
+    const result = await controller.saveText(1, 'T', env, 9);
+    assert.equal(result.ok, false);
+    assert.match(calls.notices.at(-1).text, /backlog/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the journal is byte-identical');
+    assert.equal('issue' in taskOf(1), false);
   });
 });

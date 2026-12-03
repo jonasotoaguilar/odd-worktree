@@ -1026,7 +1026,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `tools/shell-api/compatibility-regression.test.mjs` pin the adoption slot, the
     attribution kind and a foreign object that throws when described.
 
-33. **The tasks board is ONE append-only journal, and a task is moved only by its owner, its own PR capture or a delete.**
+33. **The tasks board is ONE append-only journal: its MANUAL moves are any session's and ask first, while its automatic paths stay the owner's.**
     `/tasks` (`alt+t`, moved by `GENTLE_PI_TASKS_KEY`) is transversal like `/files`: git is its only
     requirement, it takes no module switch, and `gh` serves only the PR picker and `o`, as fixed argv with a
     bounded timeout — an absent CLI is an answer (the number is typed instead), never a throw. The board is
@@ -1047,12 +1047,26 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
-    **Ownership (S14, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and from
-    then on the card belongs to it: only that EXACT session (`ownsExactly`) moves it back to Backlog, while moving it
-    on to Done or closing it with a PR is the same work and belongs to that session or a session forked from it by
-    `/warp` (`ownsInLineage`, matched by the lineage the fork's session header carries). There is NO claim key and
-    no claim transition, and no adoption either: opening the board never re-points a card to a fork, so a fork acts
-    on the forward actions and the card keeps the session that sent it.
+    **The related issue (S10, S11).** A task may name one GitHub issue as `issue`, a positive issue number, `null`
+    once it is cleared and ABSENT on every task written before the field existed, so an older journal still reads; it
+    is a field the model holds (`TASK_FIELDS`), so a record may set it and a `when` may name it. It is NOT carried by
+    the one title-and-description text the popup round-trips (`parseTaskText`/`taskText` are unchanged): it travels
+    beside it, through `createTask`/`editTask`, and the create form, the edit popup, the journal and the card all keep
+    the one format. Only a BACKLOG task takes, keeps or clears one — the edit transition is already backlog-only — a
+    card with NO issue may be given one, and one that already has one is never RE-ASSIGNED (an edit naming a second
+    one is refused, never a silent rewrite); clearing writes `issue: null`. The issue LIST is the panel's read, once per picker open and
+    bounded, and the issue's own body is read only when a picked issue BECOMES a task (title `#<n> <issue title>`, the
+    body as the description), so no `gh` at all leaves every other surface exactly as it was.
+    **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
+    from then on the card belongs to it. S15/L2 is a deliberate product rule from the human, not a fix: the three
+    MANUAL moves — in progress to Backlog, in progress to Done and Backlog to In progress — are ANY session's
+    (`moveTask` with `manual: true`) and every one of them is confirmed first in the view (one `y` in the footer, the
+    same inline confirmation the delete uses), so no key writes silently and a cancelled confirmation writes nothing.
+    What the two readings still decide is everything automatic: the exact owner (`ownsExactly`) and the `/warp`
+    lineage (`ownsInLineage`, matched by the lineage the fork's session header carries) authorize the PR capture
+    (`linkPr`, `completeBySession`, `completeClaim`), the claim and its rollback, and the footer's pin, ordering and
+    PR key. There is NO claim key and no claim transition, and no adoption either: opening the board never re-points
+    a card to a fork, so a fork acts on the card's actions and the card keeps the session that sent it.
     **The BUSY path is DISABLED (D22).** `x` while the agent is not idle writes NOTHING and says one line,
     `tasks: the agent is busy; press x again when it finishes` — no claim, no journal record, no queued follow-up,
     no editor access — and the card stays in Backlog with no owner. Every mechanism that tried to hold a message for a
@@ -1060,8 +1074,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     staleness grace, the restored drafts and the block-split text. The busy case is intentionally unsupported.
     Nothing is ever written to the person's input, so no tab, no paste count, no surrounding text and no capture can
     make the board act on text it did not produce.
-    Because the way back is the exact owner's alone, a card cannot be re-sent while its sending session is merely
-    paused; the only other path to Backlog is the orphan release after five minutes without the owner.
+    Because any session may return a card by hand — after the confirmation — a paused sender's card can be returned
+    and sent again behind its back; what protects the task is the CLAIM, which is decided when the text is consumed
+    and by then names a card that is no longer that session's; the orphan release after five minutes without the
+    owner remains the one path the board itself takes.
     **The claim is verified at CONSUMPTION, on a text that STARTS with it.** Every prompt the idle board dispatches
     begins with ONE ASCII tag line (`[tasks #<id> - claim <startedAt>-<first 8 characters of the owner session>]`),
     a blank line, then the fresh text (`lib/tasks-claim-tag.js`). The host's `input` event fires before a turn starts
@@ -1078,12 +1094,27 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     it survives the extension's `/reload` and is lost only when the whole process ends, and another spelling of one claim
     is not a second delivery. It is dropped only when that card leaves in progress or is deleted; a STALE tag never
     erases the current claim's record, so `[current, stale, current]` is allow, swallow, swallow). The footer offers a key
-    only where it works: `<` to the exact owner of an in-progress card — unconditionally, because nothing holds a
-    card for a busy agent any more — and the forward move and PR keys to its owner or lineage.
-    Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
-    "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
-    for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
-    an in-progress card and the forward move and PR keys to its owner or lineage.
+    only where it works: the three manual moves to EVERY session (S15), and the PR key of an in-progress card to its
+    owner or lineage. `reopen` is the exception that names its own action (S16), below.
+    Done has ONE move, and it is the human's own word for it: `reopen` (S16/L3). Every other move out of it is
+    refused, and there is no "remove the linked PR" — a detail or a fix is a new task. `reopen` puts the card back in
+    Backlog with `sessionId`, `startedAt` and `prNumber` cleared, so a reopened card belongs to nobody and links
+    nothing; it KEEPS the original date record (`createdAt` and `doneAt` are never erased) and adds ONE field,
+    `reopenedAt` (nullable like the other optional instants: accepted by the task shape, storable by the journal, and
+    absent on every card written before it existed), replaced by the newest reopen, and the record it appends states
+    its own `when` — the done card, its session, its PR and the `reopenedAt` it read — so an overtaken reopen is
+    refused, never an overwrite. A done card also still takes a PULL REQUEST while it has none
+    (S8): `linkPr` accepts a done card whose `prNumber` is null from ANY session (no owner, no lineage — a card
+    finished by hand is nobody's work in particular), replacing `prNumber` ALONE so the close instant and the session
+    stay, and refuses one that already names a PR (`this task is done and already has a pull request, so no other one
+    is linked`) instead of relinking it; the record's own `when` states the `{ status: 'done', prNumber: null }` pair
+    it replaced, so a link another session won the race with is a no-op and never an overwrite. `d` deletes a task
+    from ANY of the three columns, for any session (S15), and every manual move and the reopen ask for the same
+    inline `y` first. The footer offers a key only where it works: the three manual moves to every session, the PR
+    key of an in-progress card to its owner or lineage, `r` on a done card, and `p` on a done card that has no PR yet;
+    the done detail's `Done` field prints its close timestamp plus how long ago that was, through the SAME age helper
+    the meta row's creation age uses (S7), a `Reopened` row does the same only while `reopenedAt` is there (S16), and a
+    card with no close date prints no `Done` row at all.
     A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
     in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
     `/warp` lineage; none or several move nothing (several says how to link by hand). Which card that is, is decided
@@ -1105,15 +1136,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     **A deleted session (S17, D14).** An in-progress task whose session is absent from a successful, NON-EMPTY session
     listing returns to Backlog, with its session and start cleared, so it is never left orphaned; a session that has
     not sent a message has no session file yet, so this waits five minutes from `startedAt` (`ORPHAN_GRACE_MS`)
-    and until then the card reads `⚠ no session` — which is also why a sender frozen longer than that grace, still
+    and until then the card's session cell reads `ses: ⚠ no session` — which is also why a sender frozen longer than that grace, still
     without a session file, can be released as an orphan; since D19 the released card's text is swallowed when it is
     consumed, so such a sender no longer adds a second prompt. Only the EXACT
     `{ id, sessionId, status }` snapshot taken before the listing is released, and the journal's own `when` refuses
     a stale actor on top of that, so a slow answer
     never clears or returns an owner or a column another session changed meanwhile; a failed or empty listing
     releases nothing. A done task still only drops a deleted session and keeps its PR (S6). A task owned by an
-    ANCESTOR is never re-pointed to a fork: the fork acts on the card's forward actions only, and the way back to
-    Backlog stays the exact owner's (L13).
+    ANCESTOR is never re-pointed to a fork: the fork acts on the card's actions, and returning it to Backlog (which
+    any session may do by hand since S15) never makes the fork the owner (L13).
     The board never sets or
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
     the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Six limits are deliberate: the capture
@@ -1123,7 +1154,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     rest of the line, a heredoc or a newline outside quotes leaves a second command), because a
     false completion is worse than one the person fixes with `p`; automatic capture decides from the board as read
     when the command's result arrives, so a card swap the owner makes DURING the `gh pr create` run itself, before that
-    result, cannot be detected and `p` is what corrects a card BEFORE it is closed, with Done terminal; the journal only grows,
+    result, cannot be detected and `p` is what corrects a card BEFORE it is closed, with `reopen` the way back once it is; the journal only grows,
     since nothing compacts it, which a task board pays for and a log of this size tolerates; the
     IDLE path keeps the gap INSIDE the host, from the `input` hook's journal snapshot to the turn
     start, one turn-start away, where another session's record can still land and an already-allowed

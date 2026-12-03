@@ -9,6 +9,7 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - S2. “te dije que era para precindir, porque meter pi-codex-image-gen, si es el pi-mono que revisaste ese, como vas a usar algo que queremos sacar. Te pedi revisar los 3 para implementar nuestra generacion de imagenes propia con subs como de openai o con modelos locales”
 - S3. “sin dependencia, sin alguna cli como comfyui, denuevo, queremos algo nativo, no dependencias, te pedid revisarlo para copiar su backend, no para usarlos”
 - S4. “bien, ahora con la idea mas encaminada, implementalo, tambien con la skill segun skill creator (solo 1 SKILL.md, nada mas)”
+- S5. The tool must recognise the ChatGPT subscription login the person ALREADY has, without asking for a second one. The user asked: "pero el de pi-mono no me lo pedia, me reconocia la sub recuerdo, ese era el paquete que tenia de pi-codex-image". Measured on this machine: `odd-images` and `codex-images` are `configured=false`; `openai-codex` resolves as `OAuth`. The reviewed package never required its own login because it accepted that credential as a fallback.
 
 ## Approved design
 
@@ -17,6 +18,7 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - Return an inline image and a path to the original saved without overwriting. Bound network bodies, cancellation, file bytes and output format. Save outside the project by default in a private OS-temp directory; never imply that this is durable project storage. Failures must distinguish missing login, rejected auth/backend and indeterminate generation without logging secrets or raw bodies.
 
 ## Tasks
+- [ ] T4 (S2–S5) worker: accept the already-present `openai-codex` OAuth credential when the owned login is absent, without account switching. Risk: item 2.
 
 - [x] T1 (S2–S3) worker: Pi-owned OAuth provider `odd-images` and auth resolution tests. Risk: item 2 (credential boundary). Commit: `8607797`. Focused suite: 46 passed; independent recheck cleared the original blockers. Pi offline confirmed provider registration and the missing-login error. This security work unit exceeds the 400-line review target; OAuth and its tests stay together.
 - [x] T2 (S2–S3) worker: bounded Codex Responses SSE transport and tests. Risk: item 2 (outbound credential and untrusted response boundary). Commit: `1f5e563`. Focused suite: 21 passed; independent recheck cleared all original blockers. This security work unit exceeds the 400-line review target; transport and its tests stay together.
@@ -34,3 +36,4 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - L6. “bien, ahora con la idea mas encaminada, implementalo, tambien con la skill segun skill creator (solo 1 SKILL.md, nada mas)”.
 - L7. The earlier openai-wire/local proxy, artifact tool and slash command tasks are dropped. No external dependencies, local runtime, extra skill assets or model capability probes in this slice.
 - L8. Delivered: one `image_generate` tool on the ChatGPT subscription, a Pi-owned `odd-images` login, one `SKILL.md`, no dependency. Not delivered, and therefore still open against the original request: local models. S2 reads "con subs como de openai o con modelos locales"; embedded inference cannot ship without a runtime, and a `baseUrl` server is the dependency the user rejected. A local slice needs its own decision.
+- L9. "pero el de pi-mono no me lo pedia, me reconocia la sub recuerdo, ese era el paquete que tenia de pi-codex-image" — constraint confirmed by measurement: `odd-images`/`codex-images` unset, `openai-codex` OAuth configured. S5 and T4 added; the fallback keeps every fail-closed rule: owned login first, OAuth source only, no account switch after a failure, no chat plan-sharing token, no API key.

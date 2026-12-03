@@ -40,6 +40,7 @@ const {
   CANCELLED_MESSAGE,
   CLIENT_ID,
   FALLBACK_PROVIDER_ID,
+  ImageAuthError,
   LOGIN_FAILED_MESSAGE,
   LOGIN_REQUIRED_MESSAGE,
   MAX_BODY_BYTES,
@@ -183,9 +184,9 @@ async function announcedEvent(interaction) {
 async function rejectsSanitized(promise, { code, message, name, secret }) {
   await assert.rejects(promise, (error) => {
     assert.ok(error instanceof Error, 'a sanitized Error is thrown');
-    if (code !== undefined) assert.equal(error.code, code);
-    if (message !== undefined) assert.equal(error.message, message);
-    if (name !== undefined) assert.equal(error.name, name);
+    if (code !== undefined) assert.equal(error.code === code, true, 'the fixed code');
+    if (message !== undefined) assert.equal(error.message === message, true, 'the fixed sentence');
+    if (name !== undefined) assert.equal(error.name === name, true, 'the fixed name');
     // A refusal this module returns is never a stack trace to print.
     assert.equal(error.stack, undefined, 'the error carries no stack');
     // A boolean, never the value: a failing assertion must not render the secret it looks for.
@@ -301,10 +302,10 @@ describe('the codex-images provider', () => {
     const shared = oauthAnswer('acct-other-extension');
     const modelRegistry = registry({ [PROVIDER_ID]: shared });
 
-    assert.deepEqual(await resolveImageAuth({ modelRegistry }, new AbortController().signal), {
-      accessToken: shared.resolved.auth.apiKey,
-      accountId: 'acct-other-extension',
-    });
+    const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
+    assert.deepEqual(Object.keys(resolved).sort(), ['accessToken', 'accountId'], 'the one credential shape');
+    assert.equal(resolved.accountId === 'acct-other-extension', true, 'the account the registry named');
+    assert.equal(resolved.accessToken === shared.resolved.auth.apiKey, true, 'and the token that registry holds');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the registered provider is asked by id');
   });
 });
@@ -341,25 +342,29 @@ describe('the authorize request', () => {
     const second = generatePkce();
 
     assert.match(first.verifier, /^[A-Za-z0-9_-]{43,128}$/);
+    // Booleans, never the verifier or the challenge: a failing assertion renders true/false, not
+    // a one-time secret.
     assert.equal(
-      first.challenge,
-      crypto.createHash('sha256').update(first.verifier, 'ascii').digest('base64url'),
+      first.challenge === crypto.createHash('sha256').update(first.verifier, 'ascii').digest('base64url'),
+      true,
+      'the challenge is S256 of its own verifier',
     );
-    assert.notEqual(first.verifier, second.verifier);
-    assert.notEqual(first.challenge, second.challenge);
+    assert.equal(first.verifier !== second.verifier, true, 'a fresh verifier per login');
+    assert.equal(first.challenge !== second.challenge, true, 'and a fresh challenge per login');
   });
 });
 
 describe('callback validation', () => {
   test('accepts the exact callback origin and path, and ignores optional OAuth response fields', () => {
-    assert.deepEqual(parseCallback(`${REDIRECT_URI}?code=code-1&scope=openid+profile&state=state-1`), {
-      code: 'code-1',
-      state: 'state-1',
-    });
-    assert.deepEqual(parseCallback(`${REDIRECT_URI}?code=code-1&state=state-1`), {
-      code: 'code-1',
-      state: 'state-1',
-    });
+    for (const candidate of [
+      `${REDIRECT_URI}?code=code-1&scope=openid+profile&state=state-1`,
+      `${REDIRECT_URI}?code=code-1&state=state-1`,
+    ]) {
+      const parsed = parseCallback(candidate);
+      assert.deepEqual(Object.keys(parsed).sort(), ['code', 'state'], 'exactly the two values the flow needs');
+      assert.equal(parsed.code === 'code-1', true, 'the code the callback carried');
+      assert.equal(parsed.state === 'state-1', true, 'and its state');
+    }
 
     const refused = [
       `http://127.0.0.1:1455/auth/callback?code=code-1&state=state-1`,
@@ -386,7 +391,7 @@ describe('callback validation', () => {
       assert.throws(
         () => parseCallback(candidate),
         (error) => {
-          assert.equal(error.message, LOGIN_FAILED_MESSAGE);
+          assert.equal(error.message === LOGIN_FAILED_MESSAGE, true, 'the fixed sentence');
           return true;
         },
         `refused: ${candidate.slice(0, 60)}`,
@@ -398,9 +403,9 @@ describe('callback validation', () => {
     assert.throws(
       () => parseCallback(`${REDIRECT_URI}?error=access_denied&error_description=secret-detail&state=state-1`),
       (error) => {
-        assert.equal(error.message, LOGIN_FAILED_MESSAGE);
-        assert.ok(!error.message.includes('access_denied'));
-        assert.ok(!error.message.includes('secret-detail'));
+        assert.equal(error.message === LOGIN_FAILED_MESSAGE, true, 'the fixed sentence');
+        assert.equal(error.message.includes('access_denied'), false, 'no provider text');
+        assert.equal(error.message.includes('secret-detail'), false, 'no provider detail');
         return true;
       },
     );
@@ -445,7 +450,7 @@ describe('the login flow', () => {
       'redirect_uri',
     ]);
     assert.equal(body.get('grant_type'), 'authorization_code');
-    assert.equal(body.get('code'), 'code-1');
+    assert.equal(body.get('code') === 'code-1', true, 'the pasted code is what was exchanged');
     assert.equal(body.get('client_id'), CLIENT_ID);
     assert.equal(body.get('redirect_uri'), REDIRECT_URI);
     assert.equal(
@@ -485,7 +490,7 @@ describe('the login flow', () => {
     const login = oauth().login(interaction, {});
     const event = await announcedEvent(interaction);
     const state = new URL(event.url).searchParams.get('state');
-    assert.deepEqual(context, { state });
+    assert.equal(context.state === state, true, 'the listener received the announced state');
     settle({ code: 'server-code', state });
 
     const credential = await login;
@@ -829,10 +834,10 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     const primary = oauthAnswer('acct-1');
     const modelRegistry = registry({ [PROVIDER_ID]: primary, [FALLBACK_PROVIDER_ID]: oauthAnswer('acct-fallback') });
 
-    assert.deepEqual(await resolveImageAuth({ modelRegistry }, new AbortController().signal), {
-      accessToken: primary.resolved.auth.apiKey,
-      accountId: 'acct-1',
-    });
+    const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
+    assert.deepEqual(Object.keys(resolved).sort(), ['accessToken', 'accountId'], 'the one credential shape');
+    assert.equal(resolved.accountId === 'acct-1', true, 'the account the preferred login claims');
+    assert.equal(resolved.accessToken === primary.resolved.auth.apiKey, true, 'and its own token');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the account login is never consulted');
   });
 
@@ -843,10 +848,10 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
       [FALLBACK_PROVIDER_ID]: fallback,
     });
 
-    assert.deepEqual(await resolveImageAuth({ modelRegistry }, new AbortController().signal), {
-      accessToken: fallback.resolved.auth.apiKey,
-      accountId: 'acct-account',
-    });
+    const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
+    assert.deepEqual(Object.keys(resolved).sort(), ['accessToken', 'accountId'], 'the one credential shape');
+    assert.equal(resolved.accountId === 'acct-account', true, 'the account the fallback claims');
+    assert.equal(resolved.accessToken === fallback.resolved.auth.apiKey, true, 'and its own token');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID, FALLBACK_PROVIDER_ID], 'preferred first, fallback second');
   });
 
@@ -859,7 +864,7 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
       assert.ok(error instanceof Error);
       assert.equal(error.code, 'login_required');
-      assert.equal(error.message, LOGIN_REQUIRED_MESSAGE);
+      assert.equal(error.message === LOGIN_REQUIRED_MESSAGE, true, 'the fixed missing-login sentence');
       assert.ok(error.message.includes(PREFERRED_REMEDY), 'the remedy names the image login first');
       assert.ok(error.message.includes(FALLBACK_REMEDY), 'and the account login Pi already holds');
       assert.ok(
@@ -877,8 +882,8 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     });
     await assert.rejects(resolveImageAuth({ modelRegistry: primaryUnresolved }, new AbortController().signal), (error) => {
       assert.equal(error.code, 'relogin_required');
-      assert.equal(error.message, RELOGIN_REQUIRED_MESSAGE);
-      assert.notEqual(error.message, LOGIN_REQUIRED_MESSAGE);
+      assert.equal(error.message === RELOGIN_REQUIRED_MESSAGE, true, 'the fixed renewal sentence');
+      assert.equal(error.message === LOGIN_REQUIRED_MESSAGE, false, 'never the missing-login one');
       return true;
     });
     assert.deepEqual(primaryUnresolved.asked, [PROVIDER_ID], 'the account login is never consulted');
@@ -890,7 +895,7 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     });
     await assert.rejects(resolveImageAuth({ modelRegistry: fallbackUnresolved }, new AbortController().signal), (error) => {
       assert.equal(error.code, 'relogin_required');
-      assert.equal(error.message, RELOGIN_REQUIRED_MESSAGE);
+      assert.equal(error.message === RELOGIN_REQUIRED_MESSAGE, true, 'the fixed renewal sentence');
       return true;
     });
     assert.deepEqual(fallbackUnresolved.asked, [PROVIDER_ID, FALLBACK_PROVIDER_ID], 'one login, then the other');
@@ -998,7 +1003,7 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
       });
       await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
         assert.equal(error.code, 'relogin_required', JSON.stringify(Object.keys(entry)));
-        assert.equal(error.message, RELOGIN_REQUIRED_MESSAGE);
+        assert.equal(error.message === RELOGIN_REQUIRED_MESSAGE, true, 'the fixed renewal sentence');
         assert.equal(error.message.includes(secret), false, 'the registry\'s own text never escapes');
         assert.equal(error.stack, undefined, 'a refusal carries no stack');
         return true;
@@ -1162,7 +1167,9 @@ describe('the loopback callback listener', () => {
 
       const accepted = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`);
       assert.equal(accepted.status, 200, 'the attempt survived both refusals');
-      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
+      const outcome = await listener.result;
+      assert.equal(outcome.code === 'code-1', true, 'the accepted code');
+      assert.equal(outcome.state === 'state-1', true, 'and the state it proved');
     } finally {
       listener.close();
     }
@@ -1179,7 +1186,9 @@ describe('the loopback callback listener', () => {
       assert.equal(accepted.status, 200);
       assert.ok(!accepted.body.includes('code-1'), 'the answer never echoes the callback query');
 
-      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
+      const outcome = await listener.result;
+      assert.equal(outcome.code === 'code-1', true, 'the accepted code');
+      assert.equal(outcome.state === 'state-1', true, 'and the state it proved');
     } finally {
       listener.close();
     }
@@ -1193,7 +1202,9 @@ describe('the loopback callback listener', () => {
 
       const accepted = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`);
       assert.equal(accepted.status, 200);
-      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
+      const outcome = await listener.result;
+      assert.equal(outcome.code === 'code-1', true, 'the accepted code');
+      assert.equal(outcome.state === 'state-1', true, 'and the state it proved');
     } finally {
       listener.close();
     }
@@ -1208,7 +1219,9 @@ describe('the loopback callback listener', () => {
       assert.equal(foreign.status, 400);
       const valid = await request(listener.port, `${CALLBACK_PATH}?code=good&scope=openid+profile&state=state-1`);
       assert.equal(valid.status, 200);
-      assert.deepEqual(await listener.result, { code: 'good', state: 'state-1' });
+      const outcome = await listener.result;
+      assert.equal(outcome.code === 'good', true, 'the accepted code');
+      assert.equal(outcome.state === 'state-1', true, 'and the state it proved');
     } finally {
       listener.close();
     }
@@ -1222,7 +1235,9 @@ describe('the loopback callback listener', () => {
 
       const accepted = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`);
       assert.equal(accepted.status, 200);
-      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
+      const outcome = await listener.result;
+      assert.equal(outcome.code === 'code-1', true, 'the accepted code');
+      assert.equal(outcome.state === 'state-1', true, 'and the state it proved');
     } finally {
       listener.close();
     }
@@ -1235,8 +1250,8 @@ describe('the loopback callback listener', () => {
       assert.equal(refused.status, 400);
 
       await assert.rejects(listener.result, (error) => {
-        assert.equal(error.message, LOGIN_FAILED_MESSAGE);
-        assert.ok(!error.message.includes('access_denied'));
+        assert.equal(error.message === LOGIN_FAILED_MESSAGE, true, 'the fixed sentence');
+        assert.equal(error.message.includes('access_denied'), false, 'no provider text');
         return true;
       });
     } finally {
@@ -1244,8 +1259,44 @@ describe('the loopback callback listener', () => {
     }
   });
 
-  test('requires the login state it must validate against', () => {
-    assert.throws(() => createLoopbackListener({ port: 0 }), TypeError);
-    assert.throws(() => createLoopbackListener({ port: 0, state: '' }), TypeError);
+  test('refuses a missing, empty or non-string login state with its own fixed, stackless sentence', () => {
+    for (const state of [undefined, '', 42, {}, null, false]) {
+      let caught = null;
+      try {
+        createLoopbackListener({ port: 0, state });
+      } catch (error) {
+        caught = error;
+      }
+      assert.equal(caught !== null, true, `${typeof state}: a refusal is thrown, and no listener is created`);
+      assert.equal(caught instanceof ImageAuthError, true, `${typeof state}: this module\'s own refusal type`);
+      assert.equal(caught.code === 'login_failed', true, `${typeof state}: the module\'s fixed code`);
+      assert.equal(caught.message === LOGIN_FAILED_MESSAGE, true, `${typeof state}: the module\'s fixed sentence`);
+      assert.equal(caught.stack, undefined, `${typeof state}: a refusal carries no stack`);
+      assert.equal(caught instanceof TypeError, false, `${typeof state}: never a TypeError`);
+      assert.equal(/state|EADDR|listen|argument/i.test(caught.message), false, `${typeof state}: no argument or OS text`);
+    }
+  });
+
+  test('a port that is already bound rejects with the same fixed, stackless refusal', async () => {
+    // Hold a real port in this process, then ask the listener for it: the OS refuses the bind.
+    const blocker = await new Promise((resolve) => {
+      const server = http.createServer(() => {});
+      server.listen(0, CALLBACK_HOST, () => resolve(server));
+    });
+    try {
+      await assert.rejects(createLoopbackListener({ port: blocker.address().port, state: 'state-1' }), (error) => {
+        assert.equal(error instanceof ImageAuthError, true, 'this module\'s own refusal type');
+        assert.equal(error.code === 'login_failed', true, 'the module\'s fixed code, never the OS one');
+        assert.equal(error.message === LOGIN_FAILED_MESSAGE, true, 'the module\'s fixed sentence');
+        assert.equal(error.stack, undefined, 'a refusal carries no stack');
+        // Nothing the OS said reaches the caller: not its message, not its errno.
+        assert.equal(error.message.includes('EADDRINUSE'), false, 'no OS errno in the sentence');
+        assert.equal(error.message.includes('listen'), false, 'no OS text in the sentence');
+        assert.equal(JSON.stringify({ code: error.code }).includes('EADDR'), false, 'no OS code on the refusal');
+        return true;
+      });
+    } finally {
+      blocker.close();
+    }
   });
 });

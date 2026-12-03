@@ -87,8 +87,8 @@ function registry(providers = {}) {
 async function rejectsSanitized(promise, { code, message }) {
   await assert.rejects(promise, (error) => {
     assert.ok(error instanceof Error, 'a sanitized Error is thrown');
-    assert.equal(error.code, code);
-    assert.equal(error.message, message);
+    assert.equal(error.code === code, true, 'the fixed code');
+    assert.equal(error.message === message, true, 'the fixed sentence');
     // A refusal this module returns is never a stack trace to print.
     assert.equal(error.stack, undefined, 'the refusal carries no stack');
     assert.equal(error.message.includes(ACCESS_TOKEN), false, 'the refusal carries no credential');
@@ -228,7 +228,7 @@ describe('the public OAuth refusal', () => {
           },
         }, {}),
         (error) => {
-          assert.equal(error.message, LOGIN_FAILED_MESSAGE);
+          assert.equal(error.message === LOGIN_FAILED_MESSAGE, true, 'the fixed sentence');
           assert.equal(error.stack, undefined, 'no stack reaches the host');
           assert.equal(error.message.includes('invalid_grant'), false, 'no provider text reaches the host');
           return true;
@@ -283,7 +283,9 @@ describe('the loopback callback authority', () => {
 
       const genuine = await request(listener.port, `${CALLBACK_PATH}?code=genuine&state=state-1`, CALLBACK_AUTHORITY);
       assert.equal(genuine.status, 200, 'the attempt survived the refusals');
-      assert.deepEqual(await listener.result, { code: 'genuine', state: 'state-1' });
+      const outcome = await listener.result;
+      assert.equal(outcome.code === 'genuine', true, 'the accepted code');
+      assert.equal(outcome.state === 'state-1', true, 'and the state it proved');
     } finally {
       listener.close();
     }

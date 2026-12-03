@@ -222,9 +222,9 @@ function settleInstall() {
     return;
   }
   const { CODEGRAPH_SERVER } = require('../../lib/codegraph-mcp-config.js');
-  const { CODEGRAPH_AGENTS, CODEGRAPH_SERVER_TOOL } = require('../../lib/codegraph-agent-tools.js');
+  const { CODEGRAPH_AGENTS, CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL } = require('../../lib/codegraph-agent-tools.js');
   fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { codegraph: CODEGRAPH_SERVER } }));
-  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: [CODEGRAPH_SERVER_TOOL] }]))));
+  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: [CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL] }]))));
 }
 
 async function loadWithPath(pi) {

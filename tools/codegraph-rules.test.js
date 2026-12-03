@@ -15,6 +15,8 @@ const index = require('../lib/codegraph-index.js');
 const DIR = rules.PROMPT_DIR;
 const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8').trim();
 const MCP = 'mcp__codegraph__codegraph_explore';
+// S17: the native `ls` rides the same overlay, so a text that names it needs the session to hold it too.
+const LS = 'ls';
 // S15: `node` is dropped (it equalled `read` and refused non-source files), so the entry lists four tools.
 const ALL_TOOLS = ['explore', 'search', 'callers', 'impact'].map((name) => `mcp__codegraph__codegraph_${name}`);
 // S16b: these three offer alternatives chosen by the need, so they match a need to its step instead of ordering it.
@@ -30,7 +32,7 @@ function run(options, env, argv, cwd) {
   return options.appendSystemPrompt;
 }
 
-const child = (agent, tools = [MCP]) => ({
+const child = (agent, tools = [MCP, LS]) => ({
   env: { GENTLE_PI_AGENTS_CHILD: '1', GENTLE_PI_AGENTS_REQUESTED_TOOLS: tools.join(',') },
   argv: ['node', `/tmp/gentle-pi-subagent-${agent}-ab12cd/instructions.md`],
 });
@@ -124,6 +126,50 @@ describe('the seven texts on disk', () => {
     }
   });
 
+  // S17: `ls` answers one question — what is in this directory — so it gets its own step right after the
+  // `grep`/`find` one, and the judge sets it on its own line because its numbered list is conditional.
+  test('the `ls` step follows the `grep`/`find` step in every role, as its own step but the judge (S17)', () => {
+    const step = 'A directory\'s entries: `ls`.';
+    for (const variant of rules.VARIANTS) {
+      const lines = file(variant).split('\n');
+      const at = lines.findIndex((line) => line.includes('Literal text: `grep`'));
+      assert.ok(at >= 0, variant);
+      if (variant === 'judge') {
+        assert.equal(lines[at + 1], step, 'its own line, right after the combined `grep`/`find`/`read` one');
+        assert.ok(lines.slice(at + 2).some((line) => line.startsWith('In scoped re-judgment')), 'before the re-judgment paragraph');
+      } else {
+        const before = Number(/^(\d+)\./.exec(lines[at])[1]);
+        assert.equal(lines[at + 1], `${before + 1}. ${step}`, `${variant}: its own step, never appended to the previous one`);
+      }
+      const numbered = lines.filter((line) => /^\d+\. /.test(line)).map((line) => Number(/^(\d+)\./.exec(line)[1]));
+      assert.deepEqual(numbered, numbered.map((_, index) => index + 1), `${variant} numbers its steps 1..n`);
+    }
+  });
+
+  // S18: only the orchestrator adds the two documents it reads whole to what `read` is for.
+  test('the orchestrator reads a skill and an ODD with `read` too, and no other role changes (S18)', () => {
+    const plain = 'File text the graph omitted: `read`.';
+    const orchestrator = 'File text the graph omitted, skills and ODD: `read`.';
+    for (const variant of rules.VARIANTS) {
+      const text = prose(variant);
+      assert.equal(text.includes(orchestrator), variant === 'orchestrator', variant);
+      if (variant === 'orchestrator') continue;
+      assert.equal(text.includes('skills and ODD'), false, `${variant} adds no term of its own`);
+      if (text.includes('File text the graph omitted')) assert.ok(text.includes(plain), `${variant} keeps the plain sentence`);
+    }
+  });
+
+  test('no text names `ls` outside its own step and the prohibition sentence', () => {
+    const prohibition = 'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.';
+    for (const variant of rules.VARIANTS) {
+      for (const line of file(variant).split('\n')) {
+        const own = /^(?:\d+\. )?A directory's entries: `ls`\.$/.test(line);
+        const rest = line.split(prohibition).join('');
+        assert.equal(own || !/`ls`/.test(rest), true, `${variant}: ${line}`);
+      }
+    }
+  });
+
   test('direct lookups use the dedicated tools, never their shell equivalents', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
@@ -162,7 +208,7 @@ describe('the seven texts on disk', () => {
 
   test('each role keeps its native scope and purpose', () => {
     const goals = {
-      orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/, /File text the graph omitted: `read`/],
+      orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/, /File text the graph omitted, skills and ODD: `read`/],
       explore: [/assigned checkout/, /follow call paths/, /in the handoff/, /File text the graph omitted: `read`/],
       worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Apply the edits that do not depend on each other in the same `codemode` turn/, /Use `read` for the files you will edit/],
       verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/, /File text the graph omitted/],
@@ -213,7 +259,7 @@ describe('the tools each role names', () => {
 
 describe('selection', () => {
   test('a primary session holding the native tool gets the orchestrator text', () => {
-    assert.equal(run({ selectedTools: ['codegraph', 'read'] }, {}, ['node']), file('orchestrator'));
+    assert.equal(run({ selectedTools: ['codegraph', 'read', LS] }, {}, ['node']), file('orchestrator'));
   });
 
   test('each gentle-shell agent gets its own text', () => {
@@ -226,13 +272,13 @@ describe('selection', () => {
       'jd-judge-b': 'judge',
     };
     for (const [agent, variant] of Object.entries(cases)) {
-      const { env, argv } = child(agent, ALL_TOOLS);
+      const { env, argv } = child(agent, [...ALL_TOOLS, LS]);
       assert.equal(run({ selectedTools: [] }, env, argv), file(variant), agent);
     }
   });
 
   test('a child whose name is unknown or unreadable gets the generic text', () => {
-    const unknown = child('some-other-agent', ALL_TOOLS);
+    const unknown = child('some-other-agent', [...ALL_TOOLS, LS]);
     assert.equal(run({ selectedTools: [] }, unknown.env, unknown.argv), file('generic'));
     assert.equal(run({ selectedTools: [] }, unknown.env, ['node', 'no-directory-here']), file('generic'));
   });
@@ -269,7 +315,7 @@ describe('gates', () => {
   });
 
   test('the MCP wildcard counts as the explore tool', () => {
-    const worker = child('gentle-ai-worker', ['mcp__codegraph__*']);
+    const worker = child('gentle-ai-worker', ['mcp__codegraph__*', LS]);
     assert.equal(run({ selectedTools: [] }, worker.env, worker.argv), file('worker'));
   });
 
@@ -291,13 +337,13 @@ describe('gates', () => {
 describe('append-only injection', () => {
   test('existing harness text stays the prefix and the section follows it', () => {
     const harness = 'You are Pi.\n\n## ODD worktrees\n\nText.';
-    const out = run({ selectedTools: ['codegraph'], appendSystemPrompt: harness }, {}, ['node']);
+    const out = run({ selectedTools: ['codegraph', LS], appendSystemPrompt: harness }, {}, ['node']);
     assert.equal(out, `${harness}\n\n${file('orchestrator')}`);
   });
 
   test('a trailing newline keeps the separator minimal', () => {
     assert.equal(
-      run({ selectedTools: ['codegraph'], appendSystemPrompt: 'Harness.\n' }, {}, ['node']),
+      run({ selectedTools: ['codegraph', LS], appendSystemPrompt: 'Harness.\n' }, {}, ['node']),
       `Harness.\n\n${file('orchestrator')}`,
     );
   });
@@ -450,8 +496,8 @@ describe('index scope', () => {
   // is the child roles' business alone.
   test('a primary session keeps the orchestrator text outside any checkout', () => {
     const outside = make();
-    assert.equal(run({ selectedTools: ['codegraph'] }, {}, ['node'], outside), file('orchestrator'));
-    assert.match(run({ selectedTools: [MCP] }, {}, ['node'], outside), /`mcp__codegraph__codegraph_explore`/);
+    assert.equal(run({ selectedTools: ['codegraph', LS] }, {}, ['node'], outside), file('orchestrator'));
+    assert.match(run({ selectedTools: [MCP, LS] }, {}, ['node'], outside), /`mcp__codegraph__codegraph_explore`/);
     assert.equal(section(outside), undefined, 'a child role is still omitted there');
   });
   test('an unknown directory keeps advising', () => {
@@ -515,14 +561,69 @@ describe('the text follows the tools the session holds', () => {
     // both beside the gate.
     assert.deepEqual(numbers(primary), [1, 2, 3], 'the orchestrator keeps the gate, the `grep`/`find` and the `read` step');
     assert.match(primary, /^2\. Literal text: `grep`\. File names or patterns: `find`\.$/m);
-    assert.match(primary, /^3\. File text the graph omitted: `read`\.$/m);
+    assert.match(primary, /^3\. File text the graph omitted, skills and ODD: `read`\.$/m);
+  });
+
+  // S17: `ls` is held or not held like any other named tool; without it the step goes and the text renumbers.
+  test('a session without `ls` gets the text without that step, and one holding it gets the text unchanged', () => {
+    const step = 'A directory\'s entries: `ls`.';
+    for (const [agent, variant] of Object.entries(AGENTS)) {
+      const missing = child(agent, [...ALL_TOOLS]);
+      const text = run({ selectedTools: [] }, missing.env, missing.argv);
+      assert.ok(!text.split('\n').some((line) => line.includes(step)), `${variant} has no \`ls\` step`);
+      assert.deepEqual(numbers(text), numbers(text).map((_, index) => index + 1), `${variant} renumbers from 1`);
+      // S13: a text without ``bash`` never carries the prohibition; the judge's line is not a step.
+      if (variant !== 'explore') {
+        assert.match(text, /Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups\./, `${variant} keeps the prohibition`);
+      }
+      const full = child(agent, [...ALL_TOOLS, LS]);
+      assert.equal(run({ selectedTools: [] }, full.env, full.argv), file(variant), `${variant} unchanged when held`);
+    }
+    const primary = run({ selectedTools: [...ALL_TOOLS] }, {}, ['node']);
+    assert.ok(!primary.includes(step), 'the orchestrator loses it too');
+    assert.deepEqual(numbers(primary), numbers(primary).map((_, index) => index + 1), 'and renumbers');
+  });
+
+  test('neither the MCP spellings nor the native `codegraph` hold `ls`: it is held only when named', () => {
+    const text = ['1. A directory\'s entries: `ls`.', 'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.'].join('\n');
+    const prohibition = 'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.';
+    for (const held of [[], ['mcp__codegraph__*'], ['mcp__codegraph'], ['codegraph']]) {
+      assert.equal(rules.toolBoundedText(text, held), prohibition, held.join(',') || 'no tool');
+    }
+    assert.equal(rules.toolBoundedText(text, [LS]), text);
+  });
+
+  test('a standalone line that acts with `ls` is dropped too, and the prohibition never is', () => {
+    const text = [
+      '## Code exploration',
+      '',
+      'Literal text: `grep`. File names or patterns: `find`. File text the graph omitted: `read`.',
+      'A directory\'s entries: `ls`.',
+      '',
+      'In scoped re-judgment, use the findings.',
+      '',
+      'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.',
+    ].join('\n');
+    assert.equal(
+      rules.toolBoundedText(text, [MCP]),
+      [
+        '## Code exploration',
+        '',
+        'Literal text: `grep`. File names or patterns: `find`. File text the graph omitted: `read`.',
+        '',
+        'In scoped re-judgment, use the findings.',
+        '',
+        'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.',
+      ].join('\n'),
+    );
+    assert.equal(rules.toolBoundedText(text, [MCP, LS]), text);
   });
 
   test('the four tools, the MCP wildcard and the native tool leave every text unchanged', () => {
-    assert.equal(run({ selectedTools: ALL_TOOLS }, {}, ['node']), file('orchestrator'));
+    assert.equal(run({ selectedTools: [...ALL_TOOLS, LS] }, {}, ['node']), file('orchestrator'));
     for (const agent of Object.keys(AGENTS)) {
       const variant = AGENTS[agent];
-      for (const held of [ALL_TOOLS, ['mcp__codegraph__*'], ['mcp__codegraph'], ['codegraph']]) {
+      for (const held of [[...ALL_TOOLS, LS], ['mcp__codegraph__*', LS], ['mcp__codegraph', LS], ['codegraph', LS]]) {
         // S11a: the bare `mcp__codegraph` spelling is the wildcard too, and so is the native tool.
         const full = child(agent, held);
         assert.equal(run({ selectedTools: [] }, full.env, full.argv), file(variant), `${agent} ${held.join(',')}`);
@@ -613,7 +714,7 @@ describe('what the words say', () => {
     assert.match(invariant, /the real tool name `bash`/);
     const readme = doc('README.md').replace(/\s+/g, ' ');
     assert.match(readme, /`## Code exploration` tells a session/);
-    assert.match(readme, /`grep` for literal text and `find` for file names or patterns are steps of it/);
+    assert.match(readme, /`grep` for literal text, `find` for file names or patterns and `ls` for a directory's entries are steps of it/);
   });
 });
 
@@ -630,7 +731,7 @@ describe('extension wiring', () => {
       const { hooks } = await loadExtension({});
       const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
       assert.ok(handlers.length >= 1, 'the section has a before_agent_start handler');
-      const options = { selectedTools: ['codegraph'] };
+      const options = { selectedTools: ['codegraph', LS] };
       const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-rules-wire-'));
       fs.mkdirSync(path.join(repo, '.git'));
       try {

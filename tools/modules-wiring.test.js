@@ -270,7 +270,7 @@ describe('Codegraph+ wiring', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   };
 
-  test('turning Codegraph+ On adds the server to the MCP configuration and the agents to tools.json', async () => {
+  test('turning Codegraph+ On adds the server to the MCP configuration and both names to tools.json', async () => {
     clean();
     await withCli(true, async () => {
       const rows = await pageRows({});
@@ -279,7 +279,8 @@ describe('Codegraph+ wiring', () => {
     });
     assert.deepEqual(readJson(mcpFile()).mcpServers.codegraph.args, ['serve', '--mcp']);
     assert.deepEqual(Object.keys(readJson(toolsFile())).sort(), AGENT_NAMES);
-    assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ['mcp__codegraph'] });
+    // S17: the native `ls` rides the overlay beside the MCP server, in the same six agents.
+    assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ['mcp__codegraph', 'ls'] });
   });
 
   test('turning it On without the CLI writes neither file', async () => {
@@ -307,11 +308,11 @@ describe('Codegraph+ wiring', () => {
   });
 
   test('a session start checks the file: Off or no CLI takes the agents out, On with the CLI puts them back', async () => {
-    const seed = () => fs.writeFileSync(toolsFile(), JSON.stringify(Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph'] }]))));
+    const seed = () => fs.writeFileSync(toolsFile(), JSON.stringify(Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph', 'ls'] }]))));
     for (const [modules, cli, expected] of [
       [{ codegraph: false, worktrees: true }, true, {}],
       [{ codegraph: true, worktrees: true }, false, {}],
-      [{ codegraph: true, worktrees: true }, true, Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph'] }]))],
+      [{ codegraph: true, worktrees: true }, true, Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph', 'ls'] }]))],
     ]) {
       await withCli(cli, async () => {
         const loaded = await load(modules);

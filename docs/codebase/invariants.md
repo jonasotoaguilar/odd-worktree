@@ -514,15 +514,18 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     section. Every text states when to use which tool, not a tool glossary: the MCP server already declares what
     each tool does, so a text says only *when* (`explore` first, `search` for a name
     fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
-    handing off or editing shared code, `read` for the file text the graph omitted; `grep` for literal text
-    and `find` for file names or patterns
+    handing off or editing shared code, `read` for the file text the graph omitted (a skill or an ODD
+    too, in the orchestrator's text); `grep` for literal text
+    and `find` for file names or patterns, and `ls` for a directory's entries,
     are steps of that workflow, and the real tool name `bash` appears only in the prohibition against `rg`,
     `cat`, `sed` and `ls`) — the three exploration menus (orchestrator, explore, generic) match each need to
     its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and says when to batch
     independent calls in one `codemode` turn. A text names no tool its session does not hold: a numbered step
     naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
-    `explore` being the gate so its step always stays. The section is omitted, for a child role, when the
+    `explore` being the gate so its step always stays, and a step or a standalone line whose action is the
+    native `ls` goes the same way when the session does not hold `ls` (it is named explicitly; no wildcard
+    stands in for it), while the prohibition sentence is never dropped. The section is omitted, for a child role, when the
     session's directory is neither inside an indexed project (`.codegraph/codegraph.db`, the index file
     upstream's `indexExists` reads — an empty `.codegraph/` is not an index) nor a git checkout (`.git`),
     looking upward; an unknown directory keeps it, and the orchestrator's text is never scoped, since it may
@@ -544,8 +547,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     field, rewrites only when something changed, atomically and with the file's
     permission bits, and leaves an invalid file untouched. It is the only writer of
     the user's MCP configuration; the only writer of the agents' `tools.json` is
-    `lib/codegraph-agent-tools.js`, which adds or removes the one name `mcp__codegraph` in the six
-    CodeGraph agents through the same atomic writer. `tools/` never touches a real agent
+    `lib/codegraph-agent-tools.js`, which adds or removes the two overlay names — `mcp__codegraph` and the
+    native `ls`, matched exactly — in the same six CodeGraph agents (never a `review-*` one) through the
+    same atomic writer. A `remove` naming one of them keeps the user's decision for that name alone, and
+    Off also takes out a `ls` the user had put there themselves, since the file carries no owner marker. `tools/` never touches a real agent
     directory or config home: the shared fixture points both at scratch directories.
     (b) Session start (not `/reload`) creates, rebuilds, syncs or joins the session's
     index and warms its daemon; a

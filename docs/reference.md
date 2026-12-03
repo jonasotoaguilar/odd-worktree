@@ -2479,13 +2479,16 @@ A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role
 (`.codegraph/codegraph.db` at or above it) or a git checkout (looking upward; anywhere else the text
 would only cost context). A text never names a tool its session does not hold: a numbered step naming
 an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered from 1, `explore` being
-the gate so its step always stays. The orchestrator's rule is added everywhere, because it may point
+the gate so its step always stays; a step or line whose action is the native `ls` is dropped the same
+way when the session does not hold `ls` (named explicitly, no wildcard standing in), while the
+prohibition sentence is never dropped. The orchestrator's rule is added everywhere, because it may point
 `projectPath` at another checkout; the omission is the child roles' alone. The MCP server already
 declares what each tool does, so a rule says when to use which one, never what it does: `explore`
 first, with known symbols or a focused question; `search` when only part of a name is known;
 `callers`, confirmed with `explore` when the call may go through an injected object or a callback;
 `impact` before sizing, handing off or editing shared code; `read` for the file text the graph
-omitted. `grep` for literal text and `find` for file names or patterns are steps of the same
+omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text, `find` for file names or patterns
+and `ls` for a directory's entries are steps of the same
 workflow, and the real tool name `bash` appears only in the prohibition against `rg`, `cat`, `sed` and
 `ls`. The three exploration menus (orchestrator, explore, generic) match each need to its step;
 verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
@@ -2493,7 +2496,7 @@ work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
-| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted; batches lookups in `codemode`; sets `projectPath` |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted, a skill or an ODD; batches lookups in `codemode`; sets `projectPath` |
 | explore | the same four plus `read`, listing what a change reaches in the handoff |
 | worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest), independent edits in one `codemode` turn |
 | fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
@@ -2619,6 +2622,20 @@ A search never waits longer than the join budget, and a queued, coalesced or fai
 reported as synced: the notice says which of those happened. `ODD_WORKTREE_CODEGRAPH_INDEX=0` turns
 the automatic preparation off for the process — the guards, the prompt block and the rest stay on —
 which is what the suite uses so a scratch checkout never spawns the CLI.
+
+### The agents' `tools.json`
+
+Gentle Shell's `tools.json` overlays an agent's own tools: the union by name of its `add` list with the
+agent's tools, minus its `remove` list, and a child reaches an MCP tool only through the server name.
+While `Codegraph+` is On and the CLI is installed, `lib/codegraph-agent-tools.js` puts two names in the
+`add` list of the same six agents (`gentle-ai-explore`, `gentle-ai-verify`, `gentle-ai-worker`,
+`jd-fix-agent`, `jd-judge-a`, `jd-judge-b`): `mcp__codegraph` and the native `ls`, because none of those
+agents declares a directory listing of its own. No `review-*` agent is ever touched. Each direction
+touches nothing else — another agent, another tool name, an unknown key, the indentation and the
+permission bits stay — a file already right is not rewritten, and an invalid one is left alone. A
+`remove` naming one of the two keeps the user's decision for that name only, and the other one is still
+added. Choosing Off takes both out, and with them a `ls` the user had put there themselves: the file
+carries no marker saying who wrote it.
 
 ## The CodeGraph card
 

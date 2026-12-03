@@ -63,6 +63,8 @@ const {
   setCallbackListener,
 } = require('../lib/image-generation/auth.js');
 
+const { assertSanitized, hasNoSecret, shape } = require('./_support/redaction.js');
+
 const ACCESS_TOKEN = 'synthetic-access-token-not-a-real-credential';
 const REFRESH_TOKEN = 'synthetic-refresh-token-not-a-real-credential';
 
@@ -181,16 +183,13 @@ async function announcedEvent(interaction) {
   throw new Error('login never announced an auth_url');
 }
 
-async function rejectsSanitized(promise, { code, message, name, secret }) {
+async function rejectsSanitized(promise, options = {}) {
   await assert.rejects(promise, (error) => {
-    assert.ok(error instanceof Error, 'a sanitized Error is thrown');
-    if (code !== undefined) assert.equal(error.code === code, true, 'the fixed code');
-    if (message !== undefined) assert.equal(error.message === message, true, 'the fixed sentence');
-    if (name !== undefined) assert.equal(error.name === name, true, 'the fixed name');
-    // A refusal this module returns is never a stack trace to print.
-    assert.equal(error.stack, undefined, 'the error carries no stack');
-    // A boolean, never the value: a failing assertion must not render the secret it looks for.
-    if (secret !== undefined) assert.equal(error.message.includes(secret), false, 'the error carries no rejected value');
+    // ONE helper decides what a sanitized refusal is: own type, fixed code, fixed sentence, no
+    // stack and no native field. Its failure names the broken rule, never the error it looked at.
+    assertSanitized(error, { expectedMessage: options.message, code: options.code, name: options.name });
+    // A boolean about the markers, never the value: a failing expectation renders true/false.
+    if (options.secret !== undefined) assert.equal(hasNoSecret(error.message), true, 'the refusal carries no credential marker');
     return true;
   });
 }
@@ -265,10 +264,19 @@ describe('the codex-images provider', () => {
           assert.equal(error.message.includes(ACCESS_TOKEN), false, 'no credential is echoed');
           assert.equal(/[a-z][a-z0-9]*(?:-[a-z0-9]+)+/.test(error.message), false,
             'and no provider id is printed outside a `/login` remedy — there is no remedy here');
-          assert.equal(error.stack, undefined, 'a refusal carries no stack');
+          assert.equal(error.stack === undefined, true, 'a refusal carries no stack');
           return true;
         },
       );
+    }
+  });
+
+  test('refuses an absent or unreadable stored credential instead of a native error', async () => {
+    // A projection boundary: `toAuth` is called by Pi with whatever it stored, and reading a
+    // property of nothing is not a refusal this module may hand back as a TypeError.
+    const hostile = [undefined, null, {}, { access: '' }, { access: '   ' }, { access: 42 }, { get access() { throw new Error('inner-detail'); } }];
+    for (const stored of hostile) {
+      await rejectsSanitized(oauth().toAuth(stored), { code: 'relogin_required', message: RELOGIN_REQUIRED_MESSAGE });
     }
   });
 
@@ -303,7 +311,7 @@ describe('the codex-images provider', () => {
     const modelRegistry = registry({ [PROVIDER_ID]: shared });
 
     const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
-    assert.deepEqual(Object.keys(resolved).sort(), ['accessToken', 'accountId'], 'the one credential shape');
+    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId'] }, 'the one credential shape');
     assert.equal(resolved.accountId === 'acct-other-extension', true, 'the account the registry named');
     assert.equal(resolved.accessToken === shared.resolved.auth.apiKey, true, 'and the token that registry holds');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the registered provider is asked by id');
@@ -341,7 +349,7 @@ describe('the authorize request', () => {
     const first = generatePkce();
     const second = generatePkce();
 
-    assert.match(first.verifier, /^[A-Za-z0-9_-]{43,128}$/);
+    assert.equal(/^[A-Za-z0-9_-]{43,128}$/.test(first.verifier), true, 'the verifier is base64url of the right length');
     // Booleans, never the verifier or the challenge: a failing assertion renders true/false, not
     // a one-time secret.
     assert.equal(
@@ -454,8 +462,9 @@ describe('the login flow', () => {
     assert.equal(body.get('client_id'), CLIENT_ID);
     assert.equal(body.get('redirect_uri'), REDIRECT_URI);
     assert.equal(
-      authorize.searchParams.get('code_challenge'),
-      crypto.createHash('sha256').update(body.get('code_verifier'), 'ascii').digest('base64url'),
+      authorize.searchParams.get('code_challenge') === crypto.createHash('sha256').update(body.get('code_verifier'), 'ascii').digest('base64url'),
+      true,
+      'the announced challenge is S256 of the verifier that was sent',
     );
 
     assert.equal(credential.type, 'oauth');
@@ -817,6 +826,15 @@ describe('the refresh hook', () => {
     );
   });
 
+  test('refuses a stored credential it cannot read instead of a native error', async () => {
+    for (const stored of [{}, { refresh: 42 }, { refresh: '   ' }, { get refresh() { throw new Error('inner-detail'); } }, undefined]) {
+      await rejectsSanitized(oauth().refresh(stored, new AbortController().signal), {
+        code: 'relogin_required',
+        message: RELOGIN_REQUIRED_MESSAGE,
+      });
+    }
+  });
+
   test('refuses to refresh a credential with no refresh token', async () => {
     const { fetchImpl, calls } = recordingFetch(() => tokenAnswer());
     setAuthFetch(fetchImpl);
@@ -835,7 +853,7 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     const modelRegistry = registry({ [PROVIDER_ID]: primary, [FALLBACK_PROVIDER_ID]: oauthAnswer('acct-fallback') });
 
     const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
-    assert.deepEqual(Object.keys(resolved).sort(), ['accessToken', 'accountId'], 'the one credential shape');
+    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId'] }, 'the one credential shape');
     assert.equal(resolved.accountId === 'acct-1', true, 'the account the preferred login claims');
     assert.equal(resolved.accessToken === primary.resolved.auth.apiKey, true, 'and its own token');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the account login is never consulted');
@@ -849,7 +867,7 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     });
 
     const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
-    assert.deepEqual(Object.keys(resolved).sort(), ['accessToken', 'accountId'], 'the one credential shape');
+    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId'] }, 'the one credential shape');
     assert.equal(resolved.accountId === 'acct-account', true, 'the account the fallback claims');
     assert.equal(resolved.accessToken === fallback.resolved.auth.apiKey, true, 'and its own token');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID, FALLBACK_PROVIDER_ID], 'preferred first, fallback second');
@@ -1005,7 +1023,7 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
         assert.equal(error.code, 'relogin_required', JSON.stringify(Object.keys(entry)));
         assert.equal(error.message === RELOGIN_REQUIRED_MESSAGE, true, 'the fixed renewal sentence');
         assert.equal(error.message.includes(secret), false, 'the registry\'s own text never escapes');
-        assert.equal(error.stack, undefined, 'a refusal carries no stack');
+        assert.equal(error.stack === undefined, true, 'a refusal carries no stack');
         return true;
       });
       assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'no second provider after a failure');
@@ -1034,6 +1052,26 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
       name: 'AbortError',
     });
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the account login is never read after a cancel');
+  });
+
+  test('refuses a host answer it cannot read instead of a native error', async () => {
+    // The registry answer is untrusted input too: a getter that throws is a failed lookup, never a
+    // native error and never a reason to read the account login.
+    const answers = [
+      () => ({ get source() { throw new Error('inner-detail'); } }),
+      () => ({ get auth() { throw new Error('inner-detail'); }, source: 'OAuth' }),
+      () => ({ auth: { get apiKey() { throw new Error('inner-detail'); } }, source: 'OAuth' }),
+    ];
+    for (const answer of answers) {
+      const modelRegistry = {
+        getProviderAuth: () => answer(),
+        getProviderAuthStatus: () => ({ configured: true }),
+      };
+      await rejectsSanitized(resolveImageAuth({ modelRegistry }, new AbortController().signal), {
+        code: 'relogin_required',
+        message: RELOGIN_REQUIRED_MESSAGE,
+      });
+    }
   });
 
   test('requires the provider registry', async () => {
@@ -1115,7 +1153,7 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
       await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
         assert.equal(providerLike.test(stripped(error.message)), false, 'no provider outside the remedy');
         assert.equal(stripped(error.message).includes('account'), true, 'an account is never named as a provider');
-        assert.equal(error.stack, undefined, 'and no refusal carries a stack');
+        assert.equal(error.stack === undefined, true, 'and no refusal carries a stack');
         return true;
       });
     }
@@ -1271,7 +1309,7 @@ describe('the loopback callback listener', () => {
       assert.equal(caught instanceof ImageAuthError, true, `${typeof state}: this module\'s own refusal type`);
       assert.equal(caught.code === 'login_failed', true, `${typeof state}: the module\'s fixed code`);
       assert.equal(caught.message === LOGIN_FAILED_MESSAGE, true, `${typeof state}: the module\'s fixed sentence`);
-      assert.equal(caught.stack, undefined, `${typeof state}: a refusal carries no stack`);
+      assert.equal(caught.stack === undefined, true, `${typeof state}: a refusal carries no stack`);
       assert.equal(caught instanceof TypeError, false, `${typeof state}: never a TypeError`);
       assert.equal(/state|EADDR|listen|argument/i.test(caught.message), false, `${typeof state}: no argument or OS text`);
     }
@@ -1288,7 +1326,7 @@ describe('the loopback callback listener', () => {
         assert.equal(error instanceof ImageAuthError, true, 'this module\'s own refusal type');
         assert.equal(error.code === 'login_failed', true, 'the module\'s fixed code, never the OS one');
         assert.equal(error.message === LOGIN_FAILED_MESSAGE, true, 'the module\'s fixed sentence');
-        assert.equal(error.stack, undefined, 'a refusal carries no stack');
+        assert.equal(error.stack === undefined, true, 'a refusal carries no stack');
         // Nothing the OS said reaches the caller: not its message, not its errno.
         assert.equal(error.message.includes('EADDRINUSE'), false, 'no OS errno in the sentence');
         assert.equal(error.message.includes('listen'), false, 'no OS text in the sentence');
@@ -1298,5 +1336,43 @@ describe('the loopback callback listener', () => {
     } finally {
       blocker.close();
     }
+  });
+
+  test('refuses an out-of-range loopback port without a native error', async () => {
+    await assert.rejects(
+      async () => createLoopbackListener({ port: 65536, state: 'test-state' }),
+      (error) => {
+        assertSanitized(error, { expectedMessage: LOGIN_FAILED_MESSAGE, code: 'login_failed' });
+        assert.equal('stack' in error || 'errno' in error || 'address' in error, false);
+        return true;
+      },
+    );
+  });
+
+  test('closes cleanly twice, and a close that throws never reaches the login', async () => {
+    // The cleanup boundary: a server the OS already dropped must not hand back a native error, and
+    // the login's own finally must survive a close that throws instead of replacing its result.
+    const listener = await createLoopbackListener({ port: 0, state: 'state-1' });
+    listener.close();
+    listener.close();
+
+    setAuthFetch(recordingFetch(() => tokenAnswer()).fetchImpl);
+    let settle;
+    setCallbackListener(() => ({
+      result: new Promise((resolve) => {
+        settle = resolve;
+      }),
+      close() {
+        throw Object.assign(new Error('a native close failure'), { errno: -1, address: '127.0.0.1' });
+      },
+    }));
+    const interaction = manualInteraction({ pending: true });
+    const login = oauth().login(interaction, {});
+    const event = await announcedEvent(interaction);
+    settle({ code: 'code-1', state: new URL(event.url).searchParams.get('state') });
+
+    const credential = await login;
+    assert.equal(credential.accountId === 'acct-1', true, 'the login still answers with its credential');
+    assert.equal(credential.type === 'oauth', true);
   });
 });

@@ -39,6 +39,8 @@ const {
   resolveImageAuth,
 } = require('../lib/image-generation/auth.js');
 
+const { assertSanitized, hasNoSecret } = require('./_support/redaction.js');
+
 const ACCESS_TOKEN = 'synthetic-access-token-not-a-real-credential';
 
 function base64url(value) {
@@ -83,15 +85,12 @@ function registry(providers = {}) {
   };
 }
 
-/** A sanitized refusal: a fixed code, the fixed sentence, no stack, no credential, no host text. */
+/** A sanitized refusal: the shared helper decides it — own type, fixed code, fixed sentence, no
+ * stack, no native field — and the credential check is a boolean about the markers. */
 async function rejectsSanitized(promise, { code, message }) {
   await assert.rejects(promise, (error) => {
-    assert.ok(error instanceof Error, 'a sanitized Error is thrown');
-    assert.equal(error.code === code, true, 'the fixed code');
-    assert.equal(error.message === message, true, 'the fixed sentence');
-    // A refusal this module returns is never a stack trace to print.
-    assert.equal(error.stack, undefined, 'the refusal carries no stack');
-    assert.equal(error.message.includes(ACCESS_TOKEN), false, 'the refusal carries no credential');
+    assertSanitized(error, { expectedMessage: message, code });
+    assert.equal(hasNoSecret(error.message), true, 'the refusal carries no credential marker');
     return true;
   });
 }
@@ -229,7 +228,7 @@ describe('the public OAuth refusal', () => {
         }, {}),
         (error) => {
           assert.equal(error.message === LOGIN_FAILED_MESSAGE, true, 'the fixed sentence');
-          assert.equal(error.stack, undefined, 'no stack reaches the host');
+          assert.equal(error.stack === undefined, true, 'no stack reaches the host');
           assert.equal(error.message.includes('invalid_grant'), false, 'no provider text reaches the host');
           return true;
         },
@@ -246,7 +245,7 @@ describe('the public OAuth refusal', () => {
       assert.throws(
         () => provider[channel]({}, {}, { apiKey: ACCESS_TOKEN }),
         (error) => {
-          assert.equal(error.stack, undefined, 'no stack either');
+          assert.equal(error.stack === undefined, true, 'no stack either');
           assert.equal(/[a-z][a-z0-9]*(?:-[a-z0-9]+)+/.test(error.message), false,
             'no provider id outside a `/login` remedy, because there is no remedy here');
           assert.equal(error.message.includes(ACCESS_TOKEN), false);

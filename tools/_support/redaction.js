@@ -12,11 +12,10 @@
 const { ImageAuthError } = require('../../lib/image-generation/auth.js');
 
 /**
- * What a rendered diagnostic must never carry:
+ * What a rendered VALUE must never carry:
  * - the synthetic credentials the suites build (`synthetic-…`),
  * - a JWT, a PKCE verifier or a challenge: every one is a long base64url run, and a JWT begins `eyJ`,
  * - a whole error object (its `ImageAuthError:`/`Error:` header and the stack frames below it),
- * - a raw refusal sentence (`Run /login …`) instead of a boolean about it,
  * - a native socket failure, which is the one shape that carries `errno`, `address` and a syscall.
  */
 const CREDENTIAL_MARKERS = Object.freeze([
@@ -26,32 +25,41 @@ const CREDENTIAL_MARKERS = Object.freeze([
   'Error:',
   'ImageAuthError',
   'at async ',
-  'Run /login ',
-  'image generation needs',
   'EADDRINUSE',
   'ERR_SOCKET',
   'errno',
 ]);
 
+/**
+ * A RAW sentence where a boolean about it belongs. Kept apart from the credential markers because a
+ * refusal's own fixed sentence legitimately contains one: `hasNoSecret` asks the narrow question
+ * (no credential), the census asks both.
+ */
+const MESSAGE_MARKERS = Object.freeze(['Run /login ', 'image generation needs', 'Image login ']);
+
 // A long unbroken base64url run: a verifier, a challenge, a token. Fixed words do not reach this
 // length, so it flags a secret without flagging a sentence.
 const HIGH_ENTROPY = /[A-Za-z0-9_-]{40,}/;
 
-/**
- * The first marker a text carries, or `null`. A boolean question: callers assert on the answer, so
- * a failing expectation renders `true`/`false` and never the text it was asked about.
- */
-function leakReason(text) {
-  if (typeof text !== 'string' || text === '') return null;
-  for (const marker of CREDENTIAL_MARKERS) {
+function firstMarker(text, markers) {
+  for (const marker of markers) {
     if (text.includes(marker)) return marker;
   }
-  return HIGH_ENTROPY.test(text) ? 'high-entropy run' : null;
+  return null;
 }
 
-/** `true` when the text carries no marker. */
+/** The first mark a rendered value carries — credential, secret or raw sentence — or `null`. */
+function leakReason(text) {
+  if (typeof text !== 'string' || text === '') return null;
+  return firstMarker(text, CREDENTIAL_MARKERS)
+    || (HIGH_ENTROPY.test(text) ? 'high-entropy run' : null)
+    || firstMarker(text, MESSAGE_MARKERS);
+}
+
+/** `true` when the text carries no credential and no secret — a fixed sentence may be passed. */
 function hasNoSecret(text) {
-  return leakReason(text) === null;
+  if (typeof text !== 'string' || text === '') return true;
+  return firstMarker(text, CREDENTIAL_MARKERS) === null && HIGH_ENTROPY.test(text) === false;
 }
 
 /**

@@ -1,0 +1,517 @@
+'use strict';
+// image-generation T3 (S1-S4): the ONE image tool, exercised through the public
+// boundary a caller sees — its declared schema, `execute`, the result it answers
+// and the files it leaves on disk. The login and the subscription request are
+// INJECTED seams: this suite never reaches Pi's provider registry, a credential
+// file or the network.
+const { test, describe, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const TOOL = require('../lib/image-generation/tool.js');
+const { loadExtension, defaultShellApi, SHELL_SLOT } = require('./fixtures/load-extension.js');
+
+const scratch = [];
+function scratchRoot() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-image-test-'));
+  scratch.push(dir);
+  return dir;
+}
+
+const savedSlot = globalThis[SHELL_SLOT];
+after(() => {
+  for (const dir of scratch) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* the OS temp directory cleans what it cannot */ }
+  }
+  if (savedSlot === undefined) delete globalThis[SHELL_SLOT];
+  else globalThis[SHELL_SLOT] = savedSlot;
+});
+
+// The complete 1x1 PNG the corrected transport returns: signature, IHDR, IDAT and
+// IEND with real CRCs. The fixture is a real image, never "signature plus text" —
+// the tool accepts only bytes that could be read as one, and this is what proves
+// the path end to end. Cases that need other dimensions patch the IHDR the tool
+// itself reads; nothing here re-encodes or decodes an image.
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function pngBytes(width = 1, height = 1) {
+  const bytes = Buffer.from(PNG_1X1);
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  return bytes;
+}
+
+const tmpDirs = (root) => fs.readdirSync(root);
+
+/**
+ * Build the tool with every seam a caller may inject, and record what the seams
+ * observed. `overrides` replaces any single seam, so one test changes one edge.
+ */
+function makeTool(overrides = {}) {
+  const tempRoot = overrides.tempRoot ?? scratchRoot();
+  const seen = { auth: 0, request: 0, prompts: [], payloads: [], stages: [] };
+  const seams = {
+    tempRoot,
+    resolveAuth: async () => {
+      seen.auth += 1;
+      return { accessToken: 'token-value', accountId: 'acct_1' };
+    },
+    requestImage: async (request) => {
+      seen.request += 1;
+      seen.prompts.push(request.prompt);
+      seen.payloads.push(request);
+      seen.stages.push(typeof request.onStage);
+      return { bytes: pngBytes() };
+    },
+  };
+  Object.assign(seams, overrides);
+  const tool = TOOL.createImageGenerateTool(seams);
+  return { tool, seen, tempRoot, seams };
+}
+
+function run(tool, params, options = {}) {
+  const ctx = options.ctx ?? { cwd: process.cwd() };
+  return tool.execute('call-1', params, options.signal, options.onUpdate, ctx);
+}
+
+const textOf = (result) => result.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+
+describe('the image tool declares one fixed surface', () => {
+  test('its name, label and description name the one model and its own login', () => {
+    const { tool } = makeTool();
+    assert.equal(tool.name, 'image_generate');
+    assert.equal(tool.label, 'Image Generate');
+    assert.match(tool.description, /chatgpt-subscription/, 'the description names the only model');
+    assert.match(tool.description, /\/login odd-images/, 'the description names the login it needs');
+    assert.equal(tool.prepareArguments, undefined, 'no compatibility shim: the schema is the input');
+  });
+
+  test('the schema takes a required prompt and one optional, fixed model', () => {
+    const { tool } = makeTool();
+    const params = tool.parameters;
+    assert.equal(params.type, 'object');
+    assert.deepEqual(Object.keys(params.properties).sort(), ['model', 'prompt']);
+    assert.deepEqual(params.required, ['prompt'], 'the prompt is required and the model is not');
+    assert.equal(params.properties.prompt.type, 'string');
+    assert.equal(params.properties.prompt.maxLength, 32000);
+    assert.deepEqual(params.properties.model.enum, ['chatgpt-subscription'], 'the model enum is fixed at registration and holds the one value');
+    assert.equal(params.properties.model.optional, true);
+    assert.equal(params.properties.model.type, 'string');
+    assert.ok(params.properties.model.description.length > 0);
+  });
+
+  test('it registers through one call and never takes a per-turn hook', () => {
+    const calls = [];
+    const host = { registerTool: (tool) => calls.push(tool) };
+    assert.equal(TOOL.registerImageGenerateTool(host), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].name, 'image_generate');
+    assert.deepEqual(Object.keys(host), ['registerTool'], 'nothing else is asked of the host');
+    assert.equal(TOOL.registerImageGenerateTool({}), false, 'a host with no tool registry answers false, never throws');
+    assert.equal(TOOL.registerImageGenerateTool(undefined), false);
+  });
+});
+
+describe('a request is validated before any directory or quota is spent', () => {
+  test('a missing or blank prompt is refused with nothing else called', async () => {
+    const { tool, seen, tempRoot } = makeTool();
+    const message = "image_generate needs a prompt: pass the user's request in `prompt`.";
+    for (const prompt of [undefined, null, '', '   ', '\n\t ', 42, {}]) {
+      const result = await run(tool, { prompt });
+      assert.equal(result.isError, true, `prompt ${JSON.stringify(prompt)} is refused`);
+      assert.equal(textOf(result), message);
+    }
+    assert.equal(seen.auth, 0, 'no login is resolved');
+    assert.equal(seen.request, 0, 'nothing is dispatched');
+    assert.deepEqual(tmpDirs(tempRoot), [], 'no temporary directory is opened');
+  });
+
+  test('the prompt is bounded at 32,000 characters, counted inclusively', async () => {
+    const { tool, seen, tempRoot } = makeTool();
+    const tooLong = 'x'.repeat(32001);
+    const refused = await run(tool, { prompt: tooLong });
+    assert.equal(refused.isError, true);
+    assert.equal(textOf(refused), 'image_generate takes at most 32000 characters in `prompt`; this one has 32001.');
+    assert.equal(seen.request, 0);
+    assert.deepEqual(tmpDirs(tempRoot), []);
+  });
+
+  test('exactly 32,000 characters is accepted, and the prompt travels verbatim', async () => {
+    const { tool, seen } = makeTool();
+    const prompt = 'y'.repeat(32000);
+    const result = await run(tool, { prompt });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.payloads[0].prompt, prompt, 'the prompt is not trimmed, rewritten or shortened');
+  });
+
+  test('an unknown or non-string model is refused, naming the one model, and never echoes the value', async () => {
+    const cases = [
+      ['dall-e', 'image_generate has one model, chatgpt-subscription; omit it, or name that one.'],
+      [null, 'image_generate takes `model` as a string: omit it, or name chatgpt-subscription.'],
+      [42, 'image_generate takes `model` as a string: omit it, or name chatgpt-subscription.'],
+      [['chatgpt-subscription'], 'image_generate takes `model` as a string: omit it, or name chatgpt-subscription.'],
+    ];
+    for (const [model, expected] of cases) {
+      const { tool, seen, tempRoot } = makeTool();
+      const result = await run(tool, { prompt: 'a red fox', model });
+      assert.equal(result.isError, true, JSON.stringify(model));
+      assert.equal(textOf(result), expected);
+      assert.equal(seen.auth, 0);
+      assert.equal(seen.request, 0);
+      assert.deepEqual(tmpDirs(tempRoot), []);
+    }
+  });
+
+  test('the declared model is the one that runs, and the default is the same one', async () => {
+    const { tool } = makeTool();
+    for (const params of [{ prompt: 'a red fox' }, { prompt: 'a red fox', model: 'chatgpt-subscription' }]) {
+      const result = await run(tool, params);
+      assert.notEqual(result.isError, true, textOf(result));
+      assert.equal(result.details.model, 'chatgpt-subscription');
+    }
+  });
+});
+
+describe('the login is resolved on invocation and never guessed', () => {
+  const loginHint = '/login odd-images';
+
+  test('no resolved login is a login failure, before any directory or dispatch', async () => {
+    for (const resolveAuth of [async () => null, async () => ({}), async () => ({ accessToken: '' })]) {
+      const { tool, seen, tempRoot } = makeTool({ resolveAuth });
+      const result = await run(tool, { prompt: 'a red fox' });
+      assert.equal(result.isError, true);
+      assert.equal(textOf(result), 'image generation needs the ChatGPT subscription login. Run /login odd-images and retry; no other billing is used.');
+      assert.equal(seen.request, 0, 'nothing was dispatched, so no quota was used');
+      assert.deepEqual(tmpDirs(tempRoot), []);
+    }
+  });
+
+  test('the login adapter says which login failure it is, and every one of them names the command', async () => {
+    const authError = (code, message) => Object.assign(new Error(message), { name: 'ImageAuthError', code });
+    const cases = [
+      [authError('login_required', 'Image login required. Run /login odd-images.'),
+        'image generation needs the ChatGPT subscription login. Run /login odd-images and retry; no other billing is used.'],
+      [authError('relogin_required', 'Image login needs to be renewed. Run /login odd-images again.'),
+        'image generation needs the odd-images login renewed. Run /login odd-images again and retry; no other billing is used.'],
+      [authError('account_missing', 'This ChatGPT login does not identify a subscription account. Run /login odd-images again.'),
+        'image generation cannot use the stored odd-images token: it carries no subscription account. Run /login odd-images again and retry; no other billing is used. Nothing was sent.'],
+      [new Error('no odd-images credentials'),
+        'image generation could not resolve the ChatGPT subscription login. Run /login odd-images and retry; no other billing is used.'],
+    ];
+    for (const [error, expected] of cases) {
+      const { tool, seen, tempRoot } = makeTool({ resolveAuth: async () => { throw error; } });
+      const result = await run(tool, { prompt: 'a red fox' });
+      assert.equal(result.isError, true);
+      assert.equal(textOf(result), expected);
+      assert.ok(textOf(result).includes(loginHint));
+      assert.equal(textOf(result).includes('no odd-images credentials'), false, 'the adapter\'s own text is never printed');
+      assert.equal(seen.request, 0);
+      assert.deepEqual(tmpDirs(tempRoot), []);
+    }
+  });
+
+  test('a token without the provider account id is refused before dispatch, as a re-login', async () => {
+    // T1 owns the primary rejection of a token without the routing claim; this is the
+    // injected-contract boundary the tool keeps because T2 refuses a blank account id.
+    // The request never reaches the wire, and it is NOT a missing login: the token exists.
+    for (const accountId of [undefined, null, '', '   ']) {
+      const { tool, seen, tempRoot } = makeTool({ resolveAuth: async () => ({ accessToken: 'token-value', accountId }) });
+      const result = await run(tool, { prompt: 'a red fox' });
+      assert.equal(result.isError, true);
+      assert.equal(
+        textOf(result),
+        'image generation cannot use the stored odd-images token: it carries no subscription account. Run /login odd-images again and retry; no other billing is used. Nothing was sent.',
+      );
+      assert.equal(/needs the ChatGPT subscription login/.test(textOf(result)), false, 'never labelled a missing login');
+      assert.equal(seen.request, 0, 'no request and no borrowed account: nothing was sent');
+      assert.deepEqual(tmpDirs(tempRoot), [], 'and no directory was opened');
+    }
+  });
+
+  test('a rejected login or backend is its own failure, never the indeterminate one', async () => {
+    const { tool, seen, tempRoot } = makeTool({
+      requestImage: async () => {
+        seen.request += 1;
+        const error = new Error('the subscription refused this token');
+        error.kind = 'rejected';
+        throw error;
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation was rejected. Run /login odd-images again and retry; no other billing is used.');
+    assert.ok(textOf(result).includes(loginHint));
+    assert.equal(textOf(result).includes('the subscription refused this token'), false, 'no transport text reaches the result');
+    assert.equal(seen.request, 1, 'one request, no retry');
+    assert.deepEqual(tmpDirs(tempRoot), [], 'the incomplete directory is gone');
+  });
+
+  test('an error nobody classified is indeterminate, and still nothing is retried', async () => {
+    const { tool, seen, tempRoot } = makeTool({
+      requestImage: async () => {
+        seen.request += 1;
+        throw new Error('the stream ended early');
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(textOf(result), 'image generation could not confirm an image. Nothing was saved and nothing is retried.');
+    assert.equal(textOf(result).includes('the stream ended early'), false, 'no transport text reaches the result');
+    assert.equal(seen.request, 1);
+    assert.deepEqual(tmpDirs(tempRoot), []);
+  });
+
+  test('the transport codes land in the three failures the design requires', async () => {
+    const transportError = (code, message) => Object.assign(new Error(message), { name: 'SubscriptionImageError', code });
+    const cases = [
+      ['auth_rejected', /^image generation was rejected\. Run \/login odd-images again and retry; no other billing is used\.$/],
+      ['backend_rejected', /^image generation was refused by the backend\. Nothing was saved and nothing is retried\.$/],
+      ['generation_failed', /^image generation was refused by the backend\./],
+      ['malformed_response', /^image generation could not confirm an image\. Nothing was saved and nothing is retried\.$/],
+      ['incomplete_response', /^image generation could not confirm an image\./],
+      ['too_large', /^image generation could not confirm an image\./],
+      ['redirect_refused', /^image generation could not confirm an image\./],
+      ['cancelled', /^image_generate was cancelled before it finished/],
+    ];
+    for (const [code, expected] of cases) {
+      const { tool, seen, tempRoot } = makeTool({
+        requestImage: async () => {
+          seen.request += 1;
+          throw transportError(code, `RAW-${code}-BODY`);
+        },
+      });
+      const result = await run(tool, { prompt: 'a red fox' });
+      assert.equal(result.isError, true, code);
+      assert.match(textOf(result), expected, code);
+      assert.equal(textOf(result).includes(`RAW-${code}-BODY`), false, `${code}: no transport text reaches the result`);
+      assert.equal(seen.request, 1, `${code}: one request, never a retry`);
+      assert.deepEqual(tmpDirs(tempRoot), [], `${code}: the directory is gone`);
+    }
+  });
+});
+
+describe('the original is saved once, privately, and returned twice', () => {
+  test('one private directory, one exact basename, the true MIME and the bytes on disk', async () => {
+    const bytes = pngBytes(320, 200);
+    const { tool, seen, tempRoot } = makeTool({ requestImage: async (request) => { seen.request += 1; seen.payloads.push(request); seen.stages.push(typeof request.onStage); return { bytes }; } });
+    const result = await run(tool, { prompt: 'a red fox in snow' });
+
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(result.content.length, 2, 'one text part and the image itself');
+    assert.equal(result.content[0].type, 'text');
+    assert.equal(result.content[1].type, 'image');
+    assert.equal(result.content[1].mimeType, 'image/png', 'the MIME follows the signature the bytes carry');
+    assert.equal(result.content[1].data, bytes.toString('base64'), 'the inline image is exactly what was saved');
+
+    const file = result.details.path;
+    assert.ok(path.isAbsolute(file), 'the path is absolute');
+    assert.equal(path.dirname(path.dirname(file)), path.resolve(tempRoot), 'it lives in a fresh directory under the private root');
+    assert.match(path.basename(file), /^image-\d{8}T\d{6}-[0-9a-f]{8}\.png$/, 'the basename is the generated name, nothing else');
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700, 'the directory is private');
+    assert.deepEqual(fs.readFileSync(file), bytes, 'the file holds exactly the bytes the backend returned');
+    assert.equal(fs.statSync(file).size, bytes.length, 'the reserved placeholder was truncated to the real image');
+    assert.equal(result.details.mimeType, 'image/png');
+    assert.equal(result.details.bytes, bytes.length);
+    assert.ok(textOf(result).includes(file), 'the text names the saved path');
+    assert.match(textOf(result), /temporary/i, 'the text says where it lives');
+    assert.match(textOf(result), /not project storage/, 'and never implies durable project storage');
+
+    const payload = seen.payloads[0];
+    assert.equal(payload.accessToken, 'token-value');
+    assert.equal(payload.accountId, 'acct_1');
+    assert.equal(seen.stages[0], 'function', 'the stage seam is handed to the transport');
+    assert.equal(seen.request, 1);
+    // The tool's 8 MiB display/storage cap is forwarded, so T2's 32 MiB default never
+    // downloads bytes this tool would refuse.
+    assert.deepEqual(payload.limits, { maxImageBytes: 8 * 1024 * 1024, maxResponseBytes: payload.limits.maxResponseBytes });
+    assert.ok(payload.limits.maxResponseBytes > payload.limits.maxImageBytes, 'room for the base64 and the frames around it');
+    assert.ok(payload.limits.maxResponseBytes < 32 * 1024 * 1024 + 16 * 1024 * 1024, 'and still under the transport defaults');
+  });
+
+  test('a second request writes a new original and never overwrites the first', async () => {
+    const { tool, tempRoot } = makeTool();
+    const first = await run(tool, { prompt: 'a red fox' });
+    const second = await run(tool, { prompt: 'a blue fox' });
+    assert.notEqual(first.details.path, second.details.path);
+    assert.notEqual(path.dirname(first.details.path), path.dirname(second.details.path), 'each request gets its own directory');
+    assert.ok(fs.existsSync(first.details.path), 'the first original is still there');
+    assert.ok(fs.existsSync(second.details.path));
+    assert.equal(tmpDirs(tempRoot).length, 2);
+  });
+});
+
+describe('the bytes are bounded and only a truthful PNG is accepted', () => {
+  const cases = [
+    ['an empty body', () => Buffer.alloc(0), /empty/],
+    ['bytes that are not bytes', () => ({}), /something other than image bytes/],
+    ['a signature that is not PNG', () => Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(40)]), /PNG/],
+    ['a truncated header', () => pngBytes().subarray(0, 20), /shorter/],
+    ['a header that declares no pixels', () => pngBytes(0, 0), /no pixels/],
+    ['a header over the side limit', () => pngBytes(20000, 12), /side limit/],
+    ['a body over the byte limit', () => Buffer.concat([pngBytes(), Buffer.alloc(8 * 1024 * 1024)]), /over the 8388608-byte cap/],
+  ];
+
+  for (const [name, produce, expected] of cases) {
+    test(`${name} is refused as indeterminate, with the directory cleaned up and no retry`, async () => {
+      let requests = 0;
+      const { tool, tempRoot } = makeTool({
+        requestImage: async () => {
+          requests += 1;
+          return { bytes: produce() };
+        },
+      });
+      const result = await run(tool, { prompt: 'a red fox' });
+      assert.equal(result.isError, true);
+      assert.match(textOf(result), /^image generation could not confirm an image: /);
+      assert.match(textOf(result), expected);
+      assert.equal(requests, 1, 'one request: a rejection is never retried');
+      assert.deepEqual(tmpDirs(tempRoot), [], 'the empty or incomplete directory is removed');
+    });
+  }
+});
+
+describe('storage is reserved before dispatch, so a retry never costs quota', () => {
+  test('a refused reservation stops before the request and says no quota was used', async () => {
+    const tempRoot = scratchRoot();
+    const { tool, seen } = makeTool({
+      tempRoot,
+      io: {
+        reserve() {
+          const error = new Error('an adapter-looking message that is never printed');
+          error.code = 'ENOSPC';
+          throw error;
+        },
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was used.');
+    assert.equal(textOf(result).includes('adapter-looking'), false, 'only the ERRNO code is printed, never the message');
+    assert.equal(seen.request, 0, 'the backend was never called, so no quota was spent');
+    assert.deepEqual(tmpDirs(tempRoot), [], 'the placeholder directory is removed');
+  });
+});
+
+describe('one deadline covers the whole operation, and an abort is safe', () => {
+  test('the deadline includes the login and closes the pending operation', async () => {
+    const tempRoot = scratchRoot();
+    const { tool, seen } = makeTool({
+      tempRoot,
+      deadlineMs: 30,
+      resolveAuth: (_ctx, signal) => new Promise((_resolve, reject) => {
+        seen.auth += 1;
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      }),
+    });
+    const started = Date.now();
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image_generate timed out after 30 ms, the login included; nothing was saved and nothing is retried.');
+    assert.ok(Date.now() - started < 5000, 'the call answers on the deadline instead of waiting for the login');
+    assert.equal(seen.request, 0);
+    assert.deepEqual(tmpDirs(tempRoot), []);
+  });
+
+  test('a signal the caller already aborted spends nothing', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { tool, seen, tempRoot } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox' }, { signal: controller.signal });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.');
+    assert.equal(seen.auth, 0);
+    assert.equal(seen.request, 0);
+    assert.deepEqual(tmpDirs(tempRoot), []);
+  });
+
+  test('an abort while the request is in flight ends the call and removes the directory', async () => {
+    const controller = new AbortController();
+    const tempRoot = scratchRoot();
+    const { tool, seen } = makeTool({
+      tempRoot,
+      requestImage: (request) => {
+        seen.request += 1;
+        seen.payloads.push(request);
+        request.signal.addEventListener('abort', () => {}, { once: true });
+        return new Promise(() => {});
+      },
+    });
+    const pending = run(tool, { prompt: 'a red fox' }, { signal: controller.signal });
+    setTimeout(() => controller.abort(), 10);
+    const result = await pending;
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.');
+    assert.equal(seen.request, 1);
+    assert.equal(seen.payloads[0].signal.aborted, true, 'the transport is told to stop');
+    assert.deepEqual(tmpDirs(tempRoot), [], 'the reserved directory does not survive the abort');
+  });
+});
+
+describe('the extension registers it inside the shell API gate, outside the switches', () => {
+  // The login lives in a Pi provider, so only a host that can register one gets the tool:
+  // this is the fixture override that makes the image half observable, exactly like a
+  // real Pi host.
+  const providerCapable = () => ({ registerProvider: () => {} });
+
+  test('with no published shell API NOTHING registers, the image tool included', async () => {
+    delete globalThis[SHELL_SLOT];
+    const { tools, commands, hooks } = await loadExtension(providerCapable(), { shellApi: false });
+    assert.deepEqual([...tools.keys()], [], 'no registration without a compatible shell API');
+    assert.deepEqual([...commands.keys()], [], 'not even a command');
+    assert.deepEqual(hooks, [], 'and no hook');
+  });
+
+  test('every module switch off still leaves the image tool', async () => {
+    const shell = defaultShellApi();
+    shell.api.createStore = () => ({
+      get: (key) => (key === 'modules' ? { codegraph: false, worktrees: false, skills: false } : undefined),
+      set: () => {},
+      delete: () => {},
+    });
+    const previous = globalThis[SHELL_SLOT];
+    globalThis[SHELL_SLOT] = shell.api;
+    try {
+      const { tools } = await loadExtension(providerCapable());
+      assert.deepEqual([...tools.keys()], ['image_generate'], 'Worktrees+ Off does not take image generation away');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+
+  test('an older host without a provider registry keeps the worktree surface and gets no image tool', async () => {
+    delete globalThis[SHELL_SLOT];
+    const { tools } = await loadExtension({});
+    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'],
+      'a tool whose login cannot be registered is not registered at all');
+  });
+
+  test('a provider-capable host gets the odd-images login and the tool together', async () => {
+    delete globalThis[SHELL_SLOT];
+    const providers = [];
+    const { tools } = await loadExtension({ registerProvider: (provider) => providers.push(provider) });
+    assert.equal(providers.length, 1, 'one provider registration');
+    assert.equal(providers[0].id, 'odd-images', 'the login the tool description names');
+    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list']);
+  });
+
+  test('a host that refuses the provider registration gets no image tool either', async () => {
+    delete globalThis[SHELL_SLOT];
+    const { tools } = await loadExtension({ registerProvider: () => { throw new Error('refused'); } });
+    assert.equal(tools.has('image_generate'), false, 'no half-registered image surface');
+    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'], 'the worktree surface is untouched');
+  });
+
+  test('the registered tool keeps the module declaration', async () => {
+    delete globalThis[SHELL_SLOT];
+    const { tools } = await loadExtension(providerCapable());
+    const registered = tools.get('image_generate');
+    const moduleTool = TOOL.createImageGenerateTool({});
+    assert.equal(registered.label, moduleTool.label);
+    assert.deepEqual(registered.parameters, moduleTool.parameters);
+    assert.equal(typeof registered.execute, 'function');
+  });
+});

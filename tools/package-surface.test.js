@@ -13,10 +13,11 @@
 // worktree↔issue association.
 //
 // The bash activity is not a preference here: it is a design on this package's own shell
-// API `Card tool` line, so the shipped surface is exactly six commands, two tools,
-// TWO sidebar sections and the two designs (`activity`, `color`). `/identity` is the
-// name the person stores for their own prompt card and
-// the orchestrator prompt: transversal like `/files`, so no module switch gates it.
+// API `Card tool` line, so the shipped surface is exactly six commands, two worktree tools
+// (plus the one image tool, which is not a worktree surface), TWO sidebar sections and the
+// two designs (`activity`, `color`). `/identity` is the name the person stores for their
+// own prompt card and the orchestrator prompt: transversal like `/files`, so no module
+// switch gates it.
 //
 // Everything here reads the observable surface: the registered command and
 // tool objects, the manifest, the files on disk. No internal state is read.
@@ -44,8 +45,27 @@ describe('manifest', () => {
     assert.deepEqual(PKG.pi.extensions, ['./extensions/odd-worktree-tools.ts']);
     // native-shell API T5 (invariant 8): the shell API is this package's own code under `lib/`, so
     // there is no nested package and no negation: the list is the plain four entries again.
-    assert.deepEqual(PKG.files, ['extensions', 'lib', 'tools', 'README.md'],
-      'files ships extensions, lib, tools and README.md');
+    // image-generation T3 (S4): `skills` joins the list because the ONE skill ships, declared once
+    // on the manifest's `pi.skills` — no second entry, no assets and no references.
+    assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tools', 'README.md'],
+      'files ships extensions, lib, skills, tools and README.md');
+    assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation'], 'exactly one skill directory');
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills', 'image-generation')).sort(), ['SKILL.md'],
+      'one SKILL.md and nothing else: no assets directory, no references directory');
+    const skill = fs.readFileSync(path.join(ROOT, 'skills', 'image-generation', 'SKILL.md'), 'utf8');
+    const front = skill.match(/^---\n([\s\S]*?)\n---\n/);
+    assert.ok(front, 'the skill opens with YAML frontmatter');
+    const frontLines = front[1].split('\n');
+    assert.ok(frontLines.includes('name: image-generation'), 'the name matches the directory');
+    const descriptions = frontLines.filter((line) => line.startsWith('description: '));
+    assert.equal(descriptions.length, 1, 'the description is one physical line');
+    assert.match(descriptions[0], /^description: "Trigger: /, 'and it leads with its trigger words');
+    assert.deepEqual(
+      skill.split('\n').filter((line) => line.startsWith('## ')).map((line) => line.slice(3).trim()),
+      ['Activation Contract', 'Hard Rules', 'Decision Gates', 'Execution Steps', 'Output Contract', 'References'],
+      'the style guide\'s six sections, in its order',
+    );
     assert.equal(PKG.peerDependencies['@earendil-works/pi-coding-agent'], '*');
     assert.equal(PKG.peerDependencies['@earendil-works/pi-tui'], '*');
     assert.ok(!('dependencies' in PKG), 'no runtime dependencies are installed');
@@ -96,6 +116,10 @@ describe('manifest', () => {
     for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
       assert.ok(shipped.includes(kept), `lib/${kept} is shipped`);
     }
+    // image-generation T3 (S3): the slice is this package's own code too — the one tool beside the
+    // adapters T1 and T2 own — and no other image module exists.
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(), ['auth.js', 'subscription.js', 'tool.js'],
+      'the image slice is the auth adapter, the transport and the one tool');
     for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
       assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
     }
@@ -115,11 +139,14 @@ describe('registration', () => {
   // call is pinned on the stubbed source below.
   test('registers /warp, /odd, /files, /issues, /prs, /identity and the two worktree tools', async () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
-    const { commands, tools, messageRenderers } = await loadExtension({});
+    // image-generation T3: the third tool needs a host that can register the provider its
+    // login lives in, so this load uses the explicit provider-capable override — exactly what
+    // a real Pi host offers. The older-host case is pinned beside `no tool deletes`.
+    const { commands, tools, messageRenderers } = await loadExtension({ registerProvider: () => {} });
     const registered = [...commands.keys()].sort();
     assert.deepEqual(registered, ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly seven commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
-    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'], 'exactly two agent tools');
+    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'exactly three agent tools: the two worktree tools and the one image tool');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
   });
 
@@ -258,19 +285,33 @@ describe('registration', () => {
   });
 
   test('every tool keeps its declared name and description', async () => {
-    const { tools } = await loadExtension({});
+    const { tools } = await loadExtension({ registerProvider: () => {} });
     const summary = (name) => {
       const tool = tools.get(name);
       return { name: tool.name, label: tool.label };
     };
     assert.deepEqual(summary('worktree_create'), { name: 'worktree_create', label: 'Worktree Create' });
     assert.deepEqual(summary('worktree_list'), { name: 'worktree_list', label: 'Worktree List' });
+    assert.deepEqual(summary('image_generate'), { name: 'image_generate', label: 'Image Generate' });
+    // image-generation T3 (S1): the model list is FIXED at registration — one enum value and a
+    // required prompt — so no per-turn refresh, listing tool or status command answers differently.
+    const image = tools.get('image_generate').parameters;
+    assert.deepEqual(image.required, ['prompt']);
+    assert.deepEqual(image.properties.model.enum, ['chatgpt-subscription']);
   });
 
   // S3/S4: neither removal nor warp is an agent surface any more, so nothing the
   // model can call names them. The guard they both used still refuses a live
   // session (tools/worktree-tools.test.js), and the panel still discloses its
   // caveats (tools/warp-delete-confirm.test.js) — those are the surviving checks.
+  // image-generation T3: an older host keeps BOTH worktree tools and gets no image
+  // tool, because the tool needs the provider its login lives in.
+  test('an older host without a provider registry keeps the two worktree tools and no image tool', async () => {
+    const { tools } = await loadExtension({});
+    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'],
+      'a tool whose login cannot be registered is not registered');
+  });
+
   test('no tool deletes a checkout or moves the session', async () => {
     const { tools } = await loadExtension({});
     assert.equal(tools.has('worktree_delete'), false, 'no delete tool is registered');
@@ -318,12 +359,12 @@ describe('removed surface', () => {
       ],
       'the CodeGraph references in the extension are the prompt section, the one registration, the switch wiring, the card and the create\u2019s post-create step',
     );
-    const { commands, tools } = await loadExtension({});
+    const { commands, tools } = await loadExtension({ registerProvider: () => {} });
     for (const gone of ['codegraph-hook', 'codegraph-init', 'codegraph-sync', 'codegraph']) {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
       assert.equal(tools.has(gone), false, `no ${gone} tool`);
     }
-    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'], 'the model-facing tools are still exactly the two');
+    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'the model-facing tools are still exactly the two worktree tools and the image tool');
   });
 
   test('both worktree tools frame their own card, so the host draws no filled box under it', async () => {

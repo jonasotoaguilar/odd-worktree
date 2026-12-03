@@ -1,15 +1,16 @@
 # pi-odd-worktree
 
-A Pi package that gives an agent session Git worktrees, ODD documents, GitHub issues and pull requests, and draws their cards inside Gentle Shell.
+A Pi package that gives an agent session Git worktrees, ODD documents, GitHub issues and pull requests, one image tool for the ChatGPT subscription you already have, and draws their cards inside Gentle Shell.
 
 ## What It Does
 
-Two agent tools, six panels (the sixth is the `/tasks` board), the `/identity` command, two sidebar sections and two tool designs, loaded from one extension entry point. Each ODD feature gets its own checkout beside the clone, and you move between checkouts and read your ODD documents, files, issues and pull requests without leaving Pi.
+Three agent tools, six panels (the sixth is the `/tasks` board), the `/identity` command, two sidebar sections, two tool designs and one skill, loaded from one extension entry point. Each ODD feature gets its own checkout beside the clone, and you move between checkouts and read your ODD documents, files, issues and pull requests without leaving Pi.
 
 | Surface | Kind | What it does |
 | --- | --- | --- |
 | `worktree_create` | tool | Creates `<repo-parent>/<repo-name>-worktrees/<odd>` on a branch, prepares it and starts its install in the background. |
 | `worktree_list` | tool | Read-only list of the checkouts this package created, each by its ODD and branch. |
+| `image_generate` | tool | Generates one raster image from a prompt with your ChatGPT subscription: the original is saved once in a private OS-temp directory and returned inline with its absolute path. One fixed model, `chatgpt-subscription`; one fixed skill (`skills/image-generation/SKILL.md`); no local model, no CLI and no fallback billing. See [the image tool](docs/reference.md#the-image-tool-image_generate). |
 | `/warp` | panel | Moves this session to another checkout, creates one, and removes one. |
 | `/odd` | panel | Reads `odd/tasks/*.md`: list on the left, styled markdown on the right — ONE flat listing, newest document first, each row carrying `main` or the worktree's own name at its right the way the `ODD` rail does, and the model behind it keeps one copy per ODD name across main and the registered worktrees: identical bytes leave main's copy, different bytes the most recently modified one, and with no copy in main identical copies the ODD's own worktree. `a` widens the candidates from the session's checkouts to every worktree, folding nothing. One optional target — an ODD name or an ODD's name or the absolute path of a document that main or a worktree the session registered lists — opens it on that ODD; anything else is refused. |
 | `/files` | panel | Browses one checkout's files with a live, language-coloured preview: `enter` pastes the chosen paths into your prompt, `ctrl+e` opens the file in `$EDITOR`. |
@@ -32,8 +33,9 @@ Moving the session and removing a checkout are human actions: only `/warp` does 
 | --- | --- |
 | Pi (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`) | Peer dependencies supplied by the host; the package installs no runtime dependencies. |
 | Node.js >= 18 and `git` | Every repository operation is a `git` child process. |
-| Gentle Shell (`gentle-pi`) | Supplies the session records the deletion guard reads to see other sessions, the rail the `GITHUB` and `ODD` sections are drawn in, the `/gentle:customize` command the shell API checks before it arms any row, section or design, and the host theme those draw with. Without it the six commands, the two tools and this package's own cards still load; the customize rows, both rails and the `Card tool`/`Card file` designs stay off, and the package says so once, naming `gentle-pi`. |
+| Gentle Shell (`gentle-pi`) | Supplies the session records the deletion guard reads to see other sessions, the rail the `GITHUB` and `ODD` sections are drawn in, the `/gentle:customize` command the shell API checks before it arms any row, section or design, and the host theme those draw with. Without it the six commands, the two worktree tools and this package's own cards still load; the customize rows, both rails and the `Card tool`/`Card file` designs stay off, and the package says so once, naming `gentle-pi`. The image tool needs the published API too — no registration happens without a compatible object — and a host that can register a provider. |
 | `gh`, authenticated (`gh auth login`) | `/issues`, `/prs` and the `GITHUB` rail section, and them alone. Without `gh` on `PATH` none of the three is registered at all — `/issues` and `/prs` never load and the section is never added to the rail, so there is nothing to refuse and no line to draw — and every other surface keeps working. |
+| A ChatGPT subscription login (`/login odd-images`) | `image_generate`, and it alone: the package registers its own `odd-images` provider, so `/login odd-images` runs the flow. Without it the tool answers with that login command instead of generating, and nothing else changes — no chat login, API key or other provider is used as a fallback. On an older Pi with no `registerProvider` the tool is not registered at all and every worktree surface keeps working. |
 
 ### Install
 
@@ -57,10 +59,12 @@ The shell API ships inside this package, so no second package is needed.
 ### Expected result
 
 `/warp`, `/odd`, `/files`, `/identity`, `/issues` and `/prs` are available as commands — `/issues`
-and `/prs` only where `gh` is on `PATH` — the agent is offered `worktree_create` and
-`worktree_list`, a Gentle Shell whose rail is drawn shows a `GITHUB` section for this checkout and an
+and `/prs` only where `gh` is on `PATH` — the agent is offered `worktree_create`,
+`worktree_list` and `image_generate` (the image tool needs `/login odd-images` before it can
+generate), a Gentle Shell whose rail is drawn shows a `GITHUB` section for this checkout and an
 `ODD` section listing the ODDs the session is working on, and its `/gentle:customize` → `Cards` page
-offers `activity` on its `Card tool` line and `chat` on its own `Card message` line.
+offers `activity` on its `Card tool` line and `chat` on its own `Card message` line. The one skill
+ships as `skills/image-generation/SKILL.md`.
 
 ### Shell API version
 
@@ -137,7 +141,7 @@ The full rules of each step, including every refusal, are in [Create, list, move
 - **`bash` cannot leave the principal checkout's default branch.** A `git worktree add` is refused in any cwd and pointed at `worktree_create`; in the principal checkout, a switch that would leave the branch it is on is refused while that branch is the repository's default, and creating a branch is not blocked. See [the guards](docs/reference.md#the-bash-guards).
 - **Three blocks in the system prompt.** `## ODD worktrees` tells the agent how worktrees and ODDs work. `## CodeGraph` tells a session that already holds a CodeGraph tool how to use it, with one text per role. `## User identity` states your name in one line, and it is there only while a name is stored AND the `Card message` switch is On; its text lives in `lib/identity-prompt/user-identity.md` with `{{name}}` where the name goes. All three are appended after the host's own text; `ODD_WORKTREE_PROMPT=0` suppresses the first two, and the third is the stored name's and the switch's business together. See [the prompt block](docs/reference.md#the--odd-worktrees-block-in-the-system-prompt) and [the user identity block](docs/reference.md#the--user-identity-block-in-the-system-prompt).
 - **CodeGraph stays fresh, only when its CLI is installed.** At session start the package creates or syncs the checkout's index and warms its daemon, and makes sure your global `mcp.json` has the `codegraph` entry. It also syncs after a compaction, after a native `codegraph init` and after an `edit` or `write`, in the background and without ever blocking you. See [CodeGraph](docs/reference.md#codegraph-index-daemon-and-mcp-entry).
-- **Deliberately absent.** No customize panel of its own, no plugin-tools toggles, no companion-app integration and no worktree-to-issue association. There is nothing to configure here: the card designs are chosen on the shell API's own lines, so this package owns no preference of its own. See [deliberately absent](docs/reference.md#deliberately-absent).
+- **Deliberately absent.** No customize panel of its own, no plugin-tools toggles, no companion-app integration and no worktree-to-issue association. There is nothing to configure here: the card designs are chosen on the shell API's own lines, so this package owns no preference of its own. Image generation has no local model, no `baseUrl`, no CLI such as ComfyUI and no proxy: it is the one fixed subscription route, and a later local slice has to prove embedded inference. See [deliberately absent](docs/reference.md#deliberately-absent).
 
 ## Documentation
 

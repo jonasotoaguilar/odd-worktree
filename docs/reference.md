@@ -2702,10 +2702,76 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
 
+## The image tool: `image_generate`
+
+One tool, one model, one skill. `image_generate` is a SURFACE, so it registers inside the shell
+API gate like every other one, and outside the module switches: it is there with `Worktrees+`,
+`Skills+` and `Codegraph+` off. It also needs a host that can register a provider, because its
+login is one — an older Pi with no `registerProvider` keeps every worktree surface and is offered
+no image tool it could not run (invariant 3).
+
+**The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
+`model` is optional and its only value is `chatgpt-subscription`. The enum and the description are
+fixed when the tool registers — no per-turn refresh, no model listing tool, no status command and
+no background probe — and there is no local model, no CLI and no proxy in this slice. An explicit
+`null` or any other type is refused rather than treated as absent.
+
+**The login is Pi's, and it is resolved only on invocation.** The package registers its own
+provider, `odd-images`, from the same factory, and `/login odd-images` runs that OAuth flow. The
+tool asks for that credential when it runs and hands it to the one fixed backend route. Nothing
+falls back: not the chat login, not an API key, not another provider, not another account.
+
+**The prompt is sent verbatim.** It is not trimmed, translated, shortened or re-worded. A blank
+one is refused with `image_generate needs a prompt: pass the user's request in "prompt".`; one over
+the cap is refused before anything else runs with `image_generate takes at most 32000 characters in
+"prompt"; this one has 32001.` — and neither opens a directory or spends quota.
+
+**One deadline covers everything.** The whole call — login resolution, request and body — has
+180,000 ms. A call that runs out, or whose caller aborts, answers `image_generate timed out after
+180000 ms, the login included; nothing was saved and nothing is retried.` or `image_generate was
+cancelled before it finished; nothing was saved and nothing is retried.`, aborts the transport and
+leaves no directory behind.
+
+**The storage is reserved before the request.** The tool makes a fresh directory under the OS temp
+directory (mode `0700`), reserves 8 MiB in it, and only then sends the request, so a full disk is a
+refusal that spends nothing: `image generation could not reserve space for the image (ENOSPC).
+Nothing was sent, so no quota was used.` Nothing is ever retried — one call, one request.
+
+**Acceptance is a bounded header check, not a decode.** The bytes must carry the PNG signature, a
+13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384 pixels a side. The tool does not
+decode, re-encode or re-compress an image, and it makes no claim about pixels it never read; the
+structural check — exactly one image with `IHDR`, `IDAT` and `IEND` — belongs to the transport. The
+8 MiB it holds is its DISPLAY AND STORAGE cap; because the transport's own default is 32 MiB, the
+tool forwards its lower bound as the request's `limits`, so nothing is downloaded only to be
+refused here. Anything outside those bounds is `image generation could not confirm an image: …`,
+the temporary directory is removed, and the MIME is never claimed for bytes that do not carry it.
+
+**The result is the image and its original.** The answer carries the text with the model, the MIME,
+the byte count and `saved: <absolute path>` plus the line that the file is temporary OS storage and
+not project storage, then the image itself as `{ type: "image", mimeType: "image/png", data }`, and
+details `{ path, mimeType, model, bytes }`. The basename is generated —
+`image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` — and the file is never overwritten: a second request gets
+its own directory.
+
+**Failures are different sentences, and none carries a secret.** The tool reads only a fixed code
+off an adapter failure — never its message, name or body — and answers with its OWN line, so the
+three classes the design requires stay distinguishable: a missing login
+(`image generation needs the ChatGPT subscription login. Run /login odd-images and retry; no other
+billing is used.`), a rejected login or backend (`… was rejected. Run /login odd-images again …`,
+`… was refused by the backend.`), and a generation nobody can confirm (`image generation could not
+confirm an image. Nothing was saved and nothing is retried.`). A login that has to be renewed and a
+token that identifies no subscription account (T1's `account_missing`) each get their own re-login
+line too, and the account case is refused **before dispatch** — never labelled a missing login and
+never routed to another account. No token, header, URL or raw body is ever printed.
+
+**The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills`: when
+to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call
+without a silent rerun, and what to do with the saved original.
+
 ## Deliberately absent
 
-This package is the worktree / ODD / files / issues / pull requests surface only:
-two agent tools, six panels, one optional rail section and two tool designs on
+This package is the worktree / ODD / files / issues / pull requests surface plus the ONE image tool:
+three agent tools (`worktree_create`, `worktree_list` and `image_generate`), six panels, one optional rail section and two tool designs on
 the shell API,
 no preference of its own, no customize panel, no plugin-tools
 toggles, no CodeGraph command or tool (only the prompt advice above), no

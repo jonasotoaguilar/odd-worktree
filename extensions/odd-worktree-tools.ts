@@ -12398,6 +12398,41 @@ function oddSessionStillCurrent(ctx) {
 // twice, whichever moment arrives first.
 let oddSurfaceRegistered = false;
 
+// image-generation (S1, S3, S4): image generation is NOT a worktree surface, but it is
+// still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing
+// registers without a compatible published object) and outside the `Worktrees+` block,
+// which is what makes `Worktrees+` Off keep it. It also needs a host that can register
+// the provider its login lives in: an older Pi with no `registerProvider` keeps every
+// worktree surface and simply does not get an image tool it could not run. Each half is
+// fail-closed and independent, and a host that refuses one registration still loads
+// every other surface of this package.
+//
+// Nothing here is per turn: the model enum and the description are fixed by the tool
+// module when it registers, and no hook, probe, listing or refresh is added. The login is
+// resolved only when the tool is invoked (invariant 3).
+function registerImageGeneration(pi) {
+  if (typeof pi?.registerProvider !== "function") return false;
+  let imageAuth = null;
+  try {
+    imageAuth = libRequire("image-generation/auth.js");
+  } catch {
+    imageAuth = null;
+  }
+  if (imageAuth === null || typeof imageAuth.registerImageAuth !== "function") return false;
+  try {
+    imageAuth.registerImageAuth(pi);
+  } catch {
+    // Without its login the tool would be nonfunctional, so neither half registers.
+    return false;
+  }
+  try {
+    libRequire("image-generation/tool.js").registerImageGenerateTool(pi);
+  } catch {
+    // An unloadable tool module leaves the package exactly as it was.
+  }
+  return true;
+}
+
 // ONE registration per factory call. The flag is set FIRST, so a path that fails
 // half way can never re-register the parts that did land.
 function registerOddWorktreeSurface(pi) {
@@ -12429,6 +12464,9 @@ export default function (pi) {
   } catch {
     // The shell API is this package's own code, but its failure still leaves the rest alone.
   }
+  // image-generation T3 (S1, S3, S4): NOT registered here. It is a surface, so it waits for
+  // the slot check below like every other one; what makes it transversal is that it sits
+  // outside the module switches once inside.
   // S18 (T14): the slot check. The object is read after its own schema and version
   // gate; an absent or INCOMPATIBLE slot (another plugin published first) leaves this
   // package's surface unregistered. Nothing is said here: the shell API records the foreign
@@ -12457,6 +12495,10 @@ function registerOddWorktreeSurfaceEntries(pi) {
   } catch {
     oddModules = { codegraph: false, worktrees: false, skills: false };
   }
+  // image-generation T3 (S1, S3, S4): inside the slot gate and outside the `Worktrees+`
+  // block below, because image generation is transversal to the switches and still a
+  // surface that needs a compatible published object.
+  registerImageGeneration(pi);
   // opencode-usage-alert: the OpenCode Go source registers at load AND at every
   // session start, so either load order works and a session switch re-targets the
   // same provider. `registerAlertRows` below carries the `Deepseek peak` switch.

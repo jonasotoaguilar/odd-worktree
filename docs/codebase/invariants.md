@@ -96,7 +96,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    registers, from the package's own store; `Worktrees+` Off leaves out `/warp`, its
    card, the two tools, the worktree guards (the active-session guard a removal runs included)
    and prompt text, `Skills+` Off leaves out the two read rules, and `Codegraph+` Off leaves
-   out the CodeGraph wiring, prompt text and reminders. The CodeGraph CARD is not one of
+   out the CodeGraph wiring and prompt text. The CodeGraph CARD is not one of
    these: it is a design of the `Card tool` line and follows that switch. A change lands on
    the next load, so each one says so. None adds a command or a tool name. All three are
    OFF unless the stored value is exactly `true`, so an unset, malformed or unreadable
@@ -603,46 +603,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     this same line, never a module switch;
     this package registers no other tool-renderer resolver for `bash`.
 
-21. **The CodeGraph reminder advises, never blocks, adds no surface, and belongs to the primary session.**
-    `lib/codegraph-guard.js` decides, and `lib/codegraph-session.js` appends its
-    sentence as ONE extra text part to the result of that finished tool call — never
-    a separate message, never a block, and the result (its own parts and its
-    structured content) is kept whole. No tool, command, card or notification is
-    added, and nothing runs in the foreground beyond one bounded, cached git read.
-    It is gated like the prompt section: only with the `codegraph` CLI installed
-    (invariant 19's registration) and only when the session holds a CodeGraph tool,
-    which the wiring records from `before_agent_start`'s
-    `systemPromptOptions.selectedTools` — no other source. It cites the CodeGraph
-    rule, so `ODD_WORKTREE_PROMPT=0` silences it together with the rule text.
-
-    **The one reminder is about another checkout**, fired once per other checkout
-    per session and never in a subagent child: `This call went to <path>, another
-    checkout. Follow the CodeGraph rule: call mcp__codegraph__codegraph_explore with
-    projectPath set to <path> first.` — with `mcp__codegraph__codegraph_explore`
-    and `projectPath` in backticks and `<path>` the checkout's real git toplevel. It
-    stays silent, using up no slot, for a checkout this session already explored
-    with that tool's `projectPath` since the last compaction. Reaching CodeGraph
-    first inside the session's OWN checkout is the prompt section's job: the
-    `## CodeGraph` text of every role says which tool answers what, so no
-    after-the-fact reminder states that rule a second time.
-
-    **A call that failed is no subject at all**: the model got no result to read, so
-    no reminder rides an error result, no once-per-key slot is spent, and a failed
-    explore call records no explored checkout.
-    **What counts as a call** is `grep`, `find`, `ls`, `read` and `bash`: `read` only
-    for code, never for the `.md`/`.json`/`.yml`/`.yaml`/`.toml`/`.txt` the rule
-    exempts, and `bash` only when a segment runs `grep`, `rg`, `find`, `fd`, `ls`,
-    `cat`, `sed`, `head`, `tail`, `awk` or `tree` — and a verb right after a single
-    pipe only filters the previous command's output, so `curl … | head` and
-    `ps aux | grep node` are not reads, while `cat a.ts | head` still is (the `cat`
-    counts). **Another checkout** is a different
-    git toplevel (`git -C <dir> rev-parse --show-toplevel`, read once per directory
-    and cached), from a tool's path or from a `cd` target or absolute path argument
-    of a shell command; a path outside every checkout and a command that only
-    mentions one (`git -C`, `curl`, `echo`) triggers nothing. A compaction forgets
-    the reminded checkouts and the explored ones, and so does a new session in the
-    same process (`session_start` new, resume or fork; not `/reload`). The reminder
-    is advice, so no test may assert it blocks, refuses or notifies.
+21. **CodeGraph adds no reminder.** `lib/codegraph-prompt/` is the whole of what asks a
+    model for the tool: no module appends a text part to a finished tool result, registers a
+    lifecycle hook to nudge a session after the fact, or adds a message, a block or a
+    notification the model can read. The reminder about a call that landed in another
+    checkout was removed — every role text already names
+    `mcp__codegraph__codegraph_explore` and its `projectPath`, so it repeated a rule the model
+    had — and nothing replaced it. What the index does speaks to the USER through
+    `ctx.ui.notify`; the model learns CodeGraph from the `## CodeGraph` section alone
+    (invariant 18), and no test may assert a reminder.
 
 22. **The tool guards read text and paths, fail open and add no surface.** The
     extension's `tool_call` handlers decide three things — two in

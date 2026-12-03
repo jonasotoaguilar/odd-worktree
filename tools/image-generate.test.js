@@ -102,6 +102,7 @@ describe('the image tool declares one fixed surface', () => {
     assert.equal(params.properties.model.optional, true);
     assert.equal(params.properties.model.type, 'string');
     assert.ok(params.properties.model.description.length > 0);
+    assert.equal(params.additionalProperties, false, 'no parameter besides prompt and model is accepted');
   });
 
   test('it registers through one call and never takes a per-turn hook', () => {
@@ -172,6 +173,27 @@ describe('a request is validated before any directory or quota is spent', () => 
       const result = await run(tool, params);
       assert.notEqual(result.isError, true, textOf(result));
       assert.equal(result.details.model, 'chatgpt-subscription');
+    }
+  });
+
+  test('an unsupported parameter is refused, never silently ignored', async () => {
+    const refused = 'image_generate takes only `prompt` and `model`; it has no size, quality, count or aspect-ratio control.';
+    const cases = [
+      [{ prompt: 'a red fox', size: '1536x1024' }, '1536x1024'],
+      [{ prompt: 'a red fox', n: 2 }, '2'],
+      [{ prompt: 'a red fox', quality: 'high' }, 'high'],
+      [{ prompt: 'a red fox', aspectRatio: '16:9' }, '16:9'],
+      [{ prompt: 'a red fox', arbitraryKey: 'anything' }, 'anything'],
+    ];
+    for (const [params, echoed] of cases) {
+      const { tool, seen, tempRoot } = makeTool();
+      const result = await run(tool, params);
+      assert.equal(result.isError, true, Object.keys(params).join(','));
+      assert.equal(textOf(result), refused);
+      assert.equal(textOf(result).includes(echoed), false, `${Object.keys(params).join(',')}: the rejected value is never echoed`);
+      assert.equal(seen.auth, 0, 'no login is resolved');
+      assert.equal(seen.request, 0, 'nothing is dispatched');
+      assert.deepEqual(tmpDirs(tempRoot), [], 'no directory is opened');
     }
   });
 });
@@ -374,6 +396,8 @@ describe('the bytes are bounded and only a truthful PNG is accepted', () => {
 });
 
 describe('storage is reserved before dispatch, so a retry never costs quota', () => {
+  const waiting = 'image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was used.';
+
   test('a refused reservation stops before the request and says no quota was used', async () => {
     const tempRoot = scratchRoot();
     const { tool, seen } = makeTool({
@@ -388,10 +412,108 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
     });
     const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
-    assert.equal(textOf(result), 'image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was used.');
+    assert.equal(textOf(result), waiting);
     assert.equal(textOf(result).includes('adapter-looking'), false, 'only the ERRNO code is printed, never the message');
     assert.equal(seen.request, 0, 'the backend was never called, so no quota was spent');
     assert.deepEqual(tmpDirs(tempRoot), [], 'the placeholder directory is removed');
+  });
+
+  test('a directory that cannot be created is the same sanitized refusal, never a TypeError', async () => {
+    for (const code of ['ENOSPC', 'ENOENT', 'EACCES']) {
+      const tempRoot = scratchRoot();
+      const expected = `image generation could not reserve space for the image (${code}). Nothing was sent, so no quota was used.`;
+      const { tool, seen } = makeTool({
+        tempRoot,
+        io: {
+          createDir() {
+            const error = new Error(`the OS said ${code} and this text must never be printed`);
+            error.code = code;
+            throw error;
+          },
+        },
+      });
+      const result = await run(tool, { prompt: 'a red fox' });
+      assert.equal(result.isError, true, code);
+      assert.equal(textOf(result), expected, code);
+      assert.equal(/TypeError/.test(textOf(result)), false, code);
+      assert.equal(textOf(result).includes('the OS said'), false, `${code}: the OS message is never printed`);
+      assert.deepEqual(result.details, {}, 'the details carry nothing from the failure');
+      assert.equal(seen.request, 0, `${code}: nothing is dispatched`);
+      assert.deepEqual(tmpDirs(tempRoot), [], `${code}: no directory is left behind`);
+    }
+  });
+
+  test('a directory that cannot be created without a usable code still answers the same class', async () => {
+    const tempRoot = scratchRoot();
+    const { tool, seen } = makeTool({
+      tempRoot,
+      io: {
+        createDir() {
+          throw new Error('the OS said nothing usable');
+        },
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation could not reserve space for the image (no space available). Nothing was sent, so no quota was used.');
+    assert.equal(seen.request, 0);
+    assert.deepEqual(tmpDirs(tempRoot), []);
+  });
+
+  test('a write that fails after the image arrived is a storage refusal, not a TypeError', async () => {
+    const tempRoot = scratchRoot();
+    const { tool, seen } = makeTool({
+      tempRoot,
+      io: {
+        write() {
+          const error = new Error('EIO and this text must never be printed');
+          error.code = 'EIO';
+          throw error;
+        },
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation could not keep the image it received (EIO). Nothing is saved and nothing is retried.');
+    assert.equal(textOf(result).includes('must never be printed'), false);
+    assert.equal(seen.request, 1, 'one request, never a retry');
+    assert.deepEqual(tmpDirs(tempRoot), [], 'the incomplete directory is removed');
+  });
+
+  test('a cleanup that fails never changes the result and never throws', async () => {
+    let removals = 0;
+    const tempRoot = scratchRoot();
+    const failing = makeTool({
+      tempRoot,
+      io: {
+        removeDir() {
+          removals += 1;
+          throw new Error('EACCES while removing');
+        },
+      },
+      requestImage: async () => ({ bytes: Buffer.from('not a png') }),
+    });
+    const result = await run(failing.tool, { prompt: 'a red fox' });
+    assert.equal(removals, 1, 'cleanup was attempted');
+    assert.equal(result.isError, true);
+    assert.equal(
+      textOf(result),
+      'image generation could not confirm an image: the bytes are not a PNG this tool accepts: the body is shorter than a PNG header. Nothing was saved and nothing is retried.',
+    );
+    assert.equal(textOf(result).includes('EACCES'), false, 'a cleanup failure never changes the classification');
+
+    let keptRemovals = 0;
+    const keeping = makeTool({
+      tempRoot: scratchRoot(),
+      io: {
+        removeDir() {
+          keptRemovals += 1;
+        },
+      },
+    });
+    const saved = await run(keeping.tool, { prompt: 'a red fox' });
+    assert.notEqual(saved.isError, true, textOf(saved));
+    assert.equal(keptRemovals, 0, 'a successful original is never cleaned up');
   });
 });
 

@@ -2711,10 +2711,16 @@ login is one — an older Pi with no `registerProvider` keeps every worktree sur
 no image tool it could not run (invariant 3).
 
 **The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
-`model` is optional and its only value is `chatgpt-subscription`. The enum and the description are
-fixed when the tool registers — no per-turn refresh, no model listing tool, no status command and
-no background probe — and there is no local model, no CLI and no proxy in this slice. An explicit
-`null` or any other type is refused rather than treated as absent.
+`model` is optional and its only value is `chatgpt-subscription`. Those two are the ONLY parameters:
+the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
+so a request carrying `size`, `quality`, `count`/`n`, an aspect ratio or any other key is refused
+before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
+`prompt` and `model`; it has no size, quality, count or aspect-ratio control.** The rejected value is
+never echoed and never silently dropped. The enum and the description are fixed when the tool
+registers — no per-turn
+refresh, no model listing tool, no status command and no background probe — and there is no local
+model, no CLI and no proxy in this slice. An explicit `null` or any other type for `model` is refused
+rather than treated as absent.
 
 **The login is Pi's, and it is resolved only on invocation.** The package registers its own
 provider, `odd-images`, from the same factory, and `/login odd-images` runs that OAuth flow. The
@@ -2732,10 +2738,17 @@ the cap is refused before anything else runs with `image_generate takes at most 
 cancelled before it finished; nothing was saved and nothing is retried.`, aborts the transport and
 leaves no directory behind.
 
-**The storage is reserved before the request.** The tool makes a fresh directory under the OS temp
-directory (mode `0700`), reserves 8 MiB in it, and only then sends the request, so a full disk is a
-refusal that spends nothing: `image generation could not reserve space for the image (ENOSPC).
-Nothing was sent, so no quota was used.` Nothing is ever retried — one call, one request.
+**The storage is reserved before the request, and every storage step is one sanitized refusal.**
+The tool makes a fresh directory under the OS temp directory (mode `0700`), reserves 8 MiB in it,
+and only then sends the request. Creating that directory and reserving in it are the same kind of
+step: a full disk, a missing temp root or a permission refusal answers
+`image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was
+used.` — with the ERRNO CODE the OS reported and never its message, and with no error text, stack or
+`TypeError` reaching the caller. A reservation that fails leaves the directory it created, and the
+cleanup removes it. A write that fails after the image already arrived is its own truthful sentence,
+`image generation could not keep the image it received (EIO). Nothing is saved and nothing is
+retried.`, because a request WAS made; a cleanup that itself fails never changes the answer and
+never throws. Nothing is ever retried — one call, one request.
 
 **Acceptance is a bounded header check, not a decode.** The bytes must carry the PNG signature, a
 13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384 pixels a side. The tool does not

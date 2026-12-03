@@ -280,22 +280,40 @@ describe('readiness comes only from Pi provider auth', () => {
     assert.equal(calls, 0);
   });
 
-  test('status falls back to getProviderAuth when the host has no status method', () => {
-    const authOnly = {
-      getProviderAuth(provider) {
-        if (provider === 'openai') return { source: 'env', auth: { apiKey: SYNTHETIC_KEY } };
-        return undefined;
+  test('status never resolves a credential and never calls getProviderAuth', () => {
+    let resolutions = 0;
+    const statusOnly = {
+      getProviderAuthStatus() {
+        return { configured: true, source: 'env' };
+      },
+      getProviderAuth() {
+        resolutions += 1;
+        return { source: 'env', auth: { apiKey: SYNTHETIC_KEY } };
       },
     };
-    const entry = providers.buildRoster({ registry: authOnly }).find((candidate) => candidate.id === 'openai');
-    assert.equal(entry.status, 'ready');
+    const roster = providers.buildRoster({ registry: statusOnly });
+    assert.equal(statusOf(roster, 'openai'), 'ready');
+    assert.equal(resolutions, 0, 'status must not resolve a credential');
+
+    const noStatus = {
+      getProviderAuth() {
+        resolutions += 1;
+        return { source: 'env', auth: { apiKey: SYNTHETIC_KEY } };
+      },
+    };
+    assert.deepEqual(providers.buildRoster({ registry: noStatus }).map((entry) => entry.status), [
+      'unconfigured',
+      'unconfigured',
+      'unconfigured',
+    ]);
+    assert.equal(resolutions, 0, 'a host without a local status is unconfigured, never resolved');
   });
 });
 
 describe('a parameter the provider cannot honour is refused before any request', () => {
   const cases = [
     ['openai', 'gpt-image-1', 'aspectRatio', '16:9'],
-    ['google', 'imagen-4.0-generate-001', 'quality', 'high'],
+    ['google', 'gemini-2.5-flash-image', 'quality', 'high'],
     ['openrouter', 'google/gemini-2.5-flash-image', 'quality', 'high'],
   ];
 
@@ -306,7 +324,6 @@ describe('a parameter the provider cannot honour is refused before any request',
       await assert.rejects(
         providers.generate(providerId, {
           registry: registryStub,
-          apiKey: SYNTHETIC_KEY,
           model,
           params: { prompt: 'a fox', [parameter]: value },
           fetchImpl: () => {
@@ -331,7 +348,6 @@ describe('a parameter the provider cannot honour is refused before any request',
     await assert.rejects(
       providers.generate('openai', {
         registry: readyRegistry(),
-        apiKey: SYNTHETIC_KEY,
         params: { prompt: 'a fox', seed: 42 },
       }),
       (error) => error.code === 'unsupported_parameter' && /seed/.test(error.message),
@@ -340,7 +356,6 @@ describe('a parameter the provider cannot honour is refused before any request',
     await assert.rejects(
       providers.generate('openai', {
         registry: registry({ statuses: { openai: { configured: false, source: 'env' } } }),
-        apiKey: SYNTHETIC_KEY,
         params: { prompt: 'a fox' },
       }),
       (error) => error.code === 'provider_not_ready' && /no key/.test(error.message),
@@ -352,7 +367,6 @@ describe('a parameter the provider cannot honour is refused before any request',
     await assert.rejects(
       providers.generate('google', {
         registry: readyRegistry(),
-        apiKey: SYNTHETIC_KEY,
         params: { prompt: 'a fox', imageSize: '3K' },
         fetchImpl: () => {
           fetchCalls += 1;
@@ -370,7 +384,6 @@ describe('the openai images wire', () => {
     const calls = [];
     const result = await providers.generate('openai', {
       registry: readyRegistry(),
-      apiKey: SYNTHETIC_KEY,
       model: 'gpt-image-1',
       params: { prompt: 'a red fox', quality: 'high', size: '1024x1024', n: 2, outputFormat: 'webp' },
       fetchImpl: async (url, init) => {
@@ -383,15 +396,17 @@ describe('the openai images wire', () => {
     assert.equal(calls[0].url, 'https://api.openai.com/v1/images/generations');
     assert.equal(calls[0].init.method, 'POST');
     assert.equal(calls[0].init.headers.authorization, `Bearer ${SYNTHETIC_KEY}`);
-    assert.deepEqual(JSON.parse(calls[0].init.body), {
+    assert.equal(calls[0].init.redirect, 'error');
+    const sent = JSON.parse(calls[0].init.body);
+    assert.deepEqual(sent, {
       model: 'gpt-image-1',
       prompt: 'a red fox',
       n: 2,
-      response_format: 'b64_json',
       size: '1024x1024',
       quality: 'high',
       output_format: 'webp',
     });
+    assert.equal(Object.prototype.hasOwnProperty.call(sent, 'response_format'), false);
     assert.deepEqual(result.images, [
       { base64: 'aW1hZ2U=', mimeType: 'image/webp', revisedPrompt: 'a fox' },
     ]);
@@ -401,7 +416,6 @@ describe('the openai images wire', () => {
     const calls = [];
     await providers.generate('openai', {
       registry: readyRegistry(),
-      apiKey: SYNTHETIC_KEY,
       model: 'gpt-image-1',
       params: {
         prompt: 'make it blue',
@@ -419,7 +433,8 @@ describe('the openai images wire', () => {
     assert.equal(calls[0].init.body.get('model'), 'gpt-image-1');
     assert.equal(calls[0].init.body.get('prompt'), 'make it blue');
     assert.equal(calls[0].init.body.get('quality'), 'high');
-    assert.equal(calls[0].init.body.get('response_format'), 'b64_json');
+    assert.equal(calls[0].init.body.get('response_format'), null);
+    assert.equal(calls[0].init.redirect, 'error');
     assert.equal(calls[0].init.body.get('image').name, 'input-1.png');
     assert.equal(calls[0].init.headers.authorization, `Bearer ${SYNTHETIC_KEY}`);
   });
@@ -429,7 +444,6 @@ describe('the openai images wire', () => {
     await assert.rejects(
       providers.generate('openai', {
         registry: readyRegistry(),
-        apiKey: SYNTHETIC_KEY,
         params: { prompt: 'a fox' },
         fetchImpl: async () => response(undefined, { status: 500, text: secretBody }),
       }),
@@ -448,8 +462,7 @@ describe('the google Gemini images wire', () => {
     const calls = [];
     const result = await providers.generate('google', {
       registry: readyRegistry(),
-      apiKey: SYNTHETIC_KEY,
-      model: 'imagen-4.0-generate-001',
+      model: 'gemini-2.5-flash-image',
       params: { prompt: 'a red fox', aspectRatio: '16:9', imageSize: '2K', n: 2 },
       fetchImpl: async (url, init) => {
         calls.push({ url, init });
@@ -459,7 +472,7 @@ describe('the google Gemini images wire', () => {
 
     assert.equal(
       calls[0].url,
-      'https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:generateImages',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateImages',
     );
     assert.equal(calls[0].init.headers['x-goog-api-key'], SYNTHETIC_KEY);
     assert.deepEqual(JSON.parse(calls[0].init.body), {
@@ -537,44 +550,43 @@ describe('image settings read Pi documents and write one key atomically', () => 
     const fixture = settingsFixture();
     writeDocument(fixture.globalFile, {
       theme: 'dark',
-      [settings.NAMESPACE]: { save: 'none', model: 'global-model', outputFormat: 'png' },
+      [settings.NAMESPACE]: { saveDir: '/global', model: 'global-model', outputFormat: 'png' },
     });
     writeDocument(fixture.projectFile, {
-      [settings.NAMESPACE]: { save: 'project', outputFormat: 'jpeg' },
+      [settings.NAMESPACE]: { saveDir: '/project', outputFormat: 'jpeg' },
     });
 
     assert.deepEqual(
       settings.readImageSettings({ ctx: fixture.trusted, env: fixture.env }),
-      { save: 'project', model: 'global-model', outputFormat: 'jpeg' },
+      { saveDir: '/project', model: 'global-model', outputFormat: 'jpeg' },
     );
     assert.deepEqual(
       settings.readImageSettings({ ctx: fixture.untrusted, env: fixture.env }),
-      { save: 'none', model: 'global-model', outputFormat: 'png' },
+      { saveDir: '/global', model: 'global-model', outputFormat: 'png' },
     );
 
     const effective = settings.effectiveImageSettings({
       ctx: fixture.trusted,
       env: fixture.env,
-      overrides: { save: 'custom', saveDir: '/tmp/renders', background: 'transparent' },
+      overrides: { saveDir: '/call', background: 'transparent' },
     });
     assert.deepEqual(effective, {
-      save: 'custom',
-      saveDir: '/tmp/renders',
+      saveDir: '/call',
       model: 'global-model',
       outputFormat: 'jpeg',
       background: 'transparent',
     });
+    assert.equal(settings.SETTING_KEYS.includes('save'), false, 'S7 has a destination, not a save-mode matrix');
   });
 
   test('pi.getSettings() is the effective block when the host offers it', () => {
     const fixture = settingsFixture();
     writeDocument(fixture.globalFile, {
-      [settings.NAMESPACE]: { save: 'none', model: 'document-model' },
+      [settings.NAMESPACE]: { saveDir: '/documents', model: 'document-model' },
     });
     const pi = {
       getSettings: () => ({
         [settings.NAMESPACE]: {
-          save: 'global',
           saveDir: '/tmp/pi',
           model: 'pi-model',
           transport: 'images',
@@ -585,7 +597,6 @@ describe('image settings read Pi documents and write one key atomically', () => 
       }),
     };
     assert.deepEqual(settings.readImageSettings({ pi, ctx: fixture.untrusted, env: fixture.env }), {
-      save: 'global',
       saveDir: '/tmp/pi',
       model: 'pi-model',
       transport: 'images',
@@ -596,14 +607,14 @@ describe('image settings read Pi documents and write one key atomically', () => 
 
   test('a throwing host settings API falls back to the documents', () => {
     const fixture = settingsFixture();
-    writeDocument(fixture.globalFile, { [settings.NAMESPACE]: { save: 'global' } });
+    writeDocument(fixture.globalFile, { [settings.NAMESPACE]: { model: 'document-model' } });
     const pi = {
       getSettings() {
         throw new Error('host settings unavailable');
       },
     };
     assert.deepEqual(settings.readImageSettings({ pi, ctx: fixture.untrusted, env: fixture.env }), {
-      save: 'global',
+      model: 'document-model',
     });
   });
 
@@ -612,7 +623,7 @@ describe('image settings read Pi documents and write one key atomically', () => 
     writeDocument(fixture.globalFile, {
       theme: 'dark',
       packages: ['one'],
-      [settings.NAMESPACE]: { save: 'none', model: 'old-model', future: { keep: true } },
+      [settings.NAMESPACE]: { model: 'old-model', saveDir: '/old', future: { keep: true } },
     });
 
     const result = settings.writeImageSetting({
@@ -632,7 +643,7 @@ describe('image settings read Pi documents and write one key atomically', () => 
     assert.deepEqual(readDocument(fixture.globalFile), {
       theme: 'dark',
       packages: ['one'],
-      [settings.NAMESPACE]: { save: 'none', model: 'gpt-image-1', future: { keep: true } },
+      [settings.NAMESPACE]: { model: 'gpt-image-1', saveDir: '/old', future: { keep: true } },
     });
   });
 
@@ -653,11 +664,15 @@ describe('image settings read Pi documents and write one key atomically', () => 
 
   test('an unknown key or invalid value is refused before the document is touched', () => {
     const fixture = settingsFixture();
-    const before = `${JSON.stringify({ theme: 'dark', [settings.NAMESPACE]: { save: 'none' } }, null, 2)}\n`;
+    const before = `${JSON.stringify({ theme: 'dark', [settings.NAMESPACE]: { model: 'old-model' } }, null, 2)}\n`;
     fs.writeFileSync(fixture.globalFile, before, 'utf8');
 
     assert.throws(
       () => settings.writeImageSetting({ key: 'bogus', value: 'x', env: fixture.env }),
+      (error) => error.code === 'invalid_key',
+    );
+    assert.throws(
+      () => settings.writeImageSetting({ key: 'save', value: 'project', env: fixture.env }),
       (error) => error.code === 'invalid_key',
     );
     assert.throws(
@@ -673,7 +688,7 @@ describe('image settings read Pi documents and write one key atomically', () => 
 
   test('a failed rename leaves the previous document byte-for-byte and no temporary file', () => {
     const fixture = settingsFixture();
-    const before = `${JSON.stringify({ theme: 'dark', [settings.NAMESPACE]: { save: 'none' } }, null, 2)}\n`;
+    const before = `${JSON.stringify({ theme: 'dark', [settings.NAMESPACE]: { model: 'old-model' } }, null, 2)}\n`;
     fs.writeFileSync(fixture.globalFile, before, 'utf8');
     const failingFs = {
       ...fs,

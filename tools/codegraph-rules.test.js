@@ -15,7 +15,10 @@ const index = require('../lib/codegraph-index.js');
 const DIR = rules.PROMPT_DIR;
 const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8').trim();
 const MCP = 'mcp__codegraph__codegraph_explore';
-const ALL_TOOLS = ['explore', 'search', 'callers', 'impact', 'node'].map((name) => `mcp__codegraph__codegraph_${name}`);
+// S15: `node` is dropped (it equalled `read` and refused non-source files), so the entry lists four tools.
+const ALL_TOOLS = ['explore', 'search', 'callers', 'impact'].map((name) => `mcp__codegraph__codegraph_${name}`);
+// S16b: these three offer alternatives chosen by the need, so they match a need to its step instead of ordering it.
+const MENU_ROLES = ['orchestrator', 'explore', 'generic'];
 
 // S10 and S11b: what an index is belongs to `lib/codegraph-index.js`; both predicates are injected by the caller.
 function run(options, env, argv, cwd) {
@@ -35,14 +38,18 @@ const child = (agent, tools = [MCP]) => ({
 describe('the seven texts on disk', () => {
   const prose = (variant) => file(variant).replace(/\s+/g, ' ');
 
-  test('explore leads, with a focused query and refinement, and the rule is an ordered workflow', () => {
+  test('explore leads, with a focused query and refinement, and the rule names no mechanics', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.ok(text.startsWith('## Code exploration '), variant);
       assert.match(text, /`mcp__codegraph__codegraph_explore` (?:once |by behavior )?with known symbols or paths, or a focused question/, variant);
       assert.match(text, /too broad, refine with a symbol or path it surfaced/, variant);
       assert.match(text, /counts as read/, variant);
-      assert.match(text, /in this order:|During initial review/, variant);
+      assert.match(
+        text,
+        MENU_ROLES.includes(variant) ? /Match each need to its step/ : /in this order:|During initial review/,
+        variant,
+      );
       assert.doesNotMatch(text, /`query`|`codegraph`|`codegraph_explore`|operation:|⚠/, variant);
       assert.doesNotMatch(text, /\b(?:indexing|reindex|sync|init|daemon)\b/i, variant);
     }
@@ -55,10 +62,35 @@ describe('the seven texts on disk', () => {
     }
   });
 
-  // S8c: `node`'s own MCP description already says it lists the importers, so the clause is gone from
-  // `orchestrator.md` and `explore.md` and no other role restates it either.
-  test("no text restates what `node` returns, so the importers clause is gone", () => {
-    for (const variant of rules.VARIANTS) assert.doesNotMatch(file(variant), /which adds who imports it/, variant);
+  // S8c and S15: `node` is out of the MCP set, so no text names it and no clause about what it returned survives.
+  test('no text names `node`, and the importers clause is gone with it (S8c, S15)', () => {
+    for (const variant of rules.VARIANTS) {
+      assert.doesNotMatch(prose(variant), /codegraph_node|`node`/, variant);
+      assert.doesNotMatch(file(variant), /which adds who imports it/, variant);
+    }
+  });
+
+  // S16a: each question maps to exactly one tool, so every role that explores names `read` too.
+  test('every role names `read` as a step or a line (S16a)', () => {
+    for (const variant of rules.VARIANTS) {
+      const lines = file(variant).split('\n');
+      const readLine = lines.find((line) => /`read`/.test(line));
+      assert.ok(readLine, variant);
+      assert.match(readLine, /^\d+\. |^Literal text: `grep`\./, variant);
+    }
+  });
+
+  // S16b: the exploration-menu roles lead with the step they match, not with an order.
+  test('the menu roles say `Match each need to its step`, the workflows keep an order (S16b)', () => {
+    for (const variant of rules.VARIANTS) {
+      const text = prose(variant);
+      if (MENU_ROLES.includes(variant)) {
+        assert.match(text, /Match each need to its step/, variant);
+        assert.doesNotMatch(text, /in this order/, variant);
+      } else {
+        assert.doesNotMatch(text, /Match each need to its step/, variant);
+      }
+    }
   });
 
   // S13: the heading is `## Code exploration`, `shell` is gone and no role closes with a "Use `bash` …" line.
@@ -75,12 +107,14 @@ describe('the seven texts on disk', () => {
   // because its initial-review list only applies when the index matches `initial_review_tree`.
   test('`grep` and `find` are a numbered step of every role but the judge, which sets it apart', () => {
     const step = 'Literal text: `grep`. File names or patterns: `find`.';
+    // S16a: the judge's standalone line also carries `read`, because its list only applies to a matching index.
+    const apart = `${step} File text the graph omitted: \`read\`.`;
     for (const variant of rules.VARIANTS) {
       const lines = file(variant).split('\n');
       const at = lines.findIndex((line) => line.includes(step));
       assert.ok(at >= 0, variant);
       if (variant === 'judge') {
-        assert.equal(lines[at], step, 'its own line, outside the initial-review list');
+        assert.equal(lines[at], apart, 'its own line, outside the initial-review list');
         assert.ok(lines.slice(0, at).some((line) => /^\d+\. /.test(line)), 'after the numbered list');
         assert.ok(lines.slice(at).some((line) => line.startsWith('In scoped re-judgment')), 'before the re-judgment paragraph');
         assert.ok(!lines.slice(at + 1).some((line) => /^\d+\. /.test(line)), 'no numbered step after it');
@@ -95,7 +129,7 @@ describe('the seven texts on disk', () => {
       const text = prose(variant);
       assert.match(text, /`grep`/, variant);
       assert.match(text, /`find`/, variant);
-      if (!['verify', 'judge'].includes(variant)) assert.match(text, /`read`/, variant);
+      assert.match(text, /`read`/, variant);
       // S13: the real tool name is `bash`, and only the prohibition sentence names it; `explore` holds no `bash`.
       if (variant !== 'explore') {
         assert.match(text, /Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups\./, variant);
@@ -128,12 +162,12 @@ describe('the seven texts on disk', () => {
 
   test('each role keeps its native scope and purpose', () => {
     const goals = {
-      orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/],
-      explore: [/assigned checkout/, /follow call paths/, /in the handoff/],
+      orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/, /File text the graph omitted: `read`/],
+      explore: [/assigned checkout/, /follow call paths/, /in the handoff/, /File text the graph omitted: `read`/],
       worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Apply the edits that do not depend on each other in the same `codemode` turn/, /Use `read` for the files you will edit/],
-      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/],
+      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/, /File text the graph omitted/],
       fix: [/confirmed finding/, /callers and tests the fix must preserve/, /allowed edit surfaces/, /Use `read` for the files you will edit/],
-      judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/],
+      judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/, /File text the graph omitted/],
       generic: [/assigned checkout/, /File text the graph omitted/, /Never use `rg`/],
     };
     for (const [variant, patterns] of Object.entries(goals)) {
@@ -144,10 +178,10 @@ describe('the seven texts on disk', () => {
 
 // Each role names only the tools that fit what it does; `callees`, `files` and `status` are never named.
 describe('the tools each role names', () => {
-  const ALL = ['explore', 'search', 'callers', 'impact', 'node'];
+  const ALL = ['explore', 'search', 'callers', 'impact'];
   const menus = {
-    orchestrator: ['explore', 'search', 'callers', 'impact', 'node'],
-    explore: ['explore', 'search', 'callers', 'impact', 'node'],
+    orchestrator: ['explore', 'search', 'callers', 'impact'],
+    explore: ['explore', 'search', 'callers', 'impact'],
     worker: ['explore', 'search', 'callers', 'impact'],
     verify: ['explore', 'callers', 'impact'],
     fix: ['explore', 'callers', 'impact'],
@@ -168,6 +202,7 @@ describe('the tools each role names', () => {
 
   test('the CLI-listed tools are the ones the MCP entry exposes', () => {
     const { CODEGRAPH_SERVER } = require('../lib/codegraph-mcp-config.js');
+    assert.equal(CODEGRAPH_SERVER.env.CODEGRAPH_MCP_TOOLS, 'explore,search,callers,impact');
     assert.deepEqual(CODEGRAPH_SERVER.env.CODEGRAPH_MCP_TOOLS.split(','), ALL);
   });
 
@@ -448,7 +483,7 @@ describe('the text follows the tools the session holds', () => {
       '',
       '1. `mcp__codegraph__codegraph_explore` with a focused question.',
       '2. Who calls it: `mcp__codegraph__codegraph_callers`.',
-      '3. A source file: `mcp__codegraph__codegraph_node` with `file`.',
+      '3. What a change reaches: `mcp__codegraph__codegraph_impact`.',
       '',
       'Never use `rg` for those lookups.',
     ].join('\n');
@@ -466,18 +501,24 @@ describe('the text follows the tools the session holds', () => {
       const text = run({ selectedTools: [] }, env, argv);
       assert.doesNotMatch(text, /mcp__codegraph__codegraph_(?!explore`)/, variant);
       assert.match(text, /`mcp__codegraph__codegraph_explore`/, `${variant} still names the gate`);
-      // S13: the `grep`/`find` step names no CodeGraph tool, so it survives an explore-only session.
-      if (variant !== 'judge') assert.match(text, /^\d+\. Literal text: `grep`\. File names or patterns: `find`\.$/m, variant);
+      // S13 and S16a: the `grep`/`find` step and the `read` step name no CodeGraph tool, so they survive an
+      // explore-only session.
+      if (variant !== 'judge') {
+        assert.match(text, /^\d+\. Literal text: `grep`\. File names or patterns: `find`\.$/m, variant);
+        assert.match(text, /^\d+\. (?:File text the graph omitted: `read`|Use `read`)/m, variant);
+      }
       assert.deepEqual(numbers(text), numbers(text).map((_, index) => index + 1), `${variant} renumbers from 1`);
     }
     const primary = run({ selectedTools: [MCP] }, {}, ['node']);
     assert.doesNotMatch(primary, /mcp__codegraph__codegraph_(?!explore`)/, 'orchestrator');
-    // S13: the `grep`/`find` step names no CodeGraph tool, so the orchestrator keeps it beside the gate.
-    assert.deepEqual(numbers(primary), [1, 2], 'the orchestrator keeps the gate and the `grep`/`find` step');
+    // S13 and S16a: the `grep`/`find` step and the `read` step name no CodeGraph tool, so the orchestrator keeps
+    // both beside the gate.
+    assert.deepEqual(numbers(primary), [1, 2, 3], 'the orchestrator keeps the gate, the `grep`/`find` and the `read` step');
     assert.match(primary, /^2\. Literal text: `grep`\. File names or patterns: `find`\.$/m);
+    assert.match(primary, /^3\. File text the graph omitted: `read`\.$/m);
   });
 
-  test('the five tools, the MCP wildcard and the native tool leave every text unchanged', () => {
+  test('the four tools, the MCP wildcard and the native tool leave every text unchanged', () => {
     assert.equal(run({ selectedTools: ALL_TOOLS }, {}, ['node']), file('orchestrator'));
     for (const agent of Object.keys(AGENTS)) {
       const variant = AGENTS[agent];

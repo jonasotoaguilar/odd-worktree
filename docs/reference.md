@@ -2481,22 +2481,24 @@ would only cost context). A text never names a tool its session does not hold: a
 an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered from 1, `explore` being
 the gate so its step always stays. The orchestrator's rule is added everywhere, because it may point
 `projectPath` at another checkout; the omission is the child roles' alone. The MCP server already
-declares what each tool does, so a rule is an ordered workflow, never a description: `explore` first,
-with known symbols or a focused question; `search` when only part of a name is known; `callers`,
-confirmed with `explore` when the call may go through an injected object or a callback; `impact`
-before sizing, handing off or editing shared code; `node` with `file` to read a source file in the
-read-only roles. `grep` for literal text and `find` for file names or patterns are steps of the same
+declares what each tool does, so a rule says when to use which one, never what it does: `explore`
+first, with known symbols or a focused question; `search` when only part of a name is known;
+`callers`, confirmed with `explore` when the call may go through an injected object or a callback;
+`impact` before sizing, handing off or editing shared code; `read` for the file text the graph
+omitted. `grep` for literal text and `find` for file names or patterns are steps of the same
 workflow, and the real tool name `bash` appears only in the prohibition against `rg`, `cat`, `sed` and
-`ls`. Each role names only the tools that fit its work and uses its own terms:
+`ls`. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
+work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
-| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `node` for source files; batches lookups in `codemode`; sets `projectPath` |
-| explore | the same five, listing what a change reaches in the handoff |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted; batches lookups in `codemode`; sets `projectPath` |
+| explore | the same four plus `read`, listing what a change reaches in the handoff |
 | worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest), independent edits in one `codemode` turn |
 | fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
-| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers` |
-| judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; scoped re-judgment leaves it aside |
+| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for text the graph omitted |
+| judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |
 
 The source `explore` shows counts as read. None of the rules explains how CodeGraph works: indexing,
 sync and init belong to the package and never to the agent. The tool is support, never authority: no
@@ -2562,11 +2564,11 @@ names another) has these fields:
   "command": "codegraph",
   "args": ["serve", "--mcp"],
   "exposure": "direct",
-  "env": { "CODEGRAPH_MCP_TOOLS": "explore,search,callers,impact,node" }
+  "env": { "CODEGRAPH_MCP_TOOLS": "explore,search,callers,impact" }
 }
 ```
 
-`CODEGRAPH_MCP_TOOLS` is the server's own allowlist: it lists exactly those five tools, and
+`CODEGRAPH_MCP_TOOLS` is the server's own allowlist: it lists exactly those four tools, and
 `exposure: "direct"` declares each of them to the model like a built-in tool. Other CodeGraph
 tools (`callees`, `files`, `status`) stay unlisted. The values yield to the user: a server
 set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there and not blank

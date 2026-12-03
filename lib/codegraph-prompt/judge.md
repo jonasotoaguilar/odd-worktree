@@ -5,7 +5,7 @@ During initial review, if its index corresponds to the supplied `initial_review_
 2. `mcp__codegraph__codegraph_explore` once with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced, for the changed area and its tests. Its source counts as read.
 3. Who relies on a changed signature: `mcp__codegraph__codegraph_callers`; confirm with `explore` when the call may go through an injected object or a callback.
 
-Literal text: `grep`. File names or patterns: `find`.
+Literal text: `grep`. File names or patterns: `find`. File text the graph omitted: `read`.
 
 In scoped re-judgment, use the supplied findings and fix diff instead of starting a new graph sweep.
 

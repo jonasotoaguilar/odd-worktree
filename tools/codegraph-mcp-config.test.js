@@ -31,7 +31,7 @@ test('the entry is the command, its arguments, a direct exposure and the tool al
     command: 'codegraph',
     args: ['serve', '--mcp'],
     exposure: 'direct',
-    env: { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' },
+    env: { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact' },
   });
   assert.equal(mcpConfigPath('/x/agent'), path.join('/x/agent', 'mcp.json'));
 });
@@ -39,10 +39,11 @@ test('the entry is the command, its arguments, a direct exposure and the tool al
 // Direct callability is the documented entry-level `exposure` (Pi docs, `docs/mcp.md` § "Control tool exposure":
 // "`direct`: Declared to the model like a built-in tool"). It used to be a per-tool `toolExposure` entry because a
 // server-wide `direct` declared every CodeGraph tool. `CODEGRAPH_MCP_TOOLS` now bounds what the server lists to the
-// five tools this package names, so one server-wide value is the simpler spelling and declares exactly those.
+// four tools this package names, so one server-wide value is the simpler spelling and declares exactly those.
+// S15: `node` is out, because it equalled `read` and refused non-source files.
 test('direct callability is the entry-level exposure, bounded by the tool allowlist', async () => {
   assert.equal(Object.hasOwn(CODEGRAPH_SERVER, 'toolExposure'), false, 'the entry carries no per-tool exposure');
-  assert.deepEqual(CODEGRAPH_SERVER.env, { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' });
+  assert.deepEqual(CODEGRAPH_SERVER.env, { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact' });
 
   const fresh = dir();
   await ensureCodegraphServer({ agentDir: fresh });
@@ -123,7 +124,7 @@ test('an entry that differs is fixed field by field and the rest of the entry is
     command: 'codegraph',
     args: ['serve', '--mcp'],
     exposure: 'direct',
-    env: { A: 'b', CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' },
+    env: { A: 'b', CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact' },
     toolExposure: { codegraph_explore: 'codemode', other_tool: 'hidden' },
   });
 });
@@ -144,7 +145,7 @@ test('a missing exposure or env, or a non-object entry, is repaired too', async 
 
 test('a file that is already right is not rewritten, whatever its formatting', async () => {
   const agentDir = dir();
-  const text = '{"mcpServers":{"codegraph":{"command":"codegraph","args":["serve","--mcp"],"exposure":"direct","env":{"CODEGRAPH_MCP_TOOLS":"explore,search,callers,impact,node"}}}}';
+  const text = '{"mcpServers":{"codegraph":{"command":"codegraph","args":["serve","--mcp"],"exposure":"direct","env":{"CODEGRAPH_MCP_TOOLS":"explore,search,callers,impact"}}}}';
   const file = write(agentDir, text);
   const before = fs.statSync(file);
   await new Promise((resolve) => setTimeout(resolve, 20));

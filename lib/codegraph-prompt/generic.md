@@ -1,6 +1,6 @@
 ## Code exploration
 
-Explore the assigned checkout in this order:
+Match each need to its step in the assigned checkout:
 1. `mcp__codegraph__codegraph_explore` once with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced. Its source counts as read.
 2. Only part of a name: `mcp__codegraph__codegraph_search`, then `explore` the match.
 3. Literal text: `grep`. File names or patterns: `find`.

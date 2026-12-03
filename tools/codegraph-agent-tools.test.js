@@ -256,7 +256,7 @@ describe('the switch', () => {
       command: 'codegraph',
       args: ['serve', '--mcp'],
       exposure: 'direct',
-      env: { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' },
+      env: { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact' },
     });
     assert.deepEqual(read(home), allAdd());
     const off = await agentTools.applyCodegraphSwitch({ on: false, env, agentDir });

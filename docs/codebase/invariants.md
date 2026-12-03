@@ -504,20 +504,21 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     It rides `systemPromptOptions.appendSystemPrompt` like invariant 14: appended,
     idempotent by heading, never a returned `systemPrompt`, suppressed by
     `ODD_WORKTREE_PROMPT=0`. It is added only when the session already holds the
-    `mcp__codegraph__codegraph_explore`, the entry point of the five the MCP entry lists
+    `mcp__codegraph__codegraph_explore`, the entry point of the four the MCP entry lists
     (in a child, the requested-tools list counts). The text is chosen by role: a primary session gets
     `orchestrator.md`; a child's agent name, read from its own argv
     (`gentle-pi-subagent-<agent>-<random>/`), picks `explore`, `verify`, `worker`,
     `fix` or `judge` (both judges share one); any other child, or a name that cannot
     be read, gets `generic.md`; a `review-*` agent gets nothing. A missing or
     heading-less file falls back to `generic.md`, and a missing generic means no
-    section. Every text is an ordered workflow, not a tool glossary: the MCP server already declares what
-    each tool does, so a text says only *when* and *in what order* (`explore` first, `search` for a name
+    section. Every text states when to use which tool, not a tool glossary: the MCP server already declares what
+    each tool does, so a text says only *when* (`explore` first, `search` for a name
     fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
-    handing off or editing shared code, `node` with `file` to read a source file in a read-only role,
-    `read` for the files a writer will edit; `grep` for literal text and `find` for file names or patterns
+    handing off or editing shared code, `read` for the file text the graph omitted; `grep` for literal text
+    and `find` for file names or patterns
     are steps of that workflow, and the real tool name `bash` appears only in the prohibition against `rg`,
-    `cat`, `sed` and `ls`), names only the tools that fit the role, in the role's own
+    `cat`, `sed` and `ls`) — the three exploration menus (orchestrator, explore, generic) match each need to
+    its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and says when to batch
     independent calls in one `codemode` turn. A text names no tool its session does not hold: a numbered step
     naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
@@ -536,7 +537,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     but the `tools.json` check when the `codegraph` CLI is not installed or `Codegraph+`
     is Off; the probe runs once per process, so installing it needs a restart. With the CLI: (a) a primary session ensures, once per process,
     `mcpServers.codegraph` of `<agent dir>/mcp.json` (`command: "codegraph"`,
-    `args: ["serve", "--mcp"]`, `exposure: "direct"`, `env.CODEGRAPH_MCP_TOOLS`, the five
+    `args: ["serve", "--mcp"]`, `exposure: "direct"`, `env.CODEGRAPH_MCP_TOOLS`, the four
     tools the roles name) — it adds the entry or fixes only the fields that differ, keeps
     what the user chose (a `hidden` server, a tool list of their own, a per-tool
     `toolExposure`) and every other server and

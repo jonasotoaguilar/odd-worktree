@@ -3,7 +3,9 @@
 // boundary a caller sees — its declared schema, `execute`, the result it answers
 // and the files it leaves on disk. The login and the subscription request are
 // INJECTED seams: this suite never reaches Pi's provider registry, a credential
-// file or the network.
+// file or the network. The one cross-boundary block at the end runs the REAL
+// resolver and transport with the registry and `fetch` faked, so the shipped wiring
+// is pinned without touching either.
 const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -614,6 +616,192 @@ describe('one deadline covers the whole operation, and an abort is safe', () => 
     assert.equal(seen.request, 1);
     assert.equal(seen.payloads[0].signal.aborted, true, 'the transport is told to stop');
     assert.deepEqual(tmpDirs(tempRoot), [], 'the reserved directory does not survive the abort');
+  });
+});
+
+// The independent verifier's public-boundary regression: the REAL credential resolver
+// (`lib/image-generation/auth.js`) and the REAL transport (`lib/image-generation/subscription.js`)
+// behind the tool, with Pi's provider registry and `fetch` as the only fakes. Nothing below injects
+// `resolveAuth` or `requestImage`, so what these cases observe is the shipped wiring: which provider
+// is asked, how often, whether anything leaves the process at all, and the exact sentence the person
+// reads. The credential is sent once, to the one fixed route, and only to `openai-codex`.
+describe('the tool fails closed or sends the Codex credential exactly once', () => {
+  const ACCOUNT_CLAIM = 'https://api.openai.com/auth';
+  const ENDPOINT = 'https://chatgpt.com/backend-api/codex/responses';
+  const ACCOUNT_ID = 'acct-boundary-1';
+  // The one token shape the resolver accepts: a JWT carrying the account claim. The second shape
+  // is the same token with the claim removed.
+  const claim = (claims) => `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${Buffer.from('sig').toString('base64url')}`;
+  const ACCESS_TOKEN = claim({ sub: 'user-1', [ACCOUNT_CLAIM]: { chatgpt_account_id: ACCOUNT_ID } });
+  const CLAIMLESS_TOKEN = claim({ sub: 'user-1' });
+  const IMAGE_RESULT = pngBytes().toString('base64');
+
+  // Pi's registry, faked: every provider id it is asked about is recorded.
+  function registry({ apiKey, source, throws, configured }) {
+    const asked = [];
+    const authReads = [];
+    return {
+      asked,
+      authReads,
+      getProviderAuth(provider) {
+        asked.push(provider);
+        authReads.push(provider);
+        if (throws !== undefined) return Promise.reject(throws);
+        return Promise.resolve({ auth: { apiKey }, source });
+      },
+      getProviderAuthStatus(provider) {
+        asked.push(provider);
+        return { configured };
+      },
+    };
+  }
+
+  // Which provider was asked, and only that one. A path that must report a re-login asks the
+  // same provider twice (its credential, then its status): no second provider is ever consulted.
+  function assertOnlyProvider(modelRegistry) {
+    assert.deepEqual([...new Set(modelRegistry.asked)], ['openai-codex'],
+      'the only provider asked is the Codex login Pi holds');
+    assert.deepEqual(modelRegistry.authReads, ['openai-codex'], 'and its credential is read once');
+  }
+
+  // The one outbound seam: `fetch` is faked and every call is recorded.
+  function stubFetch(answer) {
+    const calls = [];
+    const impl = async (url, init) => {
+      calls.push({ url, init });
+      return answer;
+    };
+    return { impl, calls };
+  }
+
+  function sseBody(events) {
+    const text = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+    return { async *[Symbol.asyncIterator]() { yield Buffer.from(text, 'utf8'); } };
+  }
+
+  const completedImage = () => ({
+    status: 200,
+    body: sseBody([
+      { type: 'response.output_item.done', item: { type: 'image_generation_call', id: 'ig_1', status: 'completed', result: IMAGE_RESULT } },
+      { type: 'response.completed', response: { id: 'resp_1', status: 'completed' } },
+    ]),
+  });
+
+  // The credential's placement, asserted the same way on every path that sends one.
+  function assertOneCredentialSend(calls, expectedToken) {
+    assert.equal(calls.length, 1, 'the credential is sent by exactly one request');
+    const [{ url, init }] = calls;
+    assert.equal(url, ENDPOINT, 'and only to the one fixed route');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.headers.authorization, `Bearer ${expectedToken}`, 'the credential is a Bearer token');
+    assert.equal(init.headers['chatgpt-account-id'], ACCOUNT_ID, 'beside the account id the token claims');
+    assert.deepEqual(
+      Object.entries(init.headers).filter(([, value]) => value.includes(expectedToken)).map(([name]) => name),
+      ['authorization'],
+      'no second header carries it',
+    );
+    assert.equal(JSON.stringify(init.body).includes(expectedToken), false, 'and the body carries neither the token nor the account');
+    assert.equal(JSON.stringify(init.body).includes(ACCOUNT_ID), false);
+  }
+
+  // Nothing an adapter knows reaches the person: not its sentence, not the token, not the account,
+  // not the host's own error text.
+  function assertNoAdapterText(answer, extra = []) {
+    for (const secret of [
+      ACCESS_TOKEN,
+      CLAIMLESS_TOKEN,
+      ACCOUNT_ID,
+      'Image login required',
+      'The Codex login Pi holds could not be resolved',
+      'does not identify a ChatGPT subscription account',
+      'The ChatGPT subscription login was rejected',
+      'registry-internal-detail',
+      ...extra,
+    ]) {
+      assert.equal(answer.includes(secret), false, `the answer never carries ${secret}`);
+    }
+  }
+
+  test('a resolved Codex OAuth token becomes one request and one image', async () => {
+    const tempRoot = scratchRoot();
+    const fetched = stubFetch(completedImage());
+    const modelRegistry = registry({ apiKey: ACCESS_TOKEN, source: 'OAuth', configured: true });
+    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assertOnlyProvider(modelRegistry);
+    assertOneCredentialSend(fetched.calls, ACCESS_TOKEN);
+    assert.deepEqual(fs.readFileSync(result.details.path), pngBytes(), 'the saved original is the image the stream carried');
+    assert.equal(result.content[1].mimeType, 'image/png');
+    assertNoAdapterText(textOf(result));
+  });
+
+  test('a source that is not the literal OAuth string fails closed with nothing sent', async () => {
+    const expected = 'image generation needs the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.';
+    for (const source of ['OAuth ', ' oauth', 'oauth', 'oAuth']) {
+      const tempRoot = scratchRoot();
+      const fetched = stubFetch(completedImage());
+      const modelRegistry = registry({ apiKey: ACCESS_TOKEN, source, configured: true });
+      const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+
+      const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
+      assert.equal(result.isError, true, JSON.stringify(source));
+      assert.equal(textOf(result), expected, JSON.stringify(source));
+      assert.deepEqual(result.details, {});
+      assertOnlyProvider(modelRegistry);
+      assert.equal(fetched.calls.length, 0, `${JSON.stringify(source)}: not one byte leaves the process`);
+      assert.deepEqual(tmpDirs(tempRoot), [], `${JSON.stringify(source)}: no directory is opened`);
+      assertNoAdapterText(textOf(result), [source]);
+    }
+  });
+
+  test('a resolver that throws is sanitized into the re-login sentence, with nothing sent', async () => {
+    const tempRoot = scratchRoot();
+    const fetched = stubFetch(completedImage());
+    const modelRegistry = registry({ throws: new Error('registry-internal-detail'), configured: true });
+    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation needs the Codex login renewed. Run /login openai-codex again and retry; no other billing is used.');
+    assertOnlyProvider(modelRegistry);
+    assert.equal(fetched.calls.length, 0, 'nothing is sent');
+    assert.deepEqual(tmpDirs(tempRoot), [], 'and no directory is opened');
+    assertNoAdapterText(textOf(result));
+  });
+
+  test('a token without the account claim fails closed as no account, with nothing sent', async () => {
+    const tempRoot = scratchRoot();
+    const fetched = stubFetch(completedImage());
+    const modelRegistry = registry({ apiKey: CLAIMLESS_TOKEN, source: 'OAuth', configured: true });
+    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
+    assert.equal(result.isError, true);
+    assert.equal(
+      textOf(result),
+      'image generation cannot use the stored Codex token: it carries no subscription account. Run /login openai-codex again and retry; no other billing is used. Nothing was sent.',
+    );
+    assertOnlyProvider(modelRegistry);
+    assert.equal(fetched.calls.length, 0, 'no account is borrowed and nothing is sent');
+    assert.deepEqual(tmpDirs(tempRoot), [], 'and no directory is opened');
+    assertNoAdapterText(textOf(result));
+  });
+
+  test('a rejected request is sent once with the one credential and never retried', async () => {
+    const tempRoot = scratchRoot();
+    const fetched = stubFetch({ status: 401, body: sseBody([]) });
+    const modelRegistry = registry({ apiKey: ACCESS_TOKEN, source: 'OAuth', configured: true });
+    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation was rejected. Run /login openai-codex again and retry; no other billing is used.');
+    assertOnlyProvider(modelRegistry);
+    assertOneCredentialSend(fetched.calls, ACCESS_TOKEN);
+    assert.deepEqual(tmpDirs(tempRoot), [], 'the reserved directory is gone');
+    assertNoAdapterText(textOf(result));
   });
 });
 

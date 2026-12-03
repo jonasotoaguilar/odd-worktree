@@ -3,7 +3,7 @@
 //
 // Contract under test:
 // - ONE provider id, `openai-codex`, read through Pi's own registry. The package registers no
-//   provider and runs no login of its own: the `odd-images` provider, its authorize/token exchange,
+//   provider and runs no login of its own: the owned provider, its authorize/token exchange,
 //   PKCE, loopback listener, refresh, toAuth and `registerImageAuth` are deleted, and no network
 //   seam remains in this module.
 // - Only an `OAuth` credential is accepted. A stored API key, an environment key, `openai`
@@ -43,6 +43,15 @@ function accountToken(accountId) {
 }
 
 const ACCESS_TOKEN = 'synthetic-access-token-not-a-real-credential';
+
+// Every refusal is one fixed sentence. The ONE provider id a refusal may carry is the Codex login
+// Pi offers, and only inside the remedy that names it: nothing outside that remedy may read as a
+// provider, an account or a login of this package.
+const REMEDY = '/login openai-codex';
+const PROVIDER_ID_LIKE = /[a-z][a-z0-9]*(?:-[a-z0-9]+)+/;
+function outsideRemedy(message) {
+  return message.split(REMEDY).join('');
+}
 
 async function rejectsSanitized(promise, { code, message, name, secret }) {
   await assert.rejects(promise, (error) => {
@@ -95,7 +104,8 @@ describe('resolveImageAuth', () => {
       assert.equal(error.message, 'Image login required. Sign in with the Codex login Pi offers (/login openai-codex).');
       assert.equal(error.code, 'login_required');
       assert.ok(error.message.includes('/login openai-codex'), 'the remedy is Pi\'s own login');
-      assert.equal(error.message.includes('odd-images'), false, 'no login of this package is named');
+      assert.equal(PROVIDER_ID_LIKE.test(outsideRemedy(error.message)), false,
+        'and no other provider or login id is named beside it');
       return true;
     });
   });
@@ -232,9 +242,9 @@ describe('resolveImageAuth', () => {
     });
     await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
       assert.equal(error.code, 'account_missing');
-      const withoutRemedy = error.message.replace('/login openai-codex', '');
-      assert.equal(withoutRemedy.includes('odd-images'), false);
+      const withoutRemedy = outsideRemedy(error.message);
       assert.equal(withoutRemedy.includes('openai-codex'), false, 'no provider is named as the account');
+      assert.equal(PROVIDER_ID_LIKE.test(withoutRemedy), false, 'and no other provider id appears at all');
       assert.ok(error.message.includes('This Codex login'));
       return true;
     });
@@ -244,15 +254,15 @@ describe('resolveImageAuth', () => {
     const renewal = registry({ resolved: undefined, status: { configured: true } });
     await assert.rejects(resolveImageAuth({ modelRegistry: renewal }, new AbortController().signal), (error) => {
       assert.equal(error.code, 'relogin_required');
-      assert.equal(error.message.replace('/login openai-codex', '').includes('odd-images'), false);
-      assert.ok(error.message.includes('/login openai-codex'));
+      assert.equal(PROVIDER_ID_LIKE.test(outsideRemedy(error.message)), false, 'no provider beside the remedy');
+      assert.ok(error.message.includes(REMEDY));
       return true;
     });
     const missing = registry({ resolved: undefined, status: { configured: false } });
     await assert.rejects(resolveImageAuth({ modelRegistry: missing }, new AbortController().signal), (error) => {
       assert.equal(error.code, 'login_required');
-      assert.equal(error.message.replace('/login openai-codex', '').includes('odd-images'), false);
-      assert.ok(error.message.includes('/login openai-codex'), 'the remedy is Pi\'s own login');
+      assert.equal(PROVIDER_ID_LIKE.test(outsideRemedy(error.message)), false, 'no provider beside the remedy');
+      assert.ok(error.message.includes(REMEDY), 'the remedy is Pi\'s own login');
       assert.ok(error.message.includes('the Codex login Pi offers'));
       return true;
     });

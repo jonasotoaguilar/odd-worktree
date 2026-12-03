@@ -97,11 +97,13 @@ describe('manifest', () => {
 
   // image-generation T5 (S6): the package owns no image login any more, and nothing it ships
   // may name one of the reference plugins. This reads the tree itself, so no sentence, comment,
-  // doc line or skill row can reintroduce either. `tools/` holds this assertion and `odd/` holds
-  // the task record with the user's own quotes, so both are out of the scan.
+  // doc line or skill row can reintroduce either. `tools/` SHIPS (`files` on the manifest), so
+  // its suites are scanned like any other source file: a deleted name must not survive in a test
+  // either. Only the task record (`odd/`, the user's own quotes) and the three tool directories
+  // are out of the scan.
   test('no shipped surface names an image login of ours or a reference plugin', () => {
     const files = [];
-    const skip = new Set(['.git', 'node_modules', 'tools', 'odd', '.codegraph']);
+    const skip = new Set(['.git', 'node_modules', 'odd', '.codegraph']);
     const walk = (dir) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (skip.has(entry.name)) continue;
@@ -120,6 +122,10 @@ describe('manifest', () => {
       path.join('docs', 'codebase', 'invariants.md'),
       path.join('lib', 'image-generation', 'auth.js'),
       path.join('extensions', 'odd-worktree-tools.ts'),
+      // The shipped `tools/` directory is scanned: this suite lives in it, and so does the
+      // credential suite that once carried the deleted login name.
+      path.join('tools', 'image-auth.test.js'),
+      path.join('tools', 'package-surface.test.js'),
     ]) {
       assert.ok(files.some((file) => path.relative(ROOT, file) === required), `${required} is scanned`);
     }

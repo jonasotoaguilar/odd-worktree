@@ -43,12 +43,10 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0 } = {}) {
+function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0 } = {}) {
   const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
-  const selects = selectAnswers.slice();
-  const inputs = inputAnswers.slice();
   const ctx = {
     cwd: dir,
     isIdle: () => idle,
@@ -60,14 +58,15 @@ function harness({ scripts = [], editorAnswers = [], selectAnswers = [], inputAn
         return answers.shift();
       },
       pasteToEditor: (text) => log.pasted.push(text),
+      // The two host prompts the PR picker used to settle the overlay for: they stay
+      // as spies so every test can prove the board never calls them again (S1).
       select: async (title, options) => {
         log.selects.push({ title, options });
-        const answer = selects.shift();
-        return typeof answer === 'function' ? answer(options) : answer;
+        return undefined;
       },
       input: async (title) => {
         log.inputs.push(title);
-        return inputs.shift();
+        return undefined;
       },
       custom: (factory) => new Promise((resolve) => {
         log.mounts += 1;
@@ -402,87 +401,151 @@ describe('sessions (S17, D14)', () => {
   });
 });
 
-describe('linking a pull request (S9)', () => {
+describe('the PR picker (S1)', () => {
   const PRS = [
     { number: 12, title: 'Add the board', state: 'MERGED' },
     { number: 14, title: 'Fix the card', state: 'OPEN' },
   ];
-  const press = (key) => (view) => view.handleInput(key);
-  const escape = press('escape');
   // `p` is offered on an in-progress task this session owns, so every case below
   // starts from one, with the focus already on it.
   const seedOwned = async () => {
     await seed({ title: 'T' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
   };
-  const owned = (...keys) => (view) => { view.handleInput('right'); keys.forEach((key) => view.handleInput(key)); };
+  const openPicker = (view) => { view.handleInput('right'); view.handleInput('p'); };
+  const type = (view, text) => { for (const char of text) view.handleInput(char); };
+  const screenOf = (view) => view.render(110).map(strip).join('\n');
 
-  test('p lists the project pull requests, open and closed; picking one closes the task with it', async () => {
+  test('p opens the picker inside the board with the project pull requests, never a host prompt', async () => {
     await seedOwned();
     const { ctx, pi, seams, log } = harness({
       prs: PRS,
-      selectAnswers: [(options) => options.find((line) => line.includes('#12'))],
-      scripts: [owned('p'), escape],
+      scripts: [async (view, done) => {
+        openPicker(view);
+        await sleep(20);
+        log.picker = screenOf(view);
+        done(null);
+      }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    const options = log.selects[0].options;
-    assert.match(options.find((line) => line.includes('#12')), /merged/i);
-    assert.match(options.find((line) => line.includes('#14')), /open/i);
+    assert.match(log.picker, /Link a PR to #1/);
+    assert.match(log.picker, /#12 \[merged\] Add the board/);
+    assert.match(log.picker, /#14 \[open\] Fix the card/);
+    assert.doesNotMatch(log.picker, /ctrl\+/);
+    assert.deepEqual(log.selects, [], 'the host select is never asked');
+    assert.deepEqual(log.inputs, [], 'and neither is its input');
+    assert.equal(log.mounts, 1, 'the board is repainted, never settled');
+  });
+
+  test('enter links the highlighted pull request and closes the task with it', async () => {
+    await seedOwned();
+    const { ctx, pi, seams, log } = harness({
+      prs: PRS,
+      scripts: [async (view, done) => {
+        openPicker(view);
+        await sleep(20);
+        view.handleInput('down');
+        view.handleInput('enter');
+        await sleep(20);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
     assert.equal(tasks()[0].status, 'done');
-    assert.equal(tasks()[0].prNumber, 12);
-    assert.equal(log.mounts, 2);
+    assert.equal(tasks()[0].prNumber, 14);
+    assert.match(log.after, /Done \(1\)/);
+    assert.doesNotMatch(log.after, /Link a PR to/);
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
+    assert.equal(log.mounts, 1);
   });
 
-  test('"Type a PR number" asks for one and accepts #n or a URL', async () => {
+  test('a typed number wins over the highlight, and a URL is accepted through the one parser', async () => {
     await seedOwned();
     const { ctx, pi, seams, log } = harness({
       prs: PRS,
-      selectAnswers: [(options) => options[0]],
-      inputAnswers: ['https://github.com/o/r/pull/99'],
-      scripts: [owned('p'), escape],
+      scripts: [async (view, done) => {
+        openPicker(view);
+        await sleep(20);
+        type(view, 'https://github.com/o/r/pull/99');
+        log.typed = screenOf(view);
+        view.handleInput('enter');
+        await sleep(20);
+        done(null);
+      }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.equal(log.inputs.length, 1);
+    assert.match(log.typed, /number: https:\/\/github\.com\/o\/r\/pull\/99/);
     assert.equal(tasks()[0].prNumber, 99);
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
   });
 
-  test('without gh the number is asked directly and the board still works', async () => {
+  test('without gh the picker shows the error and a typed number still links', async () => {
     await seedOwned();
     const { ctx, pi, seams, log } = harness({
       prs: 'unavailable',
-      inputAnswers: ['#7'],
-      scripts: [owned('p'), escape],
+      scripts: [async (view, done) => {
+        openPicker(view);
+        await sleep(20);
+        log.picker = screenOf(view);
+        type(view, '#7');
+        view.handleInput('enter');
+        await sleep(20);
+        done(null);
+      }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.equal(log.selects.length, 0);
+    assert.match(log.picker, /gh CLI not installed/);
+    assert.match(log.picker, /Link a PR to #1/);
     assert.equal(tasks()[0].prNumber, 7);
-    assert.match(log.notices.map((entry) => entry.text).join('\n'), /gh CLI not installed/);
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
   });
 
-  test('a typed text that is no pull request is refused and nothing changes', async () => {
+  test('esc closes the picker and writes nothing', async () => {
     await seedOwned();
-    const { ctx, pi, seams, log } = harness({ prs: 'unavailable', inputAnswers: ['banana'], scripts: [owned('p'), escape] });
+    const before = fs.readFileSync(file, 'utf8');
+    const { ctx, pi, seams, log } = harness({
+      prs: PRS,
+      scripts: [async (view, done) => {
+        openPicker(view);
+        await sleep(20);
+        view.handleInput('escape');
+        await sleep(20);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
     await openTasksPanel({ ctx, pi, seams });
-    assert.equal(tasks()[0].prNumber, null);
-    assert.equal(log.notices.at(-1).level, 'error');
-    assert.equal(log.mounts, 2);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the journal is byte-identical');
+    assert.doesNotMatch(log.after, /Link a PR to/);
+    assert.match(log.after, /In progress \(1\)/);
+    assert.equal(log.mounts, 1, 'esc returns to the board, it does not close it');
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
   });
 
-  test('a done task offers no remove: p on it changes nothing', async () => {
+  test('a done task opens no picker: p changes nothing there (S16)', async () => {
     await seed({ title: 'T' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
     await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 5, { sessionId: 'sess-current' }));
-    const { ctx, pi, seams, log } = harness({ prs: PRS, scripts: [(view, done) => {
+    const { ctx, pi, seams, log } = harness({ prs: PRS, scripts: [async (view, done) => {
       view.handleInput('right');
       view.handleInput('right');
       view.handleInput('p');
+      await sleep(20);
+      log.picker = screenOf(view);
       done(null);
     }] });
     await openTasksPanel({ ctx, pi, seams });
-    assert.equal(log.selects.length, 0, 'no picker is offered for a done task');
+    assert.doesNotMatch(log.picker, /Link a PR to/);
     assert.equal(log.mounts, 1);
     assert.equal(tasks()[0].prNumber, 31);
     assert.equal(tasks()[0].status, 'done');
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
   });
 
   test('o opens the task\'s PR through the seam and keeps the card open', async () => {

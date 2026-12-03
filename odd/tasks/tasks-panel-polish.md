@@ -70,7 +70,8 @@ S18. The session cell of the meta line is labelled so it reads as a session, as 
 
 | ID | Specs | Work | Route | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1, S2, S12 | Create/edit and the PR selector become mounted popups; `n` only on backlog | inline | — |
+| T1a | S1, S2, S12 | Create/edit as a modal inside the board; `n` only on backlog | inline | d4cf142 |
+| T1b | S1 | PR selector as a modal inside the board | inline | — |
 | T2 | S5, S9, S13, S3, S17, S18 | Card spacing, title gap, `Tasks · <project>` header, ctrl+j/k scrolling, `#id · title` and the labelled created-age/issue/session meta line | inline | — |
 | T3 | S6, S7, S8, S14, S4 | Model + view: reopen with confirmation, closed age, PR on done, session ordering with pin and live-status circle | inline | — |
 | T3c | S16 | `reopen` action name back to backlog, original dates kept, `reopenedAt` added | inline | — |

@@ -67,10 +67,11 @@ function mount(options = {}) {
   let closed = 0;
   let renders = 0;
   const view = createTasksView({
-    theme: plainTheme,
+    theme: options.theme ?? plainTheme,
     helpers,
     rowsAvailable: options.rows ?? 24,
     board: options.board ?? sample(),
+    pullRequests: options.pullRequests,
     sessionOf: options.sessionOf ?? sessions,
     sessionId: options.sessionId ?? OWNER,
     sessionIds: options.sessionIds ?? [OWNER],
@@ -90,6 +91,11 @@ function mount(options = {}) {
 }
 
 const footerOf = (screen) => screen[screen.length - 2];
+// The footer row INSIDE the topmost box: the row above its bottom rule.
+const boxFooter = (screen) => {
+  const bottom = screen.findIndex((line) => line.includes('╰'));
+  return bottom < 0 ? '' : screen[bottom - 1];
+};
 
 describe('the three columns', () => {
   test('headers carry the counts, left to right', () => {
@@ -173,7 +179,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16)', (
     m.press('>');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'done']]);
     m.press('p');
-    assert.equal(m.actions.at(-1).type, 'link-pr');
+    assert.equal(m.actions.at(-1).type, 'load-prs');
   });
 
   test('the return to backlog is the EXACT owner\'s, even when the owner sits in the lineage', () => {
@@ -238,7 +244,7 @@ describe('navigation and detail', () => {
     m.press('down');
     m.press('x');
     assert.deepEqual(m.actions.map((a) => a.task.id), [2]);
-    m.press('left', 'right', 'p');
+    m.press('left', 'right', '<');
     assert.equal(m.actions.at(-1).task.id, 3);
     m.press('right', 'right', 'right', 'o');
     assert.equal(m.actions.at(-1).task.id, 6);
@@ -327,10 +333,12 @@ describe('intents', () => {
     assert.deepEqual(m.actions, []);
   });
 
-  test('p links a PR on an owned in-progress task, o opens one wherever it is', () => {
+  test('p opens the PR picker on an owned in-progress task, o opens one wherever it is', () => {
     const m = mount();
     m.press('right', 'p');
-    assert.deepEqual(m.actions.map((a) => a.type), ['link-pr']);
+    assert.deepEqual(m.actions.map((a) => a.type), ['load-prs']);
+    assert.match(m.text(), /Link a PR to #3/);
+    m.press('escape');
     m.press('right', 'o');
     assert.equal(m.actions.at(-1).type, 'open-pr');
   });
@@ -489,6 +497,156 @@ describe('the create/edit popup (S1, S2, S12)', () => {
   });
 });
 
+describe('the PR picker (S1)', () => {
+  const ROWS = [
+    { number: 12, title: 'Add the board', state: 'MERGED' },
+    { number: 14, title: 'Fix the card', state: 'OPEN' },
+  ];
+  const ready = { loading: false, rows: ROWS, error: null };
+  // The selection is a background band: a theme that marks it makes it observable
+  // without depending on a colour.
+  const bandTheme = {
+    ...plainTheme,
+    bg: (role, text) => (role === 'selectedBg' ? `[${text}]` : String(text)),
+  };
+
+  test('p opens the picker as a box inside the board, not a host prompt', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p');
+    assert.deepEqual(m.actions, [], 'no intent leaves the board');
+    const lines = m.screen();
+    const top = lines.findIndex((line) => line.includes('Link a PR to #3'));
+    assert.match(lines[top], /╭─ ✿ Link a PR to #3/);
+    assert.ok(top > 0 && top < lines.length - 1, 'drawn inside the board frame');
+    for (const line of m.view.render(110)) assert.equal(helpers.visibleWidth(line), 110);
+    assert.equal(m.closed(), 0);
+  });
+
+  test('its rows are the pull requests the board read, one per line, and its own footer lists scroll, link and cancel', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p');
+    const text = m.text();
+    assert.match(text, /#12 \[merged\] Add the board/);
+    assert.match(text, /#14 \[open\] Fix the card/);
+    const footer = boxFooter(m.screen());
+    assert.match(footer, /↑\/↓ scroll/);
+    assert.match(footer, /enter link/);
+    assert.match(footer, /esc cancel/);
+    assert.equal((footer.match(/·/g) || []).length, 2, 'exactly three entries');
+    assert.doesNotMatch(text, /ctrl\+/);
+  });
+
+  test('the highlighted row is the selection, and ↑/↓ (and ctrl+j/k, silently) move it', () => {
+    const m = mount({ pullRequests: ready, theme: bandTheme });
+    m.press('right', 'p');
+    assert.match(m.text(), /\[#12 \[merged\] Add the board/);
+    m.press('down');
+    assert.match(m.text(), /\[#14 \[open\] Fix the card/);
+    m.press('ctrl+k');
+    assert.match(m.text(), /\[#12 \[merged\] Add the board/);
+    m.press('ctrl+j');
+    assert.match(m.text(), /\[#14 \[open\] Fix the card/);
+    assert.doesNotMatch(m.text(), /ctrl\+/);
+  });
+
+  test('enter hands over the highlighted number, and the picker closes', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p', 'down', 'enter');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.task.id, a.prNumber]), [['link-pr', 3, 14]]);
+    assert.doesNotMatch(m.text(), /Link a PR to/);
+    assert.match(m.text(), /In progress \(2\)/);
+  });
+
+  test('typed digits win over the highlighted row, and backspace edits them', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p', '9', '9');
+    assert.match(m.text(), /number: 99/);
+    m.press('backspace');
+    assert.match(m.text(), /number: 9/);
+    m.press('enter');
+    assert.equal(m.actions.at(-1).prNumber, 9, 'the highlighted 12 did not win');
+  });
+
+  test('a typed URL goes through the one parser', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p');
+    for (const char of 'https://github.com/o/r/pull/77') m.press(char);
+    m.press('enter');
+    assert.equal(m.actions.at(-1).prNumber, 77);
+  });
+
+  test('enter over text that is no pull request links nothing and stays open', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p', 'b', 'a', 'n', 'enter');
+    assert.deepEqual(m.actions, []);
+    assert.match(m.text(), /Link a PR to #3/);
+  });
+
+  test('esc closes the picker and writes nothing', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p', 'escape');
+    assert.deepEqual(m.actions, []);
+    assert.equal(m.closed(), 0);
+    assert.doesNotMatch(m.text(), /Link a PR to/);
+    assert.match(m.text(), /In progress \(2\)/);
+  });
+
+  test('a failed read shows its error and still closes with esc', () => {
+    const m = mount({ pullRequests: { loading: false, rows: [], error: 'gh CLI not installed' } });
+    m.press('right', 'p');
+    assert.match(m.text(), /Link a PR to #3/);
+    assert.match(m.text(), /gh CLI not installed/);
+    m.press('enter');
+    assert.deepEqual(m.actions, [], 'enter links nothing over a failed read');
+    m.press('escape');
+    assert.deepEqual(m.actions, []);
+    assert.doesNotMatch(m.text(), /Link a PR to/);
+    assert.equal(m.closed(), 0);
+  });
+
+  test('a missing snapshot asks the wiring once, shows loading, and lists the answer', () => {
+    const m = mount();
+    m.press('right', 'p');
+    assert.deepEqual(m.actions, [{ type: 'load-prs' }]);
+    assert.match(m.text(), /loading…/);
+    m.view.setPullRequests(ready);
+    assert.match(m.text(), /#14 \[open\] Fix the card/);
+    assert.doesNotMatch(m.text(), /loading…/);
+    m.press('escape', 'p');
+    assert.deepEqual(m.actions, [{ type: 'load-prs' }], 'the snapshot is read once');
+  });
+
+  test('no board key and no click reaches the board while the picker is open', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p');
+    for (const key of ['left', 'x', '>', '<', 'd', 'y', 'o', 'e', 'n', 'tab', 'home']) m.press(key);
+    assert.deepEqual(m.actions, []);
+    const frame = m.screen();
+    assert.equal(m.view.handleMouse({ type: 'click', button: 'left', x: 2, y: 3, width: 110, height: frame.length }), undefined);
+    m.press('escape', '<');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.task.id, a.to]), [['move', 3, 'backlog']], 'the focus never moved');
+  });
+
+  test('it truncates at 60 or a short terminal like the form popup, and never throws', () => {
+    for (const [width, rows] of [[60, 24], [110, 24], [60, 7], [110, 7], [24, 7]]) {
+      const m = mount({ rows, pullRequests: ready });
+      m.press('right', 'p');
+      const lines = m.view.render(width);
+      assert.ok(lines.length <= rows, `${width}x${rows} paints ${lines.length} rows`);
+      for (const line of lines) assert.equal(helpers.visibleWidth(line), width, `${width}x${rows}`);
+      const top = lines.map(strip).findIndex((line) => line.includes('Link a PR to'));
+      assert.ok(top >= 1 && top < lines.length - 1, `${width}x${rows}`);
+    }
+    const hostile = createTasksView({
+      theme: { fg: () => { throw new Error('boom'); }, bold: () => { throw new Error('boom'); } },
+      helpers, rowsAvailable: 24, board: sample(), sessionOf: sessions, sessionId: OWNER, sessionIds: [OWNER],
+    });
+    hostile.handleInput('right');
+    hostile.handleInput('p');
+    assert.match(hostile.render(110).map(strip).join('\n'), /Link a PR to #3/);
+  });
+});
+
 describe('setBoard', () => {
   test('keeps the focus on the same task when the board changes', () => {
     const m = mount();
@@ -539,7 +697,7 @@ describe('degradation and mouse', () => {
     const x = lines[y].indexOf('Ship it');
     const frame = { type: 'click', button: 'left', x, y, width: 110, height: lines.length };
     m.view.handleMouse(frame);
-    m.press('p');
+    m.press('<');
     assert.equal(m.actions.at(-1).task.id, 3);
   });
 

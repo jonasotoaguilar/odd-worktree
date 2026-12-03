@@ -60,8 +60,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    settings document through the byte-preserving splice of `lib/image-generation/settings.js`
    and never by reserializing it, and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
-   answers one fixed sentence while no download transport ships, and cancels without writing or
-   downloading anything; the one fourth kind of
+   downloads in ONE `https:` attempt through `lib/image-generation/local/download.js` — resuming
+   from the `.partial` file it appends to and deleting nothing, bounded by the catalog's size plus
+   the store's own 2% window, refusing a non-`https` scheme, a host that is not the catalog entry's
+   own `source`, a redirect, a declared length past the cap before any file exists, a resumed file
+   already past it and a `200` answering its `Range` request (`resume_refused`), and leaving the
+   digest to the store, so a `hash_mismatch` keeps the `.partial` for a resume — reporting bytes
+   always and a percentage only when a total is known (`image-model: downloading
+   <label> <n> downloaded` when it has none), and cancelling at `Escape` while installing
+   nothing; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a
    tool and each registering no name the host or the agent can call: the issues rail
    (`lib/issues-section.js`, id `odd-worktree.issues`, headed `GITHUB`, `rowLabel`

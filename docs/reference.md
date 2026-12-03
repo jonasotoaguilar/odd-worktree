@@ -2740,12 +2740,46 @@ is a row marked `local` with `installed` or `not installed` and its size — the
 size before an install, the bytes on disk after it. A not-installed row asks first, naming the
 download size, the memory requirement stated as `estimated, not a measured minimum`, the format, the
 family and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
-licence is one; only then does the transport run, reporting progress in the footer and offering ONE
-cancel path (`Escape`) that installs nothing. No download transport ships with this package today,
-so an accepted install answers exactly `image-model cannot download that model: this build has no
-download transport. Nothing was downloaded.` — and the confirmation it already showed names what
-that download would cost. An installed row is removed after a confirmation naming the file and its
+licence is one; only then does the transport run, offering ONE cancel path (`Escape`) that installs
+nothing. An installed row is removed after a confirmation naming the file and its
 size (`File: <name>`, `Size: <bytes>`), and only that file is removed.
+
+**The install is ONE HTTPS download, and it is the store's transport.**
+`lib/image-generation/local/download.js` moves the bytes into the entry's `.partial` file — the
+registered command hands it the platform `fetch` unless a suite injects its own transport — and it
+makes ONE attempt per install, never a retry, asking with `Range: bytes=<size>-` from the bytes
+already on disk and APPENDING each chunk as it arrives, so a multi-gigabyte model is never held in
+memory. A cancel REMOVES NOTHING: every byte received is a valid prefix, which is what makes the
+next install resume. The bound is the size the catalog states plus the store's own 2% window
+(`SIZE_TOLERANCE`), so the transport never writes a byte the store would refuse and never truncates
+a legitimate file down to a rounded figure; a declared length past that cap is refused before any
+file is created (`The model source declares more bytes than the catalog states; nothing was
+downloaded.`), and a stream that grows past it is stopped (`The download grew past the size the
+catalog states, so it was stopped.`). Only an `https:` source is fetched, and only when its host is
+the host of the catalog entry's own `source`: a non-`https` scheme is `Refused: that model source
+is not an https URL.`, a foreign host `Refused: that model source is not the host the catalog
+names.`, and a redirect is never followed (`The model source answered with a redirect; nothing was
+downloaded.`).
+
+**Three answers exist for a resumed download that cannot continue.** A source that answers the
+`Range` request with the whole file would append it a second time, so it is refused with `The
+source did not resume the partial download, so nothing was written.`; a body shorter than the
+length it declared is `The download ended before the size the source declared, so it was stopped.`;
+and a `.partial` already past the cap is never extended (`The partial download is already larger
+than the catalog states; nothing was written.`). The abort is honoured at every await, so a stalled
+source wakes at once. With neither an injected transport nor a platform `fetch` there is nothing to
+download with, and the install answers `image-model cannot download that model: this build has no
+download transport. Nothing was downloaded.`
+
+**The footer reports bytes, and a percentage only when there is a total.** The line is
+`image-model: downloading <label> <percent>%` when a total is known — the length the source
+declares, or the catalog's stated size before the first byte arrives — and
+`image-model: downloading <label> <n> downloaded` when `percentOf` has none to divide by, so a
+source that declares no length never gets a percentage made up for it. The digest stays the STORE's
+check and never the transport's: a completed download whose bytes are not the one the entry's
+`sha256` names is refused with `The downloaded file is not the one the catalog states (sha256);
+nothing was installed.`, and the `.partial` is left exactly as it is, so the next install resumes
+it.
 
 **Every failure is one fixed sentence**, with no raw path, OS message or stack. A cancelled download
 says `The download was cancelled; nothing was installed.`; a settings write that cannot happen says

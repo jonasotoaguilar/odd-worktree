@@ -12,6 +12,7 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - S5. The tool must recognise the ChatGPT subscription login the person ALREADY has, without asking for a second one. The user asked: "pero el de pi-mono no me lo pedia, me reconocia la sub recuerdo, ese era el paquete que tenia de pi-codex-image". Measured on this machine: `odd-images` and `codex-images` are `configured=false`; `openai-codex` resolves as `OAuth`. The reviewed package never required its own login because it accepted that credential as a fallback.
 
 - S6. No login command of our own. The tool uses the subscription credential Pi already holds and nothing else; the `odd-images` provider and its `/login` entry are removed. The user asked: "el /login odd-images esta demas, deberia ser automatico, hay que sacar ese command."
+- S7. The subscription surface must be complete, not a generate-only slice: the configuration file with its keys and environment overrides, the four save modes, image editing with references, the three output formats with their own validation, native transparency, and the opt-in images transport. The user asked: "igual lo de codex lo pusiste completo? como lo de archivo de config para el modelo y demas, no me construyas nada a medias".
 
 ## Approved design
 
@@ -20,6 +21,11 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - Return an inline image and a path to the original saved without overwriting. Bound network bodies, cancellation, file bytes and output format. Save outside the project by default in a private OS-temp directory; never imply that this is durable project storage. Failures must distinguish missing login, rejected auth/backend and indeterminate generation without logging secrets or raw bodies.
 
 ## Tasks
+- [ ] T6 (S7) worker: configuration file, global and project, with `save`, `saveDir`, `model` routing, `transport`, plus the two environment overrides; project config honoured only under active project trust. Risk: item 3 (a config format others will write).
+- [ ] T7 (S7) worker: the four save modes `none`/`project`/`global`/`custom`, no overwrite, and the session-scoped project path. Risk: item 1 (writing outside the temp area on request).
+- [ ] T8 (S7) worker: image editing through `referencedImagePaths` (1-5 local files) and `numLastImagesToInclude` (conversation images), never both. Risk: item 2 (reads untrusted local files and session content).
+- [ ] T9 (S7) worker: `outputFormat` png/jpeg/webp with per-format header validation, and `background` transparent/opaque/auto with native alpha preserved on edits. Risk: item 6 until the format tests exist.
+- [ ] T10 (S7) worker: the opt-in `images` transport (PNG-only, automatic size/quality), selectable by parameter and configuration, with no automatic fallback between transports. Risk: item 2.
 - [ ] T5 (S2–S6) worker: delete the owned OAuth provider and its command, resolve only the existing `openai-codex` OAuth credential, and update tool, docs, skill and tests. Risk: item 2.
 - [ ] T4 (S2–S5) worker: accept the already-present `openai-codex` OAuth credential when the owned login is absent, without account switching. Risk: item 2.
 
@@ -41,3 +47,4 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - L8. Delivered: one `image_generate` tool on the ChatGPT subscription, a Pi-owned `odd-images` login, one `SKILL.md`, no dependency. Not delivered, and therefore still open against the original request: local models. S2 reads "con subs como de openai o con modelos locales"; embedded inference cannot ship without a runtime, and a `baseUrl` server is the dependency the user rejected. A local slice needs its own decision.
 - L9. "pero el de pi-mono no me lo pedia, me reconocia la sub recuerdo, ese era el paquete que tenia de pi-codex-image" — constraint confirmed by measurement: `odd-images`/`codex-images` unset, `openai-codex` OAuth configured. S5 and T4 added; the fallback keeps every fail-closed rule: owned login first, OAuth source only, no account switch after a failure, no chat plan-sharing token, no API key.
 - L10. "el /login odd-images esta demas, deberia ser automatico, hay que sacar ese command" — S6 and T5 added. T1's OAuth client, PKCE flow and loopback listener are deleted rather than left unused; the resolver keeps one credential source, and the refusal sentence names the Codex login the person already has.
+- L11. "igual lo de codex lo pusiste completo? como lo de archivo de config para el modelo y demas, no me construyas nada a medias" — S7 and T6-T10 added. The generate-only slice is acknowledged as half the surface; the remaining parity is scoped before the feature can be called done.

@@ -3102,13 +3102,15 @@ function noteSkillTriggerBash(event, pi) {
   return undefined;
 }
 
-// S3/S6 (skill-triggers): one user input. An input starting with `/skill:<name>` is a read of that
-// skill; the rest is matched against the pending `prompt` fragments. The host awaits
-// this handler and treats a return value as a decision, so it answers `undefined` and nothing else.
-function noteSkillTriggerInput(event, pi) {
+// S3/S6 (skill-triggers): one user input, and its only decision is an invocation — an input starting
+// with `/skill:<name>` counts as a read. Prompt triggers are judged in `before_agent_start` instead:
+// this event fires before a turn exists, so a steered reminder from here can land after the model's
+// first step, while the run's own message always arrives before it. The host awaits this handler and
+// treats a return value as a decision, so it answers `undefined` and nothing else.
+function noteSkillTriggerInput(event) {
   try {
     const text = event && typeof event === "object" && typeof event.text === "string" ? event.text : "";
-    sendSkillTriggerReminders(pi, skillTriggers().noteUserInput(skillTriggerSessionOf(), text));
+    skillTriggers().noteUserInput(skillTriggerSessionOf(), text);
   } catch {
     // S8: an input is never stopped by a reminder rule.
   }
@@ -12671,7 +12673,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   pi.on("input", (event, ctx) => guardTasksClaimedInput(event, ctx));
   // S7 (skill-triggers): the reminder half's last observation, registered after every input guard
   // above so a reminder never rides an input one of them refuses.
-  if (oddModules.skills) pi.on("input", (event) => noteSkillTriggerInput(event, pi));
+  if (oddModules.skills) pi.on("input", (event) => noteSkillTriggerInput(event));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for
   // EVERY tool of the session, not only this package's.
   if (oddModules.worktrees) {

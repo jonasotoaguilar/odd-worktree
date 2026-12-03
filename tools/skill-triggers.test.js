@@ -80,7 +80,7 @@ describe('the manifest is data (S2, S8)', () => {
     const silent = writeSkill({ name: 'silent', manifest: { bash: ['gh pr create'], prompt: ['pr'] }, disableModelInvocation: true });
     const session = sessionFor([silent]);
     assert.deepEqual(triggers.noteBashCommand(session, 'gh pr create'), []);
-    assert.deepEqual(triggers.noteUserInput(session, 'pr please'), []);
+    assert.deepEqual(triggers.notePrompt(session, 'pr please'), []);
   });
 });
 
@@ -104,7 +104,7 @@ describe('what matches (S3)', () => {
     const skill = writeSkill({ name: 'release', manifest: { prompt: ['deploy'] } });
     const session = sessionFor([skill]);
     assert.deepEqual(
-      triggers.noteUserInput(session, 'deploy the release').map((hit) => hit.text),
+      triggers.notePrompt(session, 'deploy the release').map((hit) => hit.text),
       [reminder('release', skill.filePath)],
     );
   });
@@ -112,7 +112,7 @@ describe('what matches (S3)', () => {
   test('a prompt that does not match the fragment matches nothing', () => {
     const skill = writeSkill({ name: 'release', manifest: { prompt: ['deploy'] } });
     const session = sessionFor([skill]);
-    assert.deepEqual(triggers.noteUserInput(session, 'fix the failing tests'), []);
+    assert.deepEqual(triggers.notePrompt(session, 'fix the failing tests'), []);
   });
 
   test('a regular-expression-shaped fragment is matched as text, never compiled', () => {
@@ -129,7 +129,7 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
     const session = sessionFor([skill]);
     assert.equal(triggers.noteBashCommand(session, 'gh pr create').length, 1);
     assert.deepEqual(triggers.noteBashCommand(session, 'gh pr create'), []);
-    assert.deepEqual(triggers.noteUserInput(session, 'pr please'), []);
+    assert.deepEqual(triggers.notePrompt(session, 'pr please'), []);
   });
 
   test('a session that read that SKILL.md gets no reminder for it', () => {
@@ -202,8 +202,9 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
   test('an input starting with /skill:<name> counts as read', () => {
     const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['pr'] } });
     const session = sessionFor([skill]);
-    assert.deepEqual(triggers.noteUserInput(session, '/skill:branch-pr open a pull request'), []);
-    assert.deepEqual(triggers.noteBashCommand(session, 'gh pr create'), []);
+    triggers.noteUserInput(session, '/skill:branch-pr open a pull request');
+    assert.deepEqual(triggers.noteBashCommand(session, 'gh pr create'), [], 'the invocation settles the skill');
+    assert.deepEqual(triggers.notePrompt(session, 'pr please'), [], 'and its prompt trigger too');
   });
 
   test('a home-relative read of SKILL.md counts as read', () => {
@@ -292,6 +293,24 @@ describe('the wiring (S4, S7)', () => {
       message: { customType: 'odd-worktree.skill-trigger', display: true, content: reminder('deploy', skill.filePath) },
     }], 'the first prompt is judged by the run it starts, not by the input that preceded it');
     assert.deepEqual(steered, []);
+  });
+
+  test('a later prompt reminds through its own run, never as a steer from input (S3, S4)', async () => {
+    const skill = writeSkill({ name: 'deploy', manifest: { prompt: ['deploy'] } });
+    const steered = [];
+    const loaded = await loadWithSkills(true, steered);
+    const ctx = { cwd: scratch };
+    const first = await fireReturning(loaded, 'before_agent_start', {
+      messageType: 'user', prompt: 'fix the tests', systemPromptOptions: { skills: [skill] },
+    }, ctx);
+    assert.equal(first.filter((answer) => answer && answer.message && answer.message.customType === 'odd-worktree.skill-trigger').length, 0, 'a nonmatching prompt reminds nothing');
+    await fire(loaded, 'input', { text: 'DEPLOY NOW', source: 'interactive' }, ctx);
+    assert.deepEqual(steered, [], 'an input never consumes a prompt match as a steer');
+    const second = await fireReturning(loaded, 'before_agent_start', {
+      messageType: 'user', prompt: 'DEPLOY NOW', systemPromptOptions: { skills: [skill] },
+    }, ctx);
+    const sent = second.filter((answer) => answer && answer.message && answer.message.customType === 'odd-worktree.skill-trigger');
+    assert.deepEqual(sent.map((answer) => answer.message.content), [reminder('deploy', skill.filePath)], 'the later prompt rides out on the run it starts');
   });
 
   test('a command that ran and failed still matches its trigger (S3)', async () => {

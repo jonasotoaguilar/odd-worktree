@@ -2096,10 +2096,11 @@ made on ONE open descriptor — a non-blocking open, `fstat` on that descriptor,
 cap — so the file cannot be swapped for a FIFO or grown past the limit between a check and the read.
 
 The reminder is user-facing text, not a tool, and it reaches the model by the seam that fits the moment. A `bash`
-or `input` match sends one `pi.sendMessage({ customType: "odd-worktree.skill-trigger", content, display: true },
-{ deliverAs: "steer" })`. A `prompt` match is judged in `before_agent_start`, once the run's skill list is known —
-which is the only place the FIRST prompt of a session can count, since `input` fires before a turn exists — and it
-rides out as that handler's own `message` for the run it starts. Either way the content is exactly
+match sends one `pi.sendMessage({ customType: "odd-worktree.skill-trigger", content, display: true },
+{ deliverAs: "steer" })`. A `prompt` match is judged ONLY in `before_agent_start`, once the run's skill list is known —
+which is what lets the first prompt of a session count, since `input` fires before a turn exists, and what keeps a later
+prompt on the same seam — and it rides out as that handler's own `message` for the run it starts. An `input` never
+consumes a prompt match, because a steered message from there can land after the model's first step. Either way the content is exactly
 ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``.
 
 Each skill is `pending`, `read` or `notified` for a session, and only `pending` is matched. The reminder fires AT

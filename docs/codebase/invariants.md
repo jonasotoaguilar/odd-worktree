@@ -1154,7 +1154,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     all, and the reminder is advisory — it never obstructs a tool call, blocks one, or throws.
 
     **The reminder is user-facing text, not a tool** (S4): one `pi.sendMessage({ customType, display:
-    true, content }, { deliverAs: "steer" })` per matched skill, whose content names the skill and its
+    true, content }, { deliverAs: "steer" })` for a `bash` match, whose content names the skill and its
     exact `SKILL.md` path, ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``. A
     `prompt` match is judged in `before_agent_start` — the only place the FIRST prompt of a session can
     count, since `input` fires before a turn exists — and rides out as that handler's own `message`.

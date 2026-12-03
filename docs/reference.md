@@ -2822,14 +2822,61 @@ before a directory or an adapter is touched, with the fixed sentence **image_gen
 rejected value is
 never echoed and never silently dropped. The enum and the description are fixed when the tool
 registers — no per-turn
-refresh, no model listing tool, no status command and no background probe — and there is no local
-model, no CLI and no proxy in this slice. The enum holds the stored pick only when this build can
-dispatch it: `codex:<routing id>` is the subscription transport asking for THAT routing model,
-`chatgpt-subscription` is that same transport on its own default, and a bare id `/image-model`
-never writes is not offered at all. An explicit `null` or any other type for `model` is refused
-rather than treated as absent, and a `saveDir` that is not a non-empty string is refused with
-**image_generate takes `saveDir` as a non-empty string: omit it to save under Pi's generated-images
-directory, or name the directory to save in.**
+refresh, no model listing tool, no status command and no background probe. Registration makes
+exactly two reads: the settings block `/image-model` wrote, and one `require` in a `try` that asks
+whether the local runtime binding resolves. No CLI and no proxy exists in this build. The enum holds
+the stored pick only when this build can dispatch it: `codex:<routing id>` is the subscription
+transport asking for THAT routing model, `chatgpt-subscription` is that same transport on its own
+default, and a bare id `/image-model` never writes is not offered at all. An explicit `null` or any
+other type for `model` is refused rather than treated as absent, and a `saveDir` that is not a
+non-empty string is refused with **image_generate takes `saveDir` as a non-empty string: omit it to
+save under Pi's generated-images directory, or name the directory to save in.**
+
+**Local models are the last values in the enum, and only the ones this build can really run.**
+`lib/image-generation/local/runtime.js` owns ONE local generation through an INJECTED binding — the
+N-API bindings of stable-diffusion.cpp, the module named by `BINDING_MODULE`, which is NEVER a
+dependency of `package.json`. `probeBinding()` is one `require` in a `try`, so a build without it has
+no local model at all: `local:<id>` enters the enum only when that binding resolves AND
+`local/store.js` lists the model as installed, in catalog order and after the external values. The
+binding's shape is `loadModel({ path })`, `generate(model, { prompt, negativePrompt, size, steps,
+seed }, callback)` resolving `{ bytes }` (or `{ image }`, or the bytes themselves) and `cancel(model)`.
+Nothing else of it is read, and no native error message ever reaches an answer.
+
+**Determinism is the contract.** The seed is required: an integer the caller supplies is passed
+through exactly as given, and an omitted one is derived ONCE (`crypto.randomInt`, never a rounded or
+silently defaulted value) and echoed in the answer — the result carries `details.seed` and the line
+`seed: <n> — the same prompt, size, steps and seed reproduce this image.` The same prompt, size,
+steps and seed therefore produce identical bytes, and a different seed produces different ones. The
+size and the step count come from the catalog entry's own `sizes` and `steps` when a call names
+neither; they are never borrowed from another family.
+
+**Validation runs before the binding is touched, and every refusal names what that model accepts.**
+The runtime is asked only after the request passed, and each of these is one fixed sentence:
+
+- a size the entry cannot render: **The <label> local model renders <sizes>; that size cannot be
+  rendered, so nothing was generated.**
+- steps outside the entry's range: **The <label> local model takes `steps` as an integer from <min>
+  to <max>; that value was not generated.**
+- a seed that is not an integer from 0 to 4294967295: **The local runtime takes `seed` as an integer
+  from 0 to 4294967295; nothing was generated.**
+- a blank prompt: **The local runtime needs a nonblank prompt; nothing was generated.**
+
+Nothing is loaded and no directory is created for any of them. A model the store does not list answers `That local model is not installed,
+so nothing was generated; install it with /image-model and retry.`, and at the tool level an
+undeclared `local:<id>` is either that sentence or, with no binding at all, **image_generate cannot
+generate locally: the local image runtime is not installed, so no generated image was produced.**
+
+**One attempt, one stop path, and the subscription route's own rules.** A binding that throws, or
+answers nothing usable, is ONE fixed sentence — `The local runtime did not return a usable image;
+nothing was saved and nothing is retried.` — and is never called a second time. A cancel calls the
+binding's `cancel(model)` once, stops waiting, and answers the tool's own cancellation sentence with
+nothing left on disk. The destination, the exclusive reservation, the no-overwrite rule and the
+bounded PNG header check are the SAME code the subscription route runs, so `saveDir`, the session
+folder and the `no-session` fallback behave identically; the runtime returns PNG bytes and the tool
+still refuses anything the header check rejects. A local generation is bound by `LOCAL_DEADLINE_MS`
+(900,000 ms) rather than the network routes' 180,000 ms, because the catalog's measured figure is
+about 9.3 s per iteration at 512x512 — around 280 s for 30 steps on an i5-12400 — and a timeout saves
+nothing and retries nothing.
 
 **The login is Pi's, and it is resolved only on invocation.** `image_generate` signs in through Pi's
 own `/login` menu: this package registers ONE auth-only provider, `codex-images`, displayed as

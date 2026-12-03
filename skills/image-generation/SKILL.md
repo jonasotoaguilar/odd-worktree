@@ -14,9 +14,9 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 ## Hard Rules
 
 - Only on an explicit request or after approval; never decorate an answer with an unrequested image.
-- `model` offers exactly what the tool can dispatch, in this order: the model `/image-model` stored, provider-qualified as `<provider>:<model>` (`codex`, `openai`, `google` or `openrouter`), then `chatgpt-subscription`. Omit it for the subscription; never invent a value, and never pass a model the tool did not declare. A `codex:<routing id>` pick goes through that same subscription login and asks for that routing model.
+- `model` offers exactly what the tool can dispatch, in this order: the model `/image-model` stored, provider-qualified as `<provider>:<model>` (`codex`, `openai`, `google` or `openrouter`), then `chatgpt-subscription`, then `local:<id>` for each installed local model the local runtime binding can generate in process. Omit it for the subscription; never invent a value, and never pass a model the tool did not declare. A `codex:<routing id>` pick goes through that same subscription login and asks for that routing model.
 - A provider that is missing from that list was never selected in `/image-model`, or is not one this build can send — never say it does not exist. A provider Pi holds no credential for is refused when named, with its status and the remedy; report that sentence and stop, never swap it for the subscription or another provider.
-- The subscription is the ChatGPT subscription the person already has. Never switch to API billing, another provider or a local model, not even as a fallback.
+- The subscription is the ChatGPT subscription the person already has. Never switch to API billing, another provider or a different model, local included, not even as a fallback.
 - The subscription login is Pi's own `/login` menu entry `codex-images`, or — when that login is absent — the ChatGPT/Codex account login Pi already stores (`openai-codex`). Never ask for a second account, never run a login command of this package, and never switch accounts after a failure.
 - The prompt stays verbatim, up to 32,000 characters; ask before rewording it.
 - One call, one result: never rerun for a better one, on failure, or because it looks slow.
@@ -28,24 +28,26 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 | --- | --- |
 | Explicit request | One `image_generate` call, prompt verbatim |
 | A provider model is wanted | Name the exact value the schema declares, `<provider>:<model>`; omit `model` for the subscription |
+| A local model is wanted | Name the `local:<id>` value the schema declares; it must be installed and the local runtime binding present, and a refusal saying the runtime is not installed is final |
 | Source-native target | Write the source; no image tool |
 | Refusal naming a provider's status | Report that sentence unchanged with the remedy it names; never substitute another provider |
 | Refusal naming `/login codex-images` | Report it and stop; the account login it also names is the fallback, and no other billing exists |
 | Token has no account id | Report the re-login line; borrow no account |
 | Rejected bytes, timeout, abort | Report it verbatim; never retry silently |
+| Local image returned | Report its `seed:` line too: the same prompt, size, steps and seed reproduce it |
 
 ## Execution Steps
 
 1. Confirm a raster image is wanted and no source-native output fits.
 2. Pass the prompt as written; omit `model` for the subscription, or name one of the values the schema declares.
-3. Call it once and wait; inspect the inline image, its `image/png` MIME and the path.
+3. Call it once and wait; inspect the inline image, its `image/png` MIME and the path. A local image also carries `seed: <n>`, which is how the person asks for that same image again.
 4. Report the absolute path and say the original lives in Pi's generated-images directory, in this session's own folder — it survives the session, so never call it temporary.
 
 ## Output Contract
 
-Return the inline image, its absolute path and one line saying where the original lives: Pi's generated-images directory, in this session's own folder, or the directory the call named in `saveDir`. On a refusal return the tool's sentence unchanged with the action it names — the provider's own status and remedy when a selected provider has no credential, Pi's `/login codex-images` first, or the ChatGPT/Codex account login Pi already holds (`/login openai-codex`) — never a retry through another billing path, never a second account, and never an image the tool did not return.
+Return the inline image, its absolute path, the `seed:` line a local image carries, and one line saying where the original lives: Pi's generated-images directory, in this session's own folder, or the directory the call named in `saveDir`. On a refusal return the tool's sentence unchanged with the action it names — the provider's own status and remedy when a selected provider has no credential, Pi's `/login codex-images` first, or the ChatGPT/Codex account login Pi already holds (`/login openai-codex`) — never a retry through another billing path, never a second account, and never an image the tool did not return.
 
 ## References
 
 - `../../README.md` — requirements, the surface and the logins this tool needs.
-- `/image-model` — where the other `model` value comes from: the person picks a provider model there and it is stored provider-qualified (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`) in Pi's own `imageGeneration` settings block, which is what makes the tool offer it.
+- `/image-model` — where the other `model` value comes from: the person picks a provider model there and it is stored provider-qualified (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`) in Pi's own `imageGeneration` settings block, which is what makes the tool offer it. It is also where a local catalog model is installed or removed: the tool offers `local:<id>` only for an installed one.

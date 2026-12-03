@@ -1,0 +1,507 @@
+'use strict';
+// T13 (S9, S12 — image-generation): the local model catalog and its on-disk store.
+//
+// Contract under test:
+// - `lib/image-generation/local/catalog.js` is DATA plus pure helpers: the curated list of local
+//   models S9 offers beside the external providers. Every entry states a stable `id`, a human label,
+//   a family, the license the weights ship under, the download size in bytes, the minimum memory,
+//   whether CPU generation is practical (`null` = unknown, never a guess), the weights format and
+//   the download source. Ids are unique, sizes are positive and a non-commercial license says
+//   `NON-COMMERCIAL` in its own field. It hands a command layer what a confirmation needs as data.
+// - `lib/image-generation/local/store.js` owns the disk under ONE injected root: it lists what is
+//   installed with the REAL byte size on disk, installs one catalog entry through an INJECTED
+//   transport (nothing here downloads anything itself), verifies the final size against the catalog
+//   and fails closed, and removes an installed entry.
+// - Removal is confined to the root: a name the catalog does not state, a path that climbs out and a
+//   symlink whose target is outside are all refused, and no directory is ever removed.
+// - The catalog's sizes are published, rounded figures, so the store compares a download with a
+//   small relative tolerance — which is why an entry may also state the weights file's own SHA-256,
+//   and an entry that states one is verified against it. The install result reports which check
+//   actually decided (`check: 'hash'` or `check: 'size'`), so the command layer can be honest about
+//   it. The suites here inject a small catalog and never download a gigabyte.
+
+const { test, describe, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  LOCAL_MODELS,
+  confirmationData,
+  formatBytes,
+  localModel,
+} = require('../lib/image-generation/local/catalog.js');
+const store = require('../lib/image-generation/local/store.js');
+
+// Every scratch directory this suite opens lives outside the worktree and is removed here.
+const scratch = [];
+
+function makeRoot() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-image-local-')));
+  scratch.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (scratch.length > 0) {
+    const dir = scratch.pop();
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // A directory the OS refuses to remove is the OS's own to clean.
+    }
+  }
+});
+
+// A small stand-in for a catalog entry: the shipped models are gigabytes, and no suite downloads
+// one. `catalog` is the store's data seam, so install is exercised at its real size checks.
+const TINY_WEIGHTS = Buffer.from('tiny-gguf');
+const TINY_BYTES = TINY_WEIGHTS.length;
+const TINY_SHA256 = crypto.createHash('sha256').update(TINY_WEIGHTS).digest('hex');
+
+const TINY = Object.freeze([
+  Object.freeze({
+    id: 'tiny',
+    label: 'Tiny Test Weights',
+    family: 'test',
+    license: 'MIT',
+    format: 'gguf',
+    downloadBytes: TINY_BYTES,
+    minRamBytes: 4000000000,
+    cpuPractical: true,
+    source: 'https://example.test/tiny.gguf',
+  }),
+]);
+
+function tinyEntry(overrides) {
+  return [Object.freeze({ ...TINY[0], ...overrides })];
+}
+
+/** The one name the catalog gives a `tiny` entry under a root. */
+function installedName(root) {
+  return path.join(root, 'tiny.gguf');
+}
+
+function writingTransport(bytes, calls = []) {
+  return async (request) => {
+    calls.push(request);
+    fs.writeFileSync(request.target, bytes);
+    return { bytes: bytes.length };
+  };
+}
+
+describe('the local catalog (S9, S12)', () => {
+  test('is the curated, ordered list S9 offers, with one entry per required identity', () => {
+    assert.deepEqual(LOCAL_MODELS.map((entry) => entry.id), [
+      'sd15',
+      'sd-turbo',
+      'sdxl-base-1.0',
+      'flux1-schnell-q4',
+      'flux1-dev-q4',
+    ], 'the curated order, stable ids');
+  });
+
+  test('every entry states what S9 must show before a download', () => {
+    for (const entry of LOCAL_MODELS) {
+      assert.equal(typeof entry.id, 'string');
+      assert.ok(entry.id.trim().length > 0, 'a stable id');
+      assert.equal(typeof entry.label, 'string');
+      assert.ok(entry.label.trim().length > 0, `${entry.id} has a human label`);
+      assert.equal(typeof entry.family, 'string');
+      assert.ok(entry.family.trim().length > 0, `${entry.id} names its family`);
+      assert.equal(typeof entry.license, 'string');
+      assert.ok(entry.license.trim().length > 0, `${entry.id} states its license`);
+      assert.ok(Number.isInteger(entry.downloadBytes) && entry.downloadBytes > 0,
+        `${entry.id} states a positive download size in bytes`);
+      assert.ok(Number.isInteger(entry.minRamBytes) && entry.minRamBytes > 0,
+        `${entry.id} states a positive minimum memory in bytes`);
+      assert.ok(entry.cpuPractical === true || entry.cpuPractical === false || entry.cpuPractical === null,
+        `${entry.id} answers CPU practicality, or says it is unknown`);
+      assert.ok(entry.format === 'safetensors' || entry.format === 'gguf',
+        `${entry.id} ships the weights format S12's runtime reads`);
+      if (entry.sha256 !== undefined) {
+        assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${entry.id} states a readable sha256 or none at all`);
+      }
+      const source = new URL(entry.source);
+      assert.equal(source.protocol, 'https:', `${entry.id} downloads over https`);
+      assert.ok(source.pathname.endsWith(`.${entry.format}`), `${entry.id} names a ${entry.format} file`);
+    }
+  });
+
+  test('ids are unique and no two entries download the same file', () => {
+    const ids = LOCAL_MODELS.map((entry) => entry.id);
+    assert.equal(new Set(ids).size, ids.length, 'every id is unique');
+    assert.equal(new Set(LOCAL_MODELS.map((entry) => entry.source)).size, LOCAL_MODELS.length);
+  });
+
+  test('states the families, formats and requirements S9 and S12 name', () => {
+    const sd15 = localModel('sd15');
+    assert.equal(sd15.format, 'safetensors');
+    assert.equal(sd15.cpuPractical, true, 'SD 1.5 is practical on CPU');
+    assert.equal(sd15.minRamBytes, 4000000000);
+    assert.match(sd15.license, /openrail/i, 'SD 1.5 ships under its OpenRAIL license');
+
+    const turbo = localModel('sd-turbo');
+    assert.equal(turbo.format, 'safetensors');
+    assert.equal(turbo.cpuPractical, true, 'SD-Turbo is practical on CPU: it needs few steps');
+    // Read off the model card, SD-Turbo is NOT permissive: Stability AI ships it under a
+    // non-commercial research license, and the catalog states what the weights actually carry.
+    assert.match(turbo.license, /non-commercial/i, 'SD-Turbo is non-commercial');
+
+    const sdxl = localModel('sdxl-base-1.0');
+    assert.equal(sdxl.format, 'safetensors');
+    assert.equal(sdxl.cpuPractical, false, 'SDXL is CPU-heavy');
+
+    const schnell = localModel('flux1-schnell-q4');
+    assert.equal(schnell.format, 'gguf', 'the quantized FLUX weights are the identity, not converted ones');
+    assert.match(schnell.license, /apache-2\.0/i);
+    assert.equal(schnell.cpuPractical, null, 'FLUX GGUF loads on CPU but has no published figure: marked, not guessed');
+
+    const dev = localModel('flux1-dev-q4');
+    assert.equal(dev.format, 'gguf');
+    assert.match(dev.license, /NON-COMMERCIAL/, 'FLUX.1-dev is marked NON-COMMERCIAL in its license field');
+    assert.equal(dev.cpuPractical, null);
+  });
+
+  test('only the models whose license forbids it say NON-COMMERCIAL', () => {
+    const named = LOCAL_MODELS.filter((entry) => /NON-COMMERCIAL/.test(entry.license)).map((entry) => entry.id);
+    assert.deepEqual(named, ['sd-turbo', 'flux1-dev-q4']);
+  });
+
+  test('resolves one entry by id and nothing else', () => {
+    assert.equal(localModel('sd15').id, 'sd15');
+    assert.equal(localModel('not-a-model'), null);
+    assert.equal(localModel(undefined), null);
+    assert.equal(localModel(''), null);
+  });
+
+  test('hands a confirmation its size, memory and license as data, without touching the disk', () => {
+    const entry = localModel('sd15');
+    const data = confirmationData(entry);
+    assert.equal(data.id, 'sd15');
+    assert.equal(data.license, entry.license);
+    assert.equal(data.downloadBytes, entry.downloadBytes);
+    assert.equal(data.downloadSize, '4.27 GB', 'the size the person is asked to accept');
+    assert.equal(data.minRamBytes, entry.minRamBytes);
+    assert.equal(data.minRamSize, '4 GB');
+    assert.equal(data.format, 'safetensors');
+    assert.equal(data.cpuPractical, true);
+    assert.equal(data.source, entry.source, 'the confirmation can name where it comes from');
+    assert.equal(confirmationData(null), null);
+
+    assert.equal(formatBytes(4270000000), '4.27 GB');
+    assert.equal(formatBytes(4000000000), '4 GB');
+    assert.equal(formatBytes(6810000000), '6.81 GB');
+    assert.equal(formatBytes(950000000), '950 MB');
+    assert.equal(formatBytes(0), 'unknown');
+    assert.equal(formatBytes(Number.NaN), 'unknown');
+  });
+});
+
+describe('the local store (S9)', () => {
+  test('lists what is installed under the injected root with the real byte size on disk', () => {
+    const root = makeRoot();
+    assert.deepEqual(store.listInstalled(root), [], 'an empty root has nothing installed');
+
+    const missing = path.join(root, 'never-created');
+    assert.deepEqual(store.listInstalled(missing), [], 'no directory means nothing is installed');
+    assert.equal(fs.existsSync(missing), false, 'listing creates nothing');
+
+    fs.writeFileSync(path.join(root, 'sd15.safetensors'), Buffer.alloc(12, 7));
+    fs.writeFileSync(path.join(root, 'stranger.gguf'), Buffer.alloc(3));
+    fs.mkdirSync(path.join(root, 'sdxl-base-1.0.safetensors'));
+
+    const installed = store.listInstalled(root);
+    assert.deepEqual(installed.map((entry) => entry.id), ['sd15'], 'only catalog entries count, in catalog order');
+    assert.equal(installed[0].bytes, 12, 'the real size on disk, not the catalog size');
+    assert.equal(installed[0].label, 'Stable Diffusion 1.5');
+    assert.equal(installed[0].path, path.join(root, 'sd15.safetensors'));
+  });
+
+  test('installs one entry through the injected transport, writing exactly those bytes', async () => {
+    const root = makeRoot();
+    const calls = [];
+    const result = await store.installModel({
+      root,
+      id: 'tiny',
+      catalog: TINY,
+      transport: writingTransport(TINY_WEIGHTS, calls),
+    });
+
+    assert.equal(calls.length, 1, 'one download, never a retry');
+    assert.equal(calls[0].source, TINY[0].source, 'the catalog is the source it downloads');
+    assert.equal(path.dirname(calls[0].target), root, 'the download lands inside the injected root');
+    assert.equal(calls[0].target, `${installedName(root)}${store.PARTIAL_SUFFIX}`,
+      'and it carries the entry name the catalog names, while it is still a download');
+    assert.equal(calls[0].expectedBytes, TINY_BYTES, 'the confirmation size is the one it verifies');
+
+    const installed = path.join(root, 'tiny.gguf');
+    assert.deepEqual(fs.readFileSync(installed), TINY_WEIGHTS, 'the exact bytes the transport wrote');
+    assert.equal(result.id, 'tiny');
+    assert.equal(result.path, installed);
+    assert.equal(result.bytes, TINY_BYTES, 'the size it installed');
+    assert.equal(result.check, 'size', 'with no hash stated, the size is the check that decided');
+    assert.deepEqual(store.listInstalled(root, TINY).map((entry) => [entry.id, entry.bytes]), [['tiny', TINY_BYTES]]);
+    assert.deepEqual(fs.readdirSync(root), ['tiny.gguf'], 'no partial file is left behind');
+  });
+
+  test('fails closed when the download is not the size the catalog states, and installs nothing', async () => {
+    const root = makeRoot();
+    await assert.rejects(
+      () => store.installModel({
+        root,
+        id: 'tiny',
+        catalog: TINY,
+        transport: writingTransport(TINY_WEIGHTS.subarray(0, 4)),
+      }),
+      (error) => {
+        assert.ok(error instanceof store.LocalStoreError, 'a sanitized store error');
+        assert.equal(error.code, 'size_mismatch');
+        assert.match(error.message, /nothing was installed/i);
+        return true;
+      },
+    );
+
+    assert.equal(fs.existsSync(path.join(root, 'tiny.gguf')), false, 'no entry at the installed name');
+    assert.deepEqual(store.listInstalled(root, TINY), [], 'nothing is listed as installed');
+  });
+
+  test('verifies the catalog hash when one is stated, and says which check decided', async () => {
+    const root = makeRoot();
+    const catalog = tinyEntry({ sha256: TINY_SHA256 });
+    const result = await store.installModel({
+      root,
+      id: 'tiny',
+      catalog,
+      transport: writingTransport(TINY_WEIGHTS),
+    });
+
+    assert.equal(result.check, 'hash', 'the stronger check is the one it applied');
+    assert.deepEqual(fs.readFileSync(installedName(root)), TINY_WEIGHTS);
+    assert.deepEqual(store.listInstalled(root, catalog).map((entry) => entry.id), ['tiny']);
+  });
+
+  test('refuses a right-sized file that is not the one the catalog states', async () => {
+    const root = makeRoot();
+    // Same byte count, different weights: only the hash can tell, and the size window never would.
+    const catalog = tinyEntry({ sha256: crypto.createHash('sha256').update('other-weights').digest('hex') });
+
+    await assert.rejects(
+      () => store.installModel({ root, id: 'tiny', catalog, transport: writingTransport(TINY_WEIGHTS) }),
+      (error) => {
+        assert.ok(error instanceof store.LocalStoreError);
+        assert.equal(error.code, 'hash_mismatch');
+        assert.match(error.message, /nothing was installed/i);
+        return true;
+      },
+    );
+    assert.equal(fs.existsSync(installedName(root)), false, 'no entry at the installed name');
+    assert.deepEqual(store.listInstalled(root, catalog), [], 'nothing is listed as installed');
+  });
+
+  test('refuses a catalog entry whose name would leave the root', async () => {
+    const root = makeRoot();
+    const catalog = tinyEntry({ id: '../escape' });
+    const calls = [];
+
+    await assert.rejects(
+      () => store.installModel({ root, id: '../escape', catalog, transport: writingTransport(TINY_WEIGHTS, calls) }),
+      (error) => {
+        assert.equal(error.code, 'outside_root');
+        return true;
+      },
+    );
+    assert.equal(calls.length, 0, 'nothing is downloaded');
+    assert.deepEqual(fs.readdirSync(root), []);
+    assert.equal(fs.existsSync(path.join(root, '..', 'escape.gguf')), false, 'and nothing lands beside the root');
+  });
+
+  test('does not install a download that never landed', async () => {
+    const root = makeRoot();
+    await assert.rejects(
+      () => store.installModel({ root, id: 'tiny', catalog: TINY, transport: async () => ({ bytes: TINY_BYTES }) }),
+      (error) => {
+        assert.equal(error.code, 'download_failed');
+        return true;
+      },
+    );
+    assert.deepEqual(store.listInstalled(root, TINY), []);
+  });
+
+  test('never turns a download into an entry through a link', async () => {
+    const root = makeRoot();
+    const outside = makeRoot();
+    const victim = path.join(outside, 'weights.gguf');
+    fs.writeFileSync(victim, TINY_WEIGHTS);
+    const linked = async (request) => {
+      fs.symlinkSync(victim, request.target);
+      return { bytes: TINY_BYTES };
+    };
+
+    await assert.rejects(
+      () => store.installModel({ root, id: 'tiny', catalog: TINY, transport: linked }),
+      (error) => {
+        assert.equal(error.code, 'not_a_file');
+        return true;
+      },
+    );
+    assert.equal(fs.existsSync(path.join(root, 'tiny.gguf')), false, 'no entry');
+    assert.deepEqual(fs.readFileSync(victim), TINY_WEIGHTS, 'the file outside the root is untouched');
+  });
+
+  test('accepts the rounding of a published size, and nothing further', async () => {
+    const published = 1000000;
+    const catalog = tinyEntry({ downloadBytes: published });
+
+    const rounded = makeRoot();
+    await store.installModel({
+      root: rounded,
+      id: 'tiny',
+      catalog,
+      transport: writingTransport(Buffer.alloc(1005000)),
+    });
+    assert.deepEqual(store.listInstalled(rounded, catalog).map((entry) => entry.bytes), [1005000],
+      'a figure rounded to the published gigabyte is not a mismatch');
+
+    const wrong = makeRoot();
+    await assert.rejects(
+      () => store.installModel({ root: wrong, id: 'tiny', catalog, transport: writingTransport(Buffer.alloc(1030000)) }),
+      (error) => {
+        assert.equal(error.code, 'size_mismatch');
+        return true;
+      },
+    );
+    assert.deepEqual(store.listInstalled(wrong, catalog), []);
+  });
+
+  test('downloads nothing without an injected transport', async () => {
+    const root = makeRoot();
+    await assert.rejects(
+      () => store.installModel({ root, id: 'tiny', catalog: TINY }),
+      (error) => {
+        assert.equal(error.code, 'no_transport');
+        return true;
+      },
+    );
+    assert.deepEqual(fs.readdirSync(root), [], 'the install path asks nothing itself');
+  });
+
+  test('never replaces an entry that is already installed', async () => {
+    const root = makeRoot();
+    const target = path.join(root, 'tiny.gguf');
+    fs.writeFileSync(target, TINY_WEIGHTS);
+    const calls = [];
+
+    await assert.rejects(
+      () => store.installModel({ root, id: 'tiny', catalog: TINY, transport: writingTransport(TINY_WEIGHTS, calls) }),
+      (error) => {
+        assert.equal(error.code, 'already_installed');
+        return true;
+      },
+    );
+    assert.equal(calls.length, 0, 'nothing is downloaded over an installed model');
+    assert.deepEqual(fs.readFileSync(target), TINY_WEIGHTS);
+  });
+
+  test('removes an installed entry and nothing else', () => {
+    const root = makeRoot();
+    fs.writeFileSync(path.join(root, 'sd15.safetensors'), Buffer.alloc(12));
+    fs.writeFileSync(path.join(root, 'stranger.gguf'), Buffer.alloc(3));
+
+    const result = store.removeModel({ root, id: 'sd15' });
+    assert.equal(result.id, 'sd15');
+    assert.equal(fs.existsSync(path.join(root, 'sd15.safetensors')), false, 'the entry is gone');
+    assert.deepEqual(fs.readdirSync(root), ['stranger.gguf'], 'a name the catalog does not state stays');
+    assert.deepEqual(store.listInstalled(root), []);
+    assert.throws(() => store.removeModel({ root, id: 'sd15' }), (error) => {
+      assert.equal(error.code, 'not_installed');
+      return true;
+    });
+  });
+
+  test('removal confined to the root: unknown names, links and directories are refused', () => {
+    const root = makeRoot();
+    const outside = makeRoot();
+    const target = path.join(outside, 'weights.gguf');
+    fs.writeFileSync(target, Buffer.alloc(4));
+    fs.writeFileSync(path.join(root, 'stranger.gguf'), Buffer.alloc(3));
+    fs.mkdirSync(path.join(root, 'stranger'));
+    fs.symlinkSync(target, path.join(root, 'sd15.safetensors'));
+
+    assert.throws(() => store.removeModel({ root, id: 'stranger' }), (error) => {
+      assert.equal(error.code, 'unknown_model', 'a name the catalog does not state is never removed');
+      return true;
+    });
+    assert.equal(fs.existsSync(path.join(root, 'stranger.gguf')), true);
+    assert.equal(fs.statSync(path.join(root, 'stranger')).isDirectory(), true, 'never a directory');
+
+    assert.throws(() => store.removeModel({ root, id: 'sd15' }), (error) => {
+      assert.equal(error.code, 'outside_root', 'a link out of the root is refused');
+      return true;
+    });
+    assert.equal(fs.existsSync(target), true, 'the file outside the root survives');
+    assert.equal(fs.existsSync(path.join(root, 'sd15.safetensors')), true, 'and so does the link');
+
+    assert.throws(() => store.resolveInsideRoot(root, '../weights.gguf'), (error) => {
+      assert.equal(error.code, 'outside_root');
+      return true;
+    });
+    assert.throws(() => store.resolveInsideRoot(root, path.join(root, '..', 'weights.gguf')), (error) => {
+      assert.equal(error.code, 'outside_root');
+      return true;
+    });
+    assert.throws(() => store.resolveInsideRoot(root, '/etc/passwd'), (error) => {
+      assert.equal(error.code, 'outside_root');
+      return true;
+    });
+    assert.throws(() => store.resolveInsideRoot(root, ''), (error) => {
+      assert.equal(error.code, 'outside_root');
+      return true;
+    });
+    assert.throws(() => store.resolveInsideRoot('', 'weights.gguf'), (error) => {
+      assert.equal(error.code, 'outside_root', 'an empty root is never the current directory');
+      return true;
+    });
+    assert.equal(store.resolveInsideRoot(root, 'sd15.safetensors'), path.join(root, 'sd15.safetensors'));
+  });
+
+  test('removes the link when it points inside the root, never what it points at', () => {
+    const root = makeRoot();
+    const kept = path.join(root, 'weights.gguf');
+    fs.writeFileSync(kept, Buffer.alloc(4));
+    fs.symlinkSync(kept, path.join(root, 'sd15.safetensors'));
+
+    store.removeModel({ root, id: 'sd15' });
+    assert.equal(fs.existsSync(path.join(root, 'sd15.safetensors')), false, 'the link is gone');
+    assert.equal(fs.existsSync(kept), true, 'the file it pointed at stays');
+  });
+
+  test('never removes a directory, even one the catalog names', () => {
+    const root = makeRoot();
+    const named = path.join(root, 'sd15.safetensors');
+    fs.mkdirSync(named);
+    fs.writeFileSync(path.join(named, 'kept'), 'x');
+
+    assert.throws(() => store.removeModel({ root, id: 'sd15' }), (error) => {
+      assert.equal(error.code, 'not_a_file');
+      return true;
+    });
+    assert.equal(fs.existsSync(path.join(named, 'kept')), true);
+  });
+
+  test('refuses a model id the catalog does not state, before any download', async () => {
+    const root = makeRoot();
+    const calls = [];
+    await assert.rejects(
+      () => store.installModel({ root, id: 'not-a-model', catalog: TINY, transport: writingTransport(TINY_WEIGHTS, calls) }),
+      (error) => {
+        assert.equal(error.code, 'unknown_model');
+        return true;
+      },
+    );
+    assert.equal(calls.length, 0, 'nothing is downloaded');
+    assert.deepEqual(fs.readdirSync(root), []);
+  });
+});

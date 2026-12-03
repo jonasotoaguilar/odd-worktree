@@ -2529,7 +2529,7 @@ children, and none of it can fail or wait for the host.
 | When | What happens |
 | --- | --- |
 | Session start (new, resume, fork; not `/reload`, not a subagent child) | The global MCP entry is ensured once per process. Then the checkout's index is created (`init`) or synced, and its daemon is warmed. A linked worktree without an index is seeded from the main checkout's index and synced once; it never shares it. |
-| A subagent child in its own linked worktree | The same seed or init for that worktree; any other child leaves the parent's index alone. |
+| A subagent child on a checkout of its own | The same decision for the checkout it was given, never a wider one: a linked worktree with no index is seeded from the main checkout's, any other git checkout with no `.codegraph` is initialised, and a path that already has an index is left alone. |
 | After a compaction | One background sync of an existing index, never an `init`. |
 | After a successful native `codegraph init` | One coordinated sync, in the background. A completed sync appends nothing to the tool result; a sync that did not complete appends one short line naming that failure. A failed init keeps its error and starts no sync. |
 | After a successful `edit` or `write` | A debounced sync of the checkout of the edited file (its git toplevel), unless a live daemon already watches that checkout. |

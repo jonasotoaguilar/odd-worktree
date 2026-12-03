@@ -67,10 +67,10 @@ select them on its own.
 | T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
 | T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
 
-**Slice boundary.** 1038 authored lines over 5 commits, past the usual ~400: the wiring tests live in the same
+**Slice boundary.** 1142 authored lines over 7 commits, past the usual ~400: the wiring tests live in the same
 file as the pure ones and would be red without the extension half, so splitting the feature would create a failing
-bisect point. The four commits after the feature are the rounds an independent verifier forced, each one its own
-diagnosable step, which is the reviewable unit here.
+bisect point. The six commits after the feature are the rounds an independent verifier forced — plus the two probes it
+reproduced, kept as permanent tests — each one its own diagnosable step, and that is the reviewable unit here.
 
 **Post-verification corrections** (the independent verifier's first pass was static-only and found these; all are in
 T1-T3 above): the manifest is read once per session rather than once per run, and a skill whose file is MISSING is marked
@@ -83,6 +83,14 @@ uses a fresh session per assertion instead of one whose reminder was already spe
 nonmatch against `^(a+)+$` stalled the awaited `before_agent_start` handler past 200 ms, and capping the input does not
 bound a backtracking pattern, so the manifest stays data end to end. The `read` signal expands a leading `~` the host
 already expanded, so a home-relative read settles its skill.
+
+**Third verifier pass, applied here:** the manifest is decided on ONE open descriptor — a non-blocking open, `fstat`
+on that descriptor, a read bounded at the cap plus one byte. A pathname `stat` followed by a pathname `read` let the
+file be swapped for a directory or a FIFO, or grown to 20,023 bytes past the 16 KiB cap, both reproduced.
+
+**Fourth verifier pass, applied here:** a `prompt` match was delivered two ways depending on the turn — the run message
+on the first prompt, an `input`-sent steer later, which can land after the model first step. Every prompt is now judged
+in `before_agent_start` and rides the message of the run it starts; `input` decides invocations only.
 
 ## Log
 

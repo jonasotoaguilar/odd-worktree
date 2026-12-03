@@ -12398,23 +12398,37 @@ function oddSessionStillCurrent(ctx) {
 // twice, whichever moment arrives first.
 let oddSurfaceRegistered = false;
 
-// image-generation (S1, S3, S4, S6): image generation is NOT a worktree surface, but it
+// image-generation (S1, S3, S4, S14): image generation is NOT a worktree surface, but it
 // is still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing
 // registers without a compatible published object) and outside the `Worktrees+` block,
-// which is what makes `Worktrees+` Off keep it. It owns no login and registers no
-// provider: the credential it uses is the Codex OAuth login Pi already holds, resolved by
-// its own module when the tool runs. A host that cannot register a provider is therefore
-// not a host to withhold it from, and a host that refuses the tool registration still
-// loads every other surface of this package.
+// which is what makes `Worktrees+` Off keep it. Its login is Pi's own `/login` entry
+// — the auth-only provider `codex-images`, registered HERE, in the same gate and beside
+// the tool — so the person signs in from Pi's menu and no command of this package exists.
+//
+// The two registrations are independent, and neither can half-register the surface:
+// - the TOOL goes first, so a host that refuses it leaves no `/login` entry behind either;
+// - a host that cannot register a provider (older Pi, or the function refusing) keeps the
+//   tool, which then falls back to the ChatGPT/Codex account login Pi already stores; and
+// - a host that already holds `codex-images` because another extension registered it keeps
+//   the tool too: the resolver asks the REGISTRY for that id, so either registrant serves it.
 //
 // Nothing here is per turn: the model enum and the description are fixed by the tool
 // module when it registers, and no hook, probe, listing or refresh is added. The login is
 // resolved only when the tool is invoked (invariant 3).
 function registerImageGeneration(pi) {
+  let toolRegistered = false;
   try {
-    libRequire("image-generation/tool.js").registerImageGenerateTool(pi);
+    toolRegistered = libRequire("image-generation/tool.js").registerImageGenerateTool(pi) === true;
   } catch {
     // An unloadable tool module leaves the package exactly as it was.
+  }
+  // A tool the host refused is not a surface to hang a login entry on.
+  if (!toolRegistered) return;
+  try {
+    libRequire("image-generation/auth.js").registerImageAuth(pi);
+  } catch {
+    // An unloadable auth module, or a host that refuses the provider id, leaves the tool
+    // registered: the fallback login needs no registration at all.
   }
 }
 

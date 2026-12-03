@@ -15,6 +15,7 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 
 - Only on an explicit request or after approval; never decorate an answer with an unrequested image.
 - One model only, `chatgpt-subscription` (the person's ChatGPT subscription). Never switch to API billing, another provider or a local model, not even as a fallback.
+- The login is Pi's own `/login` menu entry `codex-images`, or — when that login is absent — the ChatGPT/Codex account login Pi already stores (`openai-codex`). Never ask for a second account, never run a login command of this package, and never switch accounts after a failure.
 - The prompt stays verbatim, up to 32,000 characters; ask before rewording it.
 - One call, one result: never rerun for a better one, on failure, or because it looks slow.
 - The saved file is the original: never overwrite, move, re-encode or delete it.
@@ -25,7 +26,7 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 | --- | --- |
 | Explicit request | One `image_generate` call, prompt verbatim |
 | Source-native target | Write the source; no image tool |
-| Refusal naming `/login openai-codex` | Report it and stop; no other billing |
+| Refusal naming `/login codex-images` | Report it and stop; the account login it also names is the fallback, and no other billing exists |
 | Token has no account id | Report the re-login line; borrow no account |
 | Rejected bytes, timeout, abort | Report it verbatim; never retry silently |
 
@@ -34,11 +35,11 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 1. Confirm a raster image is wanted and no source-native output fits.
 2. Pass the prompt as written; omit `model` or name `chatgpt-subscription`.
 3. Call it once and wait; inspect the inline image, its `image/png` MIME and the path.
-4. Report the absolute path and say the file is temporary, not project storage.
+4. Report the absolute path and say the original lives in Pi's generated-images directory, in this session's own folder — it survives the session, so never call it temporary.
 
 ## Output Contract
 
-Return the inline image, its absolute path and one line saying the file is temporary. On a refusal return the tool's sentence unchanged with the one action it names — usually Pi's `/login openai-codex`, the ChatGPT subscription login it already holds — never a retry through another billing path, and never an image the tool did not return.
+Return the inline image, its absolute path and one line saying where the original lives: Pi's generated-images directory, in this session's own folder, or the directory the call named in `saveDir`. On a refusal return the tool's sentence unchanged with the action it names — Pi's `/login codex-images` first, or the ChatGPT/Codex account login Pi already holds (`/login openai-codex`) — never a retry through another billing path, never a second account, and never an image the tool did not return.
 
 ## References
 

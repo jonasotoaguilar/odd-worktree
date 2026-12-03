@@ -39,6 +39,12 @@ after(() => {
 });
 
 const REMOVED_LOGIN = ['odd', 'images'].join('-');
+// image-generation T17 (S14): the image login IS expected — Pi's own `/login` menu entry, id
+// `codex-images`, displayed as `Codex Images (ChatGPT subscription)`, beside the account login
+// Pi already stores. Only the retired name and the reference plugins are forbidden below.
+const IMAGE_LOGIN = ['codex', 'images'].join('-');
+const IMAGE_LOGIN_NAME = 'Codex Images (ChatGPT subscription)';
+const ACCOUNT_LOGIN = ['openai', 'codex'].join('-');
 // T5/S6 (the user's instruction): the two reference plugins and their authors were inspiration
 // only. No shipped file may name them — a comment describes the PROTOCOL, never a package or a
 // repository path. Assembled here so this suite never carries the text it forbids.
@@ -95,13 +101,13 @@ describe('manifest', () => {
   });
 
 
-  // image-generation T5 (S6): the package owns no image login any more, and nothing it ships
-  // may name one of the reference plugins. This reads the tree itself, so no sentence, comment,
-  // doc line or skill row can reintroduce either. `tools/` SHIPS (`files` on the manifest), so
-  // its suites are scanned like any other source file: a deleted name must not survive in a test
-  // either. Only the task record (`odd/`, the user's own quotes) and the three tool directories
-  // are out of the scan.
-  test('no shipped surface names an image login of ours or a reference plugin', () => {
+  // image-generation T5 (S6) as amended by T17 (S14): the retired image login is gone for good,
+  // and nothing this package ships may name one of the reference plugins. This reads the tree
+  // itself, so no sentence, comment, doc line or skill row can reintroduce either. `tools/` SHIPS
+  // (`files` on the manifest), so its suites are scanned like any other source file: a deleted
+  // name must not survive in a test either. Only the task record (`odd/`, the user's own quotes)
+  // and the three tool directories are out of the scan.
+  test('no shipped surface names the retired image login or a reference plugin', () => {
     const files = [];
     const skip = new Set(['.git', 'node_modules', 'odd', '.codegraph']);
     const walk = (dir) => {
@@ -132,12 +138,35 @@ describe('manifest', () => {
     for (const file of files) {
       const where = path.relative(ROOT, file);
       const text = fs.readFileSync(file, 'utf8');
-      assert.equal(text.includes(REMOVED_LOGIN), false, `${where} names no image login of this package`);
-      assert.equal(text.includes(`/login ${REMOVED_LOGIN}`), false, `${where} names no /login command of this package`);
+      assert.equal(text.includes(REMOVED_LOGIN), false, `${where} names no retired image login`);
+      assert.equal(text.includes(`/login ${REMOVED_LOGIN}`), false, `${where} names no /login command of ours`);
       const lowered = text.toLowerCase();
       for (const name of REFERENCE_NAMES) {
         assert.equal(lowered.includes(name), false, `${where} names no reference plugin`);
       }
+    }
+  });
+
+  // image-generation T17 (S14): the login entry is now EXPECTED, not forbidden. It is Pi's own
+  // `/login` menu (never a command of this package), so the id, the display name the person sees
+  // and both remedies are pinned here, in the files that ship them.
+  test('the image login Pi lists, and the account login it falls back to, are shipped', () => {
+    const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
+    const auth = read('lib', 'image-generation', 'auth.js');
+    assert.ok(auth.includes(`'${IMAGE_LOGIN}'`), 'auth.js registers the provider id Pi lists');
+    assert.ok(auth.includes(`'${IMAGE_LOGIN_NAME}'`), 'with the display name the person reads in /login');
+    assert.ok(auth.includes(`'${ACCOUNT_LOGIN}'`), 'and names the account login it falls back to');
+
+    const extension = read('extensions', 'odd-worktree-tools.ts');
+    assert.ok(extension.includes('libRequire("image-generation/auth.js").registerImageAuth(pi)'),
+      'the extension factory registers the login inside the same gate as the tool');
+    assert.ok(extension.includes('libRequire("image-generation/tool.js").registerImageGenerateTool(pi)'),
+      'and the tool beside it');
+
+    for (const doc of [['README.md'], ['docs', 'reference.md'], ['skills', 'image-generation', 'SKILL.md']]) {
+      const text = read(...doc);
+      assert.ok(text.includes(`/login ${IMAGE_LOGIN}`), `${doc.join('/')} names /login ${IMAGE_LOGIN} as the remedy`);
+      assert.ok(text.includes(`/login ${ACCOUNT_LOGIN}`), `${doc.join('/')} names the account login fallback`);
     }
   });
 
@@ -192,8 +221,8 @@ describe('registration', () => {
   // call is pinned on the stubbed source below.
   test('registers /warp, /odd, /files, /issues, /prs, /identity and the two worktree tools', async () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
-    // image-generation T5 (S6): the third tool owns no login, so it needs no provider
-    // registration from the host; an ordinary load registers it.
+    // image-generation T17 (S14): the tool is registered even on a host that cannot take the
+    // login provider, so an ordinary load registers it; the login entry is asserted separately.
     const { commands, tools, messageRenderers } = await loadExtension({});
     const registered = [...commands.keys()].sort();
     assert.deepEqual(registered, ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly seven commands');

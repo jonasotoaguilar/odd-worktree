@@ -126,20 +126,22 @@ describe('the seven texts on disk', () => {
     }
   });
 
-  // S17: `ls` answers one question — what is in this directory — so it gets its own step right after the
-  // `grep`/`find` one, and the judge sets it on its own line because its numbered list is conditional.
-  test('the `ls` step follows the `grep`/`find` step in every role, as its own step but the judge (S17)', () => {
+  // S20: `ls` is only useful where no paths are handed to the agent. Only the orchestrator (which is no subagent and
+  // holds `ls` natively) and `explore` name it as a step; the other five texts never do.
+  test('the `ls` step stays only in the orchestrator and explore texts (S20)', () => {
     const step = 'A directory\'s entries: `ls`.';
+    const keeps = ['orchestrator', 'explore'];
     for (const variant of rules.VARIANTS) {
       const lines = file(variant).split('\n');
-      const at = lines.findIndex((line) => line.includes('Literal text: `grep`'));
-      assert.ok(at >= 0, variant);
-      if (variant === 'judge') {
-        assert.equal(lines[at + 1], step, 'its own line, right after the combined `grep`/`find`/`read` one');
-        assert.ok(lines.slice(at + 2).some((line) => line.startsWith('In scoped re-judgment')), 'before the re-judgment paragraph');
+      const at = lines.findIndex((line) => line.includes(step));
+      if (!keeps.includes(variant)) {
+        assert.equal(at, -1, `${variant} names no \`ls\` step`);
       } else {
-        const before = Number(/^(\d+)\./.exec(lines[at])[1]);
-        assert.equal(lines[at + 1], `${before + 1}. ${step}`, `${variant}: its own step, never appended to the previous one`);
+        assert.ok(at > 0, `${variant} keeps the step`);
+        const grep = lines.findIndex((line) => line.includes('Literal text: `grep`'));
+        assert.ok(grep >= 0, variant);
+        const before = Number(/^(\d+)\./.exec(lines[grep])[1]);
+        assert.equal(lines[grep + 1], `${before + 1}. ${step}`, `${variant}: its own step, right after the grep/find one`);
       }
       const numbered = lines.filter((line) => /^\d+\. /.test(line)).map((line) => Number(/^(\d+)\./.exec(line)[1]));
       assert.deepEqual(numbered, numbered.map((_, index) => index + 1), `${variant} numbers its steps 1..n`);
@@ -157,6 +159,23 @@ describe('the seven texts on disk', () => {
       assert.equal(text.includes('skills and ODD'), false, `${variant} adds no term of its own`);
       if (text.includes('File text the graph omitted')) assert.ok(text.includes(plain), `${variant} keeps the plain sentence`);
     }
+  });
+
+  // S21/S22: the base primary-session prompt owns memory, so no role text repeats the resume sequence and the
+  // orchestrator's last step is only about `read`: no sentence routes a past decision away from code.
+  test('no text repeats the base resume sequence or routes a decision to memory (S21, S22)', () => {
+    for (const variant of rules.VARIANTS) {
+      const text = file(variant);
+      assert.doesNotMatch(text, /mem_context|mem_search|mem_get_observation|mem_save/, `${variant} names no Engram tool`);
+      assert.doesNotMatch(text, /\bmemory\b|\bdecision\b|\bpast\b/i, `${variant} routes nothing to memory`);
+    }
+    const last = file('orchestrator').split('\n').find((line) => /^\d+\. File text the graph omitted/.test(line));
+    assert.equal(last, '7. File text the graph omitted, skills and ODD: `read`.', 'S22: the last step maps one need to `read` and routes nothing');
+    const first = file('orchestrator').split('\n').find((line) => /^1\. /.test(line));
+    assert.equal(
+      first,
+      '1. Where something lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `mcp__codegraph__codegraph_explore` once with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced. Its source counts as read.',
+    );
   });
 
   test('no text names `ls` outside its own step and the prohibition sentence', () => {
@@ -253,6 +272,7 @@ describe('the tools each role names', () => {
   });
 
   test('every role stays within a token budget', () => {
+    // S22: the routing clause is gone, so every role — the orchestrator included — stays at 1,300 B.
     for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1300, `${variant}: ${file(variant).length} B`);
   });
 });
@@ -312,12 +332,13 @@ describe('selection', () => {
   test('`ls` follows the session\'s own selection, never the requested list (S19a)', () => {
     const step = 'A directory\'s entries: `ls`.';
     const hasStep = (text) => text.split('\n').some((line) => line.includes(step));
-    const worker = child('gentle-ai-worker', ['mcp__codegraph', LS]);
-    const without = run({ selectedTools: ['grep', 'find', 'read'] }, worker.env, worker.argv);
+    // S20: `explore` is the child role that names `ls`, so its text is the one that follows the selection.
+    const explore = child('gentle-ai-explore', ['mcp__codegraph', LS]);
+    const without = run({ selectedTools: ['grep', 'find', 'read'] }, explore.env, explore.argv);
     assert.match(without, /`mcp__codegraph__codegraph_explore`/, 'the CodeGraph steps are still rendered');
     assert.equal(hasStep(without), false, 'a selection without `ls` holds no `ls`, whatever the request says');
-    assert.equal(hasStep(run({ selectedTools: ['grep', 'find', 'read', LS] }, worker.env, worker.argv)), true, 'a selection naming `ls` holds it');
-    assert.equal(hasStep(run({ selectedTools: [] }, worker.env, worker.argv)), true, 'an empty selection lets the request decide');
+    assert.equal(hasStep(run({ selectedTools: ['grep', 'find', 'read', LS] }, explore.env, explore.argv)), true, 'a selection naming `ls` holds it');
+    assert.equal(hasStep(run({ selectedTools: [] }, explore.env, explore.argv)), true, 'an empty selection lets the request decide');
     assert.equal(hasStep(run({ selectedTools: ['codegraph', LS] }, {}, ['node'])), true, 'a primary session holding `ls` gets the step');
     assert.equal(hasStep(run({ selectedTools: ['codegraph'] }, {}, ['node'])), false, 'and one that does not hold it does not');
   });
@@ -730,7 +751,8 @@ describe('what the words say', () => {
     assert.match(invariant, /the real tool name `bash`/);
     const readme = doc('README.md').replace(/\s+/g, ' ');
     assert.match(readme, /`## Code exploration` tells a session/);
-    assert.match(readme, /`grep` for literal text, `find` for file names or patterns and `ls` for a directory's entries are steps of it/);
+    assert.match(readme, /`grep` for literal text and `find` for file names or patterns are steps of it/);
+    assert.match(readme, /a directory's entries with `ls` in the explore text alone/);
   });
 
   // S19b: the citations S14 and S15 left behind. The code map names the block the hook appends by its current

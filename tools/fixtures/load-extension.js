@@ -222,9 +222,10 @@ function settleInstall() {
     return;
   }
   const { CODEGRAPH_SERVER } = require('../../lib/codegraph-mcp-config.js');
-  const { CODEGRAPH_AGENTS, CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL } = require('../../lib/codegraph-agent-tools.js');
+  // S20: the settled state is what the package writes — the server in the six, `ls` where no paths are handed to the agent.
+  const { CODEGRAPH_AGENTS, CODEGRAPH_SERVER_TOOL, LS_AGENTS, NATIVE_LS_TOOL } = require('../../lib/codegraph-agent-tools.js');
   fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { codegraph: CODEGRAPH_SERVER } }));
-  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: [CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL] }]))));
+  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: LS_AGENTS.includes(name) ? [CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL] : [CODEGRAPH_SERVER_TOOL] }]))));
 }
 
 async function loadWithPath(pi) {

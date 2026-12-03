@@ -1,7 +1,7 @@
 ## Code exploration
 
 Match each need to its step:
-1. Behavior, a bug, an area, or symbols you are about to change: `mcp__codegraph__codegraph_explore` once with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced. Its source counts as read.
+1. Where something lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `mcp__codegraph__codegraph_explore` once with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced. Its source counts as read.
 2. Only part of a name: `mcp__codegraph__codegraph_search`, then `explore` the match.
 3. Literal text: `grep`. File names or patterns: `find`.
 4. A directory's entries: `ls`.

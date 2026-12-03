@@ -517,7 +517,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     handing off or editing shared code, `read` for the file text the graph omitted (a skill or an ODD
     too, in the orchestrator's text); `grep` for literal text
     and `find` for file names or patterns, and `ls` for a directory's entries,
-    are steps of that workflow, and the real tool name `bash` appears only in the prohibition against `rg`,
+    are steps of that workflow — `ls` for a directory's entries only in the orchestrator's and `explore`'s texts, the two
+    roles handed no paths, while the other children receive the files they must read — and the real tool name `bash`
+    appears only in the prohibition against `rg`,
     `cat`, `sed` and `ls`) — the three exploration menus (orchestrator, explore, generic) match each need to
     its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and says when to batch
@@ -549,9 +551,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     field, rewrites only when something changed, atomically and with the file's
     permission bits, and leaves an invalid file untouched. It is the only writer of
     the user's MCP configuration; the only writer of the agents' `tools.json` is
-    `lib/codegraph-agent-tools.js`, which adds or removes the two overlay names — `mcp__codegraph` and the
-    native `ls`, matched exactly — in the same six CodeGraph agents (never a `review-*` one) through the
-    same atomic writer. A `remove` naming one of them keeps the user's decision for that name alone, and
+    `lib/codegraph-agent-tools.js`, which adds or removes one overlay name — `mcp__codegraph` — in the same six CodeGraph
+    agents (never a `review-*` one) and the native `ls`, matched exactly, in `gentle-ai-explore` alone, taking back a `ls`
+    an earlier version added to the other five, all through the same atomic writer. A `remove` naming one of them keeps
+    the user's decision for that name alone, and
     Off also takes out a `ls` the user had put there themselves, since the file carries no owner marker. `tools/` never touches a real agent
     directory or config home: the shared fixture points both at scratch directories.
     (b) Session start (not `/reload`) creates, rebuilds, syncs or joins the session's

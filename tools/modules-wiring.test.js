@@ -226,6 +226,8 @@ describe('both off', () => {
 // scratch directories, so these cases read and write only those; the CLI is a file named `codegraph` on a scratch PATH.
 describe('Codegraph+ wiring', () => {
   const AGENT_NAMES = ['gentle-ai-explore', 'gentle-ai-verify', 'gentle-ai-worker', 'jd-fix-agent', 'jd-judge-a', 'jd-judge-b'];
+  // S20: `ls` goes to `gentle-ai-explore` alone; the other five are handed the files they must read.
+  const settled = () => Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: name === 'gentle-ai-explore' ? ['mcp__codegraph', 'ls'] : ['mcp__codegraph'] }]));
   const mcpFile = () => path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json');
   const toolsFile = () => path.join(process.env.GENTLE_PI_CONFIG_HOME, 'tools.json');
   const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -279,8 +281,9 @@ describe('Codegraph+ wiring', () => {
     });
     assert.deepEqual(readJson(mcpFile()).mcpServers.codegraph.args, ['serve', '--mcp']);
     assert.deepEqual(Object.keys(readJson(toolsFile())).sort(), AGENT_NAMES);
-    // S17: the native `ls` rides the overlay beside the MCP server, in the same six agents.
+    // S17/S20: the native `ls` rides the overlay for `gentle-ai-explore` alone, beside the MCP server.
     assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ['mcp__codegraph', 'ls'] });
+    assert.deepEqual(readJson(toolsFile())['gentle-ai-verify'], { add: ['mcp__codegraph'] }, 'the other five get the server only');
   });
 
   test('turning it On without the CLI writes neither file', async () => {
@@ -308,11 +311,12 @@ describe('Codegraph+ wiring', () => {
   });
 
   test('a session start checks the file: Off or no CLI takes the agents out, On with the CLI puts them back', async () => {
+    // The seed is the state an earlier version of the overlay left: both names in all six.
     const seed = () => fs.writeFileSync(toolsFile(), JSON.stringify(Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph', 'ls'] }]))));
     for (const [modules, cli, expected] of [
       [{ codegraph: false, worktrees: true }, true, {}],
       [{ codegraph: true, worktrees: true }, false, {}],
-      [{ codegraph: true, worktrees: true }, true, Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph', 'ls'] }]))],
+      [{ codegraph: true, worktrees: true }, true, settled()],
     ]) {
       await withCli(cli, async () => {
         const loaded = await load(modules);
@@ -327,6 +331,6 @@ describe('Codegraph+ wiring', () => {
       clean();
       await startSession(loaded);
     });
-    assert.deepEqual(Object.keys(readJson(toolsFile())).sort(), AGENT_NAMES, 'a missing file is created while On');
+    assert.deepEqual(readJson(toolsFile()), settled(), 'a missing file is created while On: `ls` for explore alone');
   });
 });

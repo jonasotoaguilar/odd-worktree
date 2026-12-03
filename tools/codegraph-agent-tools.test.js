@@ -1,9 +1,10 @@
 'use strict';
-// S2/S17: `<config home>/tools.json` carries the MCP server `mcp__codegraph` and the native `ls` for the CodeGraph
-// agents exactly while `Codegraph+` is On and the CLI is installed. Turning it On adds the two names, Off (or a missing
-// CLI) takes them out, and nothing else in the file is touched: other agents, other tool names, `remove` lists and
-// unknown keys stay, the indentation stays, an unchanged file is not rewritten and an invalid one is left alone. Every
-// case uses a scratch directory: no test reads or writes a real config home.
+// S2/S17/S20: `<config home>/tools.json` carries the MCP server `mcp__codegraph` for the CodeGraph agents and the native
+// `ls` for `gentle-ai-explore` alone, exactly while `Codegraph+` is On and the CLI is installed. Turning it On adds
+// those names and takes back a `ls` an earlier version put in the other five; Off (or a missing CLI) takes both out.
+// Nothing else in the file is touched: other agents, other tool names, `remove` lists and unknown keys stay, the
+// indentation stays, an unchanged file is not rewritten and an invalid one is left alone. Every case uses a scratch
+// directory: no test reads or writes a real config home.
 const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,9 +14,12 @@ const agentTools = require('../lib/codegraph-agent-tools.js');
 
 const AGENTS = ['gentle-ai-explore', 'gentle-ai-verify', 'gentle-ai-worker', 'jd-fix-agent', 'jd-judge-a', 'jd-judge-b'];
 const SERVER = 'mcp__codegraph';
-// S17: the native directory-listing tool rides the same overlay, in the same six agents and no `review-*` agent.
+// S20: the native directory-listing tool goes to `gentle-ai-explore` alone — the other children are handed the files
+// they must read — and to no `review-*` agent.
 const LS = 'ls';
-const BOTH = [SERVER, LS];
+const EXPLORE = 'gentle-ai-explore';
+/** S20: what each agent should carry: `ls` only where no paths are handed to it. */
+const wantedFor = (agent) => (agent === EXPLORE ? [SERVER, LS] : [SERVER]);
 
 const scratch = [];
 const dir = () => {
@@ -29,7 +33,7 @@ const file = (home) => path.join(home, 'tools.json');
 const put = (home, value, mode) => fs.writeFileSync(file(home), typeof value === 'string' ? value : JSON.stringify(value, null, 2), mode === undefined ? {} : { mode });
 const read = (home) => JSON.parse(fs.readFileSync(file(home), 'utf8'));
 const leftovers = (home) => fs.readdirSync(home).filter((name) => name !== 'tools.json');
-const allAdd = () => Object.fromEntries(AGENTS.map((name) => [name, { add: [...BOTH] }]));
+const allAdd = () => Object.fromEntries(AGENTS.map((name) => [name, { add: wantedFor(name) }]));
 
 test('the entry is the CodeGraph server of the six CodeGraph agents', () => {
   assert.deepEqual([...agentTools.CODEGRAPH_AGENTS], AGENTS);
@@ -59,14 +63,14 @@ describe('On: add only', () => {
     const result = await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
     assert.equal(result.status, 'updated');
     assert.deepEqual(read(home), {
-      'gentle-ai-explore': { add: ['web_search', ...BOTH], remove: ['bash'], note: 'mine' },
-      'gentle-ai-worker': { add: [...BOTH] },
+      'gentle-ai-explore': { add: ['web_search', ...wantedFor(EXPLORE)], remove: ['bash'], note: 'mine' },
+      'gentle-ai-worker': { add: [SERVER] },
       'some-other-agent': { add: ['x'] },
       extra: 1,
-      'gentle-ai-verify': { add: [...BOTH] },
-      'jd-fix-agent': { add: [...BOTH] },
-      'jd-judge-a': { add: [...BOTH] },
-      'jd-judge-b': { add: [...BOTH] },
+      'gentle-ai-verify': { add: [SERVER] },
+      'jd-fix-agent': { add: [SERVER] },
+      'jd-judge-a': { add: [SERVER] },
+      'jd-judge-b': { add: [SERVER] },
     });
   });
 
@@ -92,11 +96,14 @@ describe('On: add only', () => {
   // S17: each name keeps the user's decision on its own; the other one is still added.
   test('an agent whose own remove list names one of the two names gains only the other', async () => {
     const home = dir();
-    put(home, { 'jd-fix-agent': { add: [], remove: [SERVER] }, 'gentle-ai-verify': { add: [], remove: [LS] } });
+    put(home, { [EXPLORE]: { add: [], remove: [SERVER] }, 'gentle-ai-verify': { add: ['web_search'] } });
     await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
-    assert.deepEqual(read(home)['jd-fix-agent'], { add: [LS], remove: [SERVER] });
-    assert.deepEqual(read(home)['gentle-ai-verify'], { add: [SERVER], remove: [LS] });
-    assert.deepEqual(read(home)['gentle-ai-explore'], { add: [...BOTH] });
+    assert.deepEqual(read(home)[EXPLORE], { add: [LS], remove: [SERVER] });
+    assert.deepEqual(read(home)['gentle-ai-verify'], { add: ['web_search', SERVER] });
+    const other = dir();
+    put(other, { [EXPLORE]: { add: [], remove: [LS] } });
+    await agentTools.reconcileAgentTools({ configHome: other, enabled: true });
+    assert.deepEqual(read(other)[EXPLORE], { add: [SERVER], remove: [LS] });
   });
 
   test('an agent entry that is not an object, or whose add is not a list, is left as it is', async () => {
@@ -105,11 +112,11 @@ describe('On: add only', () => {
     await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
     assert.equal(read(home)['gentle-ai-explore'], 'x');
     assert.deepEqual(read(home)['gentle-ai-verify'], { add: 'mcp' });
-    assert.deepEqual(read(home)['gentle-ai-worker'], { add: [...BOTH] });
+    assert.deepEqual(read(home)['gentle-ai-worker'], { add: [SERVER] });
   });
 
-  // S17: both names land in the same six agents, server first, and no `review-*` agent is ever touched.
-  test('adds both names to the six CodeGraph agents and to no reviewer or other agent', async () => {
+  // S17/S20: the server lands in the six, `ls` in `gentle-ai-explore` alone, and no `review-*` agent is ever touched.
+  test('adds `ls` to the explore agent alone, the server to the six, and touches no reviewer', async () => {
     const home = dir();
     put(home, { 'some-other-agent': { add: ['x'] }, 'review-risk': { add: ['read'] } });
     const result = await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
@@ -118,11 +125,27 @@ describe('On: add only', () => {
     assert.deepEqual(doc['review-risk'], { add: ['read'] }, 'a review-* agent never gets `ls`, nor the server');
     assert.deepEqual(doc['some-other-agent'], { add: ['x'] });
     assert.deepEqual(result.agents, AGENTS);
-    for (const agent of AGENTS) assert.deepEqual(doc[agent], { add: [...BOTH] }, agent);
+    for (const agent of AGENTS) assert.deepEqual(doc[agent], { add: wantedFor(agent) }, agent);
+  });
+
+  // S20: an earlier version of this branch put `ls` in all six. A run takes it back out of the five that are handed
+  // the files they must read, leaves `mcp__codegraph` where it is, and keeps every other tool of the user.
+  test('a run takes back the `ls` an earlier version added to the other five', async () => {
+    const home = dir();
+    put(home, Object.fromEntries(AGENTS.map((name) => [name, { add: [SERVER, LS, 'web_search'] }])));
+    const result = await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
+    assert.equal(result.status, 'updated');
+    const doc = read(home);
+    for (const agent of AGENTS) {
+      const add = agent === EXPLORE ? [SERVER, LS, 'web_search'] : [SERVER, 'web_search'];
+      assert.deepEqual(doc[agent], { add }, agent);
+    }
+    const again = await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
+    assert.equal(again.status, 'unchanged', 'a reconciled file is not rewritten');
   });
 });
 
-describe('Off: take only the CodeGraph server out', () => {
+describe('Off: take both names out', () => {
   test('removes the server and its tool spellings from the six agents and keeps the rest', async () => {
     const home = dir();
     put(home, {

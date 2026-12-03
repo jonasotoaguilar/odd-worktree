@@ -88,7 +88,9 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
     pollMs: 10,
     repoIdentity: async () => {
       if (identity === 'none') throw new Error('not a git repository');
-      return { root: dir, commonDir: dir };
+      // A seam that names no repository at all: neither `repoName` nor `root`.
+      if (identity === 'unnamed') return { commonDir: dir };
+      return { root: dir, commonDir: dir, repoName: identity || path.basename(dir) };
     },
     notGitLine: (cwd) => `not a git repository: ${cwd}`,
     terminalRows: () => 24,
@@ -284,6 +286,37 @@ describe('the create/edit popup (S1, S2, S12)', () => {
     assert.doesNotMatch(log.done, /New task/);
     assert.equal(tasks().length, 1);
     assert.deepEqual(log.editors, []);
+  });
+});
+
+describe('the frame title names the project (S13)', () => {
+  // The one screen a mounted board paints, for a given identity seam.
+  async function screen(options = {}) {
+    const log = {};
+    const { ctx, pi, seams } = harness({
+      ...options,
+      scripts: [async (view, done) => {
+        log.screen = view.render(110).map(strip).join('\n');
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    return log.screen;
+  }
+
+  test('it reads `Tasks · <project>` with the name the repository identity gave', async () => {
+    assert.match(await screen({ identity: 'odd-worktree' }), /Tasks · odd-worktree/);
+  });
+
+  test('without a `repoName` it falls back to the directory the root ends in', async () => {
+    const text = await screen();
+    assert.ok(text.includes(`Tasks · ${path.basename(dir)}`), text.split('\n')[0]);
+  });
+
+  test('a repository that names nothing leaves the title as Tasks alone', async () => {
+    const text = await screen({ identity: 'unnamed' });
+    assert.match(text, /Tasks/);
+    assert.doesNotMatch(text.split('\n')[0], /Tasks ·/);
   });
 });
 

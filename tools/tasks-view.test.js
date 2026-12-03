@@ -1,11 +1,13 @@
 'use strict';
-// tasks-board T2 (S3, S4, S5, S11, S13) and T1a (S1, S2, S12):
-// `lib/tasks-view.js` — the kanban card.
+// tasks-board T2 (S3, S4, S5, S11, S13) and T1a (S1, S2, S12), tasks-panel-polish T2
+// (S3, S5, S9, S13, S17, S18): `lib/tasks-view.js` — the kanban card.
 //
 // Contract under test, as observable output only: the three columns with their
-// counts, what sits under each card, the detail view, the create/edit popup drawn
-// inside the box, the footer that lists only the keys the focused task can use,
-// and the intents the keys hand to the wiring. The view never touches the board
+// counts, the `Tasks · <project>` frame title and the blank row under it, the two rows
+// of every card (`#<id> · <title>` and the created-age/issue/`ses:`/PR meta row), the
+// aliases that scroll without ever being printed, the detail view, the create/edit
+// popup drawn inside the box, the footer that lists only the keys the focused task can
+// use, and the intents the keys hand to the wiring. The view never touches the board
 // file or the session.
 
 const { test, describe } = require('node:test');
@@ -13,9 +15,12 @@ const assert = require('node:assert/strict');
 
 const board = require('../lib/tasks-board.js');
 const controller = require('../lib/tasks-controller.js');
-const { createTasksView } = require('../lib/tasks-view.js');
+const { createTasksView, createdAge } = require('../lib/tasks-view.js');
 
 const T0 = 1_700_000_000_000;
+// The clock every board paints against, so the creation ages are exact: a task created
+// at `T0 + n` reads `2h`.
+const RENDER_NOW = T0 + 2 * 60 * 60 * 1000 + 60 * 1000;
 const strip = (value) => String(value).replace(/\x1b\[[0-9;]*m/g, '');
 
 const helpers = {
@@ -68,9 +73,11 @@ function mount(options = {}) {
   let renders = 0;
   const view = createTasksView({
     theme: options.theme ?? plainTheme,
-    helpers,
+    helpers: options.helpers ?? helpers,
     rowsAvailable: options.rows ?? 24,
     board: options.board ?? sample(),
+    project: options.project,
+    now: options.now ?? (() => RENDER_NOW),
     pullRequests: options.pullRequests,
     sessionOf: options.sessionOf ?? sessions,
     sessionId: options.sessionId ?? OWNER,
@@ -91,6 +98,9 @@ function mount(options = {}) {
 }
 
 const footerOf = (screen) => screen[screen.length - 2];
+// One painted row split into its three column cells, left to right (backlog, in
+// progress, done), so a test about ONE card never reads another column's cells.
+const cellsOf = (line) => strip(line).split('│').slice(1, -1).map((cell) => cell.trim());
 // The footer row INSIDE the topmost box: the row above its bottom rule.
 const boxFooter = (screen) => {
   const bottom = screen.findIndex((line) => line.includes('╰'));
@@ -644,6 +654,217 @@ describe('the PR picker (S1)', () => {
     hostile.handleInput('right');
     hostile.handleInput('p');
     assert.match(hostile.render(110).map(strip).join('\n'), /Link a PR to #3/);
+  });
+});
+
+describe('two rows per card, with no blank gap (S5)', () => {
+  test('consecutive cards of a column sit on adjacent rows, told apart by title and meta', () => {
+    const lines = mount().screen();
+    const first = lines.findIndex((line) => line.includes('#1 · Write docs'));
+    const second = lines.findIndex((line) => line.includes('#2 · Second'));
+    assert.ok(first > 0, 'the first backlog card is drawn');
+    assert.equal(second, first + 2, 'no blank row between two cards');
+    // The row between them is the FIRST card's meta row, not an empty gap row.
+    assert.match(lines[first + 1], /2h/);
+    assert.doesNotMatch(lines[first + 1], /#2/);
+  });
+
+  test('the focused card is highlighted on both of its rows', () => {
+    const band = { ...plainTheme, bg: (role, text) => (role === 'selectedBg' ? `[${text}]` : String(text)) };
+    const lines = mount({ theme: band }).screen();
+    const at = lines.findIndex((line) => line.includes('[#1 · Write docs'));
+    assert.ok(at >= 0, 'the title row carries the focus band');
+    assert.match(lines[at + 1], /^[^[]*\[[^\]]*2h/, 'and so does the meta row');
+  });
+
+  test('a column of many cards still paints every row at the requested width', () => {
+    for (const rows of [7, 12, 24, 32]) {
+      const m = mount({ rows });
+      assert.ok(m.view.render(110).length <= rows);
+      for (const line of m.view.render(110)) assert.equal(helpers.visibleWidth(line), 110, `rows ${rows}`);
+    }
+  });
+});
+
+describe('the margin under the frame title (S9)', () => {
+  test('one blank row sits between the rule that carries Tasks and the header row', () => {
+    const lines = mount().screen();
+    assert.match(lines[0], /Tasks/);
+    assert.equal(lines[1].replace(/[│ ]/g, ''), '', 'the row under the top rule is blank');
+    assert.match(lines[2], /Backlog \(2\).*In progress \(2\).*Done \(2\)/);
+  });
+
+  test('the narrow single-column card keeps the same margin', () => {
+    const lines = mount().screen(40);
+    assert.equal(lines[1].replace(/[│ ]/g, ''), '');
+    assert.match(lines[2], /Backlog \(2\)/);
+  });
+});
+
+describe('the frame title names the project (S13)', () => {
+  // A theme that marks the role it is asked to paint, so the gray half is observable
+  // without depending on a colour.
+  const marking = { ...plainTheme, fg: (role, text) => (role === 'muted' ? `«${text}»` : String(text)) };
+
+  test('it reads `Tasks · <project>`, the project half in the gray role', () => {
+    const top = mount({ project: 'odd-worktree', theme: marking }).screen()[0];
+    assert.match(top, /Tasks «·» «odd-worktree»/);
+  });
+
+  test('an unknown project leaves the title as Tasks alone, never a made-up name', () => {
+    for (const project of [undefined, '', '   ']) {
+      const top = mount({ project }).screen()[0];
+      assert.match(top, /Tasks/);
+      assert.doesNotMatch(top, /·/, `project ${JSON.stringify(project)}`);
+    }
+  });
+});
+
+describe('the title row carries the id, the meta row the creation age (S17, S18)', () => {
+  test('every column shows `#<id> · <title>`', () => {
+    const text = mount().text();
+    for (const expected of ['#1 · Write docs', '#3 · Ship it', '#5 · Closed']) {
+      assert.ok(text.includes(expected), expected);
+    }
+  });
+
+  test('backlog loses the bare id and shows the creation age on its meta row', () => {
+    const lines = mount().screen();
+    const at = lines.findIndex((line) => line.includes('#1 · Write docs'));
+    const backlog = cellsOf(lines[at + 1])[0];
+    assert.match(backlog, /2h/);
+    assert.doesNotMatch(backlog, /#/, 'no bare id on the meta row any more');
+  });
+
+  test('the meta row keeps its order: creation age, issue, session, PR', () => {
+    const withIssue = structuredClone(sample());
+    withIssue.tasks.find((task) => task.id === 5).issue = 42;
+    const lines = mount({ board: withIssue }).screen(200);
+    const at = lines.findIndex((line) => line.includes('#5 · Closed'));
+    assert.match(lines[at + 1], /2h · #42 · ses: Odd dedupe · PR #12/);
+  });
+
+  test('an issue the card cannot read paints no cell at all', () => {
+    const odd = structuredClone(sample());
+    odd.tasks.find((task) => task.id === 5).issue = { nonsense: true };
+    const lines = mount({ board: odd }).screen(200);
+    const at = lines.findIndex((line) => line.includes('#5 · Closed'));
+    assert.doesNotMatch(lines[at + 1], /nonsense|undefined|\[object/);
+    assert.match(lines[at + 1], /2h · ses: Odd dedupe · PR #12/);
+  });
+
+  test('a task with no creation date paints no age, keeping the cells it has', () => {
+    const undated = structuredClone(sample());
+    delete undated.tasks.find((task) => task.id === 1).createdAt;
+    const lines = mount({ board: undated }).screen();
+    const at = lines.findIndex((line) => line.includes('#1 · Write docs'));
+    const backlog = cellsOf(lines[at + 1])[0];
+    assert.equal(backlog, '', 'no age, no session and no PR means no cell at all');
+  });
+
+  test('the session cell reads `ses: <name>`, the 8-character id, and nothing without a session', () => {
+    assert.match(mount().text(), /ses: Odd dedupe/);
+    const unnamed = mount({ sessionOf: (id) => ({ id: `${id}-extra-long-id` }) });
+    assert.match(unnamed.text(), /ses: sess-nam/);
+    const lines = mount().screen();
+    const lost = lines.findIndex((line) => line.includes('#6 · Lost'));
+    const done = cellsOf(lines[lost + 1])[2];
+    assert.match(done, /PR #13/);
+    assert.doesNotMatch(done, /ses:/, 'a done task with no session paints no session cell');
+  });
+
+  test('an orphan in progress still says so, and says it as the session cell', () => {
+    const lines = mount().screen();
+    const orphan = lines.findIndex((line) => line.includes('#4 · Orphan'));
+    assert.match(cellsOf(lines[orphan + 1])[1], /ses: ⚠ no session/);
+  });
+
+  test('a long session name is clamped and never pushes the PR out of the card', () => {
+    const lines = mount({ sessionOf: (id) => ({ id, name: 'n'.repeat(80) }) }).screen();
+    const done = lines.findIndex((line) => line.includes('#5 · Closed'));
+    assert.match(lines[done + 1], /ses: n+… · PR #12/);
+    for (const line of mount({ sessionOf: (id) => ({ id, name: 'n'.repeat(80) }) }).view.render(110)) {
+      assert.equal(helpers.visibleWidth(line), 110);
+    }
+  });
+
+  test('the creation age speaks the one closed-age vocabulary', () => {
+    const minute = 60 * 1000;
+    assert.equal(createdAge(T0, T0 + 30 * 1000), 'now');
+    assert.equal(createdAge(T0, T0 + 5 * minute), '5m');
+    assert.equal(createdAge(T0, T0 + 3 * 60 * minute), '3h');
+    assert.equal(createdAge(T0, T0 + 2 * 24 * 60 * minute), '2d');
+    assert.equal(createdAge(T0, T0 + 14 * 24 * 60 * minute), '2w');
+    assert.equal(createdAge(T0 + minute, T0), 'now', 'a clock behind the creation is never a negative age');
+    for (const missing of [null, undefined, 'nope', Number.NaN]) {
+      assert.equal(createdAge(missing, T0), '', `createdAt ${String(missing)}`);
+    }
+  });
+});
+
+describe('the silent scroll aliases (S3)', () => {
+  const DOWN = ['ctrl+j', 'ctrl+shift+j', 'shift+ctrl+j', '\x1b[106;5u', '\x1b[106;6u', '\x1b[27;5;106~'];
+  const UP = ['ctrl+k', 'ctrl+shift+k', 'shift+ctrl+k', '\x1b[107;5u', '\x1b[107;6u', '\x1b[27;5;107~'];
+
+  test('every alias moves the list exactly as ↓ and ↑ do, and none is printed', () => {
+    for (const key of DOWN) {
+      const m = mount();
+      m.press(key, 'x');
+      assert.deepEqual(m.actions.map((action) => action.task.id), [2], JSON.stringify(key));
+      assert.doesNotMatch(m.text(), /ctrl/i);
+    }
+    for (const key of UP) {
+      const m = mount();
+      m.press('down', key, 'x');
+      assert.deepEqual(m.actions.map((action) => action.task.id), [1], JSON.stringify(key));
+    }
+  });
+
+  test('they scroll the detail instead of opening it', () => {
+    // Nine rows leave five detail rows for seven lines, so the offset has room to move.
+    const m = mount({ rows: 9 });
+    m.press('enter');
+    const before = m.text();
+    assert.match(before, /Write docs/);
+    m.press('ctrl+shift+j');
+    const after = m.text();
+    assert.doesNotMatch(after, /Backlog \(2\)/, 'still the detail, never the board');
+    assert.doesNotMatch(after, /Write docs/, 'the detail scrolled');
+    assert.match(after, /Status/);
+    m.press('ctrl+k');
+    assert.match(m.text(), /Write docs/, 'and ↑ walks back');
+  });
+
+  test('a bare LF moves the list instead of opening the detail, because the moves come first', () => {
+    // A legacy terminal cannot tell ctrl+j from Enter: this matcher reports the same
+    // byte as both, which is exactly the case the ordering exists for.
+    const legacy = {
+      ...helpers,
+      matchesKey: (data, name) => data === name || (data === '\n' && name === 'ctrl+j'),
+    };
+    const m = mount({ helpers: legacy });
+    m.press('\n', 'x');
+    assert.deepEqual(m.actions.map((action) => action.task.id), [2], 'LF moved the card');
+    assert.doesNotMatch(m.text(), /Status/, 'and never opened the detail');
+  });
+
+  test('no footer of any state names a ctrl alias', () => {
+    const ready = { loading: false, rows: [{ number: 12, title: 'Add the board', state: 'OPEN' }], error: null };
+    const states = [
+      ['backlog', () => {}],
+      ['in progress', (m) => m.press('right')],
+      ['done', (m) => m.press('right', 'right')],
+      ['detail', (m) => m.press('enter')],
+      ['confirm', (m) => m.press('d')],
+      ['new popup', (m) => m.press('n')],
+      ['edit popup', (m) => m.press('e')],
+      ['picker', (m) => m.press('right', 'p')],
+    ];
+    for (const [name, run] of states) {
+      const m = mount({ pullRequests: ready });
+      run(m);
+      assert.doesNotMatch(m.text(170), /ctrl/i, name);
+    }
   });
 });
 

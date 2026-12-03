@@ -1105,7 +1105,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     **A deleted session (S17, D14).** An in-progress task whose session is absent from a successful, NON-EMPTY session
     listing returns to Backlog, with its session and start cleared, so it is never left orphaned; a session that has
     not sent a message has no session file yet, so this waits five minutes from `startedAt` (`ORPHAN_GRACE_MS`)
-    and until then the card reads `⚠ no session` — which is also why a sender frozen longer than that grace, still
+    and until then the card's session cell reads `ses: ⚠ no session` — which is also why a sender frozen longer than that grace, still
     without a session file, can be released as an orphan; since D19 the released card's text is swallowed when it is
     consumed, so such a sender no longer adds a second prompt. Only the EXACT
     `{ id, sessionId, status }` snapshot taken before the listing is released, and the journal's own `when` refuses

@@ -3,9 +3,9 @@
 // command's body: resolve the clone, mount the overlay, run the loop around it.
 //
 // Contract under test, through a fake `ctx.ui`: no overlay UI or no repository is
-// one line and nothing else; `n` and `e` open the card's own popup (never the host
+// one line and nothing else; `n` and `e` open the card's own create/edit view (never the host
 // editor), typing plus `enter` saves through the existing action, `esc` writes
-// nothing, and no board key acts while the popup is open; `x` sends and closes an
+// nothing, and no board key acts while the view is up; `x` sends and closes an
 // idle agent, and on a BUSY one it only says to retry (D22) — no claim, no queue, no
 // editor and no write; a change another session writes shows up while the card is open.
 
@@ -166,20 +166,21 @@ describe('opening', () => {
   });
 });
 
-describe('the create/edit popup (S1, S2, S12)', () => {
-  // The popup takes what the person types, character by character, the way a paste
-  // and a keyboard both land: any printable text goes into its text area.
+describe('the create/edit view (S3, S4, S8)', () => {
+  // The view takes what the person types, character by character, the way a paste and a
+  // keyboard both land: any printable text goes into the focused field.
   const type = (view, text) => { for (const char of text) view.handleInput(char); };
 
-  test('n opens the popup inside the board, and typing plus enter saves the task', async () => {
+  test('n opens the view in the panel body, and typing plus ctrl+s saves the task', async () => {
     const { ctx, pi, seams, log } = harness({
       scripts: [async (view, done) => {
         view.handleInput('n');
         log.popup = view.render(110).map(strip).join('\n');
         type(view, 'Fix login');
-        view.handleInput('\n\n');
+        // S8: `enter` on the title saves, so the description is reached with `tab`.
+        view.handleInput('tab');
         type(view, 'It fails on Safari.');
-        view.handleInput('enter');
+        view.handleInput('ctrl+s');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
         done(null);
@@ -187,17 +188,18 @@ describe('the create/edit popup (S1, S2, S12)', () => {
     });
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.popup, /New task/);
-    assert.match(log.popup, /↑\/↓ scroll/);
+    assert.match(log.popup, /tab\/shift\+tab field/);
+    assert.doesNotMatch(log.popup, /╭─ ✿ New task/, 'a view of the panel, never a second box (S3)');
     assert.deepEqual(log.editors, [], 'the host editor is never asked');
     assert.equal(tasks()[0].title, 'Fix login');
     assert.equal(tasks()[0].description, 'It fails on Safari.');
-    assert.doesNotMatch(log.after, /New task/, 'the popup closed');
+    assert.doesNotMatch(log.after, /New task/, 'the view closed');
     assert.match(log.after, /Backlog \(1\)/);
     assert.match(log.after, /Fix login/);
     assert.equal(log.mounts, 1, 'the board is repainted, not remounted');
   });
 
-  test('e opens the same popup prefilled with the task text and enter saves it back', async () => {
+  test('e opens the same view prefilled with the two fields and enter saves them back', async () => {
     await seed({ title: 'Old', description: 'body' });
     const { ctx, pi, seams, log } = harness({
       scripts: [async (view, done) => {
@@ -213,7 +215,9 @@ describe('the create/edit popup (S1, S2, S12)', () => {
     assert.match(log.popup, /Edit task #1/);
     assert.match(log.popup, /Old/);
     assert.match(log.popup, /body/);
-    assert.doesNotMatch(log.popup, /ctrl\+/);
+    // S8: the one ctrl key the footer names is the save; no ctrl ALIAS is ever printed.
+    assert.match(log.popup, /ctrl\+s save/);
+    assert.doesNotMatch(log.popup.replace(/ctrl\+s save/g, ''), /ctrl\+/);
     assert.deepEqual(log.editors, []);
     assert.equal(tasks()[0].title, 'Old');
     assert.equal(tasks()[0].description, 'body');
@@ -221,7 +225,7 @@ describe('the create/edit popup (S1, S2, S12)', () => {
     assert.doesNotMatch(log.after, /Edit task #/);
   });
 
-  test('esc closes the popup, writes nothing and leaves the board open', async () => {
+  test('esc discards the view, writes nothing and leaves the board open', async () => {
     await seed({ title: 'Keep me' });
     const before = fs.readFileSync(file, 'utf8');
     const { ctx, pi, seams, log } = harness({
@@ -242,14 +246,14 @@ describe('the create/edit popup (S1, S2, S12)', () => {
     assert.equal(log.mounts, 1, 'esc returns to the board, it does not close it');
   });
 
-  test('no board key acts while the popup is open', async () => {
+  test('no board key acts while the view is up', async () => {
     await seed({ title: 'T' });
     const before = fs.readFileSync(file, 'utf8');
     const { ctx, pi, seams, log } = harness({
       scripts: [async (view, done) => {
         view.handleInput('n');
         // The column moves, a move, a send, a delete and a PR link, all pressed
-        // while the popup holds the screen.
+        // while the view holds the screen.
         for (const key of ['right', 'left', '>', 'x', 'p', 'd', 'y', 'o', '<']) view.handleInput(key);
         await sleep(40);
         log.stillOpen = view.render(110).map(strip).join('\n');
@@ -259,7 +263,7 @@ describe('the create/edit popup (S1, S2, S12)', () => {
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.match(log.stillOpen, /New task/, 'the popup is still the only thing on the board');
+    assert.match(log.stillOpen, /New task/, 'the view is still the only thing on the board');
     assert.equal(fs.readFileSync(file, 'utf8'), before, 'nothing was written');
     assert.deepEqual(log.sent, []);
     assert.deepEqual(log.selects, []);
@@ -655,7 +659,8 @@ describe('sending and live changes', () => {
     assert.equal(log.mounts, 1);
     // D19: the claim travels with the text, first line, then a blank line and the text.
     assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
-    assert.deepEqual(log.sent[0].split('\n').slice(2), ['do the thing']);
+    // S6: the prompt carries the title AND the description, the title first.
+    assert.deepEqual(log.sent[0].split('\n').slice(2), ['T', '', 'do the thing']);
     assert.equal(tasks()[0].status, 'in_progress');
     assert.equal(tasks()[0].sessionId, 'sess-current');
     assert.equal(tasks()[0].startedAt, Number(/claim (\d+)-/.exec(log.sent[0])[1]), 'the tag names the claim it landed');
@@ -934,7 +939,7 @@ describe('the related issue (S10, S11)', () => {
     return made;
   };
 
-  test('assigning an issue from the create popup saves it with the task', async () => {
+  test('assigning an issue from the create view saves it with the task', async () => {
     const { ctx, pi, seams, log } = harnessWithIssues({
       issues: ISSUES,
       scripts: [async (view, done) => {
@@ -963,7 +968,7 @@ describe('the related issue (S10, S11)', () => {
     assert.deepEqual(log.inputs, []);
   });
 
-  test('converting a picked issue makes the task from its title and body', async () => {
+  test('converting a picked issue copies its title and body into the two fields (S7)', async () => {
     const { ctx, pi, seams, log } = harnessWithIssues({
       issues: ISSUES,
       scripts: [async (view, done) => {
@@ -981,15 +986,16 @@ describe('the related issue (S10, S11)', () => {
     });
     await openTasksPanel({ ctx, pi, seams });
     assert.deepEqual(log.details.map((entry) => entry.number), [7]);
-    assert.match(log.form, /#7 Broken pane/);
-    assert.equal(tasks()[0].issue, 7);
-    assert.equal(tasks()[0].title, '#7 Broken pane');
+    assert.match(log.form, /Broken pane/, 'the issue title is the form title, verbatim');
+    assert.doesNotMatch(log.form, /#7 Broken pane/, 'no number is composed into the title');
+    assert.equal(tasks()[0].issue, 7, 'the number is related separately');
+    assert.equal(tasks()[0].title, 'Broken pane');
     assert.equal(tasks()[0].description, 'It breaks on Safari.');
     assert.deepEqual(log.selects, []);
     assert.deepEqual(log.inputs, []);
   });
 
-  test('unassigning inside the edit popup writes `issue: null`', async () => {
+  test('unassigning inside the edit view writes `issue: null`', async () => {
     await seed({ title: 'T', issue: 12 });
     const { ctx, pi, seams, log } = harnessWithIssues({
       issues: ISSUES,
@@ -1054,11 +1060,11 @@ describe('the related issue (S10, S11)', () => {
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.picker, /gh CLI not installed/);
     assert.doesNotMatch(log.picker, /#12 Broken pane/);
-    // Nothing was created by the popup, and the board still sends the card it had.
+    // Nothing was created by the form, and the board still sends the card it had.
     assert.equal(tasks().length, 1);
     assert.equal(tasks()[0].status, 'in_progress');
     assert.equal(log.sent.length, 1);
-    assert.notEqual(fs.readFileSync(file, 'utf8'), before, 'the send wrote, the escaped popup did not');
+    assert.notEqual(fs.readFileSync(file, 'utf8'), before, 'the send wrote, the escaped view did not');
     assert.deepEqual(log.selects, []);
     assert.deepEqual(log.inputs, []);
   });

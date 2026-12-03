@@ -281,10 +281,13 @@ describe('editTask', () => {
 });
 
 describe('agentPrompt', () => {
-  test('is the description, or the title when there is none', () => {
+  // S6/L1: a task is a title and a description, and the agent is sent BOTH. The title is
+  // the first line and the description follows it after a blank line, so a card that has a
+  // description never loses its name on the way out.
+  test('carries the title and the description, and the title alone when there is none', () => {
     const withDescription = board.createTask(board.emptyBoard(), { title: 'T', description: 'do the thing' }, T0).task;
     const bare = board.createTask(board.emptyBoard(), { title: 'Only title' }, T0).task;
-    assert.equal(board.agentPrompt(withDescription), 'do the thing');
+    assert.equal(board.agentPrompt(withDescription), 'T\n\ndo the thing');
     assert.equal(board.agentPrompt(bare), 'Only title');
   });
 });

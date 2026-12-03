@@ -1033,8 +1033,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 
 33. **The tasks board is ONE append-only journal: its MANUAL moves are any session's and ask first, while its automatic paths stay the owner's.**
     `/tasks` (`alt+t`, moved by `GENTLE_PI_TASKS_KEY`) is transversal like `/files`: git is its only
-    requirement, it takes no module switch, and `gh` serves only the PR picker and `o`, as fixed argv with a
-    bounded timeout — an absent CLI is an answer (the number is typed instead), never a throw. The board is
+    requirement, it takes no module switch, and `gh` serves only the PR view, the issue view and `o`, as fixed argv with a
+    bounded timeout — an absent CLI is an answer (the number is typed instead, and each view says it has no list), never a throw. The board is
     `<git-common-dir>/pi-tasks-board.jsonl`, one per clone, so every worktree and session shares it; this is not
     a worktree record, which invariant 10 keeps document-free. It is an APPEND-ONLY journal: one JSON record per
     line, one `appendFileSync` per change, and the file is never rewritten, so no session can overwrite another's
@@ -1052,18 +1052,40 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
+    **The panel's views (S1, S3, S4, S7, S8, S9).** Creating, editing, the PR selection and the issue selection are VIEWS
+    of the one panel: the body is replaced — every row between the frame's title rule and the frame's own footer row, at
+    the panel's inner width — while the frame `Tasks · <project>`, its footer row and its bottom rule stay, and no view is
+    a second box, a centered placement or a gap row. The create/edit view holds TWO fields, a single-line `Title` and a
+    multi-line `Description`, under a focus marker and a caret, and its footer is exactly `tab/shift+tab field`,
+    `enter save` (`enter newline` while the description is focused), `ctrl+s save`, `alt+i issue`, `alt+u unassign` where an
+    issue can be cleared, `esc cancel`, plus `↑/↓ scroll` only while the description scrolls; what a save writes is the one
+    text format, the title, a blank line and the description. The issue view is a STEP of that form: `enter` assigns the
+    highlighted issue and leaves both fields untouched, `c` (create flow only) assigns it and copies the issue's own title
+    and body verbatim into them before returning to the form, and an already-related issue is never re-assigned; each
+    selector lists only its own keys in the panel's footer and hands `esc back`, never a cancel. A card's two marks never
+    share a row: the live-status circle (gray while its session is not live, warm while it is) ends the FIRST row and this
+    session's pin ends the SECOND, and `Backlog` and `Done` carry neither. A card's age cell measures the stamp its OWN
+    column means — `createdAt` in Backlog, `startedAt` in In progress, `doneAt` in Done — and a card without that stamp
+    paints no age cell, while the detail prints exact dates only, with no relative age and no elapsed duration (S5).
     **The related issue (S10, S11).** A task may name one GitHub issue as `issue`, a positive issue number, `null`
     once it is cleared and ABSENT on every task written before the field existed, so an older journal still reads; it
     is a field the model holds (`TASK_FIELDS`), so a record may set it and a `when` may name it. It is NOT carried by
-    the one title-and-description text the popup round-trips (`parseTaskText`/`taskText` are unchanged): it travels
-    beside it, through `createTask`/`editTask`, and the create form, the edit popup, the journal and the card all keep
+    the one title-and-description text the create/edit view round-trips (`parseTaskText`/`taskText` are unchanged): it travels
+    beside it, through `createTask`/`editTask`, and the create view, the edit view, the journal and the card all keep
     the one format. Only a BACKLOG task takes, keeps or clears one — the edit transition is already backlog-only — a
     card with NO issue may be given one, and one that already has one is never RE-ASSIGNED (an edit naming a second
     one is refused, never a silent rewrite); clearing writes `issue: null`. The issue LIST is the panel's read, once per picker open and
-    bounded, and the issue's own body is read only when a picked issue BECOMES a task (title `#<n> <issue title>`, the
-    body as the description), so no `gh` at all leaves every other surface exactly as it was.
+    bounded, and the issue's own body is read only when a picked issue BECOMES a task (its title and its body copied
+    verbatim into the two fields, then back to the form for a confirm or a discard), so no `gh` at all leaves every
+    other surface exactly as it was.
     **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
-    from then on the card belongs to it. S15/L2 is a deliberate product rule from the human, not a fix: the three
+    from then on the card belongs to it; the text `agentPrompt` dispatches is the task's TITLE, a blank line and its
+    description, or the title alone when there is no description (S6), behind the claim tag. A session with no id yet
+    (Pi opened on an empty chat, before any session exists) can neither send a card nor move one to In progress: the
+    panel offers neither `x` nor `>`, and the move is refused before any journal write with the same one line the send
+    path uses, `tasks: this session has no id yet, so the task cannot be assigned to it` (S2); a move to Backlog or
+    Done needs no session.
+    S15/L2 is a deliberate product rule from the human, not a fix: the three
     MANUAL moves — in progress to Backlog, in progress to Done and Backlog to In progress — are ANY session's
     (`moveTask` with `manual: true`) and every one of them is confirmed first in the view (one `y` in the footer, the
     same inline confirmation the delete uses), so no key writes silently and a cancelled confirmation writes nothing.
@@ -1117,9 +1139,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     from ANY of the three columns, for any session (S15), and every manual move and the reopen ask for the same
     inline `y` first. The footer offers a key only where it works: the three manual moves to every session, the PR
     key of an in-progress card to its owner or lineage, `r` on a done card, and `p` on a done card that has no PR yet;
-    the done detail's `Done` field prints its close timestamp plus how long ago that was, through the SAME age helper
-    the meta row's creation age uses (S7), a `Reopened` row does the same only while `reopenedAt` is there (S16), and a
-    card with no close date prints no `Done` row at all.
+    the detail prints exact dates only — no relative age and no elapsed duration on `Created`, `Started`, `Done` or
+    `Reopened` (S5) — and a card with no close date prints no `Done` row at all.
     A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
     in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
     `/warp` lineage; none or several move nothing (several says how to link by hand). Which card that is, is decided

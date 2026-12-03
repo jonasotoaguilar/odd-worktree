@@ -605,6 +605,38 @@ describe('the local store (S9)', () => {
     assert.equal(fs.existsSync(path.join(named, 'kept')), true);
   });
 
+  test('listing refuses a catalog path through an intermediate symlink', () => {
+    const root = makeRoot();
+    const outside = makeRoot();
+    const sentinel = installedName(outside);
+    fs.writeFileSync(sentinel, TINY_WEIGHTS);
+    fs.symlinkSync(outside, path.join(root, 'via'), 'dir');
+
+    // The listing applies the same resolution install and remove do: an empty answer is not clean.
+    assert.throws(
+      () => store.listInstalled(root, tinyEntry({ id: 'via/tiny' })),
+      { code: 'outside_root' },
+    );
+    assert.deepEqual(fs.readFileSync(sentinel), TINY_WEIGHTS);
+  });
+
+  test('a transport exception keeps the fixed store failure sentence', async () => {
+    const root = makeRoot();
+    await assert.rejects(
+      () => store.installModel({
+        root,
+        id: 'tiny',
+        catalog: TINY,
+        transport: async () => { throw new Error('raw transport detail'); },
+      }),
+      {
+        code: 'download_failed',
+        message: 'The download did not finish, so nothing was installed.',
+      },
+    );
+    assert.deepEqual(fs.readdirSync(root), []);
+  });
+
   test('refuses a model id the catalog does not state, before any download', async () => {
     const root = makeRoot();
     const calls = [];

@@ -2049,7 +2049,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
 
@@ -2472,7 +2472,7 @@ One limit, stated plainly: a string has no "must be last" flag, so the block's
 position follows extension load order. It can sit before a later extension's
 short hint; it can never land inside or in place of another extension's text.
 
-## The `## CodeGraph` block in the system prompt
+## The `## Code exploration` block in the system prompt
 
 A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role, read from
 `lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project
@@ -2485,7 +2485,9 @@ declares what each tool does, so a rule is an ordered workflow, never a descript
 with known symbols or a focused question; `search` when only part of a name is known; `callers`,
 confirmed with `explore` when the call may go through an injected object or a callback; `impact`
 before sizing, handing off or editing shared code; `node` with `file` to read a source file in the
-read-only roles. Each role names only the tools that fit its work and uses its own terms:
+read-only roles. `grep` for literal text and `find` for file names or patterns are steps of the same
+workflow, and the real tool name `bash` appears only in the prohibition against `rg`, `cat`, `sed` and
+`ls`. Each role names only the tools that fit its work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |

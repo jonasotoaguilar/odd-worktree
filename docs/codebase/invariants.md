@@ -500,7 +500,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     painted string, and none that a painted string is never painted twice: both
     would be false.
 
-18. **The `## CodeGraph` section is advice, selected by the session's own facts.**
+18. **The `## Code exploration` section is advice, selected by the session's own facts.**
     It rides `systemPromptOptions.appendSystemPrompt` like invariant 14: appended,
     idempotent by heading, never a returned `systemPrompt`, suppressed by
     `ODD_WORKTREE_PROMPT=0`. It is added only when the session already holds the
@@ -515,7 +515,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     each tool does, so a text says only *when* and *in what order* (`explore` first, `search` for a name
     fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
     handing off or editing shared code, `node` with `file` to read a source file in a read-only role,
-    `read` for the files a writer will edit), names only the tools that fit the role, in the role's own
+    `read` for the files a writer will edit; `grep` for literal text and `find` for file names or patterns
+    are steps of that workflow, and the real tool name `bash` appears only in the prohibition against `rg`,
+    `cat`, `sed` and `ls`), names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and says when to batch
     independent calls in one `codemode` turn. A text names no tool its session does not hold: a numbered step
     naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
@@ -627,7 +629,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     checkout was removed — every role text already names
     `mcp__codegraph__codegraph_explore` and its `projectPath`, so it repeated a rule the model
     had — and nothing replaced it. What the index does speaks to the USER through
-    `ctx.ui.notify`; the model learns CodeGraph from the `## CodeGraph` section alone
+    `ctx.ui.notify`; the model learns CodeGraph from the `## Code exploration` section alone
     (invariant 18), and no test may assert a reminder.
 
 22. **The tool guards read text and paths, fail open and add no surface.** The

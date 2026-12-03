@@ -120,7 +120,7 @@ describe('Worktrees+', () => {
 
   test('off keeps the CodeGraph text and the issues surface', async () => {
     const off = await load({ ...BOTH, worktrees: false });
-    assert.match(await promptOf(off, ['codegraph']), /## CodeGraph/);
+    assert.match(await promptOf(off, ['codegraph']), /## Code exploration/);
     assert.ok(off.commands.has('issues'));
   });
 });
@@ -148,13 +148,13 @@ describe('Skills+', () => {
 
 describe('Codegraph+', () => {
   test('on: the role text rides the prompt of a session holding a CodeGraph tool', async () => {
-    assert.match(await promptOf(await load(BOTH), ['codegraph']), /## CodeGraph/);
+    assert.match(await promptOf(await load(BOTH), ['codegraph']), /## Code exploration/);
   });
 
   test('off: no CodeGraph text, and the worktrees half is untouched', async () => {
     const off = await load({ ...BOTH, codegraph: false });
     const prompt = await promptOf(off, ['codegraph']);
-    assert.doesNotMatch(prompt, /## CodeGraph/);
+    assert.doesNotMatch(prompt, /## Code exploration/);
     assert.match(prompt, /## ODD worktrees/);
     assert.ok(off.tools.has('worktree_create'));
     assert.ok(off.commands.has('warp'));

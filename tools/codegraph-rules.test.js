@@ -1,5 +1,5 @@
 'use strict';
-// The `## CodeGraph` section: one approved text per role, selected from the
+// The `## Code exploration` section: one approved text per role, selected from the
 // session's own facts and appended to the prompt options. The package runs,
 // probes and writes no CodeGraph; the section only advises a session that
 // already holds a CodeGraph tool. The texts are read from disk, never hardcoded.
@@ -38,7 +38,7 @@ describe('the seven texts on disk', () => {
   test('explore leads, with a focused query and refinement, and the rule is an ordered workflow', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
-      assert.ok(text.startsWith('## CodeGraph '), variant);
+      assert.ok(text.startsWith('## Code exploration '), variant);
       assert.match(text, /`mcp__codegraph__codegraph_explore` (?:once |by behavior )?with known symbols or paths, or a focused question/, variant);
       assert.match(text, /too broad, refine with a symbol or path it surfaced/, variant);
       assert.match(text, /counts as read/, variant);
@@ -61,21 +61,53 @@ describe('the seven texts on disk', () => {
     for (const variant of rules.VARIANTS) assert.doesNotMatch(file(variant), /which adds who imports it/, variant);
   });
 
-  test('direct lookups use the dedicated tools, never their shell equivalents', () => {
+  // S13: the heading is `## Code exploration`, `shell` is gone and no role closes with a "Use `bash` …" line.
+  test('every role opens with the new heading, with no `shell` and no closing bash line', () => {
     for (const variant of rules.VARIANTS) {
-      const text = prose(variant);
-      assert.match(text, /`grep` for literal text and `find` for file names or patterns/, variant);
-      if (!['verify', 'judge'].includes(variant)) assert.match(text, /`read`/, variant);
-      if (!['explore', 'generic'].includes(variant)) {
-        assert.match(text, /never `rg`, `cat`, `sed` or `ls` in shell for those lookups/, variant);
+      const text = file(variant);
+      assert.ok(text.startsWith('## Code exploration\n'), variant);
+      assert.doesNotMatch(text, /shell/, variant);
+      assert.ok(!text.split('\n').some((line) => line.startsWith('Use `bash` ')), variant);
+    }
+  });
+
+  // S13: `grep` and `find` are steps of the workflow, not a closing aside; the judge sets that line apart
+  // because its initial-review list only applies when the index matches `initial_review_tree`.
+  test('`grep` and `find` are a numbered step of every role but the judge, which sets it apart', () => {
+    const step = 'Literal text: `grep`. File names or patterns: `find`.';
+    for (const variant of rules.VARIANTS) {
+      const lines = file(variant).split('\n');
+      const at = lines.findIndex((line) => line.includes(step));
+      assert.ok(at >= 0, variant);
+      if (variant === 'judge') {
+        assert.equal(lines[at], step, 'its own line, outside the initial-review list');
+        assert.ok(lines.slice(0, at).some((line) => /^\d+\. /.test(line)), 'after the numbered list');
+        assert.ok(lines.slice(at).some((line) => line.startsWith('In scoped re-judgment')), 'before the re-judgment paragraph');
+        assert.ok(!lines.slice(at + 1).some((line) => /^\d+\. /.test(line)), 'no numbered step after it');
+      } else {
+        assert.match(lines[at], /^\d+\. Literal text: `grep`\. File names or patterns: `find`\.$/, variant);
       }
     }
   });
 
-  test('the prompt names shell execution and parallel batching only for roles that have them', () => {
+  test('direct lookups use the dedicated tools, never their shell equivalents', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
-      assert.equal(text.includes('`bash` '), !['explore', 'generic'].includes(variant), variant);
+      assert.match(text, /`grep`/, variant);
+      assert.match(text, /`find`/, variant);
+      if (!['verify', 'judge'].includes(variant)) assert.match(text, /`read`/, variant);
+      // S13: the real tool name is `bash`, and only the prohibition sentence names it; `explore` holds no `bash`.
+      if (variant !== 'explore') {
+        assert.match(text, /Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups\./, variant);
+        assert.equal(text.split('`bash`').length - 1, 1, `${variant} names \`bash\` only in the prohibition`);
+      }
+    }
+  });
+
+  test('`bash` is named only in the prohibition sentence, batching only for the roles that batch', () => {
+    for (const variant of rules.VARIANTS) {
+      const text = prose(variant);
+      assert.equal(text.includes('`bash`'), variant !== 'explore', variant);
       assert.equal(text.includes('`codemode`'), !['judge', 'generic'].includes(variant), variant);
       if (text.includes('`codemode`')) {
         assert.match(text, /When you need several independent tool calls in the same turn, run them in parallel with `codemode`/, variant);
@@ -102,7 +134,7 @@ describe('the seven texts on disk', () => {
       verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/],
       fix: [/confirmed finding/, /callers and tests the fix must preserve/, /allowed edit surfaces/, /Use `read` for the files you will edit/],
       judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/],
-      generic: [/assigned checkout/, /rather than shell equivalents/],
+      generic: [/assigned checkout/, /File text the graph omitted/, /Never use `rg`/],
     };
     for (const [variant, patterns] of Object.entries(goals)) {
       for (const pattern of patterns) assert.match(prose(variant), pattern, variant);
@@ -262,11 +294,11 @@ describe('a file that cannot be used', () => {
   }
 
   test('a missing or heading-less text falls back to the generic one; no generic is no section', () => {
-    const dir = scratch({ 'generic.md': '## CodeGraph\n\nGeneric.', 'worker.md': 'no heading here' });
+    const dir = scratch({ 'generic.md': '## Code exploration\n\nGeneric.', 'worker.md': 'no heading here' });
     try {
-      assert.equal(rules.sectionText('worker', dir), '## CodeGraph\n\nGeneric.');
-      assert.equal(rules.sectionText('explore', dir), '## CodeGraph\n\nGeneric.');
-      assert.equal(rules.sectionText('generic', dir), '## CodeGraph\n\nGeneric.');
+      assert.equal(rules.sectionText('worker', dir), '## Code exploration\n\nGeneric.');
+      assert.equal(rules.sectionText('explore', dir), '## Code exploration\n\nGeneric.');
+      assert.equal(rules.sectionText('generic', dir), '## Code exploration\n\nGeneric.');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -412,17 +444,17 @@ describe('the text follows the tools the session holds', () => {
 
   test('a step naming a tool the session does not hold is dropped, and the survivors renumber from 1', () => {
     const text = [
-      '## CodeGraph',
+      '## Code exploration',
       '',
       '1. `mcp__codegraph__codegraph_explore` with a focused question.',
       '2. Who calls it: `mcp__codegraph__codegraph_callers`.',
       '3. A source file: `mcp__codegraph__codegraph_node` with `file`.',
       '',
-      'Use `grep` for literal text.',
+      'Never use `rg` for those lookups.',
     ].join('\n');
     assert.equal(
       rules.toolBoundedText(text, [MCP]),
-      ['## CodeGraph', '', '1. `mcp__codegraph__codegraph_explore` with a focused question.', '', 'Use `grep` for literal text.'].join('\n'),
+      ['## Code exploration', '', '1. `mcp__codegraph__codegraph_explore` with a focused question.', '', 'Never use `rg` for those lookups.'].join('\n'),
     );
     // A session that holds the named tools keeps the text byte for byte.
     assert.equal(rules.toolBoundedText(text, [MCP, 'mcp__codegraph__codegraph_callers']).split('\n').filter((line) => /^\d+\. /.test(line)).length, 2);
@@ -434,11 +466,15 @@ describe('the text follows the tools the session holds', () => {
       const text = run({ selectedTools: [] }, env, argv);
       assert.doesNotMatch(text, /mcp__codegraph__codegraph_(?!explore`)/, variant);
       assert.match(text, /`mcp__codegraph__codegraph_explore`/, `${variant} still names the gate`);
+      // S13: the `grep`/`find` step names no CodeGraph tool, so it survives an explore-only session.
+      if (variant !== 'judge') assert.match(text, /^\d+\. Literal text: `grep`\. File names or patterns: `find`\.$/m, variant);
       assert.deepEqual(numbers(text), numbers(text).map((_, index) => index + 1), `${variant} renumbers from 1`);
     }
     const primary = run({ selectedTools: [MCP] }, {}, ['node']);
     assert.doesNotMatch(primary, /mcp__codegraph__codegraph_(?!explore`)/, 'orchestrator');
-    assert.deepEqual(numbers(primary), [1], 'the orchestrator keeps the one step it can take');
+    // S13: the `grep`/`find` step names no CodeGraph tool, so the orchestrator keeps it beside the gate.
+    assert.deepEqual(numbers(primary), [1, 2], 'the orchestrator keeps the gate and the `grep`/`find` step');
+    assert.match(primary, /^2\. Literal text: `grep`\. File names or patterns: `find`\.$/m);
   });
 
   test('the five tools, the MCP wildcard and the native tool leave every text unchanged', () => {
@@ -520,6 +556,24 @@ describe('what the words say', () => {
       /omitted for a child role unless its directory is inside an indexed project or a git checkout/,
     );
   });
+
+  // S13 and S14: the docs cite the new heading, say `grep` and `find` are steps of the workflow, and name the real
+  // tool `bash`; no doc quotes the old heading as the block's own.
+  test('the reference, the invariant and the README cite the new heading and the new steps (S13, S14)', () => {
+    const reference = doc('docs/reference.md').replace(/\s+/g, ' ');
+    assert.match(reference, /## Code exploration` block in the system prompt/);
+    assert.doesNotMatch(reference, /`## CodeGraph`/);
+    assert.match(reference, /are steps of the same workflow/);
+    assert.match(reference, /the real tool name `bash`/);
+    const invariant = doc('docs/codebase/invariants.md').replace(/\s+/g, ' ');
+    assert.match(invariant, /\*\*The `## Code exploration` section is advice/);
+    assert.doesNotMatch(invariant, /\*\*The `## CodeGraph` section/);
+    assert.match(invariant, /are steps of that workflow/);
+    assert.match(invariant, /the real tool name `bash`/);
+    const readme = doc('README.md').replace(/\s+/g, ' ');
+    assert.match(readme, /`## Code exploration` tells a session/);
+    assert.match(readme, /`grep` for literal text and `find` for file names or patterns are steps of it/);
+  });
 });
 
 describe('extension wiring', () => {
@@ -543,7 +597,7 @@ describe('extension wiring', () => {
       } finally {
         fs.rmSync(repo, { recursive: true, force: true });
       }
-      assert.equal(options.appendSystemPrompt.split('## CodeGraph').length - 1, 1, 'the section is appended once');
+      assert.equal(options.appendSystemPrompt.split('## Code exploration').length - 1, 1, 'the section is appended once');
       assert.ok(options.appendSystemPrompt.includes(file('orchestrator')));
       assert.ok(options.appendSystemPrompt.includes('## ODD worktrees'), 'the worktrees block is still there');
     } finally {
@@ -566,7 +620,7 @@ describe('extension wiring', () => {
       const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
       const options = { selectedTools: [] };
       for (const handler of handlers) await handler({ systemPromptOptions: options }, { cwd: outside });
-      assert.doesNotMatch(String(options.appendSystemPrompt), /## CodeGraph/, 'a child gets no section outside an index');
+      assert.doesNotMatch(String(options.appendSystemPrompt), /## Code exploration/, 'a child gets no section outside an index');
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
       for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];

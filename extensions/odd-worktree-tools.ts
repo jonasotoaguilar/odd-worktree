@@ -3091,6 +3091,23 @@ function noteSkillTriggerRead(event, ctx) {
 // fragments of the whole command text, case-insensitively. A command that FAILED still used the
 // skill's command — a `gh pr create` refused by auth is exactly when the skill is worth reading —
 // so there is no success gate here; only the text decides.
+// S10 (skill-triggers): one `bash` command ABOUT TO run. This is the only kind that acts before the
+// command: a `tool_call` preflight is the one seam the host lets refuse a call, so the reminder
+// rides out as the refusal itself and the model reads the skill before re-issuing. One skill per
+// call, so two skills that want the same command refuse it in turn instead of burying the reason.
+function noteSkillTriggerCall(event) {
+  try {
+    if (!event || event.toolName !== "bash") return undefined;
+    const command = event.input && typeof event.input.command === "string" ? event.input.command : "";
+    const reminders = skillTriggers().noteBashCall(skillTriggerSessionOf(), command);
+    if (reminders.length === 0) return undefined;
+    return { block: true, reason: reminders[0].text };
+  } catch {
+    // S8: a refused call is never failed twice by a reminder rule.
+  }
+  return undefined;
+}
+
 function noteSkillTriggerBash(event, pi) {
   try {
     if (!event || event.toolName !== "bash") return undefined;
@@ -12622,6 +12639,10 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // Markdown is read whole, so a `read` that pages through one has its range dropped before
   // the host runs it. Same switch: with `Skills+` off, a read is left as the host proposed it.
   if (oddModules.skills) pi.on("tool_call", (event) => keepSkillReadWholeCall(event));
+  // S10 (skill-triggers): the one kind that acts BEFORE a command. Registered after the worktree
+  // guards and the two skill-read rules, so an existing refusal still wins and a call that would
+  // break two rules reports the earlier one. A `before` match refuses once per skill per session.
+  if (oddModules.skills) pi.on("tool_call", (event) => noteSkillTriggerCall(event));
   // S4/S5/S6 (skill-triggers): the reminder half of the same module. The skill list comes from the
   // host's own `before_agent_start` options, a successful `read` of a skill's `SKILL.md` and an
   // input starting with `/skill:<name>` are its read signals, and a finished `bash` result and a

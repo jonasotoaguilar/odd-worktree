@@ -1158,7 +1158,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     exact `SKILL.md` path, ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``. A
     `prompt` match is judged in `before_agent_start` — the only place the FIRST prompt of a session can
     count, since `input` fires before a turn exists — and rides out as that handler's own `message`.
-    Either way the effect is text the model reads, never a tool call and never a blocked one.
+    A `before` match is the one exception, and it is deliberate: it rides as a `tool_call` refusal —
+    `{ block: true, reason }` with the reminder as the reason — because 'read it before you create the PR'
+    cannot be true of a message delivered after the call. One skill per attempt, at most once per session.
 
     **Exactly one of three states per skill per session, and only `pending` is matched** (S5/S6): the
     reminder fires AT MOST ONCE, and a skill the session already read is silenced — its `SKILL.md`

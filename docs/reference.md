@@ -2083,9 +2083,10 @@ skill's own `SKILL.md`, inside a `hooks` folder:
 
 `bash` is a list of literal command fragments, matched case-insensitively anywhere in the whole `bash` command
 text — a command that ran and failed still matches, because the text decides, not the exit status; `prompt` is a
-list of literal fragments matched the same way against the user's prompt. Neither is a regular expression: a
+list of literal fragments matched the same way against the user's prompt; `before` is a list of literal command
+fragments matched the same way against a `bash` command BEFORE it runs. None is a regular expression: a
 `prompt` pattern would run synchronously inside an awaited handler, where one catastrophic backtrack stalls the run
-and no length cap bounds the time, so the manifest stays data end to end. Those are the only two
+and no length cap bounds the time, so the manifest stays data end to end. Those are the only three
 keys. A missing, unreadable, unparseable or invalid manifest is silent — the skill simply has no triggers — and
 an unknown key or a value that is not a list of non-empty strings rejects the
 WHOLE file, so a typo never half-loads. Nothing under a skill directory is executed: a skill may arrive from an
@@ -2100,7 +2101,12 @@ match sends one `pi.sendMessage({ customType: "odd-worktree.skill-trigger", cont
 { deliverAs: "steer" })`. A `prompt` match is judged ONLY in `before_agent_start`, once the run's skill list is known —
 which is what lets the first prompt of a session count, since `input` fires before a turn exists, and what keeps a later
 prompt on the same seam — and it rides out as that handler's own `message` for the run it starts. An `input` never
-consumes a prompt match, because a steered message from there can land after the model's first step. Either way the content is exactly
+consumes a prompt match, because a steered message from there can land after the model's first step.
+
+A `before` match is the only one that acts before its command, and it acts by REFUSING: the `tool_call` preflight
+returns `{ block: true, reason }` with the reminder as the reason, so the model reads the skill and re-issues. One skill
+per attempt — two skills naming the same command refuse it in turn, so neither reason is buried — and each refuses at
+most once per session, so an ignored refusal never loops. Either way the content is exactly
 ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``.
 
 Each skill is `pending`, `read` or `notified` for a session, and only `pending` is matched. The reminder fires AT

@@ -186,10 +186,11 @@ describe('registration', () => {
     }
   });
 
-  test('the skill rules are two more hooks and add no name (invariant 22)', async () => {
-    // Invariant 22: Worktrees+ gates the two worktree guards; Skills+ gates the two read rules.
+  test('the skill rules are three more hooks and add no name (invariant 22)', async () => {
+    // Invariant 22: Worktrees+ gates the two worktree guards; Skills+ gates the two read rules and
+    // the skill-trigger refusal of invariant 34.
     const source = stubbedSource();
-    assert.equal(source.split('pi.on("tool_call"').length - 1, 4, 'the two worktree guards, the skill-read guard and the whole-read rule');
+    assert.equal(source.split('pi.on("tool_call"').length - 1, 5, 'the two worktree guards, the skill-read guard, the whole-read rule and the trigger refusal');
     assert.ok(source.includes('libRequire("skill-read-guard.js")'), 'the decision comes from lib/skill-read-guard.js');
     assert.ok(source.includes('libRequire("artifact-read-full.js")'), 'the whole-read decision comes from lib/artifact-read-full.js');
     const { commands, tools } = await loadExtension({});

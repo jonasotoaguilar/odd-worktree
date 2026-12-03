@@ -47,7 +47,7 @@ describe('the manifest is data (S2, S8)', () => {
   test('accepts a manifest keyed by the two supported kinds', () => {
     assert.deepEqual(
       triggers.parseTriggersManifest('{"bash":["gh pr create","git branch"],"prompt":["release"]}'),
-      { bash: ['gh pr create', 'git branch'], prompt: ['release'] },
+      { bash: ['gh pr create', 'git branch'], prompt: ['release'], before: [] },
     );
   });
 
@@ -98,6 +98,16 @@ describe('what matches (S3)', () => {
     const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'] } });
     const session = sessionFor([skill]);
     assert.deepEqual(triggers.noteBashCommand(session, 'git status --short'), []);
+  });
+
+  test('a before fragment matches a command that has NOT run yet, one skill at a time', () => {
+    const chained = writeSkill({ name: 'chained-pr', manifest: { before: ['gh pr create'] } });
+    const branch = writeSkill({ name: 'branch-pr', manifest: { before: ['gh pr create'] } });
+    const session = sessionFor([chained, branch]);
+    assert.deepEqual(triggers.noteBashCall(session, 'git status'), [], 'an unrelated command is not refused');
+    assert.deepEqual(triggers.noteBashCall(session, 'gh pr create --draft').map((hit) => hit.name), ['chained-pr'], 'one refusal at a time');
+    assert.deepEqual(triggers.noteBashCall(session, 'gh pr create --draft').map((hit) => hit.name), ['branch-pr'], 'the second skill refuses the next attempt');
+    assert.deepEqual(triggers.noteBashCall(session, 'gh pr create --draft'), [], 'each refuses at most once');
   });
 
   test('a prompt fragment matches the user prompt', () => {
@@ -295,6 +305,19 @@ describe('the wiring (S4, S7)', () => {
     assert.deepEqual(steered, []);
   });
 
+  test('a before trigger refuses the command once, then lets it through (S10)', async () => {
+    const skill = writeSkill({ name: 'chained-pr', manifest: { before: ['gh pr create'] } });
+    const steered = [];
+    const loaded = await loadWithSkills(true, steered);
+    const ctx = { cwd: scratch };
+    await fire(loaded, 'before_agent_start', { systemPromptOptions: { skills: [skill] } }, ctx);
+    const reasons = async () => (await fireReturning(loaded, 'tool_call', { toolName: 'bash', input: { command: 'gh pr create --draft' } }, ctx))
+      .filter((answer) => answer && answer.block === true).map((answer) => answer.reason);
+    assert.ok((await reasons()).includes(reminder('chained-pr', skill.filePath)), 'the reminder IS the refusal');
+    assert.ok((await reasons()).includes(reminder('chained-pr', skill.filePath)) === false, 'the second attempt is not refused');
+    assert.deepEqual(steered, [], 'a before match refuses, never steers');
+  });
+
   test('a later prompt reminds through its own run, never as a steer from input (S3, S4)', async () => {
     const skill = writeSkill({ name: 'deploy', manifest: { prompt: ['deploy'] } });
     const steered = [];
@@ -344,9 +367,12 @@ describe('the wiring (S4, S7)', () => {
         before_agent_start: (on.before_agent_start || 0) - (countsByEvent(off).before_agent_start || 0),
         tool_result: (on.tool_result || 0) - (countsByEvent(off).tool_result || 0),
         input: (on.input || 0) - (countsByEvent(off).input || 0),
+        tool_call: (on.tool_call || 0) - (countsByEvent(off).tool_call || 0),
       },
-      { before_agent_start: 1, tool_result: 2, input: 1 },
-      'the three observations the feature adds and nothing else',
+      // The feature's own four observations, plus the two skill-read rules that already followed
+      // `Skills+` before it: three 'tool_call' handlers in total when the module is on.
+      { before_agent_start: 1, tool_result: 2, input: 1, tool_call: 3 },
+      'the observations the feature adds and nothing else',
     );
     await fire(off, 'before_agent_start', { systemPromptOptions: { skills: [skill] } }, { cwd: scratch });
     await fire(off, 'tool_result', { toolName: 'bash', input: { command: 'gh pr create' }, isError: false }, { cwd: scratch });

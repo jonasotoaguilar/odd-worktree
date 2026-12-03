@@ -18,7 +18,8 @@ session start would run third-party code with the session's privileges on every 
 
 S3. The manifest is keyed by tool, and the first supported kinds are `bash` (a list of literal command fragments, matched
 case-insensitively against the whole `bash` command text) and `prompt` (a list of literal fragments matched the same way
-against the user's prompt). Neither is a regular expression: a `prompt` pattern would run synchronously inside an awaited
+against the user's prompt), plus `before` (S10, literal command fragments matched against a `bash` call before it
+runs). None is a regular expression: a `prompt` pattern would run synchronously inside an awaited
 handler, where one catastrophic backtrack stalls the run and no length cap bounds the time. The user said: "crea esos hooks
 para revisar en las tools del .json, por ejemplo skill branch-pr se lanza recordatorio cuando hace tool bash, comando \"gh
 pr create\", \"git bracnh\"".
@@ -52,6 +53,11 @@ one, or throw.
 S9. Skills whose frontmatter sets `disable-model-invocation: true` contribute no reminder: Pi already told the model not to
 select them on its own.
 
+S10. A skill may declare the commands that must be refused ONCE before they run, because 'read it first' cannot be
+true of a message delivered after the call. The user said: "debe leerla previo a crear la pr". `before` is a list of
+literal command fragments matched against a `bash` `tool_call`; a match returns `{ block: true, reason: <the reminder> }`,
+so the model reads the skill and re-issues. One skill per attempt, at most once per skill per session, so an ignored
+refusal never loops, and it follows `Skills+` like the rest of the feature.
 ## Non-goals
 
 - `path`/glob triggers on `write`/`edit` and any trigger kind beyond `bash` and `prompt`.
@@ -67,9 +73,12 @@ select them on its own.
 | T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
 | T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
 
-**Slice boundary.** 1142 authored lines over 7 commits, past the usual ~400: the wiring tests live in the same
+**Fifth round, the user's own correction:** `before` (S10) refuses a command once so the skill is read before it
+runs — the existing kinds could only speak after the call, which is what "debe leerla previo a crear la pr" rules out.
+
+**Slice boundary.** 1255 authored lines over 9 commits, past the usual ~400: the wiring tests live in the same
 file as the pure ones and would be red without the extension half, so splitting the feature would create a failing
-bisect point. The six commits after the feature are the rounds an independent verifier forced — plus the two probes it
+bisect point. The eight commits after the feature are the rounds an independent verifier forced — plus the two probes it
 reproduced, kept as permanent tests — each one its own diagnosable step, and that is the reviewable unit here.
 
 **Post-verification corrections** (the independent verifier's first pass was static-only and found these; all are in
@@ -98,3 +107,5 @@ L1 (verbatim): "o sea, lo de 1 vez por sesion, tras mandarse en esa deberia apag
 pues no tiene sentido seguir revisando si ya la leyo."
 
 L2 (verbatim): "bien, implementalo, igual esto solo activo si tiene opcion skills+ activo"
+
+L3 (verbatim): "debe leerla previo a crear la pr"

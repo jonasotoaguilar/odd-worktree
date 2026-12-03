@@ -149,17 +149,22 @@ describe('the section is prose on disk', () => {
     assert.doesNotMatch(SECTION, /codegraph/i);
   });
 
-  test('the section states the checkout naming rule once, as the ODD', () => {
+  test('the section leaves the worktree path and the ODD rule to the tools', () => {
     const prose = SECTION.replace(/\s+/g, ' ');
-    assert.equal(
-      SECTION.match(/<repo-parent>\/<repo-name>-worktrees\//g).length,
-      1,
-      'the destination is stated once',
-    );
-    assert.match(prose, /directory IS the ODD/);
+    // `worktree_list` says each row's last segment is the ODD and
+    // `worktree_create` says where it puts the checkout, so the prompt never
+    // spends a token on either.
+    assert.doesNotMatch(SECTION, /<repo-parent>/);
+    assert.doesNotMatch(prose, /directory IS the ODD/);
+    assert.doesNotMatch(prose, /worktrees\//);
     assert.doesNotMatch(prose, /defaults to the branch/i);
     assert.doesNotMatch(prose, /first segment/i);
     assert.doesNotMatch(prose, /<name>/);
+  });
+
+  test('the section stays inside the token budget it was shortened to', () => {
+    const bytes = Buffer.byteLength(SECTION, 'utf8');
+    assert.ok(bytes <= 900, `${bytes} B, at most 900 B`);
   });
 
   test('the section never instructs the agent to warp', () => {
@@ -168,46 +173,41 @@ describe('the section is prose on disk', () => {
   });
 });
 
-// The policy the block states, in its five paragraphs.
+// The policy the block states, in its four paragraphs.
 describe('the section states the worktree policy', () => {
   const prose = () => SECTION.replace(/\s+/g, ' ');
 
-  test('the work happens in the ODD\'s worktree, never in the primary checkout or on the default branch', () => {
+  test('the work happens in a worktree, and the rule is the first write, the session\'s or an agent\'s', () => {
     const text = prose();
-    assert.match(text, /Every write goes in a worktree, whatever the size of the task, a one-line fix included\. Never write in the primary checkout or on the default branch/, text);
+    assert.match(text, /Every write goes in a worktree, whatever the size of the task, a one-line fix included\. Never write in the primary checkout or on the default branch\./, text);
     assert.doesNotMatch(text, /An ODD writes/, 'no task size decides whether the rule applies');
-    assert.match(text, /Reading anywhere is fine, and a request that stays read-only needs no worktree/, text);
-    // The rule is the premise: it opens the section, before the worktree is described.
-    assert.ok(text.indexOf('Never write in the primary checkout') < text.indexOf('A worktree lives at'), text);
+    assert.match(text, /Reading anywhere is fine; a request that stays read-only needs no worktree\./, text);
+    // The condition is the first write, whoever makes it: in full delegation the
+    // primary session never calls `edit` or `write` itself.
+    assert.match(text, /Before the first write, yours or an agent's:/, text);
+    assert.doesNotMatch(text, /Before your first `edit` or `write`/, text);
+    // The rule is the premise: it opens the section, before the steps that apply it.
+    assert.ok(text.indexOf('Never write in the primary checkout') < text.indexOf('Before the first write'), text);
   });
 
-  test('a worktree is the ODD: find the assignment, resume it, create it, carry pending work', () => {
+  test('the three steps find the worktree, create it, and delegate with it', () => {
     const text = prose();
-    assert.match(text, /A worktree lives at `/, text);
-    assert.match(text, /directory IS the ODD/, text);
-    assert.match(text, /Before your first `edit` or `write`: 1\. Run `worktree_list`\./, text);
-    assert.match(text, /2\. If the ODD has a worktree, work there\./, text);
-    assert.match(text, /3\. If not, run `worktree_create`/, text);
-    assert.match(text, /`copy_changes: true` if the pending changes of the current checkout belong to that work/, text);
+    assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
+    assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
+    assert.match(text, /3\. Pass that worktree as `workspace_root` to every agent you delegate to, reading or writing\./, text);
   });
 
-  test('one ODD, one worktree', () => {
+  test('one ODD, one worktree, and the independent units run in parallel agents', () => {
     const text = prose();
-    assert.match(text, /One ODD, one worktree\./, text);
-    assert.match(text, /An ODD is one request and its follow-ups, big or small: everything that belongs to it goes into the same ODD and worktree/, text);
-    assert.match(text, /an unrelated request is another ODD with its own worktree/, text);
+    assert.match(text, /One ODD, one worktree: a request and its follow-ups share it, an unrelated request gets its own\./, text);
+    assert.match(text, /Independent units run in parallel agents, never two on the same file\./, text);
     assert.doesNotMatch(text, /area of work/i, 'the unit is a request, never an area of the code');
-  });
-
-  test('independent units are delegated in parallel, each into the ODD\'s worktree, and never onto the same file', () => {
-    const text = prose();
-    assert.match(text, /Delegate an ODD's independent units of behavior to agents in parallel, each with the `workspace_root` of that ODD's worktree; the only limit is that two agents never edit the same file/, text);
     assert.doesNotMatch(text, /same or different worktrees/, 'one ODD has one worktree, so the choice does not exist');
   });
 
   test('after the merge the default branch is always updated; only the removal waits for a dirty tree or a session standing there', () => {
     const text = prose();
-    assert.match(text, /After the merge, update the default branch\. Then remove the worktree, keeping its branch, unless its tree is dirty or a session is standing in it/, text);
+    assert.match(text, /After the merge, update the default branch, then remove the worktree \(keep its branch\) unless its tree is dirty or a session is standing in it\./, text);
     assert.doesNotMatch(text, /never remove/i);
   });
 

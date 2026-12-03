@@ -2447,24 +2447,28 @@ sentence that is a reminder and not a copy of the rule:
 ## The `## ODD worktrees` block in the system prompt
 
 The primary session's system prompt gains a short section that opens with the rule the
-rest hangs from: every write goes in a worktree, whatever the size of the task, and never
-in the primary checkout or on the default branch (reading anywhere is fine, and a
-request that stays read-only needs no worktree). It then tells the agent where a worktree
-lives and that the directory is the ODD it serves, to call `worktree_list` before its
-first `edit` or `write` (work in the ODD's worktree when it has one, `worktree_create` it
-when it has none), to carry the current checkout's pending changes that belong to that work with
-`copy_changes`, that an ODD is one request and its follow-ups, big or small, with one
-worktree (an unrelated request is another ODD), to delegate the ODD's independent units of
-behavior to agents in parallel, each with the `workspace_root` of that ODD's worktree and
-never two on the same file, and that after the merge the default branch is always updated,
-then the checkout is removed with its branch kept, unless its tree is dirty or a live
-session stands in it. Moving the session stays the human's.
+rest hangs from: every write goes in a worktree, whatever the size of the task, a one-line
+fix included, and never in the primary checkout or on the default branch (reading anywhere
+is fine; a request that stays read-only needs no worktree). It then applies it before the
+first write, the session's or an agent's: `worktree_list` and work in the ODD's worktree
+when it has one, `worktree_create` it when it has none (`copy_changes: true` when the
+current checkout's pending changes belong to that work), and pass that worktree as
+`workspace_root` to every delegated agent, reading or writing. One ODD is one worktree —
+a request and its follow-ups share it, an unrelated request gets its own — and independent
+units run in parallel agents, never two on the same file. After the merge the default
+branch is updated, then the checkout is removed with its branch kept, unless its tree is
+dirty or a live session stands in it. Moving the session stays the human's.
+
+The block names neither the worktree path nor the rule that the directory is the ODD:
+`worktree_list` and `worktree_create` describe both, so the prompt spends no token on
+them. `copy_changes` keeps only the rule for when to use it; what it does is the tool's
+own description.
 
 It is **appended**, never substituted: the block rides
 `systemPromptOptions.appendSystemPrompt`, so whatever Gentle Shell (or any other
-extension) put there is preserved as it was and our text lands after it. There is
-one text for the primary session, read from `lib/odd-prompt/odd-worktrees.md` at load.
-A child gets nothing, and neither does a named agent: they work where the primary
+extension) put there is preserved as it was and our text lands after it. It is injected
+only into the primary session, from one text read from `lib/odd-prompt/odd-worktrees.md` at
+load. A child gets nothing, and neither does a named agent: they work where the primary
 session's handoff put them (its `workspace_root`), so the rule is the primary session's to
 apply. `ODD_WORKTREE_PROMPT=0` suppresses it.
 

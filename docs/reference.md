@@ -2711,16 +2711,21 @@ the Codex OAuth login Pi already holds, so a host with no `registerProvider` get
 (invariant 3).
 
 **The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
-`model` is optional and its only value is `chatgpt-subscription`. Those two are the ONLY parameters:
+`model` is optional and its only value is `chatgpt-subscription`; `saveDir` is optional and, when
+given, is the non-empty path of the directory to save the original in. Those three are the ONLY
+parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
 so a request carrying `size`, `quality`, `count`/`n`, an aspect ratio or any other key is refused
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
-`prompt` and `model`; it has no size, quality, count or aspect-ratio control.** The rejected value is
+`prompt`, `model` and `saveDir`; it has no size, quality, count or aspect-ratio control.** The
+rejected value is
 never echoed and never silently dropped. The enum and the description are fixed when the tool
 registers — no per-turn
 refresh, no model listing tool, no status command and no background probe — and there is no local
 model, no CLI and no proxy in this slice. An explicit `null` or any other type for `model` is refused
-rather than treated as absent.
+rather than treated as absent, and a `saveDir` that is not a non-empty string is refused with
+**image_generate takes `saveDir` as a non-empty string: omit it to save under Pi's generated-images
+directory, or name the directory to save in.**
 
 **The login is Pi's, and it is resolved only on invocation.** The package registers no provider and
 runs no login command of its own: the credential is the Codex OAuth login Pi already holds for
@@ -2741,16 +2746,33 @@ the cap is refused before anything else runs with `image_generate takes at most 
 180,000 ms. A call that runs out, or whose caller aborts, answers `image_generate timed out after
 180000 ms, the login included; nothing was saved and nothing is retried.` or `image_generate was
 cancelled before it finished; nothing was saved and nothing is retried.`, aborts the transport and
-leaves no directory behind.
+leaves no file behind.
+
+**The default destination is Pi's own generated-images directory, scoped by session.** The original
+lands in `<agent dir>/generated-images/<session id>/`, where the agent dir is `PI_CODING_AGENT_DIR`
+when it is set and `~/.pi/agent` otherwise, and the session id is the host's own
+(`ctx.sessionManager.getSessionId()`), reduced to one path segment so a scope can never hold a
+separator or climb out of the generated-images directory. The file therefore survives the session
+and is findable, and it is never a temporary OS file. Pi reporting no usable session id is the ONE
+fallback: a single `no-session` folder under the same directory, and the answer says so. The
+optional `saveDir` per-call directory wins over that default — an absolute path, or one resolved
+against the call's cwd, with no `~` expansion — so an asset can be put inside the project; a call
+that names a directory is saved there or refused, never quietly saved somewhere else.
 
 **The storage is reserved before the request, and every storage step is one sanitized refusal.**
-The tool makes a fresh directory under the OS temp directory (mode `0700`), reserves 8 MiB in it,
-and only then sends the request. Creating that directory and reserving in it are the same kind of
-step: a full disk, a missing temp root or a permission refusal answers
+The tool creates the destination directory (mode `0700`; a tree that already holds earlier
+originals of this session is created and never replaced), reserves 8 MiB in it under the original's
+own generated name, and only then sends the request. Creating that directory and reserving in it
+are the same kind of step: a directory that cannot be created — a permission refusal, a file in the
+way, a full disk — and a failed reservation both answer
 `image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was
 used.` — with the ERRNO CODE the OS reported and never its message, and with no error text, stack or
-`TypeError` reaching the caller. A reservation that fails leaves the directory it created, and the
-cleanup removes it. A write that fails after the image already arrived is its own truthful sentence,
+`TypeError` reaching the caller. A refused request never creates anything: the destination is
+composed only after validation and the login have passed, so a refused prompt, model, `saveDir` or
+login leaves the file system untouched. The cleanup removes only the placeholder THIS call created
+and never the directory, so the session folder and a directory the caller named keep every image
+they already hold, and a name that is already taken is refused instead of overwritten. A write that
+fails after the image already arrived is its own truthful sentence,
 `image generation could not keep the image it received (EIO). Nothing is saved and nothing is
 retried.`, because a request WAS made. A failure that happens AFTER the file landed — a verification
 that cannot settle, or a cleanup that cannot remove it — never denies the file: the answer says
@@ -2766,14 +2788,18 @@ structural check — exactly one image with `IHDR`, `IDAT` and `IEND` — belong
 8 MiB it holds is its DISPLAY AND STORAGE cap; because the transport's own default is 32 MiB, the
 tool forwards its lower bound as the request's `limits`, so nothing is downloaded only to be
 refused here. Anything outside those bounds is `image generation could not confirm an image: …`,
-the temporary directory is removed, and the MIME is never claimed for bytes that do not carry it.
+the placeholder is removed, and the MIME is never claimed for bytes that do not carry it.
 
 **The result is the image and its original.** The answer carries the text with the model, the MIME,
-the byte count and `saved: <absolute path>` plus the line that the file is temporary OS storage and
-not project storage, then the image itself as `{ type: "image", mimeType: "image/png", data }`, and
-details `{ path, mimeType, model, bytes }`. The basename is generated —
-`image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` — and the file is never overwritten: a second request gets
-its own directory.
+the byte count and `saved: <absolute path>`, then the line that says where the file really lives —
+`The original is saved at that path and is never overwritten. It lives in Pi's generated-images
+directory, in this session's own folder; pass "saveDir" to save it somewhere else.` — then the image
+itself as `{ type: "image", mimeType: "image/png", data }`, and details `{ path, mimeType, model,
+bytes }`. The absolute path is always the real one: a call that named a directory reads `It lives in
+the directory this call named in "saveDir".`, and the no-session fallback reads `Pi reported no
+session id, so it lives in Pi's generated-images directory under one shared folder; …`. The basename
+is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` — and the file is never overwritten: a second
+request takes its own name in the same folder.
 
 **Failures are different sentences, and none carries a secret.** The tool reads only a fixed code
 off an adapter failure — never its message, name or body — and answers with its OWN line, so the

@@ -47,17 +47,39 @@ function pngBytes(width = 1, height = 1) {
   return bytes;
 }
 
-const tmpDirs = (root) => fs.readdirSync(root);
+// T7: the destination is Pi's own generated-images directory under the agent dir,
+// scoped by session. `SESSION_ID` is the id the fake host reports, so a test can name
+// the exact directory a saved image must land in without reading the tool's internals.
+const SESSION_ID = 'session-1';
+const generatedRoot = (agentRoot) => path.join(agentRoot, 'generated-images');
+const sessionDir = (agentRoot, sessionId = SESSION_ID) => path.join(generatedRoot(agentRoot), sessionId);
+
+/** What a directory holds, and nothing when it does not exist yet: `[]` means nothing was created. */
+const createdIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+
+// The three destination sentences, verbatim: what the answer says about where the original
+// lives decides whether a person can find the file again, so each one is pinned here.
+const DEFAULT_SAVED_LINE = "The original is saved at that path and is never overwritten. It lives in Pi's generated-images directory, in this session's own folder; pass `saveDir` to save it somewhere else.";
+const CALL_DIR_SAVED_LINE = 'The original is saved at that path and is never overwritten. It lives in the directory this call named in `saveDir`.';
+const SHARED_SCOPE_SAVED_LINE = "The original is saved at that path and is never overwritten. Pi reported no session id, so it lives in Pi's generated-images directory under one shared folder; pass `saveDir` to save it somewhere else.";
+
+/** The host context a real Pi call carries: a cwd and the session manager the tool asks for its scope. */
+function sessionCtx(sessionId = SESSION_ID, cwd = process.cwd()) {
+  return { cwd, sessionManager: { getSessionId: () => sessionId } };
+}
 
 /**
  * Build the tool with every seam a caller may inject, and record what the seams
  * observed. `overrides` replaces any single seam, so one test changes one edge.
+ * `agentRoot` is the agent directory the host reports through `PI_CODING_AGENT_DIR`:
+ * every fixture is a scratch directory under the OS temp area, never the real home.
  */
 function makeTool(overrides = {}) {
-  const tempRoot = overrides.tempRoot ?? scratchRoot();
+  const agentRoot = overrides.agentRoot ?? scratchRoot();
+  const env = overrides.env ?? { PI_CODING_AGENT_DIR: agentRoot };
   const seen = { auth: 0, request: 0, prompts: [], payloads: [], stages: [] };
   const seams = {
-    tempRoot,
+    env,
     resolveAuth: async () => {
       seen.auth += 1;
       return { accessToken: 'token-value', accountId: 'acct_1' };
@@ -70,13 +92,14 @@ function makeTool(overrides = {}) {
       return { bytes: pngBytes() };
     },
   };
-  Object.assign(seams, overrides);
+  const { agentRoot: _root, ...rest } = overrides;
+  Object.assign(seams, rest);
   const tool = TOOL.createImageGenerateTool(seams);
-  return { tool, seen, tempRoot, seams };
+  return { tool, seen, agentRoot, env, seams };
 }
 
 function run(tool, params, options = {}) {
-  const ctx = options.ctx ?? { cwd: process.cwd() };
+  const ctx = options.ctx ?? sessionCtx();
   return tool.execute('call-1', params, options.signal, options.onUpdate, ctx);
 }
 
@@ -92,19 +115,22 @@ describe('the image tool declares one fixed surface', () => {
     assert.equal(tool.prepareArguments, undefined, 'no compatibility shim: the schema is the input');
   });
 
-  test('the schema takes a required prompt and one optional, fixed model', () => {
+  test('the schema takes a required prompt, one optional fixed model and one optional save directory', () => {
     const { tool } = makeTool();
     const params = tool.parameters;
     assert.equal(params.type, 'object');
-    assert.deepEqual(Object.keys(params.properties).sort(), ['model', 'prompt']);
-    assert.deepEqual(params.required, ['prompt'], 'the prompt is required and the model is not');
+    assert.deepEqual(Object.keys(params.properties).sort(), ['model', 'prompt', 'saveDir']);
+    assert.deepEqual(params.required, ['prompt'], 'the prompt is required; the model and the save directory are not');
     assert.equal(params.properties.prompt.type, 'string');
     assert.equal(params.properties.prompt.maxLength, 32000);
     assert.deepEqual(params.properties.model.enum, ['chatgpt-subscription'], 'the model enum is fixed at registration and holds the one value');
     assert.equal(params.properties.model.optional, true);
     assert.equal(params.properties.model.type, 'string');
+    assert.equal(params.properties.saveDir.type, 'string', 'the per-call output directory is one optional string');
+    assert.equal(params.properties.saveDir.optional, true);
+    assert.match(params.properties.saveDir.description, /generated-images/, 'it says what it overrides');
     assert.ok(params.properties.model.description.length > 0);
-    assert.equal(params.additionalProperties, false, 'no parameter besides prompt and model is accepted');
+    assert.equal(params.additionalProperties, false, 'no parameter besides these three is accepted');
   });
 
   test('it registers through one call and never takes a per-turn hook', () => {
@@ -121,7 +147,7 @@ describe('the image tool declares one fixed surface', () => {
 
 describe('a request is validated before any directory or quota is spent', () => {
   test('a missing or blank prompt is refused with nothing else called', async () => {
-    const { tool, seen, tempRoot } = makeTool();
+    const { tool, seen, agentRoot } = makeTool();
     const message = "image_generate needs a prompt: pass the user's request in `prompt`.";
     for (const prompt of [undefined, null, '', '   ', '\n\t ', 42, {}]) {
       const result = await run(tool, { prompt });
@@ -130,17 +156,17 @@ describe('a request is validated before any directory or quota is spent', () => 
     }
     assert.equal(seen.auth, 0, 'no login is resolved');
     assert.equal(seen.request, 0, 'nothing is dispatched');
-    assert.deepEqual(tmpDirs(tempRoot), [], 'no temporary directory is opened');
+    assert.deepEqual(createdIn(agentRoot), [], 'no generated-images directory is opened');
   });
 
   test('the prompt is bounded at 32,000 characters, counted inclusively', async () => {
-    const { tool, seen, tempRoot } = makeTool();
+    const { tool, seen, agentRoot } = makeTool();
     const tooLong = 'x'.repeat(32001);
     const refused = await run(tool, { prompt: tooLong });
     assert.equal(refused.isError, true);
     assert.equal(textOf(refused), 'image_generate takes at most 32000 characters in `prompt`; this one has 32001.');
     assert.equal(seen.request, 0);
-    assert.deepEqual(tmpDirs(tempRoot), []);
+    assert.deepEqual(createdIn(agentRoot), []);
   });
 
   test('exactly 32,000 characters is accepted, and the prompt travels verbatim', async () => {
@@ -159,13 +185,13 @@ describe('a request is validated before any directory or quota is spent', () => 
       [['chatgpt-subscription'], 'image_generate takes `model` as a string: omit it, or name chatgpt-subscription.'],
     ];
     for (const [model, expected] of cases) {
-      const { tool, seen, tempRoot } = makeTool();
+      const { tool, seen, agentRoot } = makeTool();
       const result = await run(tool, { prompt: 'a red fox', model });
       assert.equal(result.isError, true, JSON.stringify(model));
       assert.equal(textOf(result), expected);
       assert.equal(seen.auth, 0);
       assert.equal(seen.request, 0);
-      assert.deepEqual(tmpDirs(tempRoot), []);
+      assert.deepEqual(createdIn(agentRoot), []);
     }
   });
 
@@ -179,7 +205,7 @@ describe('a request is validated before any directory or quota is spent', () => 
   });
 
   test('an unsupported parameter is refused, never silently ignored', async () => {
-    const refused = 'image_generate takes only `prompt` and `model`; it has no size, quality, count or aspect-ratio control.';
+    const refused = 'image_generate takes only `prompt`, `model` and `saveDir`; it has no size, quality, count or aspect-ratio control.';
     const cases = [
       [{ prompt: 'a red fox', size: '1536x1024' }, '1536x1024'],
       [{ prompt: 'a red fox', n: 2 }, '2'],
@@ -188,14 +214,14 @@ describe('a request is validated before any directory or quota is spent', () => 
       [{ prompt: 'a red fox', arbitraryKey: 'anything' }, 'anything'],
     ];
     for (const [params, echoed] of cases) {
-      const { tool, seen, tempRoot } = makeTool();
+      const { tool, seen, agentRoot } = makeTool();
       const result = await run(tool, params);
       assert.equal(result.isError, true, Object.keys(params).join(','));
       assert.equal(textOf(result), refused);
       assert.equal(textOf(result).includes(echoed), false, `${Object.keys(params).join(',')}: the rejected value is never echoed`);
       assert.equal(seen.auth, 0, 'no login is resolved');
       assert.equal(seen.request, 0, 'nothing is dispatched');
-      assert.deepEqual(tmpDirs(tempRoot), [], 'no directory is opened');
+      assert.deepEqual(createdIn(agentRoot), [], 'no directory is opened');
     }
   });
 });
@@ -205,12 +231,12 @@ describe('the login is resolved on invocation and never guessed', () => {
 
   test('no resolved login is a login failure, before any directory or dispatch', async () => {
     for (const resolveAuth of [async () => null, async () => ({}), async () => ({ accessToken: '' })]) {
-      const { tool, seen, tempRoot } = makeTool({ resolveAuth });
+      const { tool, seen, agentRoot } = makeTool({ resolveAuth });
       const result = await run(tool, { prompt: 'a red fox' });
       assert.equal(result.isError, true);
       assert.equal(textOf(result), 'image generation needs the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.');
       assert.equal(seen.request, 0, 'nothing was dispatched, so no quota was used');
-      assert.deepEqual(tmpDirs(tempRoot), []);
+      assert.deepEqual(createdIn(agentRoot), []);
     }
   });
 
@@ -227,14 +253,14 @@ describe('the login is resolved on invocation and never guessed', () => {
         'image generation could not resolve the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.'],
     ];
     for (const [error, expected] of cases) {
-      const { tool, seen, tempRoot } = makeTool({ resolveAuth: async () => { throw error; } });
+      const { tool, seen, agentRoot } = makeTool({ resolveAuth: async () => { throw error; } });
       const result = await run(tool, { prompt: 'a red fox' });
       assert.equal(result.isError, true);
       assert.equal(textOf(result), expected);
       assert.ok(textOf(result).includes(loginHint));
       assert.equal(textOf(result).includes('no codex credentials'), false, 'the adapter\'s own text is never printed');
       assert.equal(seen.request, 0);
-      assert.deepEqual(tmpDirs(tempRoot), []);
+      assert.deepEqual(createdIn(agentRoot), []);
     }
   });
 
@@ -243,7 +269,7 @@ describe('the login is resolved on invocation and never guessed', () => {
     // injected-contract boundary the tool keeps because T2 refuses a blank account id.
     // The request never reaches the wire, and it is NOT a missing login: the token exists.
     for (const accountId of [undefined, null, '', '   ']) {
-      const { tool, seen, tempRoot } = makeTool({ resolveAuth: async () => ({ accessToken: 'token-value', accountId }) });
+      const { tool, seen, agentRoot } = makeTool({ resolveAuth: async () => ({ accessToken: 'token-value', accountId }) });
       const result = await run(tool, { prompt: 'a red fox' });
       assert.equal(result.isError, true);
       assert.equal(
@@ -252,12 +278,12 @@ describe('the login is resolved on invocation and never guessed', () => {
       );
       assert.equal(/needs the ChatGPT subscription login/.test(textOf(result)), false, 'never labelled a missing login');
       assert.equal(seen.request, 0, 'no request and no borrowed account: nothing was sent');
-      assert.deepEqual(tmpDirs(tempRoot), [], 'and no directory was opened');
+      assert.deepEqual(createdIn(agentRoot), [], 'and no directory was opened');
     }
   });
 
   test('a rejected login or backend is its own failure, never the indeterminate one', async () => {
-    const { tool, seen, tempRoot } = makeTool({
+    const { tool, seen, agentRoot } = makeTool({
       requestImage: async () => {
         seen.request += 1;
         const error = new Error('the subscription refused this token');
@@ -271,11 +297,11 @@ describe('the login is resolved on invocation and never guessed', () => {
     assert.ok(textOf(result).includes(loginHint));
     assert.equal(textOf(result).includes('the subscription refused this token'), false, 'no transport text reaches the result');
     assert.equal(seen.request, 1, 'one request, no retry');
-    assert.deepEqual(tmpDirs(tempRoot), [], 'the incomplete directory is gone');
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the reserved placeholder is gone, and the session scope stays');
   });
 
   test('an error nobody classified is indeterminate, and still nothing is retried', async () => {
-    const { tool, seen, tempRoot } = makeTool({
+    const { tool, seen, agentRoot } = makeTool({
       requestImage: async () => {
         seen.request += 1;
         throw new Error('the stream ended early');
@@ -285,7 +311,7 @@ describe('the login is resolved on invocation and never guessed', () => {
     assert.equal(textOf(result), 'image generation could not confirm an image. Nothing was saved and nothing is retried.');
     assert.equal(textOf(result).includes('the stream ended early'), false, 'no transport text reaches the result');
     assert.equal(seen.request, 1);
-    assert.deepEqual(tmpDirs(tempRoot), []);
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), []);
   });
 
   test('the transport codes land in the three failures the design requires', async () => {
@@ -301,7 +327,7 @@ describe('the login is resolved on invocation and never guessed', () => {
       ['cancelled', /^image_generate was cancelled before it finished/],
     ];
     for (const [code, expected] of cases) {
-      const { tool, seen, tempRoot } = makeTool({
+      const { tool, seen, agentRoot } = makeTool({
         requestImage: async () => {
           seen.request += 1;
           throw transportError(code, `RAW-${code}-BODY`);
@@ -312,15 +338,15 @@ describe('the login is resolved on invocation and never guessed', () => {
       assert.match(textOf(result), expected, code);
       assert.equal(textOf(result).includes(`RAW-${code}-BODY`), false, `${code}: no transport text reaches the result`);
       assert.equal(seen.request, 1, `${code}: one request, never a retry`);
-      assert.deepEqual(tmpDirs(tempRoot), [], `${code}: the directory is gone`);
+      assert.deepEqual(createdIn(sessionDir(agentRoot)), [], `${code}: the reserved placeholder is gone`);
     }
   });
 });
 
 describe('the original is saved once, privately, and returned twice', () => {
-  test('one private directory, one exact basename, the true MIME and the bytes on disk', async () => {
+  test('one exact basename in the session folder, the true MIME and the bytes on disk', async () => {
     const bytes = pngBytes(320, 200);
-    const { tool, seen, tempRoot } = makeTool({ requestImage: async (request) => { seen.request += 1; seen.payloads.push(request); seen.stages.push(typeof request.onStage); return { bytes }; } });
+    const { tool, seen, agentRoot } = makeTool({ requestImage: async (request) => { seen.request += 1; seen.payloads.push(request); seen.stages.push(typeof request.onStage); return { bytes }; } });
     const result = await run(tool, { prompt: 'a red fox in snow' });
 
     assert.notEqual(result.isError, true, textOf(result));
@@ -332,16 +358,15 @@ describe('the original is saved once, privately, and returned twice', () => {
 
     const file = result.details.path;
     assert.ok(path.isAbsolute(file), 'the path is absolute');
-    assert.equal(path.dirname(path.dirname(file)), path.resolve(tempRoot), 'it lives in a fresh directory under the private root');
+    assert.equal(path.dirname(file), sessionDir(agentRoot), "it lives in Pi's generated-images directory, in this session's own folder");
     assert.match(path.basename(file), /^image-\d{8}T\d{6}-[0-9a-f]{8}\.png$/, 'the basename is the generated name, nothing else');
-    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700, 'the directory is private');
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700, 'the session folder is private');
     assert.deepEqual(fs.readFileSync(file), bytes, 'the file holds exactly the bytes the backend returned');
     assert.equal(fs.statSync(file).size, bytes.length, 'the reserved placeholder was truncated to the real image');
     assert.equal(result.details.mimeType, 'image/png');
     assert.equal(result.details.bytes, bytes.length);
     assert.ok(textOf(result).includes(file), 'the text names the saved path');
-    assert.match(textOf(result), /temporary/i, 'the text says where it lives');
-    assert.match(textOf(result), /not project storage/, 'and never implies durable project storage');
+    assert.ok(textOf(result).includes(DEFAULT_SAVED_LINE), `the text says where it really lives: ${textOf(result)}`);
 
     const payload = seen.payloads[0];
     assert.equal(payload.accessToken, 'token-value');
@@ -355,15 +380,180 @@ describe('the original is saved once, privately, and returned twice', () => {
     assert.ok(payload.limits.maxResponseBytes < 32 * 1024 * 1024 + 16 * 1024 * 1024, 'and still under the transport defaults');
   });
 
-  test('a second request writes a new original and never overwrites the first', async () => {
-    const { tool, tempRoot } = makeTool();
+  test('a second request takes a new name in the same folder and never overwrites the first', async () => {
+    let call = 0;
+    const { tool, agentRoot } = makeTool({
+      requestImage: async () => {
+        call += 1;
+        return { bytes: pngBytes(call, call) };
+      },
+    });
     const first = await run(tool, { prompt: 'a red fox' });
     const second = await run(tool, { prompt: 'a blue fox' });
     assert.notEqual(first.details.path, second.details.path);
-    assert.notEqual(path.dirname(first.details.path), path.dirname(second.details.path), 'each request gets its own directory');
-    assert.ok(fs.existsSync(first.details.path), 'the first original is still there');
-    assert.ok(fs.existsSync(second.details.path));
-    assert.equal(tmpDirs(tempRoot).length, 2);
+    assert.equal(path.dirname(first.details.path), sessionDir(agentRoot), 'the two originals share the session folder');
+    assert.equal(path.dirname(second.details.path), sessionDir(agentRoot));
+    assert.deepEqual(fs.readFileSync(first.details.path), pngBytes(1, 1), 'the first original still holds its own bytes');
+    assert.deepEqual(fs.readFileSync(second.details.path), pngBytes(2, 2));
+    assert.deepEqual(createdIn(sessionDir(agentRoot)).sort(), [path.basename(first.details.path), path.basename(second.details.path)].sort());
+  });
+});
+
+// T7 (S7): the DEFAULT destination is Pi's own generated-images directory under the agent
+// dir, scoped by session, and one per-call directory can be asked for instead. Every case
+// below reads the public boundary — the absolute path the answer names and what is on disk —
+// and every fixture's agent dir is a scratch directory, never the real home.
+describe("the default destination is Pi's generated-images directory, scoped by session", () => {
+  test('the default path is <agent dir>/generated-images/<session id>/', async () => {
+    const { tool, agentRoot } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: sessionCtx('session-abc') });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(path.dirname(result.details.path), sessionDir(agentRoot, 'session-abc'));
+    assert.ok(fs.existsSync(result.details.path), 'the original is really there');
+    assert.ok(textOf(result).includes(DEFAULT_SAVED_LINE), `the answer names the real destination: ${textOf(result)}`);
+  });
+
+  test('PI_CODING_AGENT_DIR moves the whole tree, and ~/.pi/agent is the fallback', async () => {
+    const home = scratchRoot();
+    const agentRoot = scratchRoot();
+    const viaHome = makeTool({ env: { HOME: home } });
+    const first = await run(viaHome.tool, { prompt: 'a red fox' });
+    assert.notEqual(first.isError, true, textOf(first));
+    assert.equal(path.dirname(first.details.path), path.join(home, '.pi', 'agent', 'generated-images', SESSION_ID));
+
+    const viaEnv = makeTool({ env: { PI_CODING_AGENT_DIR: agentRoot, HOME: home } });
+    const second = await run(viaEnv.tool, { prompt: 'a red fox' });
+    assert.notEqual(second.isError, true, textOf(second));
+    assert.equal(path.dirname(second.details.path), sessionDir(agentRoot), 'the override wins over the home default');
+    assert.equal(path.dirname(first.details.path), path.join(home, '.pi', 'agent', 'generated-images', SESSION_ID), 'and the two destinations are different trees');
+  });
+
+  test('a session id that would name another directory is reduced to one safe segment', async () => {
+    const { tool, agentRoot } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: sessionCtx('../../etc') });
+    assert.notEqual(result.isError, true, textOf(result));
+    const scope = path.relative(generatedRoot(agentRoot), path.dirname(result.details.path));
+    assert.equal(scope.includes(path.sep), false, 'the scope is one segment, never a path');
+    assert.match(scope, /^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'and carries nothing that could climb out');
+    assert.ok(fs.existsSync(result.details.path));
+  });
+
+  test('no session id falls back to one shared scope, and the answer says so', async () => {
+    const { tool, agentRoot } = makeTool();
+    const contexts = [
+      ['no session manager', { cwd: process.cwd() }],
+      ['an empty id', { cwd: process.cwd(), sessionManager: { getSessionId: () => '' } }],
+      ['a throwing id', { cwd: process.cwd(), sessionManager: { getSessionId: () => { throw new Error('no session'); } } }],
+      ['an id that is only dots', { cwd: process.cwd(), sessionManager: { getSessionId: () => '..' } }],
+    ];
+    for (const [name, ctx] of contexts) {
+      const result = await run(tool, { prompt: 'a red fox' }, { ctx });
+      assert.notEqual(result.isError, true, `${name}: ${textOf(result)}`);
+      assert.equal(path.dirname(result.details.path), path.join(generatedRoot(agentRoot), 'no-session'), name);
+      assert.ok(textOf(result).includes(SHARED_SCOPE_SAVED_LINE), `${name}: the answer names the fallback: ${textOf(result)}`);
+    }
+  });
+
+  test('a per-call saveDir wins over the default and is never ignored', async () => {
+    const project = scratchRoot();
+    const { tool, agentRoot } = makeTool();
+    const directory = path.join(project, 'assets');
+    const result = await run(tool, { prompt: 'a red fox', saveDir: directory });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(path.dirname(result.details.path), directory, 'the named directory is where it lands');
+    assert.ok(fs.existsSync(result.details.path));
+    assert.ok(textOf(result).includes(CALL_DIR_SAVED_LINE), `the answer says the call chose the place: ${textOf(result)}`);
+    assert.deepEqual(createdIn(agentRoot), [], 'the default tree is never created when a directory is named');
+  });
+
+  test("a relative saveDir resolves against the call's cwd and stays absolute in the answer", async () => {
+    const cwd = scratchRoot();
+    const { tool } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'images' }, { ctx: sessionCtx(SESSION_ID, cwd) });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(path.dirname(result.details.path), path.join(cwd, 'images'));
+    assert.ok(path.isAbsolute(result.details.path));
+  });
+
+  test('a saveDir that is not a non-empty string is refused before anything is touched', async () => {
+    const refused = "image_generate takes `saveDir` as a non-empty string: omit it to save under Pi's generated-images directory, or name the directory to save in.";
+    for (const saveDir of [null, 42, '', '   ', [], {}, true]) {
+      const { tool, seen, agentRoot } = makeTool();
+      const result = await run(tool, { prompt: 'a red fox', saveDir });
+      assert.equal(result.isError, true, JSON.stringify(saveDir));
+      assert.equal(textOf(result), refused, JSON.stringify(saveDir));
+      assert.equal(seen.auth, 0, 'no login is resolved');
+      assert.equal(seen.request, 0, 'nothing is dispatched');
+      assert.deepEqual(createdIn(agentRoot), [], 'no directory is created');
+    }
+  });
+
+  test('a per-call directory the tool cannot create is refused before any transport call', async () => {
+    const agentRoot = scratchRoot();
+    const file = path.join(agentRoot, 'a-file-where-a-directory-should-be');
+    fs.writeFileSync(file, 'not a directory');
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'a red fox', saveDir: path.join(file, 'assets') });
+    assert.equal(result.isError, true);
+    assert.equal(seen.request, 0, 'the request is refused before it is dispatched');
+    assert.match(textOf(result), /^image generation could not reserve space for the image \([A-Z][A-Z0-9_]+\)\. Nothing was sent, so no quota was used\.$/, textOf(result));
+    assert.equal(textOf(result).includes(file), false, 'the raw OS message and the path are never echoed');
+  });
+
+  test('a refused request creates neither the default tree nor the directory it named', async () => {
+    const project = scratchRoot();
+    const { tool, seen, agentRoot } = makeTool();
+    const result = await run(tool, { prompt: '   ', saveDir: path.join(project, 'assets') });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), "image_generate needs a prompt: pass the user's request in `prompt`.");
+    assert.equal(seen.auth, 0);
+    assert.equal(seen.request, 0);
+    assert.deepEqual(createdIn(agentRoot), [], 'the default tree is not created for a refused request');
+    assert.equal(fs.existsSync(path.join(project, 'assets')), false, 'and the named directory is not created either');
+  });
+
+  test('a missing login refuses before the destination is created', async () => {
+    const { tool, seen, agentRoot } = makeTool({ resolveAuth: async () => null });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation needs the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.');
+    assert.equal(seen.request, 0);
+    assert.deepEqual(createdIn(agentRoot), [], 'the login is refused before any directory is created');
+  });
+
+  test('a generated name that is already taken is refused, and the file that was there is untouched', async () => {
+    const agentRoot = scratchRoot();
+    const existing = Buffer.from('an original this call did not write');
+    let takenPath = null;
+    const { tool, seen } = makeTool({
+      agentRoot,
+      io: {
+        // Another writer of the same session folder already holds the generated name. The
+        // reservation is the one place that decides (the real IO opens with `wx`), so this
+        // stands in for that collision: the file must survive the refusal and the cleanup.
+        reserve(file) {
+          takenPath = file;
+          fs.writeFileSync(file, existing, { flag: 'wx', mode: 0o600 });
+          const error = new Error('EEXIST and this OS text must never be printed');
+          error.code = 'EEXIST';
+          throw error;
+        },
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'image generation could not reserve space for the image (EEXIST). Nothing was sent, so no quota was used.');
+    assert.equal(seen.request, 0, 'a taken name never spends quota');
+    assert.equal(textOf(result).includes('must never be printed'), false);
+    assert.ok(takenPath !== null, 'the reservation was attempted in this session folder');
+    assert.deepEqual(fs.readFileSync(takenPath), existing, 'the file that was already there is neither overwritten nor removed');
+  });
+
+  test('the description names the real destination and the optional directory', () => {
+    const { tool } = makeTool();
+    assert.match(tool.description, /generated-images/);
+    assert.match(tool.description, /saveDir/);
+    assert.equal(/temporary/.test(tool.description), false, 'the old OS-temp claim is gone');
   });
 });
 
@@ -381,7 +571,7 @@ describe('the bytes are bounded and only a truthful PNG is accepted', () => {
   for (const [name, produce, expected] of cases) {
     test(`${name} is refused as indeterminate, with the directory cleaned up and no retry`, async () => {
       let requests = 0;
-      const { tool, tempRoot } = makeTool({
+      const { tool, agentRoot } = makeTool({
         requestImage: async () => {
           requests += 1;
           return { bytes: produce() };
@@ -392,7 +582,7 @@ describe('the bytes are bounded and only a truthful PNG is accepted', () => {
       assert.match(textOf(result), /^image generation could not confirm an image: /);
       assert.match(textOf(result), expected);
       assert.equal(requests, 1, 'one request: a rejection is never retried');
-      assert.deepEqual(tmpDirs(tempRoot), [], 'the empty or incomplete directory is removed');
+      assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the reserved placeholder is removed');
     });
   }
 });
@@ -401,9 +591,9 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
   const waiting = 'image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was used.';
 
   test('a refused reservation stops before the request and says no quota was used', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const { tool, seen } = makeTool({
-      tempRoot,
+      agentRoot,
       io: {
         reserve() {
           const error = new Error('an adapter-looking message that is never printed');
@@ -417,17 +607,17 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
     assert.equal(textOf(result), waiting);
     assert.equal(textOf(result).includes('adapter-looking'), false, 'only the ERRNO code is printed, never the message');
     assert.equal(seen.request, 0, 'the backend was never called, so no quota was spent');
-    assert.deepEqual(tmpDirs(tempRoot), [], 'the placeholder directory is removed');
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the placeholder is removed and the session folder stays');
   });
 
   test('a directory that cannot be created is the same sanitized refusal, never a TypeError', async () => {
     for (const code of ['ENOSPC', 'ENOENT', 'EACCES']) {
-      const tempRoot = scratchRoot();
+      const agentRoot = scratchRoot();
       const expected = `image generation could not reserve space for the image (${code}). Nothing was sent, so no quota was used.`;
       const { tool, seen } = makeTool({
-        tempRoot,
+        agentRoot,
         io: {
-          createDir() {
+          ensureDir() {
             const error = new Error(`the OS said ${code} and this text must never be printed`);
             error.code = code;
             throw error;
@@ -441,16 +631,16 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
       assert.equal(textOf(result).includes('the OS said'), false, `${code}: the OS message is never printed`);
       assert.deepEqual(result.details, {}, 'the details carry nothing from the failure');
       assert.equal(seen.request, 0, `${code}: nothing is dispatched`);
-      assert.deepEqual(tmpDirs(tempRoot), [], `${code}: no directory is left behind`);
+      assert.deepEqual(createdIn(agentRoot), [], `${code}: no directory is left behind`);
     }
   });
 
   test('a directory that cannot be created without a usable code still answers the same class', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const { tool, seen } = makeTool({
-      tempRoot,
+      agentRoot,
       io: {
-        createDir() {
+        ensureDir() {
           throw new Error('the OS said nothing usable');
         },
       },
@@ -459,13 +649,13 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
     assert.equal(result.isError, true);
     assert.equal(textOf(result), 'image generation could not reserve space for the image (no space available). Nothing was sent, so no quota was used.');
     assert.equal(seen.request, 0);
-    assert.deepEqual(tmpDirs(tempRoot), []);
+    assert.deepEqual(createdIn(agentRoot), []);
   });
 
   test('a write that fails after the image arrived is a storage refusal, not a TypeError', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const { tool, seen } = makeTool({
-      tempRoot,
+      agentRoot,
       io: {
         write() {
           const error = new Error('EIO and this text must never be printed');
@@ -481,18 +671,18 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
     assert.equal(textOf(result).includes('kept'), false, 'and it names no file, because none survived');
     assert.equal(textOf(result).includes('must never be printed'), false);
     assert.equal(seen.request, 1, 'one request, never a retry');
-    assert.deepEqual(tmpDirs(tempRoot), [], 'the incomplete directory is removed');
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the placeholder this call reserved is removed');
   });
 
-  test('a written image that survives a failed cleanup is named, never denied', async () => {
-    const tempRoot = scratchRoot();
+  test('a written image that survives a failed verification is named, never denied', async () => {
+    const agentRoot = scratchRoot();
     const bytes = pngBytes();
     let dispatched = 0;
     const { tool } = makeTool({
-      tempRoot,
+      agentRoot,
       io: {
         // The verifier's regression, adapted to this file's seam: the reservation is a
-        // no-op, the write really writes, the verification throws, and cleanup throws.
+        // no-op, the write really writes, and the verification throws.
         reserve() {},
         write(file, data) {
           fs.writeFileSync(file, data, { mode: 0o600 });
@@ -500,11 +690,6 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
         size() {
           const error = new Error('EIO and this OS text must never be printed');
           error.code = 'EIO';
-          throw error;
-        },
-        removeDir() {
-          const error = new Error('EACCES and this OS text must never be printed');
-          error.code = 'EACCES';
           throw error;
         },
       },
@@ -529,11 +714,11 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
 
   test('a cleanup that fails never changes the result and never throws', async () => {
     let removals = 0;
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const failing = makeTool({
-      tempRoot,
+      agentRoot,
       io: {
-        removeDir() {
+        removeFile() {
           removals += 1;
           throw new Error('EACCES while removing');
         },
@@ -551,9 +736,9 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
 
     let keptRemovals = 0;
     const keeping = makeTool({
-      tempRoot: scratchRoot(),
+      agentRoot: scratchRoot(),
       io: {
-        removeDir() {
+        removeFile() {
           keptRemovals += 1;
         },
       },
@@ -566,9 +751,9 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
 
 describe('one deadline covers the whole operation, and an abort is safe', () => {
   test('the deadline includes the login and closes the pending operation', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const { tool, seen } = makeTool({
-      tempRoot,
+      agentRoot,
       deadlineMs: 30,
       resolveAuth: (_ctx, signal) => new Promise((_resolve, reject) => {
         seen.auth += 1;
@@ -581,26 +766,26 @@ describe('one deadline covers the whole operation, and an abort is safe', () => 
     assert.equal(textOf(result), 'image_generate timed out after 30 ms, the login included; nothing was saved and nothing is retried.');
     assert.ok(Date.now() - started < 5000, 'the call answers on the deadline instead of waiting for the login');
     assert.equal(seen.request, 0);
-    assert.deepEqual(tmpDirs(tempRoot), []);
+    assert.deepEqual(createdIn(agentRoot), []);
   });
 
   test('a signal the caller already aborted spends nothing', async () => {
     const controller = new AbortController();
     controller.abort();
-    const { tool, seen, tempRoot } = makeTool();
+    const { tool, seen, agentRoot } = makeTool();
     const result = await run(tool, { prompt: 'a red fox' }, { signal: controller.signal });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.');
     assert.equal(seen.auth, 0);
     assert.equal(seen.request, 0);
-    assert.deepEqual(tmpDirs(tempRoot), []);
+    assert.deepEqual(createdIn(agentRoot), []);
   });
 
-  test('an abort while the request is in flight ends the call and removes the directory', async () => {
+  test('an abort while the request is in flight ends the call and removes the placeholder', async () => {
     const controller = new AbortController();
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const { tool, seen } = makeTool({
-      tempRoot,
+      agentRoot,
       requestImage: (request) => {
         seen.request += 1;
         seen.payloads.push(request);
@@ -615,7 +800,7 @@ describe('one deadline covers the whole operation, and an abort is safe', () => 
     assert.equal(textOf(result), 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.');
     assert.equal(seen.request, 1);
     assert.equal(seen.payloads[0].signal.aborted, true, 'the transport is told to stop');
-    assert.deepEqual(tmpDirs(tempRoot), [], 'the reserved directory does not survive the abort');
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the reservation does not survive the abort');
   });
 });
 
@@ -723,10 +908,10 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
   }
 
   test('a resolved Codex OAuth token becomes one request and one image', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const fetched = stubFetch(completedImage());
     const modelRegistry = registry({ apiKey: ACCESS_TOKEN, source: 'OAuth', configured: true });
-    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+    const tool = TOOL.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot }, fetchImpl: fetched.impl });
 
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
     assert.notEqual(result.isError, true, textOf(result));
@@ -740,10 +925,10 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
   test('a source that is not the literal OAuth string fails closed with nothing sent', async () => {
     const expected = 'image generation needs the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.';
     for (const source of ['OAuth ', ' oauth', 'oauth', 'oAuth']) {
-      const tempRoot = scratchRoot();
+      const agentRoot = scratchRoot();
       const fetched = stubFetch(completedImage());
       const modelRegistry = registry({ apiKey: ACCESS_TOKEN, source, configured: true });
-      const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+      const tool = TOOL.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot }, fetchImpl: fetched.impl });
 
       const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
       assert.equal(result.isError, true, JSON.stringify(source));
@@ -751,31 +936,31 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
       assert.deepEqual(result.details, {});
       assertOnlyProvider(modelRegistry);
       assert.equal(fetched.calls.length, 0, `${JSON.stringify(source)}: not one byte leaves the process`);
-      assert.deepEqual(tmpDirs(tempRoot), [], `${JSON.stringify(source)}: no directory is opened`);
+      assert.deepEqual(createdIn(agentRoot), [], `${JSON.stringify(source)}: no directory is opened`);
       assertNoAdapterText(textOf(result), [source]);
     }
   });
 
   test('a resolver that throws is sanitized into the re-login sentence, with nothing sent', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const fetched = stubFetch(completedImage());
     const modelRegistry = registry({ throws: new Error('registry-internal-detail'), configured: true });
-    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+    const tool = TOOL.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot }, fetchImpl: fetched.impl });
 
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), 'image generation needs the Codex login renewed. Run /login openai-codex again and retry; no other billing is used.');
     assertOnlyProvider(modelRegistry);
     assert.equal(fetched.calls.length, 0, 'nothing is sent');
-    assert.deepEqual(tmpDirs(tempRoot), [], 'and no directory is opened');
+    assert.deepEqual(createdIn(agentRoot), [], 'and no directory is opened');
     assertNoAdapterText(textOf(result));
   });
 
   test('a token without the account claim fails closed as no account, with nothing sent', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const fetched = stubFetch(completedImage());
     const modelRegistry = registry({ apiKey: CLAIMLESS_TOKEN, source: 'OAuth', configured: true });
-    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+    const tool = TOOL.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot }, fetchImpl: fetched.impl });
 
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
     assert.equal(result.isError, true);
@@ -785,22 +970,22 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
     );
     assertOnlyProvider(modelRegistry);
     assert.equal(fetched.calls.length, 0, 'no account is borrowed and nothing is sent');
-    assert.deepEqual(tmpDirs(tempRoot), [], 'and no directory is opened');
+    assert.deepEqual(createdIn(agentRoot), [], 'and no directory is opened');
     assertNoAdapterText(textOf(result));
   });
 
   test('a rejected request is sent once with the one credential and never retried', async () => {
-    const tempRoot = scratchRoot();
+    const agentRoot = scratchRoot();
     const fetched = stubFetch({ status: 401, body: sseBody([]) });
     const modelRegistry = registry({ apiKey: ACCESS_TOKEN, source: 'OAuth', configured: true });
-    const tool = TOOL.createImageGenerateTool({ tempRoot, fetchImpl: fetched.impl });
+    const tool = TOOL.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot }, fetchImpl: fetched.impl });
 
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), 'image generation was rejected. Run /login openai-codex again and retry; no other billing is used.');
     assertOnlyProvider(modelRegistry);
     assertOneCredentialSend(fetched.calls, ACCESS_TOKEN);
-    assert.deepEqual(tmpDirs(tempRoot), [], 'the reserved directory is gone');
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the reserved placeholder is gone');
     assertNoAdapterText(textOf(result));
   });
 });

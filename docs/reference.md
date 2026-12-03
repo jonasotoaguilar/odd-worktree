@@ -2475,32 +2475,27 @@ short hint; it can never land inside or in place of another extension's text.
 ## The `## CodeGraph` block in the system prompt
 
 A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role, read from
-`lib/codegraph-prompt/<role>.md`. Each rule opens with the reason (one or two CodeGraph calls usually
-replace a chain of `grep` and `read` turns) and then picks the tool by question, naming only the ones
-that fit the role:
+`lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project or a git checkout
+(looking upward; anywhere else the text would only cost context). The MCP server already declares what
+each tool does, so a rule is an ordered workflow, never a description: `explore` first, with known
+symbols or a focused question; `search` when only part of a name is known; `callers`, confirmed with
+`explore` when the call may go through an injected object or a callback; `impact` before sizing,
+handing off or editing shared code; `node` with `file` to read a source file in the read-only roles.
+Each role names only the tools that fit its work and uses its own terms:
 
-| Tool | Question | Named by |
-| --- | --- | --- |
-| `explore` | how it works, where it lives (source with line numbers, call paths, tests) | every role |
-| `search` | only part of a name is known | orchestrator, explore, worker, generic |
-| `callers` | who calls one symbol (misses calls through injected objects) | every role |
-| `impact` | what a change to one symbol reaches | every role but generic |
-| `node` | one file's symbols and who imports it | orchestrator, explore, worker |
+| Role | Workflow |
+| --- | --- |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (the files and tests go into the allowed edit surfaces and checks), `node` for source files; batches lookups in `codemode`; sets `projectPath` |
+| explore | the same five, listing what a change reaches in the handoff |
+| worker | `impact` before editing shared code, `search` before adding code and after a rename, `read` the files it will edit, independent edits in one `codemode` turn |
+| fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
+| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers` |
+| judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; scoped re-judgment leaves it aside |
 
-The source shown already counts as read with the files it names read directly, and `explore` takes
-known symbols or files, or a plain question. None of the rules explains how CodeGraph works:
-indexing, sync and init belong to the package and never to the agent.
-
-The tool is support, never authority. The orchestrator runs `impact` before sizing or handing off, so
-the allowed edit surfaces and tests cover what a change reaches; it reads an exact path or searches an
-exact string directly, and points `projectPath` at another checkout. Explore maps the checkout with it
-and reads what it points at, because the answer says where code lives, not what it does. Verify
-chooses probes with it, and the probe is what proves. Worker runs `impact` before shared code, `search`
-before adding code and after a rename, and `node` on the files it will edit. Fix stays inside the
-finding's reach, in the checkout it is authorized to fix. The judges sweep with it in initial
-discovery and leave it aside in scoped re-judgment. None of them lets it widen a scope, an edit
-surface or a batch. Unknown child roles get the generic rule; `review-*` agents and sessions without
-the tool get no section.
+The source `explore` shows counts as read. None of the rules explains how CodeGraph works: indexing,
+sync and init belong to the package and never to the agent. The tool is support, never authority: no
+rule lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
+`review-*` agents and sessions without the tool get no section.
 
 It is appended the same way as the worktrees block, after whatever the host put
 there, and skipped when its heading is already present. The prompt section only

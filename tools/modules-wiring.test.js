@@ -59,10 +59,15 @@ const ACTIVITY = () => ({ kind: 'design', design: { id: 'odd-worktree.bash-activ
 
 const toolCallHandlers = (loaded) => loaded.hooks.filter(([name]) => name === 'tool_call').length;
 
+// The CodeGraph text is only added inside a git checkout or an indexed project, so the prompt runs in one.
+const REPO = fs.mkdtempSync(path.join(os.tmpdir(), 'modules-wiring-repo-'));
+fs.mkdirSync(path.join(REPO, '.git'));
+after(() => fs.rmSync(REPO, { recursive: true, force: true }));
+
 async function promptOf(loaded, selectedTools) {
   const options = { selectedTools };
   for (const [name, handler] of loaded.hooks) {
-    if (name === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: os.tmpdir() });
+    if (name === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: REPO });
   }
   return options.appendSystemPrompt ?? '';
 }

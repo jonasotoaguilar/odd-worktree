@@ -3,7 +3,7 @@
 // session's own facts and appended to the prompt options. The package runs,
 // probes and writes no CodeGraph; the section only advises a session that
 // already holds a CodeGraph tool. The texts are read from disk, never hardcoded.
-const { test, describe } = require('node:test');
+const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -15,9 +15,9 @@ const DIR = rules.PROMPT_DIR;
 const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8').trim();
 const MCP = 'mcp__codegraph__codegraph_explore';
 
-function run(options, env, argv) {
+function run(options, env, argv, cwd) {
   const event = { systemPromptOptions: options };
-  const returned = rules.appendCodegraphSection(event, { env, argv });
+  const returned = rules.appendCodegraphSection(event, { env, argv, cwd });
   assert.equal(returned, undefined, 'the mutation is the whole contract');
   return options.appendSystemPrompt;
 }
@@ -30,28 +30,33 @@ const child = (agent, tools = [MCP]) => ({
 describe('the seven texts on disk', () => {
   const prose = (variant) => file(variant).replace(/\s+/g, ' ');
 
-  test('explore is the entry point, with a focused query and refinement', () => {
+  test('explore leads, with a focused query and refinement, and the rule is an ordered workflow', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.ok(text.startsWith('## CodeGraph '), variant);
-      assert.match(text, /`mcp__codegraph__codegraph_explore`: how something works or where it lives/, variant);
-      assert.match(text, /one or two calls usually replace a chain of `grep` and `read` turns/, variant);
-      for (const rule of [/symbols or paths/, /focused question/, /too broad.*(?:refine|narrow)/]) {
-        assert.match(text, rule, variant);
-      }
-      assert.doesNotMatch(text, /`query`|`explore`|`codegraph`|`codegraph_explore`|operation:|⚠/, variant);
+      assert.match(text, /`mcp__codegraph__codegraph_explore` (?:once |by behavior )?with known symbols or paths, or a focused question/, variant);
+      assert.match(text, /too broad, refine with a symbol or path it surfaced/, variant);
+      assert.match(text, /counts as read/, variant);
+      assert.match(text, /in this order:|During initial review/, variant);
+      assert.doesNotMatch(text, /`query`|`codegraph`|`codegraph_explore`|operation:|⚠/, variant);
       assert.doesNotMatch(text, /\b(?:indexing|reindex|sync|init|daemon)\b/i, variant);
     }
   });
 
-  test('source fragments count as read and direct lookups use the dedicated tools', () => {
+  // The tool descriptions the MCP server declares already say what each tool returns, so no text defines one.
+  test('no text restates what a tool returns', () => {
+    for (const variant of rules.VARIANTS) {
+      assert.doesNotMatch(prose(variant), /\bis for\b|\breturns\b|one or two calls|locations only|verbatim source/i, variant);
+    }
+  });
+
+  test('direct lookups use the dedicated tools, never their shell equivalents', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
-      assert.match(text, /Reuse the line-numbered source fragments/, variant);
-      assert.match(text, /`read`/, variant);
       assert.match(text, /`grep` for literal text and `find` for file names or patterns/, variant);
+      if (!['verify', 'judge'].includes(variant)) assert.match(text, /`read`/, variant);
       if (!['explore', 'generic'].includes(variant)) {
-        assert.match(text, /not `cat` or `sed` for that lookup/, variant);
+        assert.match(text, /never `rg`, `cat`, `sed` or `ls` in shell for those lookups/, variant);
       }
     }
   });
@@ -59,7 +64,7 @@ describe('the seven texts on disk', () => {
   test('the prompt names shell execution and parallel batching only for roles that have them', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
-      assert.equal(text.includes('`bash`'), !['explore', 'generic'].includes(variant), variant);
+      assert.equal(text.includes('`bash` '), !['explore', 'generic'].includes(variant), variant);
       assert.equal(text.includes('`codemode`'), !['judge', 'generic'].includes(variant), variant);
       if (text.includes('`codemode`')) {
         assert.match(text, /When you need several independent tool calls in the same turn, run them in parallel with `codemode`/, variant);
@@ -80,13 +85,13 @@ describe('the seven texts on disk', () => {
 
   test('each role keeps its native scope and purpose', () => {
     const goals = {
-      orchestrator: [/sizing work or preparing a handoff/, /allowed edit surfaces and tests/],
-      explore: [/assigned checkout/, /Follow call paths/, /the handoff lists/],
-      worker: [/existing implementation/, /old name after a rename/, /do not widen your allowed edit surfaces/],
-      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/],
-      fix: [/confirmed finding/, /assigned checkout/, /allowed edit surfaces/],
+      orchestrator: [/Before sizing work or preparing a handoff/, /allowed edit surfaces and checks/, /Set `projectPath`/],
+      explore: [/assigned checkout/, /follow call paths/, /in the handoff/],
+      worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Apply the edits that do not depend on each other in the same `codemode` turn/, /Use `read` for the files you will edit/],
+      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/],
+      fix: [/confirmed finding/, /callers and tests the fix must preserve/, /allowed edit surfaces/, /Use `read` for the files you will edit/],
       judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/],
-      generic: [/assigned checkout/, /tools available to your role/],
+      generic: [/assigned checkout/, /rather than shell equivalents/],
     };
     for (const [variant, patterns] of Object.entries(goals)) {
       for (const pattern of patterns) assert.match(prose(variant), pattern, variant);
@@ -98,9 +103,9 @@ describe('the seven texts on disk', () => {
 describe('the tools each role names', () => {
   const ALL = ['explore', 'search', 'callers', 'impact', 'node'];
   const menus = {
-    orchestrator: ALL,
-    explore: ALL,
-    worker: ALL,
+    orchestrator: ['explore', 'search', 'callers', 'impact', 'node'],
+    explore: ['explore', 'search', 'callers', 'impact', 'node'],
+    worker: ['explore', 'search', 'callers', 'impact'],
     verify: ['explore', 'callers', 'impact'],
     fix: ['explore', 'callers', 'impact'],
     judge: ['explore', 'callers', 'impact'],
@@ -110,7 +115,9 @@ describe('the tools each role names', () => {
     for (const [variant, named] of Object.entries(menus)) {
       const text = file(variant);
       for (const name of ALL) {
-        assert.equal(text.includes(`\`mcp__codegraph__codegraph_${name}\``), named.includes(name), `${variant} ${name}`);
+        const full = `\`mcp__codegraph__codegraph_${name}\``;
+        assert.equal(text.includes(full), named.includes(name), `${variant} ${name}`);
+        // `explore` is the only tool a text may name by its short form afterwards.
       }
       assert.doesNotMatch(text, /codegraph_(?:callees|files|status|query)/, variant);
     }
@@ -122,7 +129,7 @@ describe('the tools each role names', () => {
   });
 
   test('every role stays within a token budget', () => {
-    for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1400, `${variant}: ${file(variant).length} B`);
+    for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1250, `${variant}: ${file(variant).length} B`);
   });
 });
 
@@ -251,6 +258,47 @@ describe('a file that cannot be used', () => {
   });
 });
 
+// The text is cost without a project to use it in: it is omitted when the session's directory is neither inside an
+// indexed project nor inside a git checkout (where the package would create the index). An unknown directory advises.
+describe('index scope', () => {
+  const scratch = [];
+  const make = (...marks) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-rules-scope-'));
+    scratch.push(root);
+    for (const mark of marks) fs.mkdirSync(path.join(root, mark), { recursive: true });
+    return root;
+  };
+  const section = (cwd, tools = ['codegraph']) => run({ selectedTools: tools }, {}, ['node'], cwd);
+  test('a directory inside an index or a git checkout gets the text, a nested one too', () => {
+    assert.ok(section(make('.codegraph')));
+    assert.ok(section(make('.git')));
+    const nested = make('.git');
+    fs.mkdirSync(path.join(nested, 'src', 'deep'), { recursive: true });
+    assert.ok(section(path.join(nested, 'src', 'deep')));
+  });
+  test('a linked worktree, whose .git is a file, counts as a checkout', () => {
+    const root = make();
+    fs.writeFileSync(path.join(root, '.git'), 'gitdir: /elsewhere\n');
+    assert.ok(section(root));
+  });
+  test('a directory with neither gets nothing, and the walk goes up to the filesystem root', () => {
+    const seen = [];
+    assert.equal(rules.inIndexScope('/a/b/c', (candidate) => (seen.push(candidate), false)), false);
+    assert.ok(seen.includes(path.join('/a/b/c', '.git')) && seen.includes(path.join('/a', '.codegraph')));
+    assert.equal(rules.inIndexScope('/a/b/c', (candidate) => candidate === path.join('/a', '.git')), true);
+    const event = { systemPromptOptions: { selectedTools: ['codegraph'] } };
+    rules.appendCodegraphSection(event, { env: {}, argv: ['node'], cwd: '/a/b/c', exists: () => false });
+    assert.equal(event.systemPromptOptions.appendSystemPrompt, undefined);
+  });
+  test('an unknown directory keeps advising', () => {
+    for (const cwd of [undefined, '', 7, null]) assert.ok(section(cwd), String(cwd));
+  });
+  test('the scope never changes what a missing tool gets', () => {
+    assert.equal(section(make('.git'), ['read']), undefined);
+  });
+  after(() => scratch.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
+});
+
 describe('extension wiring', () => {
   test('before_agent_start injects the section for a session that holds the tool', async () => {
     const saved = { ...process.env };
@@ -262,7 +310,13 @@ describe('extension wiring', () => {
       const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
       assert.ok(handlers.length >= 1, 'the section has a before_agent_start handler');
       const options = { selectedTools: ['codegraph'] };
-      for (const handler of handlers) await handler({ systemPromptOptions: options }, { cwd: os.tmpdir() });
+      const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-rules-wire-'));
+      fs.mkdirSync(path.join(repo, '.git'));
+      try {
+        for (const handler of handlers) await handler({ systemPromptOptions: options }, { cwd: repo });
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
       assert.equal(options.appendSystemPrompt.split('## CodeGraph').length - 1, 1, 'the section is appended once');
       assert.ok(options.appendSystemPrompt.includes(file('orchestrator')));
       assert.ok(options.appendSystemPrompt.includes('## ODD worktrees'), 'the worktrees block is still there');

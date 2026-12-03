@@ -312,7 +312,7 @@ describe('removed surface', () => {
         'const started = worktreeCodegraph.startWorktreeCodegraph({',
         'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
         'onChange: (key, on) => libRequire("codegraph-session.js").onCodegraphSwitch(key, on),',
-        'libRequire("codegraph-rules.js").appendCodegraphSection(event);',
+        'libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd });',
         'libRequire("codegraph-session.js").registerCodegraph(pi, { enabled: codegraphOn, metrics: () => resolveWorktreeToolCardMetrics() });',
         'libRequire("codegraph-card.js").registerCodegraphCard(pi, {',
       ],

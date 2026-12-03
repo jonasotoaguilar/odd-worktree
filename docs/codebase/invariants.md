@@ -511,11 +511,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `fix` or `judge` (both judges share one); any other child, or a name that cannot
     be read, gets `generic.md`; a `review-*` agent gets nothing. A missing or
     heading-less file falls back to `generic.md`, and a missing generic means no
-    section. Every text names its MCP tools by full name, picked by question and limited to the ones that
-    fit the role (`explore` always; `search`, `callers`, `impact`, `node` where the role's work calls for
-    them, in the role's own terms: handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`),
-    says that the source shown counts as read with the files it names read directly, and that
-    `explore` takes known names or a plain question. No text explains how CodeGraph works: indexing, sync and init belong to the
+    section. Every text is an ordered workflow, not a tool glossary: the MCP server already declares what
+    each tool does, so a text says only *when* and *in what order* (`explore` first, `search` for a name
+    fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
+    handing off or editing shared code, `node` with `file` to read a source file in a read-only role,
+    `read` for the files a writer will edit), names only the tools that fit the role, in the role's own
+    terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and says when to batch
+    independent calls in one `codemode` turn. The section is omitted when the session's directory is
+    neither inside an indexed project (`.codegraph`) nor a git checkout (`.git`), looking upward; an unknown
+    directory keeps it. No text explains how CodeGraph works: indexing, sync and init belong to the
     package (invariant 19) and never to the agent. The tool is support, not authority: it never
     widens a scope, an edit surface or an authorized batch, and scoped re-judgment leaves it aside.
     Only the orchestrator points `projectPath` at another checkout.

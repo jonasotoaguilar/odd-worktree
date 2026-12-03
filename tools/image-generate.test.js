@@ -105,6 +105,40 @@ function run(tool, params, options = {}) {
 
 const textOf = (result) => result.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
 
+// image-generation T15 (S11): the enum is the model `/image-model` stored, provider-qualified,
+// beside the always-available `chatgpt-subscription`. The store is Pi's OWN settings document,
+// so these cases write that document in their own scratch agent directory: the public
+// boundary the tool reads, with no seam invented for it.
+const SUBSCRIPTION = 'chatgpt-subscription';
+function writeImageSettings(agentRoot, model) {
+  fs.mkdirSync(agentRoot, { recursive: true });
+  fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { model } })}\n`);
+}
+
+// Pi's provider registry, faked at the one boundary the tool may read for readiness: the LOCAL
+// status. `getProviderAuth` and `generateImages` throw, so a suite that reaches them fails loudly.
+function statusRegistry(statuses = {}) {
+  const asked = [];
+  return {
+    asked,
+    getProviderAuthStatus(provider) {
+      asked.push(provider);
+      return statuses[provider] ?? {};
+    },
+    getProviderAuth() {
+      throw new Error('a status read must never resolve a credential');
+    },
+    generateImages() {
+      throw new Error('a not-ready provider must never generate');
+    },
+  };
+}
+
+// A JSON answer in the shape both image wires read: a status, `ok` and the body text.
+function jsonAnswer(status, body) {
+  return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body), body: { cancel: () => {} } };
+}
+
 describe('the image tool declares one fixed surface', () => {
   test('its name, label and description name the one model and its own login', () => {
     const { tool } = makeTool();
@@ -128,7 +162,7 @@ describe('the image tool declares one fixed surface', () => {
     assert.deepEqual(params.required, ['prompt'], 'the prompt is required; the model and the save directory are not');
     assert.equal(params.properties.prompt.type, 'string');
     assert.equal(params.properties.prompt.maxLength, 32000);
-    assert.deepEqual(params.properties.model.enum, ['chatgpt-subscription'], 'the model enum is fixed at registration and holds the one value');
+    assert.deepEqual(params.properties.model.enum, [SUBSCRIPTION], 'with nothing stored the enum holds the always-available subscription value alone');
     assert.equal(params.properties.model.optional, true);
     assert.equal(params.properties.model.type, 'string');
     assert.equal(params.properties.saveDir.type, 'string', 'the per-call output directory is one optional string');
@@ -147,6 +181,328 @@ describe('the image tool declares one fixed surface', () => {
     assert.deepEqual(Object.keys(host), ['registerTool'], 'nothing else is asked of the host');
     assert.equal(TOOL.registerImageGenerateTool({}), false, 'a host with no tool registry answers false, never throws');
     assert.equal(TOOL.registerImageGenerateTool(undefined), false);
+  });
+});
+
+describe('the model option offers the stored pick beside the subscription default', () => {
+  const cases = [
+    ['an empty settings block', undefined, [SUBSCRIPTION]],
+    ['a stored pick this build can send, already qualified', 'openai:gpt-image-1', ['openai:gpt-image-1', SUBSCRIPTION]],
+    ['a stored openai id the roster lists', 'gpt-image-1-mini', ['openai:gpt-image-1-mini', SUBSCRIPTION]],
+    ['a stored google id the roster lists', 'gemini-2.5-flash-image', ['google:gemini-2.5-flash-image', SUBSCRIPTION]],
+    ['a stored openrouter pick', 'openrouter:black-forest-labs/flux.2-pro', ['openrouter:black-forest-labs/flux.2-pro', SUBSCRIPTION]],
+    ['a stored codex routing model, which this build cannot send', 'gpt-6.2-sol', [SUBSCRIPTION]],
+    ['a stored codex-qualified model', 'codex:gpt-6.2-sol', [SUBSCRIPTION]],
+    ['a stored id no roster lists', 'dall-e-9', [SUBSCRIPTION]],
+    ['a stored openai id the roster does not list', 'openai:gpt-image-9', [SUBSCRIPTION]],
+    ['the subscription default itself', SUBSCRIPTION, [SUBSCRIPTION]],
+  ];
+  for (const [name, stored, expected] of cases) {
+    test(`${name} yields ${expected.join(' + ')}`, () => {
+      const agentRoot = scratchRoot();
+      if (stored !== undefined) writeImageSettings(agentRoot, stored);
+      const { tool, seen } = makeTool({ agentRoot });
+      assert.deepEqual(tool.parameters.properties.model.enum, expected);
+      assert.equal(seen.auth, 0, 'building the enum resolves no login');
+      assert.equal(seen.request, 0, 'and dispatches nothing');
+    });
+  }
+
+  test("Pi's merged settings answer the same way when the host offers them", () => {
+    const { tool } = makeTool({ pi: { getSettings: () => ({ imageGeneration: { model: 'google:gemini-3-pro-image-preview' } }) } });
+    assert.deepEqual(tool.parameters.properties.model.enum, ['google:gemini-3-pro-image-preview', SUBSCRIPTION]);
+  });
+
+  test('the description says what the enum holds, in order, and never denies a provider exists', () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const { tool } = makeTool({ agentRoot });
+    const schema = tool.parameters.properties.model.description;
+    assert.match(tool.description, /image-model/, 'it names the command the other value comes from');
+    assert.match(tool.description, /<provider>:<model>/, 'and the exact spelling a pick carries');
+    assert.match(tool.description, /openai/);
+    assert.match(tool.description, /google/);
+    assert.match(tool.description, /openrouter/);
+    assert.ok(
+      tool.description.indexOf('image-model') < tool.description.indexOf('`chatgpt-subscription`') ||
+        tool.description.indexOf('image-model') < tool.description.indexOf(SUBSCRIPTION),
+      'the stored pick is described before the subscription default',
+    );
+    assert.match(schema, /openai:gpt-image-1/, 'the schema names the value it really offers');
+    assert.match(schema, /chatgpt-subscription/);
+    assert.equal(/does not exist/i.test(`${tool.description} ${schema}`), false, 'a provider is never said not to exist');
+  });
+
+  test('the enum is fixed at registration: a call never refreshes it', async () => {
+    const agentRoot = scratchRoot();
+    const { tool } = makeTool({ agentRoot });
+    assert.deepEqual(tool.parameters.properties.model.enum, [SUBSCRIPTION]);
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.deepEqual(tool.parameters.properties.model.enum, [SUBSCRIPTION], 'no per-turn refresh: the registered schema is the contract');
+  });
+
+  test('a model outside the declared values is refused, and the refused value is never echoed', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-9' });
+    assert.equal(result.isError, true);
+    assert.equal(
+      textOf(result),
+      'image_generate takes `model` as one of its declared values: `openai:gpt-image-1` or `chatgpt-subscription`; omit it for `chatgpt-subscription`.',
+    );
+    assert.equal(textOf(result).includes('gpt-image-9'), false, 'the refused value is not echoed');
+    assert.equal(seen.auth, 0);
+    assert.equal(seen.request, 0);
+  });
+});
+
+describe('a provider that is not ready is refused on the call, with its status and the remedy', () => {
+  const cases = [
+    [
+      'openai:gpt-image-1',
+      { openai: { configured: false, source: 'env' } },
+      "The openai image provider has no key; add Pi's openai API key and retry. Nothing was sent.",
+    ],
+    [
+      'openrouter:black-forest-labs/flux.2-pro',
+      { openrouter: { configured: false, source: 'oauth' } },
+      'The openrouter image provider has no login; run /login openrouter and retry. Nothing was sent.',
+    ],
+    [
+      'google:gemini-2.5-flash-image',
+      { google: { configured: true, source: 'nowhere' } },
+      'The google image provider is unconfigured; add its credential in Pi and retry. Nothing was sent.',
+    ],
+  ];
+  for (const [model, statuses, expected] of cases) {
+    test(`${model} is refused with its status and sends nothing`, async () => {
+      const agentRoot = scratchRoot();
+      writeImageSettings(agentRoot, model);
+      const registry = statusRegistry(statuses);
+      let sent = 0;
+      const { tool, seen } = makeTool({
+        agentRoot,
+        fetchImpl: async () => {
+          sent += 1;
+          return jsonAnswer(200, { data: [] });
+        },
+      });
+      const result = await run(tool, { prompt: 'a red fox', model }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
+      assert.equal(result.isError, true);
+      assert.equal(textOf(result), expected);
+      assert.equal(sent, 0, 'not one byte leaves the process');
+      assert.equal(seen.auth, 0, 'the subscription login is not read for a provider model');
+      assert.equal(seen.request, 0, 'and the subscription transport is not used');
+      assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'no generated-images directory is opened for a refused provider');
+      assert.deepEqual(result.details, {});
+      assert.deepEqual(registry.asked, [model.slice(0, model.indexOf(':'))], 'only the named provider status is read');
+    });
+  }
+
+  test('a missing provider is never swapped for the subscription', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const registry = statusRegistry({ openai: { configured: false, source: 'env' } });
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-1' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
+    assert.equal(result.isError, true);
+    assert.equal(/chatgpt-subscription|codex-images/.test(textOf(result)), false, 'it neither swaps nor offers a substitute');
+    assert.equal(seen.auth, 0, 'no other credential is resolved');
+    assert.equal(seen.request, 0, 'and nothing is sent on the other transport');
+  });
+});
+
+describe('a selected model is dispatched through the roster', () => {
+  const PI_KEY = 'synthetic-provider-key-that-must-never-be-printed';
+  const OPENROUTER_MODELS = [
+    { provider: 'openrouter', id: 'black-forest-labs/flux.2-pro', name: 'FLUX 2 Pro', type: 'image', input: ['text', 'image'] },
+  ];
+
+  // The registry a READY provider answers from: the local status, Pi's own key, and — for
+  // openrouter only — Pi's image catalog and its own generation call.
+  function readyRegistry({ statuses, auths = {}, models = [], generated = [] } = {}) {
+    const calls = { auth: [], generateImages: [] };
+    return {
+      calls,
+      getProviderAuthStatus: (provider) => statuses[provider] ?? {},
+      getProviderAuth: async (provider) => {
+        calls.auth.push(provider);
+        return auths[provider] ?? { source: 'env', auth: { apiKey: PI_KEY } };
+      },
+      getModelsOfType: (type) => (type === 'image' ? models : []),
+      generateImages: async (model, request, options) => {
+        calls.generateImages.push({ model, request, options });
+        return { stopReason: 'stop', output: generated };
+      },
+    };
+  }
+
+  test('a stored openai pick is sent once over the openai wire, with Pi\'s own key', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const sent = [];
+    const { tool, seen } = makeTool({
+      agentRoot,
+      resolveAuth: () => {
+        throw new Error('the subscription login must not be read for a provider model');
+      },
+      fetchImpl: async (url, init) => {
+        sent.push({ url, init });
+        return jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] });
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-1' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(sent.length, 1, 'one request, and only over the openai wire');
+    assert.equal(sent[0].url, 'https://api.openai.com/v1/images/generations');
+    assert.equal(sent[0].init.headers.authorization, `Bearer ${PI_KEY}`, 'the key is the one Pi resolves');
+    assert.equal(JSON.parse(sent[0].init.body).model, 'gpt-image-1', 'the stored model is the one sent');
+    assert.equal(JSON.parse(sent[0].init.body).prompt, 'a red fox', 'the prompt travels verbatim');
+    assert.equal(seen.auth, 0, 'the subscription login is never resolved');
+    assert.equal(seen.request, 0, 'and the subscription transport is never used');
+    assert.equal(result.content[1].type, 'image');
+    assert.equal(result.content[1].mimeType, 'image/png');
+    assert.deepEqual(fs.readFileSync(result.details.path), pngBytes(), 'the original saved is what the provider returned');
+    assert.equal(path.dirname(result.details.path), sessionDir(agentRoot), 'the destination is unchanged');
+    assert.equal(result.details.model, 'openai:gpt-image-1');
+    assert.match(textOf(result), /^image_generate · openai:gpt-image-1 · image\/png · \d+ bytes/);
+    assert.ok(textOf(result).includes(DEFAULT_SAVED_LINE), 'the saved-destination sentence is unchanged');
+    assert.equal(textOf(result).includes(PI_KEY), false, 'the key never reaches the answer');
+    assert.deepEqual(registry.calls.auth, ['openai'], 'Pi resolves exactly the key of the named provider');
+  });
+
+  test('a stored google pick is sent over the Gemini wire', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'gemini-2.5-flash-image');
+    const registry = readyRegistry({ statuses: { google: { configured: true, source: 'env' } } });
+    const sent = [];
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async (url, init) => {
+        sent.push({ url, init });
+        return jsonAnswer(200, { generatedImages: [{ image: { imageBytes: pngBytes().toString('base64'), mimeType: 'image/png' } }] });
+      },
+    });
+    const result = await run(tool, { prompt: 'a blue fox', model: 'google:gemini-2.5-flash-image' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateImages');
+    assert.equal(sent[0].init.headers['x-goog-api-key'], PI_KEY);
+    assert.equal(result.details.model, 'google:gemini-2.5-flash-image');
+    assert.deepEqual(fs.readFileSync(result.details.path), pngBytes());
+  });
+
+  test('a stored openrouter pick is generated through Pi itself', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openrouter:black-forest-labs/flux.2-pro');
+    const registry = readyRegistry({
+      statuses: { openrouter: { configured: true, source: 'oauth' } },
+      models: OPENROUTER_MODELS,
+      generated: [{ type: 'image', data: pngBytes().toString('base64'), mimeType: 'image/png' }],
+    });
+    let sent = 0;
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async () => {
+        sent += 1;
+        return jsonAnswer(200, { data: [] });
+      },
+    });
+    const result = await run(tool, { prompt: 'a grey fox', model: 'openrouter:black-forest-labs/flux.2-pro' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(sent, 0, 'openrouter goes through Pi, never through our own wire');
+    assert.equal(registry.calls.generateImages.length, 1);
+    assert.deepEqual(registry.calls.generateImages[0].model, { provider: 'openrouter', id: 'black-forest-labs/flux.2-pro' });
+    assert.deepEqual(registry.calls.generateImages[0].request.input, [{ type: 'text', text: 'a grey fox' }]);
+    assert.deepEqual(fs.readFileSync(result.details.path), pngBytes());
+  });
+
+  test('a provider refusal after the send is its own sentence, and the placeholder is cleaned up', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const cases = [
+      [jsonAnswer(401, { error: 'RAW-BODY-THAT-MUST-NEVER-BE-PRINTED' }),
+        'image generation was rejected by the openai image provider; check that provider\'s credential in Pi. Nothing was saved and nothing is retried.'],
+      [jsonAnswer(500, { error: 'RAW-BODY-THAT-MUST-NEVER-BE-PRINTED' }),
+        'image generation was refused by the backend. Nothing was saved and nothing is retried.'],
+      [jsonAnswer(200, { data: [] }),
+        'image generation could not confirm an image. Nothing was saved and nothing is retried.'],
+    ];
+    for (const [answer, expected] of cases) {
+      const { tool } = makeTool({ agentRoot, fetchImpl: async () => answer });
+      const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-1' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
+      assert.equal(result.isError, true);
+      assert.equal(textOf(result), expected);
+      assert.equal(textOf(result).includes('RAW-BODY'), false, 'no backend body reaches the answer');
+      assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the reserved placeholder is removed');
+    }
+  });
+
+  test('bytes a provider sends that are not a PNG are refused, never relabelled', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const jpeg = Buffer.from('\xff\xd8\xff\xe0 not a png at all');
+    const { tool } = makeTool({ agentRoot, fetchImpl: async () => jsonAnswer(200, { data: [{ b64_json: jpeg.toString('base64') }] }) });
+    const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-1' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /^image generation could not confirm an image: the bytes are not a PNG this tool accepts/);
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), []);
+  });
+
+  test('the destination rules are the same on the provider route', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const project = scratchRoot();
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async () => jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] }),
+    });
+    const result = await run(
+      tool,
+      { prompt: 'a red fox', model: 'openai:gpt-image-1', saveDir: path.join(project, 'assets') },
+      { ctx: { ...sessionCtx(), modelRegistry: registry } },
+    );
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(path.dirname(result.details.path), path.join(project, 'assets'), 'saveDir still wins');
+    assert.ok(textOf(result).includes(CALL_DIR_SAVED_LINE));
+    assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'the default tree is not created when a directory is named');
+  });
+
+  test('omitting the model still uses the subscription transport and its login', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'openai:gpt-image-1');
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(result.details.model, SUBSCRIPTION, 'the stored pick does not replace the default');
+    assert.equal(seen.auth, 1, 'the subscription login is what an omitted model resolves');
+    assert.equal(seen.request, 1, 'and it goes through the subscription transport');
+  });
+
+  test('the subscription route never consults the roster', async () => {
+    const { tool } = makeTool({
+      fetchImpl: async () => {
+        throw new Error('the subscription route must not reach the image wires');
+      },
+    });
+    const hostile = {
+      getProviderAuthStatus() {
+        throw new Error('the subscription route must not read a provider status');
+      },
+      getProviderAuth() {
+        throw new Error('the subscription route resolves its own login');
+      },
+    };
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry: hostile } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(result.details.model, SUBSCRIPTION);
   });
 });
 

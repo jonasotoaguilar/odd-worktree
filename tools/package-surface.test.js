@@ -379,11 +379,15 @@ describe('registration', () => {
     assert.deepEqual(summary('worktree_create'), { name: 'worktree_create', label: 'Worktree Create' });
     assert.deepEqual(summary('worktree_list'), { name: 'worktree_list', label: 'Worktree List' });
     assert.deepEqual(summary('image_generate'), { name: 'image_generate', label: 'Image Generate' });
-    // image-generation T3 (S1): the model list is FIXED at registration — one enum value and a
-    // required prompt — so no per-turn refresh, listing tool or status command answers differently.
+    // image-generation T15 (S11): the model list is fixed at registration and holds ONLY what this
+    // build can dispatch — the model `/image-model` stored, provider-qualified, beside the
+    // always-available subscription default — so no per-turn refresh, listing tool or status command
+    // answers differently. This host stores no pick, so the corrected shape here is that one value.
     const image = tools.get('image_generate').parameters;
     assert.deepEqual(image.required, ['prompt']);
     assert.deepEqual(image.properties.model.enum, ['chatgpt-subscription']);
+    assert.match(image.properties.model.description, /image-model/, 'the schema says where a second value would come from');
+    assert.match(tools.get('image_generate').description, /<provider>:<model>/, 'and the tool description names the spelling a pick carries');
   });
 
   // S3/S4: neither removal nor warp is an agent surface any more, so nothing the

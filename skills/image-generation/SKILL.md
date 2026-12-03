@@ -14,7 +14,7 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 ## Hard Rules
 
 - Only on an explicit request or after approval; never decorate an answer with an unrequested image.
-- `model` offers exactly what the tool can dispatch, in this order: the model `/image-model` stored, provider-qualified as `<provider>:<model>` (`openai`, `google` or `openrouter`), then `chatgpt-subscription`. Omit it for the subscription; never invent a value, and never pass a model the tool did not declare.
+- `model` offers exactly what the tool can dispatch, in this order: the model `/image-model` stored, provider-qualified as `<provider>:<model>` (`codex`, `openai`, `google` or `openrouter`), then `chatgpt-subscription`. Omit it for the subscription; never invent a value, and never pass a model the tool did not declare. A `codex:<routing id>` pick goes through that same subscription login and asks for that routing model.
 - A provider that is missing from that list was never selected in `/image-model`, or is not one this build can send — never say it does not exist. A provider Pi holds no credential for is refused when named, with its status and the remedy; report that sentence and stop, never swap it for the subscription or another provider.
 - The subscription is the ChatGPT subscription the person already has. Never switch to API billing, another provider or a local model, not even as a fallback.
 - The subscription login is Pi's own `/login` menu entry `codex-images`, or — when that login is absent — the ChatGPT/Codex account login Pi already stores (`openai-codex`). Never ask for a second account, never run a login command of this package, and never switch accounts after a failure.
@@ -48,4 +48,4 @@ Return the inline image, its absolute path and one line saying where the origina
 ## References
 
 - `../../README.md` — requirements, the surface and the logins this tool needs.
-- `/image-model` — where the other `model` value comes from: the person picks a provider model there and it is stored in Pi's own `imageGeneration` settings block.
+- `/image-model` — where the other `model` value comes from: the person picks a provider model there and it is stored provider-qualified (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`) in Pi's own `imageGeneration` settings block, which is what makes the tool offer it.

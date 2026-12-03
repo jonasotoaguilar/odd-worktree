@@ -43,10 +43,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    outside every module switch, so `Worktrees+` Off keeps it. It registers no provider and runs
    no login command of its own, so a host with no `registerProvider` gets it too: the credential
    it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
-   on invocation. Its one-model enum (`chatgpt-subscription`) and its description are fixed at
+   on invocation. Its enum holds the model `/image-model` stored, PROVIDER-QUALIFIED
+   (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`), beside the
+   always-available `chatgpt-subscription`, and no value this build cannot dispatch: the enum and
+   its description are fixed at
    registration — no per-turn refresh, model listing tool, status command, background probe or
-   local model; the picker that chooses a model is `/image-model`, its own command, and it changes
-   nothing about this tool's own enum — and it accepts only an `OAuth`
+   local model; the picker that chooses a model is `/image-model`, its own command, which writes
+   that pick provider-qualified into Pi's own settings document so the tool offers exactly it, and
+   `codex:<routing id>` is dispatched through the subscription transport asking for THAT routing
+   model — and it accepts only an `OAuth`
    credential from `openai-codex` and never falls back
    to the chat login, an API key, an `openai` plan-sharing token or another provider, refuses a
    token with no `chatgpt_account_id` claim before dispatch, sends the prompt verbatim, and

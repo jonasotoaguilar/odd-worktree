@@ -358,7 +358,7 @@ test('3b. without the astra id the default is the newest listed, then the sessio
 
 test('4. the stored model is marked as current, in the provider row and in its model list', async () => {
   const f = fixture();
-  fs.writeFileSync(f.settingsFile, `{"imageGeneration": {"model": "gpt-6-sol"}, "other": 1}\n`);
+  fs.writeFileSync(f.settingsFile, `{"imageGeneration": {"model": "codex:gpt-6-sol"}, "other": 1}\n`);
   const ui = picker({
     selects: [
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
@@ -375,6 +375,29 @@ test('4. the stored model is marked as current, in the provider row and in its m
   const providerLine = ui.selectCalls[0].options.find((line) => line.startsWith('Codex (ChatGPT subscription)'));
   assert.equal(providerLine, 'Codex (ChatGPT subscription) · ready · current: gpt-6-sol');
   assert.ok(ui.selectCalls[1].options.includes('gpt-6-sol · current'), 'the model list marks the stored model');
+
+  // A bare id belongs to no provider here: guessing one would be the lie this command closes.
+  const bare = fixture();
+  fs.writeFileSync(bare.settingsFile, '{"imageGeneration": {"model": "gpt-6-sol"}}\n');
+  const bareUi = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+      'Cancel',
+    ],
+  });
+  await run(bare, {
+    ui: bareUi,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': [{ id: 'gpt-6-sol', type: 'chat' }] },
+    }),
+  });
+  assert.equal(
+    bareUi.selectCalls[0].options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+    'Codex (ChatGPT subscription) · ready · default: gpt-6-sol',
+    'a bare stored id is not shown as this provider\'s current model',
+  );
+  assert.equal(bareUi.selectCalls[1].options.includes('gpt-6-sol · current'), false, 'and its model list marks nothing current');
 });
 
 // --- 5. effort only when the model reports values ----------------------------------------
@@ -401,8 +424,8 @@ test('5. effort is offered only for a model that reports values, and only a leve
   });
   assert.equal(reporting.selectCalls[2].title, 'Codex (ChatGPT subscription) · gpt-6-astra effort', 'the model, then its effort');
   assert.deepEqual(reporting.selectCalls[2].options, ['low', 'medium', 'high', 'Cancel'], 'only the values the model reports');
-  assert.deepEqual(readBlock(f.settingsFile), { model: 'gpt-6-astra', effort: 'high' });
-  assert.deepEqual(texts(reporting), ['Image model: gpt-6-astra · effort high · saved in Pi\'s global image settings.']);
+  assert.deepEqual(readBlock(f.settingsFile), { model: 'codex:gpt-6-astra', effort: 'high' });
+  assert.deepEqual(texts(reporting), ['Image model: codex:gpt-6-astra · effort high · saved in Pi\'s global image settings.']);
 
   const plain = fixture();
   const silent = picker({
@@ -417,7 +440,51 @@ test('5. effort is offered only for a model that reports values, and only a leve
     registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
   });
   assert.deepEqual(silent.selectCalls[2].options, ['default', 'Cancel'], 'a model that reports none offers only the default');
-  assert.deepEqual(readBlock(plain.settingsFile), { model: 'gpt-image-1' }, 'the default is never stored as a level');
+  assert.deepEqual(readBlock(plain.settingsFile), { model: 'openai:gpt-image-1' }, 'the default is never stored as a level');
+});
+
+// --- 5c. every pick is written provider-qualified ----------------------------------------
+
+test('5c. every picker selection is stored provider-qualified, one spelling per provider', async () => {
+  const openrouterModel = { provider: 'openrouter', id: 'black-forest-labs/flux.2-pro', name: 'FLUX 2 Pro', type: 'image', input: ['text'] };
+  const cases = [
+    {
+      row: 'Codex (ChatGPT subscription)',
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': [{ id: 'gpt-6.2-sol', type: 'chat' }] },
+      modelLine: 'gpt-6.2-sol · default',
+      stored: 'codex:gpt-6.2-sol',
+    },
+    {
+      row: 'OpenAI · ',
+      statuses: { openai: { configured: true, source: 'env' } },
+      modelLine: 'gpt-image-1-mini',
+      stored: 'openai:gpt-image-1-mini',
+    },
+    {
+      row: 'Google Gemini · ',
+      statuses: { google: { configured: true, source: 'env' } },
+      modelLine: 'gemini-3-pro-image-preview',
+      stored: 'google:gemini-3-pro-image-preview',
+    },
+    {
+      row: 'OpenRouter · ',
+      statuses: { openrouter: { configured: true, source: 'oauth' } },
+      image: [openrouterModel],
+      modelLine: 'black-forest-labs/flux.2-pro · default',
+      stored: 'openrouter:black-forest-labs/flux.2-pro',
+    },
+  ];
+  for (const entry of cases) {
+    const f = fixture();
+    const ui = picker({ selects: [(options) => options.find((line) => line.startsWith(entry.row)), entry.modelLine, 'default'] });
+    await run(f, {
+      ui,
+      registry: registry({ statuses: entry.statuses, chat: entry.chat, image: entry.image }),
+    });
+    assert.deepEqual(readBlock(f.settingsFile), { model: entry.stored }, `${entry.row} stores ${entry.stored}`);
+    assert.deepEqual(texts(ui), [`Image model: ${entry.stored} · saved in Pi's global image settings.`]);
+  }
 });
 
 // --- 6. every cancel writes nothing and downloads nothing --------------------------------
@@ -645,7 +712,7 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
     '    "theme": {"name": "dark"},',
     '    "imageGeneration": {',
     '        "outputFormat": "webp",',
-    '        "model": "gpt-image-1"',
+    '        "model": "openai:gpt-image-1"',
     '    },',
     '    "tail": {"keep": true}',
     '}',
@@ -668,7 +735,7 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
   const after = fs.readFileSync(f.settingsFile, 'utf8');
   assert.equal(
     after,
-    document.replace('"model": "gpt-image-1"', '"model": "gpt-image-1-mini"'),
+    document.replace('"model": "openai:gpt-image-1"', '"model": "openai:gpt-image-1-mini"'),
     'only the model value changed; indentation, the other keys and the tail are byte identical',
   );
 });

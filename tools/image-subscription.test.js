@@ -276,6 +276,34 @@ test('one POST to the fixed endpoint carries the observed body, the credentials 
   await expectSuccess(result, calls);
 });
 
+test('the routing model the caller names is the one the backend is asked for', async () => {
+  const { body } = bodyOf([bytesOf(sse([IMAGE_EVENT, COMPLETED_EVENT]))]);
+  const named = stubFetch(responseOf(200, body));
+  await expectSuccess(await call(named.impl, { model: 'gpt-6.2-sol' }), named.calls);
+  assert.equal(JSON.parse(named.calls[0].init.body).model, 'gpt-6.2-sol', 'the named routing model is the one in the body');
+
+  // Omitting it is the only way to the default: the observed body is unchanged.
+  const omitted = stubFetch(responseOf(200, body));
+  await expectSuccess(await call(omitted.impl), omitted.calls);
+  assert.equal(JSON.parse(omitted.calls[0].init.body).model, 'gpt-6-astra', 'a caller that names no model keeps the observed default');
+});
+
+test('an empty or non-string model is refused before any request, never defaulted', async () => {
+  for (const model of ['', '   ', null, 42, {}, ['gpt-6.2-sol'], true]) {
+    const { impl, calls } = stubFetch(responseOf(200, bodyOf([bytesOf(sse([IMAGE_EVENT, COMPLETED_EVENT]))]).body));
+    await assert.rejects(
+      call(impl, { model }),
+      (error) => {
+        assert.ok(error instanceof SubscriptionImageError, `${JSON.stringify(model)}: a SubscriptionImageError is thrown`);
+        assert.equal(error.code, 'invalid_model', `${JSON.stringify(model)}: the error is invalid_model`);
+        assert.equal(error.message, 'The image model must be named as a nonblank string.');
+        return true;
+      },
+    );
+    assert.equal(calls.length, 0, `${JSON.stringify(model)}: not one byte leaves the process`);
+  }
+});
+
 // --- stream parsing -----------------------------------------------------------------
 
 test('the SSE stream is parsed across chunk, line and frame boundaries', async () => {

@@ -2706,7 +2706,8 @@ A journal with a line that does not fold is refused with one line and left untou
 ## The image model command: `/image-model`
 
 One command, two sections, in this order. It is a COMMAND and not a tool (invariant 3): nothing here
-adds a name the agent can call, and the image tool's `model` enum is unchanged by it. It registers
+adds a name the agent can call, and what it changes about the image tool is the VALUE its `model`
+enum offers, never a new surface. It registers
 inside the shell API gate and outside every module switch, beside the login and the tool.
 
 **The first section is the external roster.** Every provider Pi knows is listed with its readiness —
@@ -2715,7 +2716,8 @@ inside the shell API gate and outside every module switch, beside the login and 
 (`default: <id>`). `codex` comes first and is the ChatGPT subscription, NOT `openai`: it carries no
 image model of its own, so its readiness is the `openai-codex` account login's (OAuth only) and its
 list is the ROUTING ids Pi's catalog reports for `openai-codex`, never a hardcoded list. Its default
-is the astra id (`gpt-6-astra`, the id the subscription transport itself asks the backend for) when
+is the astra id (`gpt-6-astra`, the routing model the subscription transport asks for when a caller
+names none) when
 Pi lists it, else the newest listed by id version, else the session's own `openai-codex` model.
 `openai` then offers the `gpt-image` family, `google` the Gemini image ids and `openrouter` whatever
 image models Pi lists for it. Choosing a ready provider opens its model list; a provider that is
@@ -2730,7 +2732,11 @@ nothing, so the block never holds a level the provider does not accept.
 
 **The write is Pi's own document, one key at a time.** The choice goes through
 `settings.writeImageSetting` — the byte-preserving single-key splice — into the `imageGeneration`
-block of Pi's global settings document, `<agent dir>/settings.json`. Nothing is reserialized:
+block of Pi's global settings document, `<agent dir>/settings.json`. The value written is
+PROVIDER-QUALIFIED — `codex:<routing id>`, `openai:<model>`, `google:<model>` or
+`openrouter:<model>` — so the tool can attribute the pick without a model registry; a bare id is
+never written, and a bare id already in the document is never attributed back to a provider.
+Nothing is reserialized:
 neighbouring keys, indentation, escapes and line endings stay byte-identical, and a document this
 command cannot splice is refused instead of rewritten. Both choices are collected BEFORE either
 write, so cancelling at any prompt writes nothing at all.
@@ -2787,13 +2793,14 @@ says `The download was cancelled; nothing was installed.`; a settings write that
 sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
 `/image-model` takes no argument: what it reports, it reports through the picker.
 
-The one image tool keeps its single `model` value (`chatgpt-subscription`): what this command stores
-is the provider model and its `effort` in the `imageGeneration` block, and the tool's schema is
-unchanged by it.
+The one image tool offers the value this command stored, provider-qualified, beside the
+`chatgpt-subscription` default: the pick is not inert, and the command and the tool agree on one
+spelling. A value this command never wrote — a bare id, or a provider this build cannot dispatch —
+is not offered, and the tool never swaps it for another.
 
 ## The image tool: `image_generate`
 
-One tool, one model, one skill. `image_generate` is a SURFACE, so it registers inside the shell
+One tool, one skill. `image_generate` is a SURFACE, so it registers inside the shell
 API gate like every other one, and outside the module switches: it is there with `Worktrees+`,
 `Skills+` and `Codegraph+` off. Its login is Pi's OWN `/login` menu entry, never a command of this
 package: the extension factory registers the auth-only `codex-images` provider through
@@ -2803,7 +2810,9 @@ package: the extension factory registers the auth-only `codex-images` provider t
 `/login` of our own and no second account.
 
 **The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
-`model` is optional and its only value is `chatgpt-subscription`; `saveDir` is optional and, when
+`model` is optional, and its values are the model `/image-model` stored — provider-qualified as
+`<provider>:<model>`, for `codex`, `openai`, `google` or `openrouter` — beside the always-available
+`chatgpt-subscription`; `saveDir` is optional and, when
 given, is the non-empty path of the directory to save the original in. Those three are the ONLY
 parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
@@ -2814,7 +2823,10 @@ rejected value is
 never echoed and never silently dropped. The enum and the description are fixed when the tool
 registers — no per-turn
 refresh, no model listing tool, no status command and no background probe — and there is no local
-model, no CLI and no proxy in this slice. An explicit `null` or any other type for `model` is refused
+model, no CLI and no proxy in this slice. The enum holds the stored pick only when this build can
+dispatch it: `codex:<routing id>` is the subscription transport asking for THAT routing model,
+`chatgpt-subscription` is that same transport on its own default, and a bare id `/image-model`
+never writes is not offered at all. An explicit `null` or any other type for `model` is refused
 rather than treated as absent, and a `saveDir` that is not a non-empty string is refused with
 **image_generate takes `saveDir` as a non-empty string: omit it to save under Pi's generated-images
 directory, or name the directory to save in.**

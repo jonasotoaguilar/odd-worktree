@@ -169,6 +169,37 @@ describe('the roster is exactly the three providers Pi knows', () => {
   });
 });
 
+describe('the stored pick is attributed only when it is provider-qualified', () => {
+  test('a qualified id of any of the four providers is accepted as it is', () => {
+    const cases = [
+      'codex:gpt-6.2-sol',
+      'openai:gpt-image-1',
+      'google:gemini-2.5-flash-image',
+      'openrouter:black-forest-labs/flux.2-pro',
+    ];
+    for (const stored of cases) assert.equal(providers.qualifySelection(stored), stored, stored);
+    assert.equal(providers.qualifySelection('  codex:gpt-6.2-sol  '), 'codex:gpt-6.2-sol', 'surrounding space is not part of the value');
+  });
+
+  test('a bare id is attributed from a static list, and refused when it cannot be', () => {
+    assert.equal(providers.qualifySelection('gpt-image-1'), 'openai:gpt-image-1');
+    assert.equal(providers.qualifySelection('gemini-2.5-flash-image'), 'google:gemini-2.5-flash-image');
+    // A codex routing id lives in Pi's catalog at selection time, so a bare one is never guessed at.
+    for (const stored of ['gpt-6.2-sol', 'gpt-6-astra', 'dall-e-9', 'chatgpt-subscription']) {
+      assert.equal(providers.qualifySelection(stored), '', stored);
+    }
+  });
+
+  test('a qualified id this build cannot dispatch is not advertised', () => {
+    for (const stored of ['codex:', 'openai:', 'openai:   ', 'openai:gpt-image-9', 'google:gemini-9', 'nowhere:model', ':gpt-image-1', '']) {
+      assert.equal(providers.qualifySelection(stored), '', JSON.stringify(stored));
+    }
+    for (const stored of [undefined, null, 42, {}]) {
+      assert.equal(providers.qualifySelection(stored), '', JSON.stringify(stored));
+    }
+  });
+});
+
 describe('readiness comes only from Pi provider auth', () => {
   test('ready, no key, no login and unconfigured are reported per provider', () => {
     const roster = providers.buildRoster({

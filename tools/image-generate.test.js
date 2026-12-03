@@ -191,8 +191,8 @@ describe('the model option offers the stored pick beside the subscription defaul
     ['a stored openai id the roster lists', 'gpt-image-1-mini', ['openai:gpt-image-1-mini', SUBSCRIPTION]],
     ['a stored google id the roster lists', 'gemini-2.5-flash-image', ['google:gemini-2.5-flash-image', SUBSCRIPTION]],
     ['a stored openrouter pick', 'openrouter:black-forest-labs/flux.2-pro', ['openrouter:black-forest-labs/flux.2-pro', SUBSCRIPTION]],
-    ['a stored codex routing model, which this build cannot send', 'gpt-6.2-sol', [SUBSCRIPTION]],
-    ['a stored codex-qualified model', 'codex:gpt-6.2-sol', [SUBSCRIPTION]],
+    ['a stored codex routing model, which this build cannot attribute', 'gpt-6.2-sol', [SUBSCRIPTION]],
+    ['a stored codex-qualified model', 'codex:gpt-6.2-sol', ['codex:gpt-6.2-sol', SUBSCRIPTION]],
     ['a stored id no roster lists', 'dall-e-9', [SUBSCRIPTION]],
     ['a stored openai id the roster does not list', 'openai:gpt-image-9', [SUBSCRIPTION]],
     ['the subscription default itself', SUBSCRIPTION, [SUBSCRIPTION]],
@@ -223,6 +223,7 @@ describe('the model option offers the stored pick beside the subscription defaul
     assert.match(tool.description, /openai/);
     assert.match(tool.description, /google/);
     assert.match(tool.description, /openrouter/);
+    assert.match(tool.description, /codex/, 'a codex pick is named as one the tool can send');
     assert.ok(
       tool.description.indexOf('image-model') < tool.description.indexOf('`chatgpt-subscription`') ||
         tool.description.indexOf('image-model') < tool.description.indexOf(SUBSCRIPTION),
@@ -419,6 +420,54 @@ describe('a selected model is dispatched through the roster', () => {
     assert.deepEqual(registry.calls.generateImages[0].model, { provider: 'openrouter', id: 'black-forest-labs/flux.2-pro' });
     assert.deepEqual(registry.calls.generateImages[0].request.input, [{ type: 'text', text: 'a grey fox' }]);
     assert.deepEqual(fs.readFileSync(result.details.path), pngBytes());
+  });
+
+  test('a pick made in /image-model is the value the tool offers and the model it sends', async () => {
+    const agentRoot = scratchRoot();
+    const env = { PI_CODING_AGENT_DIR: agentRoot };
+    // The real command, over Pi's own document, with its picker scripted: the round trip starts
+    // at the choice a person makes and ends at the wire.
+    const answers = [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'gpt-image-1-mini',
+      'default',
+    ];
+    const ui = {
+      notify() {},
+      setStatus() {},
+      async select(_title, options) {
+        const next = answers.shift();
+        return typeof next === 'function' ? next([...options]) : next;
+      },
+    };
+    await require('../lib/image-generation/command.js').runImageModelCommand({
+      ctx: { cwd: process.cwd() },
+      env,
+      modelsRoot: path.join(agentRoot, 'image-models'),
+      catalog: [],
+      ui,
+      registry: readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    });
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(path.join(agentRoot, 'settings.json'), 'utf8')).imageGeneration,
+      { model: 'openai:gpt-image-1-mini' },
+      'the picker writes the provider-qualified value',
+    );
+
+    const sent = [];
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async (url, init) => {
+        sent.push({ url, init });
+        return jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] });
+      },
+    });
+    assert.deepEqual(tool.parameters.properties.model.enum, ['openai:gpt-image-1-mini', SUBSCRIPTION], 'the tool offers exactly what was picked');
+    const ctx = { ...sessionCtx(), modelRegistry: readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } }) };
+    const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-1-mini' }, { ctx });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(JSON.parse(sent[0].init.body).model, 'gpt-image-1-mini', 'and sends that model over the openai wire');
+    assert.equal(result.details.model, 'openai:gpt-image-1-mini');
   });
 
   test('a provider refusal after the send is its own sentence, and the placeholder is cleaned up', async () => {
@@ -1288,8 +1337,59 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
     assert.notEqual(result.isError, true, textOf(result));
     assertOnlyProvider(modelRegistry);
     assertOneCredentialSend(fetched.calls, ACCESS_TOKEN);
+    assert.equal(
+      JSON.parse(fetched.calls[0].init.body).model,
+      'gpt-6-astra',
+      'the default pick keeps the observed body byte for byte',
+    );
     assert.deepEqual(fs.readFileSync(result.details.path), pngBytes(), 'the saved original is the image the stream carried');
     assert.equal(result.content[1].mimeType, 'image/png');
+    assertNoAdapterText(textOf(result));
+  });
+
+  test('a stored codex pick is offered by the tool and asked for in that routing model', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'codex:gpt-6.2-sol');
+    const fetched = stubFetch(completedImage());
+    const modelRegistry = registry({ apiKey: ACCESS_TOKEN, source: 'OAuth', configured: true });
+    const tool = TOOL.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot }, fetchImpl: fetched.impl });
+
+    assert.deepEqual(
+      tool.parameters.properties.model.enum,
+      ['codex:gpt-6.2-sol', SUBSCRIPTION],
+      'the tool offers the codex pick the picker stored',
+    );
+    const result = await run(tool, { prompt: 'a red fox', model: 'codex:gpt-6.2-sol' }, { ctx: { cwd: process.cwd(), modelRegistry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assertOnlyProvider(modelRegistry);
+    assertOneCredentialSend(fetched.calls, ACCESS_TOKEN);
+    assert.equal(
+      JSON.parse(fetched.calls[0].init.body).model,
+      'gpt-6.2-sol',
+      'the subscription body asks for the routing model that was picked',
+    );
+    assert.equal(result.details.model, 'codex:gpt-6.2-sol');
+    assert.match(textOf(result), /^image_generate · codex:gpt-6\.2-sol · image\/png · \d+ bytes/);
+    assert.deepEqual(fs.readFileSync(result.details.path), pngBytes(), 'the image is saved like any other');
+  });
+
+  test('a codex pick with no subscription login keeps the login remedy and sends nothing', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, 'codex:gpt-6.2-sol');
+    const fetched = stubFetch(completedImage());
+    const modelRegistry = registry({ apiKey: '', source: 'OAuth', configured: true });
+    const tool = TOOL.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot }, fetchImpl: fetched.impl });
+
+    const result = await run(tool, { prompt: 'a red fox', model: 'codex:gpt-6.2-sol' }, { ctx: { cwd: process.cwd(), modelRegistry } });
+    assert.equal(result.isError, true);
+    assert.equal(
+      textOf(result),
+      'image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.',
+      'the readiness and login rules of the subscription are unchanged',
+    );
+    assertOnlyProvider(modelRegistry);
+    assert.equal(fetched.calls.length, 0, 'not one byte leaves the process');
+    assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'and no directory is opened');
     assertNoAdapterText(textOf(result));
   });
 

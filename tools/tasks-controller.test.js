@@ -847,3 +847,55 @@ describe('intents and saved text', () => {  test('new, edit and link-pr hand bac
     assert.equal(taskOf(1).title, 'Renamed');
   });
 });
+
+// S10/S11: the RELATED ISSUE travels BESIDE the one title-and-description text, never
+// inside it. `saveText` takes it as its own argument: a number assigns, `null` clears, and
+// no argument leaves whatever the card has alone.
+describe('the related issue (S10, S11)', () => {
+  test('the text format carries no issue: a title and a description, nothing more', () => {
+    assert.deepEqual(controller.parseTaskText('#6 Broken pane\n\nSteps to reproduce'), {
+      title: '#6 Broken pane', description: 'Steps to reproduce',
+    });
+    assert.equal(controller.taskText({ title: 'A', description: 'body', issue: 6 }), 'A\n\nbody');
+  });
+
+  test('saveText creates a task that records the issue it was given', async () => {
+    const { env } = envOf();
+    const result = await controller.saveText(null, 'Fix login\n\nbody', env, 12);
+    assert.equal(result.ok, true);
+    assert.equal(result.board.tasks[0].issue, 12);
+    assert.equal(result.board.tasks[0].title, 'Fix login');
+    assert.equal(result.board.tasks[0].description, 'body');
+  });
+
+  test('saveText creates no issue field when the form named none', async () => {
+    const { env } = envOf();
+    await controller.saveText(null, 'Fix login', env, null);
+    assert.equal('issue' in taskOf(1), false);
+  });
+
+  test('saveText assigns on backlog, clears with null, and leaves it alone when it says nothing', async () => {
+    await seed({ title: 'T' });
+    const { env } = envOf();
+    await controller.saveText(1, 'T', env, 9);
+    assert.equal(taskOf(1).issue, 9);
+    // An edit that does not speak about the issue keeps it.
+    await controller.saveText(1, 'T renamed', env);
+    assert.equal(taskOf(1).issue, 9);
+    assert.equal(taskOf(1).title, 'T renamed');
+    await controller.saveText(1, 'T renamed', env, null);
+    assert.equal(taskOf(1).issue, null);
+  });
+
+  test('an assignment is refused once the card left backlog, and nothing is written', async () => {
+    await seed({ title: 'T' });
+    const { env, calls } = envOf();
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 's', now: 5 }));
+    const before = fs.readFileSync(file, 'utf8');
+    const result = await controller.saveText(1, 'T', env, 9);
+    assert.equal(result.ok, false);
+    assert.match(calls.notices.at(-1).text, /backlog/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the journal is byte-identical');
+    assert.equal('issue' in taskOf(1), false);
+  });
+});

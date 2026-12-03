@@ -906,3 +906,184 @@ describe('the bounded presence refresh (S14)', () => {
     assert.equal(repaints, 1, 'the same answer again repaints nothing');
   });
 });
+
+// S10/S11: the issue picker's read is the PANEL's — the view is synchronous — so the board
+// asks once per open and hands the answer in; without `gh` the box says so and the board
+// keeps working. The related issue is written with the task, through the same save.
+describe('the related issue (S10, S11)', () => {
+  const ISSUES = [{ number: 12, title: 'Broken pane' }, { number: 7, title: 'Slow board' }];
+  const screenOf = (view) => view.render(110).map(strip).join('\n');
+  const type = (view, text) => { for (const char of text) view.handleInput(char); };
+  const journal = () => fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+  const harnessWithIssues = (options) => {
+    const made = harness(options);
+    made.log.issueReads = 0;
+    made.log.issueReadsArgs = [];
+    made.log.details = [];
+    made.seams.listIssues = async (cwd) => {
+      made.log.issueReads += 1;
+      made.log.issueReadsArgs.push(cwd);
+      if (options.issues === 'unavailable') return { ok: false, error: 'gh CLI not installed' };
+      return { ok: true, rows: Array.isArray(options.issues) ? options.issues : [] };
+    };
+    made.seams.issueDetail = async (cwd, number) => {
+      made.log.details.push({ cwd, number });
+      if (options.detail === 'unavailable') return { ok: false, error: 'gh CLI not installed' };
+      return { ok: true, issue: { number, title: 'Broken pane', body: 'It breaks on Safari.' } };
+    };
+    return made;
+  };
+
+  test('assigning an issue from the create popup saves it with the task', async () => {
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        type(view, 'Fix login');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        view.handleInput('enter');
+        log.form = screenOf(view);
+        view.handleInput('enter');
+        await sleep(40);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.picker, /#12 Broken pane/);
+    assert.match(log.picker, /#7 Slow board/);
+    assert.match(log.form, /issue: #12/);
+    assert.equal(log.issueReads, 1, 'the list is read once per open');
+    assert.equal(tasks()[0].title, 'Fix login');
+    assert.equal(tasks()[0].issue, 12);
+    assert.match(log.after, /#12/, 'the card carries it on the board');
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
+  });
+
+  test('converting a picked issue makes the task from its title and body', async () => {
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        view.handleInput('alt+i');
+        await sleep(40);
+        view.handleInput('down');
+        view.handleInput('c');
+        await sleep(40);
+        log.form = screenOf(view);
+        view.handleInput('enter');
+        await sleep(40);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.details.map((entry) => entry.number), [7]);
+    assert.match(log.form, /#7 Broken pane/);
+    assert.equal(tasks()[0].issue, 7);
+    assert.equal(tasks()[0].title, '#7 Broken pane');
+    assert.equal(tasks()[0].description, 'It breaks on Safari.');
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
+  });
+
+  test('unassigning inside the edit popup writes `issue: null`', async () => {
+    await seed({ title: 'T', issue: 12 });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      scripts: [async (view, done) => {
+        view.handleInput('e');
+        log.before = screenOf(view);
+        view.handleInput('alt+u');
+        view.handleInput('enter');
+        await sleep(60);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.before, /issue: #12/);
+    assert.equal(tasks()[0].issue, null);
+    const record = journal().at(-1);
+    assert.equal(record.op, 'update');
+    assert.equal(record.set.issue, null);
+  });
+
+  test('a backlog card with no issue is given one, and the journal records it', async () => {
+    await seed({ title: 'T' });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      scripts: [async (view, done) => {
+        view.handleInput('e');
+        view.handleInput('alt+i');
+        await sleep(40);
+        view.handleInput('enter');
+        view.handleInput('enter');
+        await sleep(60);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks()[0].issue, 12);
+    assert.equal(tasks()[0].title, 'T');
+    assert.match(log.after, /#12/);
+    assert.equal(journal().at(-1).set.issue, 12);
+  });
+
+  test('without gh the picker shows the error, writes nothing, and the board still works', async () => {
+    await seed({ title: 'T' });
+    const before = fs.readFileSync(file, 'utf8');
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: 'unavailable',
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        view.handleInput('escape');
+        view.handleInput('escape');
+        await sleep(20);
+        view.handleInput('x');
+        await sleep(40);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.picker, /gh CLI not installed/);
+    assert.doesNotMatch(log.picker, /#12 Broken pane/);
+    // Nothing was created by the popup, and the board still sends the card it had.
+    assert.equal(tasks().length, 1);
+    assert.equal(tasks()[0].status, 'in_progress');
+    assert.equal(log.sent.length, 1);
+    assert.notEqual(fs.readFileSync(file, 'utf8'), before, 'the send wrote, the escaped popup did not');
+    assert.deepEqual(log.selects, []);
+    assert.deepEqual(log.inputs, []);
+  });
+
+  test('a failed issue read leaves the form open with the error and writes nothing', async () => {
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      detail: 'unavailable',
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        view.handleInput('alt+i');
+        await sleep(40);
+        view.handleInput('c');
+        await sleep(40);
+        log.form = screenOf(view);
+        view.handleInput('escape');
+        view.handleInput('escape');
+        await sleep(20);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.form, /gh CLI not installed/);
+    assert.match(log.form, /Pick an issue/);
+    assert.deepEqual(tasks(), []);
+    assert.equal(log.mounts, 1);
+  });
+});

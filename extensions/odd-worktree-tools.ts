@@ -8176,6 +8176,42 @@ async function tasksSeams() {
         }
       }),
     openPullRequest: (cwd, number) => tasksGh(git, cwd, ['pr', 'view', String(number), '--web'], 30000),
+    // S10/S11: the issue picker's two reads, on the same terms as the PR list above — fixed
+    // argv, bounded, and an absent CLI is an answer the board works without. The list is the
+    // open issues, number and title, which is what the box shows; the body is only read when a
+    // picked issue BECOMES a task, because `gh issue list` never carries it.
+    listIssues: (cwd) => tasksGh(git, cwd, ['issue', 'list', '--state', 'open', '--limit', '50', '--json', 'number,title'], 20000)
+      .then((res) => {
+        if (!res.ok) return res;
+        try {
+          const rows = JSON.parse(res.stdout);
+          return Array.isArray(rows)
+            ? { ok: true, rows: rows.filter((row) => row && typeof row === 'object').map((row) => ({ number: row.number, title: row.title })) }
+            : { ok: false, error: 'gh answered an unexpected list' };
+        } catch {
+          return { ok: false, error: 'gh answered an unreadable list' };
+        }
+      }),
+    issueDetail: (cwd, number) => tasksGh(git, cwd, ['issue', 'view', String(number), '--json', 'number,title,body'], 20000)
+      .then((res) => {
+        if (!res.ok) return res;
+        try {
+          const doc = JSON.parse(res.stdout);
+          if (!doc || typeof doc !== 'object' || typeof doc.number !== 'number') {
+            return { ok: false, error: `gh answered no issue #${number}` };
+          }
+          return {
+            ok: true,
+            issue: {
+              number: doc.number,
+              title: typeof doc.title === 'string' ? doc.title : '',
+              body: typeof doc.body === 'string' ? doc.body : '',
+            },
+          };
+        } catch {
+          return { ok: false, error: `gh answered an unreadable issue #${number}` };
+        }
+      }),
     // The host's own session list (every project directory), so a name shows under
     // a card and a deleted session is noticed. Read in the background by the panel.
     listSessions: async () => {

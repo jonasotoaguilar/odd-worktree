@@ -754,3 +754,98 @@ describe('shortSessionLabel', () => {
     assert.equal(board.sessionLabel(null, 20), '');
   });
 });
+
+// S10/S11: a task's RELATED ISSUE. It is a positive issue number when the card is related
+// to one, `null` once it is cleared, and ABSENT on every task written before the field
+// existed, so an older journal still reads. It is never carried by the title-and-
+// description text the popup already round-trips: it moves through its own transition.
+describe('a task\'s related issue (S10, S11)', () => {
+  const base = {
+    id: 1, title: 'A', status: 'backlog', sessionId: null, prNumber: null,
+    createdAt: T0, startedAt: null, doneAt: null,
+  };
+  const doc = (extra) => JSON.stringify({ version: 1, rev: 0, nextId: 2, tasks: [{ ...base, ...extra }] });
+  const startedTask = () => board.moveTask(board.createTask(board.emptyBoard(), { title: 'A' }, T0).board, 1, 'in_progress', { sessionId: 's', now: T0 + 1 }).board;
+  const doneTask = () => board.moveTask(startedTask(), 1, 'done', { sessionId: 's', now: T0 + 2 }).board;
+
+  test('a creation may relate an issue, and a task that named none carries no such field', () => {
+    const made = board.createTask(board.emptyBoard(), { title: 'A', issue: 12 }, T0);
+    assert.equal(made.ok, true);
+    assert.equal(made.task.issue, 12);
+    // Nothing a task did not say is invented: a creation with no issue keeps the exact
+    // shape it had before the field existed.
+    assert.equal('issue' in board.createTask(board.emptyBoard(), { title: 'A' }, T0).task, false);
+    assert.equal('issue' in board.createTask(board.emptyBoard(), { title: 'A', issue: null }, T0).task, false);
+  });
+
+  test('a related issue that is not a positive integer is refused and the board is unchanged', () => {
+    const start = board.emptyBoard();
+    for (const issue of [0, -3, 1.5, '12', {}, [], true]) {
+      const made = board.createTask(start, { title: 'A', issue }, T0);
+      assert.equal(made.ok, false, JSON.stringify(issue));
+      assert.match(made.error, /issue/);
+    }
+    assert.deepEqual(start, board.emptyBoard());
+  });
+
+  test('an edit gives a backlog task with no issue one, and keeps everything else', () => {
+    const current = board.createTask(board.emptyBoard(), { title: 'A', description: 'body' }, T0).board;
+    const edited = board.editTask(current, 1, { title: 'A2', description: 'body2', issue: 7 });
+    assert.equal(edited.ok, true, edited.error);
+    const task = edited.board.tasks[0];
+    assert.equal(task.issue, 7);
+    assert.equal(task.title, 'A2');
+    assert.equal(task.description, 'body2');
+    assert.equal(task.createdAt, T0);
+    assert.equal(task.status, 'backlog');
+  });
+
+  test('an edit that says nothing about the issue leaves the one it has untouched', () => {
+    const withIssue = board.createTask(board.emptyBoard(), { title: 'A', issue: 7 }, T0).board;
+    const edited = board.editTask(withIssue, 1, { title: 'A2' });
+    assert.equal(edited.ok, true, edited.error);
+    assert.equal(edited.board.tasks[0].issue, 7);
+    assert.equal(edited.board.tasks[0].title, 'A2');
+  });
+
+  test('an edit clears it to null, and a card that already has one is never re-assigned', () => {
+    const withIssue = board.createTask(board.emptyBoard(), { title: 'A', issue: 7 }, T0).board;
+    const cleared = board.editTask(withIssue, 1, { title: 'A', issue: null });
+    assert.equal(cleared.ok, true, cleared.error);
+    assert.equal(cleared.board.tasks[0].issue, null);
+    assert.equal(withIssue.tasks[0].issue, 7, 'the board it was given is never mutated');
+    const reassigned = board.editTask(withIssue, 1, { title: 'A', issue: 8 });
+    assert.equal(reassigned.ok, false);
+    assert.match(reassigned.error, /issue/);
+    // Naming the one it already has is not a rewrite: the card keeps it.
+    assert.equal(board.editTask(withIssue, 1, { title: 'A', issue: 7 }).board.tasks[0].issue, 7);
+  });
+
+  test('only backlog takes, clears or keeps an issue: in progress and done refuse the edit', () => {
+    for (const [name, current] of [['in progress', startedTask()], ['done', doneTask()]]) {
+      for (const issue of [8, null]) {
+        const edited = board.editTask(current, 1, { title: 'A', issue });
+        assert.equal(edited.ok, false, `${name} / ${String(issue)}`);
+        assert.match(edited.error, /backlog/, name);
+      }
+      assert.equal('issue' in current.tasks[0], false, `${name}: nothing was written`);
+    }
+  });
+
+  test('an older journal without the field still reads, and the field parses when it is there', () => {
+    assert.equal(board.parseBoard(doc({})).ok, true);
+    assert.equal(board.parseBoard(doc({ issue: 12 })).board.tasks[0].issue, 12);
+    assert.equal(board.parseBoard(doc({ issue: null })).board.tasks[0].issue, null);
+    for (const value of [0, -1, 1.5, '12', {}, []]) {
+      assert.equal(board.parseBoard(doc({ issue: value })).ok, false, JSON.stringify(value));
+    }
+  });
+
+  test('an assigned issue round-trips through the document', () => {
+    let current = board.createTask(board.emptyBoard(), { title: 'A' }, T0).board;
+    current = board.editTask(current, 1, { title: 'A', issue: 42 }).board;
+    assert.deepEqual(board.parseBoard(JSON.stringify(current)).board, current);
+    const cleared = board.editTask(current, 1, { title: 'A', issue: null }).board;
+    assert.deepEqual(board.parseBoard(JSON.stringify(cleared)).board, cleared);
+  });
+});

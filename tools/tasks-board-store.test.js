@@ -292,3 +292,60 @@ describe('reopenedAt in the journal (S16)', () => {
     assert.equal(record.when.reopenedAt, null);
   });
 });
+
+// S10/S11: `issue` is a field the model holds, so a record may SET it — a number when the
+// card is related to one, `null` once it is cleared — and a condition may name it. A
+// journal written before the field existed does not carry it anywhere, and folds anyway.
+describe('issue in the journal (S10, S11)', () => {
+  test('an older creation without it still reads, and a record may set and clear one', () => {
+    fs.writeFileSync(file, create('A') + update(1, { issue: 12 }, { issue: null }));
+    assert.equal(read().ok, true, read().error);
+    assert.equal(taskOf(1).issue, 12);
+    fs.appendFileSync(file, update(1, { issue: null }, { issue: 12 }));
+    assert.equal(read().ok, true, read().error);
+    assert.equal(taskOf(1).issue, null);
+  });
+
+  test('a record whose condition names the issue applies only while it still holds', async () => {
+    // A condition naming a field the model does not have used to match every task; the issue
+    // is one of the model's fields, so an assignment another session lost the race for is a
+    // no-op instead of an overwrite.
+    fs.writeFileSync(file, create('A', { issue: 12 }) + update(1, { title: 'B' }, { issue: 12 }));
+    assert.equal(taskOf(1).title, 'B');
+    fs.appendFileSync(file, update(1, { title: 'C' }, { issue: 99 }));
+    assert.equal(taskOf(1).title, 'B', 'the record that named another issue did not apply');
+  });
+
+  test('a value the model cannot hold poisons nothing but refuses the read', () => {
+    for (const value of [0, -2, 'x', 1.5]) {
+      const rawText = create('A', { issue: value });
+      fs.writeFileSync(file, rawText);
+      assert.equal(read().ok, false, JSON.stringify(value));
+      assert.equal(raw(), rawText, 'left byte identical');
+    }
+  });
+
+  test('assigning through updateBoard appends the record it decided on', async () => {
+    await store.updateBoard(file, (current) => board.createTask(current, { title: 'A' }, T0));
+    const result = await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'A', issue: 12 }));
+    assert.equal(result.ok, true, result.error);
+    assert.equal(taskOf(1).issue, 12);
+    const record = lines().at(-1);
+    assert.equal(record.op, 'update');
+    assert.equal(record.id, 1);
+    assert.deepEqual(record.set, { issue: 12 });
+    // The condition states the card it read had NONE, so an issue another session assigned
+    // meanwhile is never overwritten.
+    assert.equal(record.when.issue, null);
+  });
+
+  test('clearing through updateBoard writes `issue: null` and states the one it read', async () => {
+    await store.updateBoard(file, (current) => board.createTask(current, { title: 'A', issue: 12 }, T0));
+    const result = await store.updateBoard(file, (current) => board.editTask(current, 1, { title: 'A', issue: null }));
+    assert.equal(result.ok, true, result.error);
+    assert.equal(taskOf(1).issue, null);
+    const record = lines().at(-1);
+    assert.deepEqual(record.set, { issue: null });
+    assert.equal(record.when.issue, 12);
+  });
+});

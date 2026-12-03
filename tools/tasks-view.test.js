@@ -79,6 +79,7 @@ function mount(options = {}) {
     project: options.project,
     now: options.now ?? (() => RENDER_NOW),
     pullRequests: options.pullRequests,
+    issues: options.issues,
     sessionOf: options.sessionOf ?? sessions,
     sessionId: options.sessionId ?? OWNER,
     sessionIds: options.sessionIds ?? [OWNER],
@@ -611,14 +612,17 @@ describe('the create/edit popup (S1, S2, S12)', () => {
     }
   });
 
-  test('its own footer lists exactly scroll, save and cancel, never a ctrl variant', () => {
+  test('its own footer lists scroll, save, the issue key and cancel, never a ctrl variant', () => {
     const m = mount();
     m.press('n');
     const footer = modalFooter(m);
     assert.match(footer, /↑\/↓ scroll/);
     assert.match(footer, /enter save/);
+    // S10: the create form relates an issue, and its key is an alt chord because the box is a
+    // text area — a bare letter stays a letter (S3 keeps every ctrl variant out of a footer).
+    assert.match(footer, /alt\+i issue/);
     assert.match(footer, /esc cancel/);
-    assert.equal((footer.match(/·/g) || []).length, 2, 'exactly three entries');
+    assert.equal((footer.match(/·/g) || []).length, 3, 'exactly four entries');
     assert.doesNotMatch(m.text(), /ctrl\+/);
   });
 
@@ -1275,5 +1279,232 @@ describe('degradation and mouse', () => {
     const m = mount();
     m.press('release');
     assert.deepEqual(m.actions, []);
+  });
+});
+
+// S10/S11: the RELATED ISSUE. The create form and the edit popup of a backlog card relate a
+// task to an issue through ONE more popup of the same family — never a host prompt, never a
+// second modal system. The read is the panel's, so the view only lists the snapshot it is
+// given and never touches `gh`.
+describe('the issue picker (S10, S11)', () => {
+  const ISSUES = [{ number: 12, title: 'Broken pane' }, { number: 7, title: 'Slow board' }];
+  const ready = { loading: false, rows: ISSUES, error: null };
+  const withIssue = (issue = 42) => board.editTask(sample(), 1, {
+    title: 'Write docs', description: 'Document the board in the README.\nSecond line.', issue,
+  }).board;
+  // The keys the form uses for an issue are ALT CHORDS, because the popup is a text area:
+  // a bare `i` or `u` is a letter the person is typing, and must stay one.
+  const OPEN = 'alt+i';
+  const CLEAR = 'alt+u';
+
+  test('the create form offers the issue key and opens a box inside the board listing number and title', () => {
+    const m = mount({ issues: ready });
+    m.press('n');
+    assert.match(boxFooter(m.screen()), /alt\+i issue/);
+    m.press(OPEN);
+    const lines = m.screen();
+    const top = lines.findIndex((line) => line.includes('Pick an issue'));
+    assert.match(lines[top], /╭─ ✿ Pick an issue/);
+    assert.ok(top > 0 && top < lines.length - 1, 'drawn inside the board frame');
+    assert.match(m.text(), /#12 Broken pane/);
+    assert.match(m.text(), /#7 Slow board/);
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues'], 'the box asks for its list, nothing else');
+    assert.equal(m.closed(), 0);
+    // Its own footer lists scroll, assign and back, and no ctrl variant anywhere (S3).
+    const footer = boxFooter(m.screen());
+    assert.match(footer, /↑\/↓ scroll/);
+    assert.match(footer, /enter assign/);
+    assert.match(footer, /esc back/);
+    assert.doesNotMatch(m.text(), /ctrl\+/);
+  });
+
+  test('picking an issue shows its number in the form, and enter saves the task with it', () => {
+    const m = mount({ issues: ready });
+    m.press('n');
+    m.press('B', 'u', 'y');
+    m.press(OPEN, 'down', 'enter');
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the choice is a step of the same popup');
+    assert.match(m.text(), /New task/);
+    assert.match(m.text(), /issue: #7/);
+    m.press('enter');
+    const save = m.actions.filter((action) => action.type === 'save');
+    assert.equal(save.length, 1);
+    assert.equal(save[0].id, null);
+    assert.equal(save[0].issue, 7);
+    assert.deepEqual(controller.parseTaskText(save[0].text), { title: 'Buy', description: '' });
+  });
+
+  test('the issue keys are alt chords, so an ordinary letter is still text', () => {
+    const m = mount({ issues: ready });
+    m.press('n');
+    for (const char of 'issue u i') m.press(char);
+    assert.doesNotMatch(m.text(), /Pick an issue/);
+    assert.deepEqual(m.actions, []);
+    m.press('enter');
+    assert.equal(controller.parseTaskText(m.actions[0].text).title, 'issue u i');
+    assert.equal(m.actions[0].issue, null);
+  });
+
+  test('esc closes the picker back to the form and writes nothing, and the board is untouched', () => {
+    const m = mount({ issues: ready });
+    const before = m.screen();
+    m.press('n', 'X', OPEN, 'escape');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
+    assert.match(m.text(), /New task/);
+    assert.doesNotMatch(m.text(), /Pick an issue/);
+    m.press('escape');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
+    assert.equal(m.closed(), 0);
+    assert.match(m.text(), /Backlog \(2\)/);
+    assert.deepEqual(m.screen(), before);
+  });
+
+  test('a missing snapshot asks the wiring once per open, says loading, and lists the answer', () => {
+    const m = mount();
+    m.press('n', OPEN);
+    assert.deepEqual(m.actions, [{ type: 'load-issues' }]);
+    assert.match(m.text(), /loading…/);
+    m.view.setIssues(ready);
+    assert.match(m.text(), /#12 Broken pane/);
+    assert.doesNotMatch(m.text(), /loading…/);
+    m.press('escape', OPEN);
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues', 'load-issues']);
+  });
+
+  test('a failed read shows its error line, picks nothing, and still closes with esc', () => {
+    const m = mount({ issues: { loading: false, rows: [], error: 'gh CLI not installed' } });
+    m.press('n', OPEN);
+    assert.match(m.text(), /gh CLI not installed/);
+    m.press('enter');
+    assert.match(m.text(), /Pick an issue/, 'there is no row to assign');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
+    m.press('escape');
+    assert.match(m.text(), /New task/);
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
+  });
+
+  test('c converts the picked issue into a task: its title and body become the form text', () => {
+    const m = mount({ issues: ready });
+    m.press('n', OPEN, 'down', 'c');
+    assert.deepEqual(m.actions.filter((action) => action.type !== 'load-issues').map((action) => [action.type, action.number]), [['issue-draft', 7]]);
+    assert.match(m.text(), /reading the issue/);
+    m.view.setIssueDraft({ ok: true, issue: { number: 7, title: 'Slow board', body: 'It takes 3s.\nEvery key.' } });
+    assert.doesNotMatch(m.text(), /Pick an issue/);
+    assert.match(m.text(), /#7 Slow board/);
+    m.press('enter');
+    const action = m.actions.at(-1);
+    assert.equal(action.type, 'save');
+    assert.equal(action.id, null);
+    assert.equal(action.issue, 7);
+    assert.deepEqual(controller.parseTaskText(action.text), {
+      title: '#7 Slow board', description: 'It takes 3s.\nEvery key.',
+    });
+  });
+
+  test('a conversion whose read failed leaves the picker open with its error, writing nothing', () => {
+    const m = mount({ issues: ready });
+    m.press('n', OPEN, 'c');
+    m.view.setIssueDraft({ ok: false, error: 'gh CLI not installed' });
+    assert.match(m.text(), /Pick an issue/);
+    assert.match(m.text(), /gh CLI not installed/);
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues', 'issue-draft']);
+    m.press('escape', 'escape');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues', 'issue-draft']);
+    assert.match(m.text(), /Backlog \(2\)/);
+  });
+
+  test('a backlog card with no issue is given one inside its edit popup (S10)', () => {
+    const m = mount({ issues: ready });
+    m.press('e');
+    assert.match(m.text(), /Edit task #1/);
+    assert.match(boxFooter(m.screen()), /alt\+i issue/);
+    m.press(OPEN, 'enter');
+    assert.match(m.text(), /issue: #12/);
+    m.press('enter');
+    const action = m.actions.at(-1);
+    assert.equal(action.type, 'save');
+    assert.equal(action.id, 1);
+    assert.equal(action.issue, 12);
+    assert.deepEqual(controller.parseTaskText(action.text), {
+      title: 'Write docs', description: 'Document the board in the README.\nSecond line.',
+    });
+  });
+
+  test('a card that already has an issue is never re-assigned from the card', () => {
+    const m = mount({ board: withIssue(42), issues: ready });
+    m.press('e');
+    assert.match(m.text(), /issue: #42/);
+    assert.doesNotMatch(boxFooter(m.screen()), /alt\+i issue/);
+    m.press(OPEN);
+    assert.doesNotMatch(m.text(), /Pick an issue/);
+    assert.deepEqual(m.actions, []);
+  });
+
+  test('alt+u clears the related issue of a backlog card, and enter writes null (S11)', () => {
+    const m = mount({ board: withIssue(42) });
+    m.press('e');
+    assert.match(boxFooter(m.screen()), /alt\+u unassign/);
+    m.press(CLEAR);
+    assert.doesNotMatch(m.text(), /issue: #42/);
+    assert.match(m.text(), /Edit task #1/);
+    m.press('enter');
+    const action = m.actions.at(-1);
+    assert.equal(action.type, 'save');
+    assert.equal(action.id, 1);
+    assert.equal(action.issue, null);
+  });
+
+  test('esc after clearing writes nothing at all', () => {
+    const m = mount({ board: withIssue(42) });
+    const before = m.screen();
+    m.press('e', CLEAR, 'escape');
+    assert.deepEqual(m.actions, []);
+    assert.equal(m.closed(), 0);
+    assert.deepEqual(m.screen(), before, 'the board is exactly as it was');
+  });
+
+  test('an in-progress or done card never offers the edit popup, so neither offers the issue keys (S11)', () => {
+    const m = mount({ board: withIssue(42), issues: ready });
+    m.press('right', 'e', 'right', 'e');
+    assert.deepEqual(m.actions, []);
+    assert.doesNotMatch(m.text(), /Edit task|alt\+i issue|alt\+u unassign/);
+  });
+
+  test('no board key and no click reaches the board while the issue box is open', () => {
+    const m = mount({ issues: ready });
+    m.press('n', OPEN);
+    for (const key of ['left', 'right', 'x', '>', '<', 'd', 'y', 'p', 'o', 'n', 'tab', 'home']) m.press(key);
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues'], 'only the box\'s own read left the board');
+    const frame = m.screen();
+    assert.equal(m.view.handleMouse({ type: 'click', button: 'left', x: 2, y: 3, width: 110, height: frame.length }), undefined);
+    m.press('escape', 'escape');
+    assert.match(m.text(), /Backlog \(2\)/);
+  });
+
+  test('it truncates at 60 or a short terminal like the other boxes, and never throws', () => {
+    for (const [width, rows] of [[60, 24], [110, 24], [60, 7], [110, 7], [24, 7]]) {
+      const m = mount({ rows, issues: ready });
+      m.press('n', OPEN);
+      const lines = m.view.render(width);
+      assert.ok(lines.length <= rows, `${width}x${rows} paints ${lines.length} rows`);
+      for (const line of lines) assert.equal(helpers.visibleWidth(line), width, `${width}x${rows}`);
+      const top = lines.map(strip).findIndex((line) => line.includes('Pick an issue'));
+      assert.ok(top >= 1 && top < lines.length - 1, `${width}x${rows}`);
+    }
+    const hostile = createTasksView({
+      theme: { fg: () => { throw new Error('boom'); }, bold: () => { throw new Error('boom'); } },
+      helpers, rowsAvailable: 24, board: sample(), sessionOf: sessions, sessionId: OWNER, sessionIds: [OWNER],
+      issues: ready,
+    });
+    hostile.handleInput('n');
+    hostile.handleInput(OPEN);
+    assert.match(hostile.render(110).map(strip).join('\n'), /Pick an issue/);
+  });
+
+  test('the meta row paints the issue an assignment now puts on the card (S17)', () => {
+    const assigned = board.editTask(sample(), 2, { title: 'Second', issue: 42 }).board;
+    const lines = mount({ board: assigned }).screen(200);
+    const at = lines.findIndex((line) => line.includes('#2 · Second'));
+    assert.match(lines[at + 1], /#42/);
   });
 });

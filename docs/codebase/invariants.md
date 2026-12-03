@@ -1047,6 +1047,16 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
+    **The related issue (S10, S11).** A task may name one GitHub issue as `issue`, a positive issue number, `null`
+    once it is cleared and ABSENT on every task written before the field existed, so an older journal still reads; it
+    is a field the model holds (`TASK_FIELDS`), so a record may set it and a `when` may name it. It is NOT carried by
+    the one title-and-description text the popup round-trips (`parseTaskText`/`taskText` are unchanged): it travels
+    beside it, through `createTask`/`editTask`, and the create form, the edit popup, the journal and the card all keep
+    the one format. Only a BACKLOG task takes, keeps or clears one — the edit transition is already backlog-only — a
+    card with NO issue may be given one, and one that already has one is never RE-ASSIGNED (an edit naming a second
+    one is refused, never a silent rewrite); clearing writes `issue: null`. The issue LIST is the panel's read, once per picker open and
+    bounded, and the issue's own body is read only when a picked issue BECOMES a task (title `#<n> <issue title>`, the
+    body as the description), so no `gh` at all leaves every other surface exactly as it was.
     **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
     from then on the card belongs to it. S15/L2 is a deliberate product rule from the human, not a fix: the three
     MANUAL moves — in progress to Backlog, in progress to Done and Backlog to In progress — are ANY session's

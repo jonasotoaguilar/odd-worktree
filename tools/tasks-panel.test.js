@@ -933,12 +933,15 @@ describe('the related issue (S10, S11)', () => {
     const made = harness(options);
     made.log.issueReads = 0;
     made.log.issueReadsArgs = [];
+    made.log.issueScopes = [];
     made.log.details = [];
-    made.seams.listIssues = async (cwd) => {
+    made.seams.listIssues = async (cwd, scope) => {
       made.log.issueReads += 1;
       made.log.issueReadsArgs.push(cwd);
+      made.log.issueScopes.push(scope);
       if (options.issues === 'unavailable') return { ok: false, error: 'gh CLI not installed' };
-      return { ok: true, rows: Array.isArray(options.issues) ? options.issues : [] };
+      const rows = scope === 'all' && Array.isArray(options.allIssues) ? options.allIssues : options.issues;
+      return { ok: true, rows: Array.isArray(rows) ? rows : [] };
     };
     made.seams.issueDetail = async (cwd, number) => {
       made.log.details.push({ cwd, number });
@@ -1006,8 +1009,7 @@ describe('the related issue (S10, S11)', () => {
     assert.deepEqual(log.inputs, []);
   });
 
-  test('unassigning inside the edit view writes `issue: null`', async () => {
-    await seed({ title: 'T', issue: 12 });
+  test('unassigning inside the edit view writes `issue: null`', async () => {    await seed({ title: 'T', issue: 12 });
     const { ctx, pi, seams, log } = harnessWithIssues({
       issues: ISSUES,
       scripts: [async (view, done) => {
@@ -1051,8 +1053,7 @@ describe('the related issue (S10, S11)', () => {
     assert.equal(journal().at(-1).set.issue, 12);
   });
 
-  test('without gh the picker shows the error, writes nothing, and the board still works', async () => {
-    await seed({ title: 'T' });
+  test('without gh the picker shows the error, writes nothing, and the board still works', async () => {    await seed({ title: 'T' });
     const before = fs.readFileSync(file, 'utf8');
     const { ctx, pi, seams, log } = harnessWithIssues({
       issues: 'unavailable',
@@ -1146,5 +1147,62 @@ describe('the related issue (S10, S11)', () => {
     await openTasksPanel({ ctx, pi, seams });
     assert.deepEqual(log.notices, [{ text: 'tasks: this host cannot open an issue', level: 'error' }]);
     assert.equal(log.mounts, 1, 'and the board is still up');
+  });
+
+  // S7: the panel answers the selector's two lists — the open issues of this person first,
+  // and every open issue when the same key asks for them.
+  test('the picker asks for my issues first, and g asks the seam for every open issue (S7)', async () => {
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      allIssues: [...ISSUES, { number: 99, title: 'Everything' }],
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.mine = screenOf(view);
+        view.handleInput('g');
+        await sleep(40);
+        log.all = screenOf(view);
+        view.handleInput('g');
+        await sleep(40);
+        log.back = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.issueScopes, ['mine', 'all', 'mine'], 'the panel is asked for the list the box shows');
+    assert.match(log.mine, /my issues/);
+    assert.match(log.mine, /#12 Broken pane/);
+    assert.doesNotMatch(log.mine, /#99/, 'the narrower list is exactly what the first read answered');
+    assert.match(log.all, /all issues/);
+    assert.match(log.all, /#99 Everything/);
+    assert.match(log.back, /my issues/);
+    assert.doesNotMatch(log.back, /#99/);
+    assert.deepEqual(tasks(), [], 'looking at either list writes nothing');
+  });
+
+  // S11: the board knows every card, so an issue another task already holds is not offered —
+  // the create view lists the free one and only that one.
+  test('an issue another task of this board holds is not offered (S11)', async () => {
+    await seed({ title: 'Holder', issue: 12 });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        view.handleInput('enter');
+        await sleep(20);
+        log.form = screenOf(view);
+        view.handleInput('escape');
+        await sleep(20);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.picker, /#7 Slow board/);
+    assert.doesNotMatch(log.picker, /#12 Broken pane/, 'the issue another task holds is absent');
+    assert.match(log.form, /issue: #7/, 'and the pick assigns the first issue nobody holds');
   });
 });

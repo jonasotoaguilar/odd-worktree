@@ -1805,7 +1805,7 @@ describe('the issue view (S7)', () => {
   test('a missing snapshot asks the wiring once per open, says loading, and lists the answer', () => {
     const m = mount();
     m.press('n', OPEN);
-    assert.deepEqual(m.actions, [{ type: 'load-issues' }]);
+    assert.deepEqual(m.actions, [{ type: 'load-issues', scope: 'mine' }]);
     assert.match(m.text(), /loading…/);
     m.view.setIssues(ready);
     assert.match(m.text(), /#12 Broken pane/);
@@ -1881,7 +1881,7 @@ describe('the issue view (S7)', () => {
     const edit = mount({ issues: ready });
     edit.press('e', OPEN);
     assert.match(edit.text(), /Pick an issue for #1/);
-    assert.doesNotMatch(footerOf(edit.screen()), /c from issue/, 'c stays create-only');
+    assert.doesNotMatch(footerOf(edit.screen()), /c copy/, 'c stays create-only');
     edit.press('c');
     assert.deepEqual(edit.actions.map((action) => action.type), ['load-issues'], 'an edit never copies an issue');
   });
@@ -1991,5 +1991,98 @@ describe('the issue view (S7)', () => {
     const lines = mount({ board: assigned }).screen(200);
     const at = lines.findIndex((line) => line.includes('#2 · Second'));
     assert.match(lines[at + 1], /#42/);
+  });
+
+  // S4: the second key of the issue selector copies the issue into the two fields, and it
+  // says so with the one word that already means it.
+  test('the copy key reads `c copy`, and c still copies the issue into the fields (S4)', () => {
+    const m = mount({ issues: ready });
+    m.press('n', OPEN);
+    const footer = boxFooter(m.screen());
+    assert.match(footer, /c copy/);
+    assert.doesNotMatch(m.text(), /from issue/, 'the old wording is gone');
+    m.press('c');
+    assert.deepEqual(m.actions.at(-1), { type: 'issue-draft', number: 12 }, 'the same key still copies it');
+  });
+
+  // S7: the selector opens on MY open issues, and `g` — the key the /issues panel already
+  // uses for the same switch — widens it to every open issue. The heading says which list is
+  // shown and the footer entry names the one the key would switch TO.
+  test('the list the selector shows first is my issues, and g widens it to every open issue (S7)', () => {
+    const m = mount({ issues: ready });
+    m.press('n', OPEN);
+    assert.deepEqual(m.actions, [{ type: 'load-issues', scope: 'mine' }]);
+    assert.match(m.screen()[1], /Pick an issue.*my issues/);
+    assert.match(boxFooter(m.screen()), /g all issues/);
+    m.press('g');
+    assert.deepEqual(m.actions.at(-1), { type: 'load-issues', scope: 'all' }, 'the same read, the other list');
+    assert.match(m.screen()[1], /Pick an issue.*all issues/, 'the heading follows the list');
+    assert.match(boxFooter(m.screen()), /g related issues/, 'and the key names the way back');
+    m.view.setIssues({ loading: false, rows: [{ number: 99, title: 'Everything' }], error: null }, 'all');
+    assert.match(m.text(), /#99 Everything/);
+    m.press('g');
+    assert.deepEqual(m.actions.at(-1), { type: 'load-issues', scope: 'mine' });
+    assert.match(m.screen()[1], /Pick an issue.*my issues/);
+    assert.match(boxFooter(m.screen()), /g all issues/);
+  });
+
+  test('every open starts from my issues again, and an answer for a list no longer shown changes nothing (S7)', () => {
+    const m = mount({ issues: ready });
+    m.press('n', OPEN, 'g');
+    // The answer of the list it switched away from arrives late and paints nothing.
+    m.view.setIssues(ready, 'mine');
+    assert.doesNotMatch(m.text(), /#12 Broken pane/);
+    assert.match(m.text(), /loading…/);
+    m.press('escape', OPEN);
+    assert.deepEqual(
+      m.actions.filter((action) => action.type === 'load-issues').map((action) => action.scope),
+      ['mine', 'all', 'mine'],
+    );
+    assert.match(m.screen()[1], /Pick an issue.*my issues/);
+    assert.match(boxFooter(m.screen()), /g all issues/);
+  });
+
+  test('g is the toggle alone, so it never becomes text in the fields (S7)', () => {
+    const m = mount({ issues: ready });
+    m.press('n', 'K');
+    m.press(OPEN, 'g', 'escape');
+    const title = m.screen().find((line) => line.includes('Title'));
+    assert.match(title, /K▏/, 'the title still holds the one letter that was typed');
+    assert.doesNotMatch(title, /g/);
+    m.press('g');
+    assert.match(m.screen().find((line) => line.includes('Title')), /Kg▏/, 'out of the picker it is ordinary text');
+  });
+
+  // S11: an issue a card of this board already holds is offered nowhere, whatever column that
+  // card sits in. One holder per column: #1 backlog holds 12, #2 in progress holds 13, #7 done
+  // holds 14.
+  function holdingBoard() {
+    let current = sample();
+    current = board.editTask(current, 1, { title: 'Write docs', issue: 12 }).board;
+    current = board.editTask(current, 2, { title: 'Second', issue: 13 }).board;
+    current = board.moveTask(current, 2, 'in_progress', { sessionId: 'sess-other-0004', now: T0 + 300 }).board;
+    current = board.createTask(current, { title: 'Finished' }, T0 + 400).board;
+    const added = current.tasks[current.tasks.length - 1].id;
+    current = board.editTask(current, added, { title: 'Finished', issue: 14 }).board;
+    return board.moveTask(current, added, 'done', { now: T0 + 401 }).board;
+  }
+
+  test('an issue another task of this board holds is offered in neither scope, whatever its column (S11)', () => {
+    const rows = [
+      { number: 12, title: 'Held by backlog' },
+      { number: 13, title: 'Held in progress' },
+      { number: 14, title: 'Held by done' },
+      { number: 15, title: 'Free' },
+    ];
+    const m = mount({ board: holdingBoard(), issues: { loading: false, rows, error: null } });
+    m.press('n', OPEN);
+    assert.match(m.text(), /#15 Free/, 'the one issue nobody holds is offered');
+    assert.doesNotMatch(m.text(), /#12 |#13 |#14 /, 'no held issue is offered');
+    m.press('enter');
+    assert.match(m.text(), /issue: #15/, 'and only the free one can be assigned');
+    m.press(OPEN, 'g');
+    m.view.setIssues({ loading: false, rows, error: null }, 'all');
+    assert.match(m.text(), /#15 Free/);
+    assert.doesNotMatch(m.text(), /#12 |#13 |#14 /, 'widening the list never widens it to a held issue');
   });
 });

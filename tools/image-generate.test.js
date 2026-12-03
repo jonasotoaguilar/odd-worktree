@@ -475,9 +475,54 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
     const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), 'image generation could not keep the image it received (EIO). Nothing is saved and nothing is retried.');
+    assert.match(textOf(result), /nothing is saved/i, 'a write that never landed may say so');
+    assert.equal(textOf(result).includes('kept'), false, 'and it names no file, because none survived');
     assert.equal(textOf(result).includes('must never be printed'), false);
     assert.equal(seen.request, 1, 'one request, never a retry');
     assert.deepEqual(tmpDirs(tempRoot), [], 'the incomplete directory is removed');
+  });
+
+  test('a written image that survives a failed cleanup is named, never denied', async () => {
+    const tempRoot = scratchRoot();
+    const bytes = pngBytes();
+    let dispatched = 0;
+    const { tool } = makeTool({
+      tempRoot,
+      io: {
+        // The verifier's regression, adapted to this file's seam: the reservation is a
+        // no-op, the write really writes, the verification throws, and cleanup throws.
+        reserve() {},
+        write(file, data) {
+          fs.writeFileSync(file, data, { mode: 0o600 });
+        },
+        size() {
+          const error = new Error('EIO and this OS text must never be printed');
+          error.code = 'EIO';
+          throw error;
+        },
+        removeDir() {
+          const error = new Error('EACCES and this OS text must never be printed');
+          error.code = 'EACCES';
+          throw error;
+        },
+      },
+      requestImage: async () => {
+        dispatched += 1;
+        return { bytes };
+      },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    const answer = textOf(result);
+    assert.equal(result.isError, true);
+    assert.equal(dispatched, 1, 'exactly one dispatch');
+    const saved = answer.match(/(\/[^\s:]+\.png)/);
+    assert.ok(saved, `the answer names the file it kept: ${answer}`);
+    assert.equal(fs.existsSync(saved[1]), true, 'and that file is really there');
+    assert.deepEqual(fs.readFileSync(saved[1]), bytes, 'byte-identical to what the backend returned');
+    assert.doesNotMatch(answer, /nothing (?:is|was) saved/i, 'a kept file is never denied');
+    assert.match(answer, /\(EIO\)/, 'the sanitized ERRNO code is still named');
+    assert.equal(answer.includes('OS text'), false, 'never the OS message');
+    assert.match(answer, /kept/i);
   });
 
   test('a cleanup that fails never changes the result and never throws', async () => {

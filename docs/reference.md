@@ -2747,8 +2747,12 @@ used.` — with the ERRNO CODE the OS reported and never its message, and with n
 `TypeError` reaching the caller. A reservation that fails leaves the directory it created, and the
 cleanup removes it. A write that fails after the image already arrived is its own truthful sentence,
 `image generation could not keep the image it received (EIO). Nothing is saved and nothing is
-retried.`, because a request WAS made; a cleanup that itself fails never changes the answer and
-never throws. Nothing is ever retried — one call, one request.
+retried.`, because a request WAS made. A failure that happens AFTER the file landed — a verification
+that cannot settle, or a cleanup that cannot remove it — never denies the file: the answer says
+`image generation could not verify the image it saved (EIO). The file was kept at <absolute path>:
+check it before using it. Nothing is retried.` What decides the wording is what is really on disk
+once cleanup has run, so no answer claims a file was discarded when it was kept. Nothing is ever
+retried — one call, one request.
 
 **Acceptance is a bounded header check, not a decode.** The bytes must carry the PNG signature, a
 13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384 pixels a side. The tool does not

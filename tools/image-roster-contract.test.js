@@ -336,3 +336,56 @@ test('6. settings writes splice only the model bytes, roll back on failure, and 
   );
   assert.equal(fs.existsSync(path.join(outside, 'settings.json')), false);
 });
+
+for (const model of [null, '']) {
+  test(`S8: an explicit model of ${JSON.stringify(model)} is not defaulted`, async () => {
+    const calls = [];
+    const registry = {
+      getProviderAuthStatus() {
+        calls.push('status');
+        return { configured: true, source: 'env' };
+      },
+      async getProviderAuth() {
+        calls.push('auth');
+        return { source: 'env', auth: { apiKey: PI_KEY } };
+      },
+    };
+    await assert.rejects(providers.generate('openai', {
+      registry,
+      model,
+      params: { prompt: 'draw a fox' },
+      fetchImpl: async () => {
+        calls.push('fetch');
+        return response({ data: [{ b64_json: 'aW1hZ2U=' }] });
+      },
+    }), { code: 'invalid_parameter' });
+    assert.deepEqual(calls, []);
+  });
+}
+
+test('S8: a hosted capability refusal reads the catalog but not auth status', async () => {
+  const calls = [];
+  const registry = {
+    getModelsOfType() {
+      calls.push('catalog');
+      return [{ provider: 'openrouter', id: 'text/only', input: ['text'] }];
+    },
+    getProviderAuthStatus() {
+      calls.push('status');
+      return { configured: true, source: 'env' };
+    },
+    generateImages() {
+      calls.push('generate');
+      throw new Error('must not generate');
+    },
+  };
+  await assert.rejects(providers.generate('openrouter', {
+    registry,
+    model: 'text/only',
+    params: { prompt: 'draw a fox', images: [{ bytes: Buffer.from('ref') }] },
+  }), {
+    code: 'unsupported_parameter',
+    message: 'The openrouter model `text/only` accepts text prompts only; it cannot honour image references. The request was not sent.',
+  });
+  assert.deepEqual(calls, ['catalog']);
+});

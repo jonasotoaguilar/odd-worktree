@@ -1,0 +1,35 @@
+# image-generation
+
+Ship the ChatGPT subscription slice in `feat/image-generation`; no live login, provider request or plugin removal as part of development.
+One Pi tool, one skill. Local inference is deferred; the earlier proxy-based design is superseded.
+
+## Specs
+
+- S1. “no se podria simplificar a una sola tools, que no necesite consultar o algo, que la tool lo diga cuales tiene?”
+- S2. “te dije que era para precindir, porque meter pi-codex-image-gen, si es el pi-mono que revisaste ese, como vas a usar algo que queremos sacar. Te pedi revisar los 3 para implementar nuestra generacion de imagenes propia con subs como de openai o con modelos locales”
+- S3. “sin dependencia, sin alguna cli como comfyui, denuevo, queremos algo nativo, no dependencias, te pedid revisarlo para copiar su backend, no para usarlos”
+- S4. “bien, ahora con la idea mas encaminada, implementalo, tambien con la skill segun skill creator (solo 1 SKILL.md, nada mas)”
+
+## Approved design
+
+- One `image_generate` tool with a required `prompt` (nonblank, max 32,000 characters) and optional `model` enum containing `chatgpt-subscription`. The enum and description are fixed at registration; no per-turn refresh, model listing tool, status command or background probe. Resolve login only on invocation using Pi's provider registry; never use the chat login, API billing or any other provider as a fallback.
+- A Pi-owned auth registration (`odd-images`, `/login odd-images`) provides the separate OAuth flow. The package owns the protocol adapter, with the reviewed Codex backend as reference; only built-in runtime primitives and existing Pi APIs. One fixed private Codex Responses endpoint with `image_generation`; no second route, no replay or automatic retry, no telemetry. Backend-selected image model; no local models in v1. A later local slice must prove embedded inference, not use `baseUrl`, a CLI or another server.
+- Return an inline image and a path to the original saved without overwriting. Bound network bodies, cancellation, file bytes and output format. Save outside the project by default in a private OS-temp directory; never imply that this is durable project storage. Failures must distinguish missing login, rejected auth/backend and indeterminate generation without logging secrets or raw bodies.
+
+## Tasks
+
+- [x] T1 (S2–S3) worker: Pi-owned OAuth provider `odd-images` and auth resolution tests. Risk: item 2 (credential boundary). Commit: `8607797`. Focused suite: 46 passed; independent recheck cleared the original blockers. Pi offline confirmed provider registration and the missing-login error. This security work unit exceeds the 400-line review target; OAuth and its tests stay together.
+- [x] T2 (S2–S3) worker: bounded Codex Responses SSE transport and tests. Risk: item 2 (outbound credential and untrusted response boundary). Commit: `1f5e563`. Focused suite: 21 passed; independent recheck cleared all original blockers. This security work unit exceeds the 400-line review target; transport and its tests stay together.
+- [x] T3 (S1–S4) worker or parent: single tool, original and image result, package registration, one `SKILL.md`, user-facing docs and integration tests. Risk: item 2 (new tool and file boundary). Commit: `83c3558`. Integrated suite: 4229 tests, 4223 pass, 0 fail, 5 skipped, 1 pre-existing TODO; shell API suite 893, 0 fail; `npm pack --dry-run` ships one skill file. Independent verification pending.
+
+## Log
+
+- L1. “/home/jona/dev/upstream/gentle-image-flow y /home/jona/dev/upstream/pi-mono son ejemplos de plugins para pi con tools de generacion de imagen, ocupo el segundo, de generacion con codex. Me gustaria que exploraras todo lo que ofrecen y como.
+
+  Quisiera precindidr de ambos e integrar a odd-worktree unas tools de generacion de imagen con provider externos y modelos locales, con una skill para la correcta generacion.”
+- L2. “primero explicame como funcionan ambos, luego propon un diseno basado en lo mejor de lo revisado”.
+- L3. “sin dependencia, sin alguna cli como comfyui, denuevo, queremos algo nativo, no dependencias, te pedid revisarlo para copiar su backend, no para usarlos”.
+- L4. “no se podria simplificar a una sola tools, que no necesite consultar o algo, que la tool lo diga cuales tiene?”
+- L5. “como que en cada turno? que hablas, que ineficiente, piensa en el diseno, investiga, como propones esa mierda”.
+- L6. “bien, ahora con la idea mas encaminada, implementalo, tambien con la skill segun skill creator (solo 1 SKILL.md, nada mas)”.
+- L7. The earlier openai-wire/local proxy, artifact tool and slash command tasks are dropped. No external dependencies, local runtime, extra skill assets or model capability probes in this slice.

@@ -44,11 +44,23 @@ function sessionFor(skills) {
 }
 
 describe('the manifest is data (S2, S8)', () => {
-  test('accepts a manifest keyed by the two supported kinds', () => {
+  test('accepts the five kinds, a bare string as an after rule, and one object per moment', () => {
     assert.deepEqual(
-      triggers.parseTriggersManifest('{"bash":["gh pr create","git branch"],"prompt":["release"]}'),
-      { bash: ['gh pr create', 'git branch'], prompt: ['release'], before: [] },
+      triggers.parseTriggersManifest('{"bash":["gh pr create",{"match":["git branch"],"when":"before"}],"write":["**/auth/**"],"prompt":["release"]}'),
+      {
+        bash: [{ when: 'after', match: ['gh pr create'] }, { when: 'before', match: ['git branch'] }],
+        prompt: ['release'],
+        read: [],
+        write: [{ when: 'after', match: ['**/auth/**'] }],
+        edit: [],
+      },
+      'a bare string is an after rule; when defaults to after',
     );
+  });
+
+  test('a missing `when` means after, and `before` is the only other moment', () => {
+    const parsed = triggers.parseTriggersManifest('{"edit":[{"match":["src/**"]}]}');
+    assert.deepEqual(parsed.edit, [{ when: 'after', match: ['src/**'] }]);
   });
 
   test('an unknown field, unknown kind, malformed file or bad value rejects the WHOLE manifest', () => {
@@ -57,8 +69,12 @@ describe('the manifest is data (S2, S8)', () => {
       '[]',
       'null',
       '"bash"',
-      '{"bash":["gh pr create"],"edit":["src/**"]}',
+      '{"bash":["gh pr create"],"hooks":[]}',
       '{"bash":["gh pr create"],"when":"always"}',
+      '{"read":[{"match":["a"],"when":"sometimes"}]}',
+      '{"write":[{"match":"a"}]}',
+      '{"edit":[{"unknown":true,"match":["a"]}]}',
+      '{"edit":[{}]}',
       '{"bash":"gh pr create"}',
       '{"bash":[42]}',
       '{"bash":[""]}',
@@ -101,8 +117,9 @@ describe('what matches (S3)', () => {
   });
 
   test('a before fragment matches a command that has NOT run yet, one skill at a time', () => {
-    const chained = writeSkill({ name: 'chained-pr', manifest: { before: ['gh pr create'] } });
-    const branch = writeSkill({ name: 'branch-pr', manifest: { before: ['gh pr create'] } });
+    const before = { match: ['gh pr create'], when: 'before' };
+    const chained = writeSkill({ name: 'chained-pr', manifest: { bash: [before] } });
+    const branch = writeSkill({ name: 'branch-pr', manifest: { bash: [before] } });
     const session = sessionFor([chained, branch]);
     assert.deepEqual(triggers.noteBashCall(session, 'git status'), [], 'an unrelated command is not refused');
     assert.deepEqual(triggers.noteBashCall(session, 'gh pr create --draft').map((hit) => hit.name), ['chained-pr'], 'one refusal at a time');
@@ -133,6 +150,48 @@ describe('what matches (S3)', () => {
   });
 });
 
+describe('a path rule matches the file the call names (S11)', () => {
+  test('a bare name pattern matches that file name wherever it lives, whatever the extension', () => {
+    const skill = writeSkill({ name: 'security', manifest: { write: ['login.*'] } });
+    const session = sessionFor([skill]);
+    assert.deepEqual(triggers.noteToolResult(session, 'write', 'src/pages/login.tsx', '/repo').map((hit) => hit.name), ['security']);
+    const other = sessionFor([skill]);
+    assert.deepEqual(triggers.noteToolResult(other, 'write', 'src/pages/login-page.tsx', '/repo'), [], 'the name is the whole segment');
+  });
+
+  test('a folder pattern matches at any depth, an unrelated path matches nothing, and the tool must own the kind', () => {
+    const skill = writeSkill({ name: 'security', manifest: { write: ['**/auth/**'] } });
+    const session = sessionFor([skill]);
+    assert.equal(triggers.noteToolResult(session, 'write', 'packages/api/src/auth/token.ts', '/repo').length, 1);
+    assert.deepEqual(triggers.noteToolResult(session, 'write', 'packages/api/src/user/token.ts', '/repo'), []);
+    assert.deepEqual(triggers.noteToolResult(session, 'edit', 'packages/api/src/auth/token.ts', '/repo'), [], 'a write rule is not an edit rule');
+  });
+
+  test('a hostile pattern is walked, not compiled: no pattern can backtrack', () => {
+    const skill = writeSkill({ name: 'risky', manifest: { write: ['**a**a**a**a**a**a'] } });
+    const session = sessionFor([skill]);
+    const long = `src/${'a/'.repeat(120)}zzz.ts`;
+    const started = Date.now();
+    assert.deepEqual(triggers.noteToolResult(session, 'write', long, '/repo'), []);
+    assert.ok(Date.now() - started < 1000, 'one pattern, one path, no blow-up');
+  });
+
+  test('`**` spans depths while `*` and `?` stay inside one segment', () => {
+    assert.equal(triggers.globMatches('**/auth/**', 'packages/api/src/auth/x.ts'), true);
+    assert.equal(triggers.globMatches('src/*.ts', 'src/deep/x.ts'), false, '`*` never crosses a slash');
+    assert.equal(triggers.globMatches('src/?.ts', 'src/a.ts'), true);
+    assert.equal(triggers.globMatches('login.*', 'src/pages/login.tsx'), false, 'a bare name is matched against the name only');
+    assert.equal(triggers.globMatches('login.*', 'login.tsx'), true);
+  });
+  test('the two moments are separate entries: before refuses the call, after reports it', () => {
+    const skill = writeSkill({ name: 'security', manifest: {
+      write: [{ match: ['**/auth/**'], when: 'before' }, { match: ['**/session/**'] }],
+    } });
+    const session = sessionFor([skill]);
+    assert.equal(triggers.noteToolCall(session, 'write', 'src/auth/x.ts', '/repo').length, 1, 'the before entry refuses');
+    assert.deepEqual(triggers.noteToolCall(session, 'write', 'src/session/x.ts', '/repo'), [], 'the after entry does not');
+  });
+});
 describe('at most once per session, and never after the read (S5, S6)', () => {
   test('a reminder fires once and the skill is never matched again', () => {
     const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['pr'] } });
@@ -306,7 +365,7 @@ describe('the wiring (S4, S7)', () => {
   });
 
   test('a before trigger refuses the command once, then lets it through (S10)', async () => {
-    const skill = writeSkill({ name: 'chained-pr', manifest: { before: ['gh pr create'] } });
+    const skill = writeSkill({ name: 'chained-pr', manifest: { bash: [{ match: ['gh pr create'], when: 'before' }] } });
     const steered = [];
     const loaded = await loadWithSkills(true, steered);
     const ctx = { cwd: scratch };
@@ -318,6 +377,33 @@ describe('the wiring (S4, S7)', () => {
     assert.deepEqual(steered, [], 'a before match refuses, never steers');
   });
 
+  test('a write rule rides the path: after steers, before refuses (S10, S11)', async () => {
+    const after = writeSkill({ name: 'session-docs', manifest: { write: ['**/session/**'] } });
+    const before = writeSkill({ name: 'auth-rules', manifest: { write: [{ match: ['**/auth/**'], when: 'before' }] } });
+    const steered = [];
+    const loaded = await loadWithSkills(true, steered);
+    const ctx = { cwd: scratch };
+    await fire(loaded, 'before_agent_start', { systemPromptOptions: { skills: [after, before] } }, ctx);
+    const reasons = async (inputPath) => (await fireReturning(loaded, 'tool_call', { toolName: 'write', input: { path: inputPath } }, ctx))
+      .filter((answer) => answer && answer.block === true).map((answer) => answer.reason);
+    assert.deepEqual(await reasons('src/session/store.ts'), [], 'an after entry never refuses');
+    assert.ok((await reasons('src/auth/login.ts')).includes(reminder('auth-rules', before.filePath)), 'a before entry refuses the write');
+    await fire(loaded, 'tool_result', { toolName: 'write', input: { path: 'src/session/store.ts' }, isError: false }, ctx);
+    assert.deepEqual(steered.map(([message]) => message.content), [reminder('session-docs', after.filePath)], 'the after entry reports it');
+  });
+
+  test('a skill that declares both moments still reminds ONCE, whichever matches first (S5)', async () => {
+    const skill = writeSkill({ name: 'both', manifest: { write: [{ match: ['**/auth/**'], when: 'before' }, { match: ['**/auth/**'] }] } });
+    const steered = [];
+    const loaded = await loadWithSkills(true, steered);
+    const ctx = { cwd: scratch };
+    await fire(loaded, 'before_agent_start', { systemPromptOptions: { skills: [skill] } }, ctx);
+    const blocked = (await fireReturning(loaded, 'tool_call', { toolName: 'write', input: { path: 'src/auth/x.ts' } }, ctx))
+      .filter((answer) => answer && answer.block === true);
+    assert.equal(blocked.length, 1, 'the before entry refuses once');
+    await fire(loaded, 'tool_result', { toolName: 'write', input: { path: 'src/auth/x.ts' }, isError: false }, ctx);
+    assert.deepEqual(steered, [], 'and the after entry cannot repeat it: one reminder per skill');
+  });
   test('a later prompt reminds through its own run, never as a steer from input (S3, S4)', async () => {
     const skill = writeSkill({ name: 'deploy', manifest: { prompt: ['deploy'] } });
     const steered = [];

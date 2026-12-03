@@ -16,13 +16,12 @@ ever executed. The user left the choice open ("quizas en vez de eso algunos .jso
 a skill directory can arrive from an npm or git package, another repository or a project, so executing discovered code at
 session start would run third-party code with the session's privileges on every start.
 
-S3. The manifest is keyed by tool, and the first supported kinds are `bash` (a list of literal command fragments, matched
-case-insensitively against the whole `bash` command text) and `prompt` (a list of literal fragments matched the same way
-against the user's prompt), plus `before` (S10, literal command fragments matched against a `bash` call before it
-runs). None is a regular expression: a `prompt` pattern would run synchronously inside an awaited
-handler, where one catastrophic backtrack stalls the run and no length cap bounds the time. The user said: "crea esos hooks
-para revisar en las tools del .json, por ejemplo skill branch-pr se lanza recordatorio cuando hace tool bash, comando \"gh
-pr create\", \"git bracnh\"".
+S3. The manifest is keyed by tool, one key per tool: `bash` (literal command fragments matched case-insensitively against
+the whole `bash` command text), `read`/`write`/`edit` (S11, path patterns) and `prompt` (literal fragments matched
+against the user's prompt). `bash` and `prompt` fragments are not regular expressions: an author-supplied pattern would
+run synchronously inside an awaited handler, where one catastrophic backtrack stalls the run and no length cap bounds
+the time. The user said: "crea esos hooks para revisar en las tools del .json, por ejemplo skill branch-pr se lanza
+recordatorio cuando hace tool bash, comando \"gh pr create\", \"git bracnh\"".
 
 S4. The reminder is user-facing text, not a tool: one message whose content names the skill and the exact `SKILL.md` path,
 "Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>`". A `bash` match leaves as
@@ -53,11 +52,20 @@ one, or throw.
 S9. Skills whose frontmatter sets `disable-model-invocation: true` contribute no reminder: Pi already told the model not to
 select them on its own.
 
-S10. A skill may declare the commands that must be refused ONCE before they run, because 'read it first' cannot be
-true of a message delivered after the call. The user said: "debe leerla previo a crear la pr". `before` is a list of
-literal command fragments matched against a `bash` `tool_call`; a match returns `{ block: true, reason: <the reminder> }`,
-so the model reads the skill and re-issues. One skill per attempt, at most once per skill per session, so an ignored
-refusal never loops, and it follows `Skills+` like the rest of the feature.
+S10. Every tool entry declares its MOMENT, so one key serves both: an entry is a bare string (an `after` rule) or
+`{ match: [...], when?: "before" | "after" }`, and `after` is the default. `before` acts on the call's preflight and
+refuses it once — `{ block: true, reason: <the reminder> }` — because 'read it first' cannot be true of a message
+delivered after the call; `after` acts on the result and sends the reminder. A skill that needs both declares two
+entries, and because settling is per skill it still speaks once: the first moment that matches. The user said:
+"tambien modifica bash/before, hasta unna sola, \"bash\" y le pone dentro la opcion para definir si antes o despues.
+SI necesita de ambos crea 2 bash una con befor y otra con after. Esto para lo nuevo de read/write/edit igual (separadas
+claro) y con opcion de before/after, si no es especifica es por defecto after".
+S11. `read`, `write` and `edit` entries match the PATH the call names, by glob: `**` spans any depth, `*` and `?` stay
+inside one segment, everything else is literal, and a pattern matches the absolute path, the path relative to the
+session, or the file NAME — so `**/auth/**` is that folder wherever it is and `login.*` is that file name with any
+extension. Each tool is matched against its own key. The user said: "**/auth/** eso, que pueda ser por ruta o por
+arhivo para read/write/edit que agregue el recordatorio".
+
 ## Non-goals
 
 - `path`/glob triggers on `write`/`edit` and any trigger kind beyond `bash` and `prompt`.
@@ -76,9 +84,14 @@ refusal never loops, and it follows `Skills+` like the rest of the feature.
 **Fifth round, the user's own correction:** `before` (S10) refuses a command once so the skill is read before it
 runs — the existing kinds could only speak after the call, which is what "debe leerla previo a crear la pr" rules out.
 
-**Slice boundary.** 1255 authored lines over 9 commits, past the usual ~400: the wiring tests live in the same
+**Sixth round, the user's own extension:** one key per tool (`bash`, `read`, `write`, `edit`, `prompt`) with the moment
+inside each entry (`{ match, when }`, `after` by default) instead of a `before` key of its own, and path globs for
+`read`/`write`/`edit` — walked with memoisation rather than compiled, because `**` as `.*` is the same backtracking
+hazard the `prompt` kind lost.
+
+**Slice boundary.** 1523 authored lines over 10 commits, past the usual ~400: the wiring tests live in the same
 file as the pure ones and would be red without the extension half, so splitting the feature would create a failing
-bisect point. The eight commits after the feature are the rounds an independent verifier forced — plus the two probes it
+bisect point. The nine commits after the feature are the rounds an independent verifier forced — plus the two probes it
 reproduced, kept as permanent tests — each one its own diagnosable step, and that is the reviewable unit here.
 
 **Post-verification corrections** (the independent verifier's first pass was static-only and found these; all are in
@@ -109,3 +122,6 @@ pues no tiene sentido seguir revisando si ya la leyo."
 L2 (verbatim): "bien, implementalo, igual esto solo activo si tiene opcion skills+ activo"
 
 L3 (verbatim): "debe leerla previo a crear la pr"
+
+L4 (verbatim): "**/auth/** eso, que pueda ser por ruta o por arhivo para read/write/edit que agregue el
+recordatorio."

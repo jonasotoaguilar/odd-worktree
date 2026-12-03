@@ -1139,12 +1139,17 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `lib/skill-triggers.js` parses and validates `<skill baseDir>/hooks/triggers.json` and nothing under
     a skill directory is ever executed: a skill may arrive from an npm or git package, another
     repository or a project, so running discovered code at session start would run third-party code
-    with the session's privileges on every start. The manifest is keyed by tool — `bash`, a list of
-    literal command fragments matched case-insensitively against the whole `bash` command text, and
-    `prompt`, a list of literal fragments matched the same way against the user's prompt — and those
-    are the only two keys. Neither is a regular expression: a `prompt` pattern would run synchronously
-    inside an awaited handler, where one catastrophic backtrack stalls the run and no length cap bounds
-    the time. An unknown key or a value that is not a list of non-empty strings rejects the WHOLE file,
+    with the session's privileges on every start. The manifest is keyed by TOOL and there are five keys,
+    no more: `bash` matches the whole command text, `read`/`write`/`edit` match the PATTERN of the path
+    the call names, and `prompt` matches the user's prompt. A `bash` or `prompt` fragment is literal and
+    case-insensitive — never a regular expression, because an author-supplied pattern runs synchronously
+    inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
+    time. A path entry is a GLOB compiled here from a grammar this package owns (`**` any depth, `*` and
+    `?` inside one segment, everything else literal), matched against the absolute path, the session
+    relative path or the file NAME, so `login.*` means that name with any extension, anywhere. Every tool
+    entry declares its moment: `after` (the default, and what a bare string means) rides the result,
+    `before` rides the preflight and refuses the call once. An unknown key — at the top level or inside
+    an entry — or a value that is not a list of entries rejects the WHOLE file,
     and a missing, unreadable, malformed or invalid manifest is SILENT: the skill simply has no
     triggers. Only a REGULAR file of at most 16 KiB is read — a directory, a FIFO or an oversized
     document named `triggers.json` contributes nothing — because the read is synchronous inside an
@@ -1153,14 +1158,17 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     pathname read lets the file be replaced or grown in between. A rejected file contributes no trigger at
     all, and the reminder is advisory — it never obstructs a tool call, blocks one, or throws.
 
-    **The reminder is user-facing text, not a tool** (S4): one `pi.sendMessage({ customType, display:
-    true, content }, { deliverAs: "steer" })` for a `bash` match, whose content names the skill and its
-    exact `SKILL.md` path, ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``. A
-    `prompt` match is judged in `before_agent_start` — the only place the FIRST prompt of a session can
-    count, since `input` fires before a turn exists — and rides out as that handler's own `message`.
-    A `before` match is the one exception, and it is deliberate: it rides as a `tool_call` refusal —
-    `{ block: true, reason }` with the reminder as the reason — because 'read it before you create the PR'
-    cannot be true of a message delivered after the call. One skill per attempt, at most once per session.
+    **The reminder is user-facing text, not a tool** (S4): it always names the skill and its
+    exact `SKILL.md` path, ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``, and
+    it reaches the model by the seam its moment needs. An `after` match sends one `pi.sendMessage({
+    customType, display: true, content }, { deliverAs: "steer" })`. A `before` match rides as a
+    `tool_call` refusal — `{ block: true, reason }` with the reminder as the reason — because 'read it
+    before you create the PR' cannot be true of a message delivered after the call; one skill per attempt,
+    so two skills naming the same moment refuse in turn, and at most once per session, so an ignored
+    refusal never loops. A `prompt` match is judged in `before_agent_start` — the only place the FIRST
+    prompt of a session can count, since `input` fires before a turn exists — and rides out as that
+    handler's own `message`. Because settling is per skill, a skill declaring both moments still speaks
+    once: the first moment that matches is the one that reminds.
 
     **Exactly one of three states per skill per session, and only `pending` is matched** (S5/S6): the
     reminder fires AT MOST ONCE, and a skill the session already read is silenced — its `SKILL.md`

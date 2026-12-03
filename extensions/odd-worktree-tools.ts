@@ -3087,19 +3087,20 @@ function noteSkillTriggerRead(event, ctx) {
   return undefined;
 }
 
-// S3/S5 (skill-triggers): a finished `bash` result is matched against the pending literal
-// fragments of the whole command text, case-insensitively. A command that FAILED still used the
-// skill's command — a `gh pr create` refused by auth is exactly when the skill is worth reading —
-// so there is no success gate here; only the text decides.
-// S10 (skill-triggers): one `bash` command ABOUT TO run. This is the only kind that acts before the
-// command: a `tool_call` preflight is the one seam the host lets refuse a call, so the reminder
-// rides out as the refusal itself and the model reads the skill before re-issuing. One skill per
-// call, so two skills that want the same command refuse it in turn instead of burying the reason.
-function noteSkillTriggerCall(event) {
+// S3/S11 (skill-triggers): one tool call ABOUT TO run, matched against the `before` entries of the
+// pending skills. A `tool_call` preflight is the only seam the host lets refuse a call, so the
+// reminder rides out as the refusal itself and the model reads the skill before re-issuing. `bash`
+// matches the whole command text and `read`/`write`/`edit` match the path the call names. One skill
+// per call, so two skills that want the same moment refuse it in turn instead of burying the reason.
+function noteSkillTriggerCall(event, ctx) {
   try {
-    if (!event || event.toolName !== "bash") return undefined;
-    const command = event.input && typeof event.input.command === "string" ? event.input.command : "";
-    const reminders = skillTriggers().noteBashCall(skillTriggerSessionOf(), command);
+    if (!event || typeof event !== "object" || typeof event.toolName !== "string") return undefined;
+    const input = event.input && typeof event.input === "object" ? event.input : {};
+    const cwd = ctx && typeof ctx === "object" && typeof ctx.cwd === "string" ? ctx.cwd : undefined;
+    const session = skillTriggerSessionOf();
+    const reminders = event.toolName === "bash"
+      ? skillTriggers().noteBashCall(session, typeof input.command === "string" ? input.command : "")
+      : skillTriggers().noteToolCall(session, event.toolName, typeof input.path === "string" ? input.path : "", cwd);
     if (reminders.length === 0) return undefined;
     return { block: true, reason: reminders[0].text };
   } catch {
@@ -3108,13 +3109,23 @@ function noteSkillTriggerCall(event) {
   return undefined;
 }
 
-function noteSkillTriggerBash(event, pi) {
+// S3/S11 (skill-triggers): a finished tool call, matched against the `after` entries of the pending
+// skills — the default moment. `bash` decides on the whole command text and on nothing else: a
+// command that FAILED still matched a trigger, because it ran and a `gh pr create` refused by auth
+// is exactly when the skill is worth reading. `read`/`write`/`edit` decide on the path. The
+// SKILL.md read signal above rides the same event and is not this rule.
+function noteSkillTriggerResult(event, ctx, pi) {
   try {
-    if (!event || event.toolName !== "bash") return undefined;
-    const command = event.input && typeof event.input.command === "string" ? event.input.command : "";
-    sendSkillTriggerReminders(pi, skillTriggers().noteBashCommand(skillTriggerSessionOf(), command));
+    if (!event || typeof event !== "object" || typeof event.toolName !== "string") return undefined;
+    const input = event.input && typeof event.input === "object" ? event.input : {};
+    const cwd = ctx && typeof ctx === "object" && typeof ctx.cwd === "string" ? ctx.cwd : undefined;
+    const session = skillTriggerSessionOf();
+    const reminders = event.toolName === "bash"
+      ? skillTriggers().noteBashCommand(session, typeof input.command === "string" ? input.command : "")
+      : skillTriggers().noteToolResult(session, event.toolName, typeof input.path === "string" ? input.path : "", cwd);
+    sendSkillTriggerReminders(pi, reminders);
   } catch {
-    // S8: a bash result is never failed by a reminder rule.
+    // S8: a tool result is never failed by a reminder rule.
   }
   return undefined;
 }
@@ -12642,7 +12653,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // S10 (skill-triggers): the one kind that acts BEFORE a command. Registered after the worktree
   // guards and the two skill-read rules, so an existing refusal still wins and a call that would
   // break two rules reports the earlier one. A `before` match refuses once per skill per session.
-  if (oddModules.skills) pi.on("tool_call", (event) => noteSkillTriggerCall(event));
+  if (oddModules.skills) pi.on("tool_call", (event, ctx) => noteSkillTriggerCall(event, ctx));
   // S4/S5/S6 (skill-triggers): the reminder half of the same module. The skill list comes from the
   // host's own `before_agent_start` options, a successful `read` of a skill's `SKILL.md` and an
   // input starting with `/skill:<name>` are its read signals, and a finished `bash` result and a
@@ -12654,7 +12665,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // so a reminder is never sent for an input a later guard goes on to veto.
   if (oddModules.skills) pi.on("before_agent_start", (event) => noteSkillTriggerSkills(event));
   if (oddModules.skills) pi.on("tool_result", (event, ctx) => noteSkillTriggerRead(event, ctx));
-  if (oddModules.skills) pi.on("tool_result", (event) => noteSkillTriggerBash(event, pi));
+  if (oddModules.skills) pi.on("tool_result", (event, ctx) => noteSkillTriggerResult(event, ctx, pi));
   // S8/S9 (T8): the ODD documents THIS session wrote or edited. This observes
   // `tool_result` on purpose: a write that never landed is not a touch. Nothing here draws: the record is what the rail's
   // section reads (T4). It is deliberately NOT gated by `Worktrees+`: the rail's ODD

@@ -38,6 +38,12 @@ after(() => {
   for (const [key, value] of Object.entries(savedEnv)) process.env[key] = value;
 });
 
+const REMOVED_LOGIN = ['odd', 'images'].join('-');
+// T5/S6 (the user's instruction): the two reference plugins and their authors were inspiration
+// only. No shipped file may name them — a comment describes the PROTOCOL, never a package or a
+// repository path. Assembled here so this suite never carries the text it forbids.
+const REFERENCE_NAMES = [['gentle', 'image', 'flow'].join('-'), ['pi', 'mono'].join('-'), ['pi', 'codex', 'image'].join('-')];
+
 describe('manifest', () => {
   test('declares one Pi extension entry point and ships only that surface (invariant 8)', () => {
     assert.equal(PKG.name, 'pi-odd-worktree');
@@ -86,6 +92,47 @@ describe('manifest', () => {
     assert.ok(!('name' in (PKG.lib ?? {})), 'and none is declared on the root manifest');
     assert.ok(fs.existsSync(path.join(ROOT, 'lib/shell-api/extension.ts')), 'the entry can import the shell API factory');
     assert.ok(fs.existsSync(path.join(ROOT, 'docs/shell-api/contract.md')), 'the contract ships for plugin authors');
+  });
+
+
+  // image-generation T5 (S6): the package owns no image login any more, and nothing it ships
+  // may name one of the reference plugins. This reads the tree itself, so no sentence, comment,
+  // doc line or skill row can reintroduce either. `tools/` holds this assertion and `odd/` holds
+  // the task record with the user's own quotes, so both are out of the scan.
+  test('no shipped surface names an image login of ours or a reference plugin', () => {
+    const files = [];
+    const skip = new Set(['.git', 'node_modules', 'tools', 'odd', '.codegraph']);
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (skip.has(entry.name)) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isSymbolicLink()) continue;
+        const stat = fs.statSync(full);
+        if (stat.isDirectory()) walk(full);
+        else if (stat.isFile()) files.push(full);
+      }
+    };
+    walk(ROOT);
+    for (const required of [
+      'README.md',
+      path.join('skills', 'image-generation', 'SKILL.md'),
+      path.join('docs', 'reference.md'),
+      path.join('docs', 'codebase', 'invariants.md'),
+      path.join('lib', 'image-generation', 'auth.js'),
+      path.join('extensions', 'odd-worktree-tools.ts'),
+    ]) {
+      assert.ok(files.some((file) => path.relative(ROOT, file) === required), `${required} is scanned`);
+    }
+    for (const file of files) {
+      const where = path.relative(ROOT, file);
+      const text = fs.readFileSync(file, 'utf8');
+      assert.equal(text.includes(REMOVED_LOGIN), false, `${where} names no image login of this package`);
+      assert.equal(text.includes(`/login ${REMOVED_LOGIN}`), false, `${where} names no /login command of this package`);
+      const lowered = text.toLowerCase();
+      for (const name of REFERENCE_NAMES) {
+        assert.equal(lowered.includes(name), false, `${where} names no reference plugin`);
+      }
+    }
   });
 
   test('ships no module for the removed commands', () => {
@@ -139,10 +186,9 @@ describe('registration', () => {
   // call is pinned on the stubbed source below.
   test('registers /warp, /odd, /files, /issues, /prs, /identity and the two worktree tools', async () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
-    // image-generation T3: the third tool needs a host that can register the provider its
-    // login lives in, so this load uses the explicit provider-capable override — exactly what
-    // a real Pi host offers. The older-host case is pinned beside `no tool deletes`.
-    const { commands, tools, messageRenderers } = await loadExtension({ registerProvider: () => {} });
+    // image-generation T5 (S6): the third tool owns no login, so it needs no provider
+    // registration from the host; an ordinary load registers it.
+    const { commands, tools, messageRenderers } = await loadExtension({});
     const registered = [...commands.keys()].sort();
     assert.deepEqual(registered, ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly seven commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
@@ -285,7 +331,7 @@ describe('registration', () => {
   });
 
   test('every tool keeps its declared name and description', async () => {
-    const { tools } = await loadExtension({ registerProvider: () => {} });
+    const { tools } = await loadExtension({});
     const summary = (name) => {
       const tool = tools.get(name);
       return { name: tool.name, label: tool.label };
@@ -304,12 +350,12 @@ describe('registration', () => {
   // model can call names them. The guard they both used still refuses a live
   // session (tools/worktree-tools.test.js), and the panel still discloses its
   // caveats (tools/warp-delete-confirm.test.js) — those are the surviving checks.
-  // image-generation T3: an older host keeps BOTH worktree tools and gets no image
-  // tool, because the tool needs the provider its login lives in.
-  test('an older host without a provider registry keeps the two worktree tools and no image tool', async () => {
+  // image-generation T5 (S6): the tool owns no login and asks the host for no provider, so a
+  // host without `registerProvider` keeps every worktree tool AND gets the image tool.
+  test('a host without a provider registry keeps both worktree tools and still gets the image tool', async () => {
     const { tools } = await loadExtension({});
-    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'],
-      'a tool whose login cannot be registered is not registered');
+    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
+      'the image tool no longer needs a provider registration');
   });
 
   test('no tool deletes a checkout or moves the session', async () => {
@@ -359,7 +405,7 @@ describe('removed surface', () => {
       ],
       'the CodeGraph references in the extension are the prompt section, the one registration, the switch wiring, the card and the create\u2019s post-create step',
     );
-    const { commands, tools } = await loadExtension({ registerProvider: () => {} });
+    const { commands, tools } = await loadExtension({});
     for (const gone of ['codegraph-hook', 'codegraph-init', 'codegraph-sync', 'codegraph']) {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
       assert.equal(tools.has(gone), false, `no ${gone} tool`);

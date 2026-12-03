@@ -212,7 +212,7 @@ describe('both off', () => {
   test('the package keeps its transversal surface and adds neither half', async () => {
     const off = await load({ codegraph: false, worktrees: false });
     assert.equal(await promptOf(off, ['codegraph']), '');
-    assert.equal(off.tools.size, 0);
+    assert.deepEqual([...off.tools.keys()], ['image_generate'], 'neither half is wired: no worktree tool, and only the image tool, which is not a worktree surface');
     for (const name of ['odd', 'files', 'issues']) assert.ok(off.commands.has(name), `${name} stays`);
   });
 });

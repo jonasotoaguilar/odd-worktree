@@ -25,7 +25,7 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 | --- | --- |
 | Explicit request | One `image_generate` call, prompt verbatim |
 | Source-native target | Write the source; no image tool |
-| Refusal naming `/login odd-images` | Report it and stop; no other billing |
+| Refusal naming `/login openai-codex` | Report it and stop; no other billing |
 | Token has no account id | Report the re-login line; borrow no account |
 | Rejected bytes, timeout, abort | Report it verbatim; never retry silently |
 
@@ -38,7 +38,7 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 
 ## Output Contract
 
-Return the inline image, its absolute path and one line saying the file is temporary. On a refusal return the tool's sentence unchanged with the one action it names — usually `/login odd-images` — never a retry through another billing path, and never an image the tool did not return.
+Return the inline image, its absolute path and one line saying the file is temporary. On a refusal return the tool's sentence unchanged with the one action it names — usually Pi's `/login openai-codex`, the ChatGPT subscription login it already holds — never a retry through another billing path, and never an image the tool did not return.
 
 ## References
 

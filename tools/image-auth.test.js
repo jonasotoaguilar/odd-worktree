@@ -1,65 +1,33 @@
 'use strict';
-// T1 (S2, S3 — image-generation): the Pi-owned `odd-images` auth provider and the credential
-// resolution the image tool uses.
+// T5 (S2–S6 — image-generation): the ONE image credential this package uses.
 //
 // Contract under test:
-// - ONE auth-only provider: a native Pi provider whose only useful surface is `auth.oauth`, with
-//   no chat models and no chat streaming;
-// - the OAuth protocol this package owns: the fixed authorize/token endpoints, the public client,
-//   the fixed loopback redirect, PKCE S256, a random state, the three extra authorize flags, and
-//   exact redirect + state validation on the way back;
-// - the credential is `{type:'oauth', access, refresh, expires, accountId}` and the account hint is
-//   read from the `https://api.openai.com/auth` claim only — never guessed, never borrowed from
-//   another provider, never pulled out of a second account;
-// - the token answer is bounded and read without redirects, and every failure is a sanitized error
-//   with a fixed code and a fixed sentence: no credential, body, URL or provider text escapes.
+// - ONE provider id, `openai-codex`, read through Pi's own registry. The package registers no
+//   provider and runs no login of its own: the `odd-images` provider, its authorize/token exchange,
+//   PKCE, loopback listener, refresh, toAuth and `registerImageAuth` are deleted, and no network
+//   seam remains in this module.
+// - Only an `OAuth` credential is accepted. A stored API key, an environment key, `openai`
+//   plan-sharing or any other source is refused, and there is no second provider to fall back to.
+// - The account routing hint comes from that access token's own `https://api.openai.com/auth`
+//   claim; without it the credential fails closed before dispatch and no account is borrowed.
+// - The success shape is `{ accessToken, accountId }` and every failure is one fixed code with one
+//   fixed sentence naming the Codex login Pi offers — never a login of this package.
 //
-// Nothing here reaches the network or a real credential. The token endpoint is an injected fetch
-// that only records what it was handed, and the one case that exercises the real loopback listener
-// binds an ephemeral 127.0.0.1 port inside this process.
+// Nothing here reads a credential file or reaches the network: the registry is a fake.
 
-const { test, describe, afterEach } = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
-const http = require('node:http');
 
 const {
   ACCOUNT_CLAIM,
   ACCOUNT_MISSING_MESSAGE,
-  AUTHORIZE_URL,
-  CALLBACK_HOST,
-  CALLBACK_PATH,
-  CALLBACK_PORT,
   CANCELLED_MESSAGE,
-  CLIENT_ID,
-  LOGIN_FAILED_MESSAGE,
   LOGIN_REQUIRED_MESSAGE,
-  MAX_BODY_BYTES,
-  MAX_MANUAL_INPUT_BYTES,
   PROVIDER_ID,
-  REDIRECT_URI,
   RELOGIN_REQUIRED_MESSAGE,
-  SCOPES,
-  TOKEN_URL,
   accountIdFromJwt,
-  buildAuthorizeUrl,
-  createImageAuthProvider,
-  createLoopbackListener,
-  generatePkce,
-  parseCallback,
-  registerImageAuth,
   resolveImageAuth,
-  setAuthFetch,
-  setCallbackListener,
 } = require('../lib/image-generation/auth.js');
-
-const ACCESS_TOKEN = 'synthetic-access-token-not-a-real-credential';
-const REFRESH_TOKEN = 'synthetic-refresh-token-not-a-real-credential';
-
-afterEach(() => {
-  setAuthFetch(null);
-  setCallbackListener(null);
-});
 
 function base64url(value) {
   return Buffer.from(value).toString('base64url');
@@ -74,695 +42,39 @@ function accountToken(accountId) {
   return jwt({ sub: 'user-1', [ACCOUNT_CLAIM]: { chatgpt_account_id: accountId } });
 }
 
-function jsonResponse(payload, status = 200) {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
+const ACCESS_TOKEN = 'synthetic-access-token-not-a-real-credential';
 
-function tokenAnswer(overrides = {}) {
-  return jsonResponse({
-    access_token: accountToken('acct-1'),
-    refresh_token: REFRESH_TOKEN,
-    expires_in: 3600,
-    token_type: 'Bearer',
-    ...overrides,
-  });
-}
-
-/** Records every request and answers with what `respond` produces. */
-function recordingFetch(respond) {
-  const calls = [];
-  const fetchImpl = async (url, options) => {
-    calls.push({ url, options });
-    const next = await respond(url, options, calls.length);
-    if (next instanceof Error) throw next;
-    return next;
-  };
-  return { fetchImpl, calls };
-}
-
-function oauth() {
-  return createImageAuthProvider().auth.oauth;
-}
-
-/** A valid token answer whose JSON is exactly `size` bytes, so a bound can be tested at its edge. */
-function loginAnswerOfSize(size) {
-  const base = {
-    access_token: accountToken('acct-1'),
-    refresh_token: REFRESH_TOKEN,
-    expires_in: 3600,
-    pad: '',
-  };
-  const padding = size - Buffer.byteLength(JSON.stringify(base), 'utf8');
-  assert.ok(padding >= 0, 'the requested size must still fit the credential fields');
-  return JSON.stringify({ ...base, pad: 'a'.repeat(padding) });
-}
-
-/** An interaction that answers the manual-code prompt with `answer`, or with a callback URL that
- * carries the state the flow just announced. */
-function manualInteraction(options = {}) {
-  const events = [];
-  const prompts = [];
-  const controller = new AbortController();
-  return {
-    signal: controller.signal,
-    events,
-    prompts,
-    controller,
-    notify(event) {
-      events.push(event);
-    },
-    prompt(request) {
-      prompts.push(request);
-      if (options.pending) {
-        return new Promise((_resolve, reject) => {
-          if (options.ignoreAbort || !request.signal) return;
-          request.signal.addEventListener(
-            'abort',
-            () => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })),
-            { once: true },
-          );
-        });
-      }
-      if (typeof options.answer === 'string') return Promise.resolve(options.answer);
-      const announced = new URL(events.find((event) => event.type === 'auth_url').url);
-      const state = options.state ?? announced.searchParams.get('state');
-      const code = options.code ?? 'code-1';
-      const encodedState = encodeURIComponent(state);
-      if (options.error) return Promise.resolve(`${REDIRECT_URI}?error=${encodeURIComponent(options.error)}&state=${encodedState}`);
-      return Promise.resolve(`${REDIRECT_URI}?code=${encodeURIComponent(code)}&state=${encodedState}`);
-    },
-  };
-}
-
-async function announcedEvent(interaction) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const event = interaction.events.find((candidate) => candidate.type === 'auth_url');
-    if (event) return event;
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  throw new Error('login never announced an auth_url');
-}
-
-async function rejectsSanitized(promise, { code, message, secret }) {
+async function rejectsSanitized(promise, { code, message, name, secret }) {
   await assert.rejects(promise, (error) => {
     assert.ok(error instanceof Error, 'a sanitized Error is thrown');
     if (code !== undefined) assert.equal(error.code, code);
     if (message !== undefined) assert.equal(error.message, message);
+    if (name !== undefined) assert.equal(error.name, name);
     if (secret !== undefined) assert.ok(!error.message.includes(secret), `the error must not carry ${secret}`);
     return true;
   });
 }
 
-describe('the odd-images provider', () => {
-  test('is one auth-only provider registered through Pi', () => {
-    const registered = [];
-    registerImageAuth({
-      registerProvider(provider) {
-        registered.push(provider);
-      },
-    });
-
-    assert.equal(registered.length, 1);
-    const provider = registered[0];
-    assert.equal(provider.id, PROVIDER_ID);
-    assert.equal(typeof provider.name, 'string');
-    assert.ok(provider.name.length > 0);
-    assert.deepEqual(provider.getModels(), []);
-
-    const auth = provider.auth && provider.auth.oauth;
-    assert.ok(auth, 'the provider carries native OAuth auth');
-    assert.equal(typeof auth.name, 'string');
-    assert.equal(auth.isSubscription, true);
-    assert.equal(typeof auth.login, 'function');
-    assert.equal(typeof auth.refresh, 'function');
-    assert.equal(typeof auth.toAuth, 'function');
-  });
-
-  test('refuses chat traffic without echoing what it was given', () => {
-    const provider = createImageAuthProvider();
-    for (const channel of ['stream', 'streamSimple']) {
-      assert.throws(
-        () => provider[channel]({}, {}, { apiKey: ACCESS_TOKEN }),
-        (error) => {
-          assert.ok(error instanceof Error);
-          assert.ok(!error.message.includes(ACCESS_TOKEN));
-          return true;
-        },
-      );
-    }
-  });
-
-  test('projects only the access token into request auth', async () => {
-    const auth = oauth();
-    assert.deepEqual(await auth.toAuth({ type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0 }), {
-      apiKey: ACCESS_TOKEN,
-    });
-  });
-
-  test('requires a Pi extension API to register', () => {
-    assert.throws(() => registerImageAuth(undefined), TypeError);
-    assert.throws(() => registerImageAuth({}), TypeError);
-  });
-});
-
-describe('the authorize request', () => {
-  test('is the fixed endpoint with the fixed client, redirect, scopes and flags', () => {
-    const url = new URL(buildAuthorizeUrl({ challenge: 'challenge-1', state: 'state-1' }));
-
-    assert.equal(`${url.origin}${url.pathname}`, AUTHORIZE_URL);
-    assert.deepEqual(Object.fromEntries(url.searchParams), {
-      client_id: CLIENT_ID,
-      redirect_uri: REDIRECT_URI,
-      response_type: 'code',
-      scope: SCOPES,
-      code_challenge: 'challenge-1',
-      code_challenge_method: 'S256',
-      state: 'state-1',
-      id_token_add_organizations: 'true',
-      codex_cli_simplified_flow: 'true',
-      originator: 'pi',
-    });
-    assert.deepEqual(
-      url.searchParams.getAll('scope').join(' ').split(' '),
-      ['openid', 'profile', 'email', 'offline_access'],
-    );
-    assert.equal(REDIRECT_URI, 'http://localhost:1455/auth/callback');
-    assert.equal(CLIENT_ID, 'app_EMoamEEZ73f0CkXaXp7hrann');
-    assert.equal(AUTHORIZE_URL, 'https://auth.openai.com/oauth/authorize');
-    assert.equal(TOKEN_URL, 'https://auth.openai.com/oauth/token');
-  });
-
-  test('never repeats a PKCE verifier or a state', () => {
-    const first = generatePkce();
-    const second = generatePkce();
-
-    assert.match(first.verifier, /^[A-Za-z0-9_-]{43,128}$/);
-    assert.equal(
-      first.challenge,
-      crypto.createHash('sha256').update(first.verifier, 'ascii').digest('base64url'),
-    );
-    assert.notEqual(first.verifier, second.verifier);
-    assert.notEqual(first.challenge, second.challenge);
-  });
-});
-
-describe('callback validation', () => {
-  test('accepts the exact callback origin and path, and ignores optional OAuth response fields', () => {
-    assert.deepEqual(parseCallback(`${REDIRECT_URI}?code=code-1&scope=openid+profile&state=state-1`), {
-      code: 'code-1',
-      state: 'state-1',
-    });
-    assert.deepEqual(parseCallback(`${REDIRECT_URI}?code=code-1&state=state-1`), {
-      code: 'code-1',
-      state: 'state-1',
-    });
-
-    const refused = [
-      `http://127.0.0.1:1455/auth/callback?code=code-1&state=state-1`,
-      `https://localhost:1455/auth/callback?code=code-1&state=state-1`,
-      `http://localhost:1456/auth/callback?code=code-1&state=state-1`,
-      `http://localhost:1455/callback?code=code-1&state=state-1`,
-      `http://localhost:1455/auth/callback/extra?code=code-1&state=state-1`,
-      `http://user:pass@localhost:1455/auth/callback?code=code-1&state=state-1`,
-      `http://localhost:1455/auth/../auth/callback?code=code-1&state=state-1`,
-      `http://localhost:1455/auth/callback/../callback?code=code-1&state=state-1`,
-      `${REDIRECT_URI}?code=code-1&state=state-1#`,
-      `${REDIRECT_URI}?code=code-1&state=state-1#fragment`,
-      `${REDIRECT_URI}?code=code-1&code=code-2&state=state-1`,
-      `${REDIRECT_URI}?code=code-1&state=state-1&state=state-2`,
-      `${REDIRECT_URI}?code=code-1&state=state-1&error=access_denied`,
-      `${REDIRECT_URI}?state=state-1`,
-      `${REDIRECT_URI}?code=code-1`,
-      `${REDIRECT_URI}?code=&state=state-1`,
-      '',
-      'not a url',
-      `${REDIRECT_URI}?code=code-1&state=${'x'.repeat(MAX_MANUAL_INPUT_BYTES)}`,
-    ];
-    for (const candidate of refused) {
-      assert.throws(
-        () => parseCallback(candidate),
-        (error) => {
-          assert.equal(error.message, LOGIN_FAILED_MESSAGE);
-          return true;
-        },
-        `refused: ${candidate.slice(0, 60)}`,
-      );
-    }
-  });
-
-  test('refuses a callback that reports a provider error, without echoing it', () => {
-    assert.throws(
-      () => parseCallback(`${REDIRECT_URI}?error=access_denied&error_description=secret-detail&state=state-1`),
-      (error) => {
-        assert.equal(error.message, LOGIN_FAILED_MESSAGE);
-        assert.ok(!error.message.includes('access_denied'));
-        assert.ok(!error.message.includes('secret-detail'));
-        return true;
-      },
-    );
-  });
-});
-
-describe('the login flow', () => {
-  test('announces the authorize URL and exchanges the pasted code for a credential', async () => {
-    const access = accountToken('acct-1');
-    const { fetchImpl, calls } = recordingFetch(() => tokenAnswer({ access_token: access }));
-    setAuthFetch(fetchImpl);
-
-    const before = Date.now();
-    const interaction = manualInteraction();
-    const credential = await oauth().login(interaction, {});
-
-    const event = interaction.events[0];
-    assert.equal(event.type, 'auth_url');
-    assert.equal(typeof event.instructions, 'string');
-    const authorize = new URL(event.url);
-    assert.equal(authorize.searchParams.get('client_id'), CLIENT_ID);
-    assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
-    assert.ok(authorize.searchParams.get('state'));
-
-    assert.equal(interaction.prompts.length, 1);
-    assert.equal(interaction.prompts[0].type, 'manual_code');
-    assert.ok(interaction.prompts[0].signal, 'the manual prompt is cancellable by the callback');
-
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, TOKEN_URL);
-    assert.equal(calls[0].options.method, 'POST');
-    assert.equal(calls[0].options.redirect, 'error');
-    assert.equal(calls[0].options.headers['Content-Type'], 'application/x-www-form-urlencoded');
-    assert.equal(calls[0].options.signal, interaction.signal);
-
-    const body = new URLSearchParams(calls[0].options.body);
-    assert.deepEqual([...body.keys()].sort(), [
-      'client_id',
-      'code',
-      'code_verifier',
-      'grant_type',
-      'redirect_uri',
-    ]);
-    assert.equal(body.get('grant_type'), 'authorization_code');
-    assert.equal(body.get('code'), 'code-1');
-    assert.equal(body.get('client_id'), CLIENT_ID);
-    assert.equal(body.get('redirect_uri'), REDIRECT_URI);
-    assert.equal(
-      authorize.searchParams.get('code_challenge'),
-      crypto.createHash('sha256').update(body.get('code_verifier'), 'ascii').digest('base64url'),
-    );
-
-    assert.equal(credential.type, 'oauth');
-    assert.equal(credential.access, access);
-    assert.equal(credential.refresh, REFRESH_TOKEN);
-    assert.equal(credential.accountId, 'acct-1');
-    assert.ok(credential.expires >= before + 3600 * 1000 - 120 * 1000);
-    assert.ok(credential.expires <= Date.now() + 3600 * 1000);
-  });
-
-  test('takes the code from the loopback callback and cancels the prompt', async () => {
-    const access = accountToken('acct-1');
-    setAuthFetch(recordingFetch(() => tokenAnswer({ access_token: access })).fetchImpl);
-
-    let settle;
-    let closed = false;
-    let context;
-    setCallbackListener((received) => {
-      context = received;
-      return {
-        port: CALLBACK_PORT,
-        result: new Promise((resolve) => {
-          settle = resolve;
-        }),
-        close() {
-          closed = true;
-        },
-      };
-    });
-
-    const interaction = manualInteraction({ pending: true });
-    const login = oauth().login(interaction, {});
-    const event = await announcedEvent(interaction);
-    const state = new URL(event.url).searchParams.get('state');
-    assert.deepEqual(context, { state });
-    settle({ code: 'server-code', state });
-
-    const credential = await login;
-    assert.equal(credential.access, access);
-    assert.equal(closed, true);
-    assert.equal(interaction.prompts.length, 1);
-    assert.equal(interaction.prompts[0].signal.aborted, true);
-  });
-
-  test('falls back to manual entry when the callback port cannot be bound', async () => {
-    setAuthFetch(recordingFetch(() => tokenAnswer()).fetchImpl);
-    setCallbackListener(() => {
-      throw Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' });
-    });
-
-    const interaction = manualInteraction();
-    const credential = await oauth().login(interaction, {});
-
-    assert.equal(interaction.events[0].type, 'auth_url');
-    assert.equal(interaction.prompts[0].type, 'manual_code');
-    assert.equal(credential.accountId, 'acct-1');
-  });
-
-  test('refuses a callback whose state is not the announced one', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => tokenAnswer());
-    setAuthFetch(fetchImpl);
-
-    await rejectsSanitized(oauth().login(manualInteraction({ state: 'a-different-state' }), {}), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-    });
-    assert.equal(calls.length, 0);
-  });
-
-  test('refuses a loopback answer whose state is not the announced one', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => tokenAnswer());
-    setAuthFetch(fetchImpl);
-    setCallbackListener(() => ({
-      result: Promise.resolve({ code: 'server-code', state: 'a-different-state' }),
-      close() {},
-    }));
-
-    await rejectsSanitized(oauth().login(manualInteraction({ pending: true }), {}), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-    });
-    assert.equal(calls.length, 0);
-  });
-
-  test('refuses a provider error parameter instead of exchanging it', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => tokenAnswer());
-    setAuthFetch(fetchImpl);
-
-    await rejectsSanitized(oauth().login(manualInteraction({ error: 'access_denied' }), {}), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-    });
-    assert.equal(calls.length, 0);
-  });
-
-  test('refuses a pasted redirect that is not the fixed one', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => tokenAnswer());
-    setAuthFetch(fetchImpl);
-
-    await rejectsSanitized(
-      oauth().login(manualInteraction({ answer: `http://127.0.0.1:1455/auth/callback?code=code-1&state=state-1` }), {}),
-      { code: 'login_failed', message: LOGIN_FAILED_MESSAGE },
-    );
-    assert.equal(calls.length, 0);
-  });
-
-  test('sanitizes a rejected token exchange', async () => {
-    const secret = 'invalid_grant-provider-detail';
-    const { fetchImpl, calls } = recordingFetch(() =>
-      new Response(JSON.stringify({ error: 'invalid_grant', error_description: secret }), {
-        status: 401,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    setAuthFetch(fetchImpl);
-
-    await rejectsSanitized(oauth().login(manualInteraction(), {}), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-      secret,
-    });
-    assert.equal(calls.length, 1);
-  });
-
-  test('bounds the token answer body', async () => {
-    const oversized = `oversized-${'a'.repeat(MAX_BODY_BYTES)}`;
-    const { fetchImpl } = recordingFetch(() =>
-      new Response(JSON.stringify({ access_token: oversized, refresh_token: REFRESH_TOKEN, expires_in: 3600 }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    setAuthFetch(fetchImpl);
-
-    await rejectsSanitized(oauth().login(manualInteraction(), {}), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-      secret: 'oversized',
-    });
-  });
-
-  test('refuses a token answer without the credential fields', async () => {
-    for (const answer of [
-      { access_token: accountToken('acct-1'), refresh_token: REFRESH_TOKEN },
-      { refresh_token: REFRESH_TOKEN, expires_in: 3600 },
-      { access_token: accountToken('acct-1'), expires_in: 3600 },
-      { access_token: '', refresh_token: REFRESH_TOKEN, expires_in: 3600 },
-      { access_token: accountToken('acct-1'), refresh_token: REFRESH_TOKEN, expires_in: 0 },
-      'not-json',
-    ]) {
-      const { fetchImpl } = recordingFetch(() =>
-        answer === 'not-json'
-          ? new Response('not-json', { status: 200, headers: { 'content-type': 'application/json' } })
-          : jsonResponse(answer),
-      );
-      setAuthFetch(fetchImpl);
-
-      await rejectsSanitized(oauth().login(manualInteraction(), {}), {
-        code: 'login_failed',
-        message: LOGIN_FAILED_MESSAGE,
-      });
-    }
-  });
-
-  test('cancels the login when the interaction its own signal aborts', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => tokenAnswer());
-    setAuthFetch(fetchImpl);
-
-    const interaction = manualInteraction({ pending: true, ignoreAbort: true });
-    const login = oauth().login(interaction, {});
-    await announcedEvent(interaction);
-    interaction.controller.abort();
-
-    await rejectsSanitized(login, { code: 'cancelled', message: CANCELLED_MESSAGE, name: 'AbortError' });
-    assert.equal(calls.length, 0);
-  });
-
-  test('accepts an answer of exactly the body bound and refuses one byte more', async () => {
-    const atLimit = loginAnswerOfSize(MAX_BODY_BYTES);
-    setAuthFetch(recordingFetch(() => new Response(atLimit, { status: 200 })).fetchImpl);
-    const credential = await oauth().login(manualInteraction(), {});
-    assert.equal(credential.accountId, 'acct-1');
-
-    const overLimit = loginAnswerOfSize(MAX_BODY_BYTES + 1);
-    setAuthFetch(recordingFetch(() => new Response(overLimit, { status: 200 })).fetchImpl);
-    await rejectsSanitized(oauth().login(manualInteraction(), {}), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-      secret: 'aaaa',
-    });
-  });
-
-  test('cancels the native reader when the token answer is one byte over the limit', async () => {
-    let cancels = 0;
-    setAuthFetch(async () => new Response(new ReadableStream({
-      start(controller) {
-        controller.enqueue(Buffer.alloc(MAX_BODY_BYTES));
-        controller.enqueue(Buffer.from(' '));
-      },
-      cancel() { cancels++; },
-    })));
-    await assert.rejects(oauth().refresh({ refresh: REFRESH_TOKEN }), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-    });
-    assert.equal(cancels, 1);
-  });
-
-  test('settles on the caller deadline while a token body has stalled, without awaiting its cancel', async () => {
-    let cancels = 0;
-    const stalled = {
-      ok: true,
-      status: 200,
-      body: {
-        getReader() {
-          return {
-            read() {
-              return new Promise(() => {});
-            },
-          };
-        },
-        cancel() {
-          cancels += 1;
-          return new Promise(() => {});
-        },
-      },
-    };
-    setAuthFetch(recordingFetch(() => stalled).fetchImpl);
-
-    const interaction = manualInteraction();
-    const login = oauth().login(interaction, {});
-    await announcedEvent(interaction);
-    interaction.controller.abort();
-
-    await rejectsSanitized(login, { code: 'cancelled', message: CANCELLED_MESSAGE, name: 'AbortError' });
-    assert.equal(cancels, 1);
-  });
-
-  test('discards an unread non-2xx token answer without reading it', async () => {
-    let reads = 0;
-    let cancels = 0;
-    const refused = {
-      ok: false,
-      status: 401,
-      body: {
-        getReader() {
-          reads += 1;
-          throw new Error('a refused answer must not be read');
-        },
-        cancel() {
-          cancels += 1;
-        },
-      },
-    };
-    setAuthFetch(recordingFetch(() => refused).fetchImpl);
-
-    await rejectsSanitized(oauth().login(manualInteraction(), {}), {
-      code: 'login_failed',
-      message: LOGIN_FAILED_MESSAGE,
-    });
-    assert.equal(reads, 0);
-    assert.equal(cancels, 1);
-  });
-
-  test('fails closed when the token identifies no subscription account', async () => {
-    const answer = (overrides) => () => tokenAnswer(overrides);
-    for (const overrides of [
-      { access_token: jwt({ sub: 'user-1' }) },
-      { access_token: jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: '   ' } }) },
-      { access_token: jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: 42 } }) },
-      { access_token: ACCESS_TOKEN },
-    ]) {
-      setAuthFetch(recordingFetch(answer(overrides)).fetchImpl);
-      await rejectsSanitized(oauth().login(manualInteraction(), {}), {
-        code: 'account_missing',
-        message: ACCOUNT_MISSING_MESSAGE,
-      });
-    }
-  });
-
-  test('reads the account hint from the access token only, never the id token', async () => {
-    setAuthFetch(
-      recordingFetch(() =>
-        tokenAnswer({ access_token: jwt({ sub: 'user-1' }), id_token: accountToken('acct-from-id-token') }),
-      ).fetchImpl,
-    );
-
-    await rejectsSanitized(oauth().login(manualInteraction(), {}), {
-      code: 'account_missing',
-      message: ACCOUNT_MISSING_MESSAGE,
-      secret: 'acct-from-id-token',
-    });
-  });
-});
-
-describe('the refresh hook', () => {
-  test('rotates the credential at the fixed token endpoint', async () => {
-    const rotated = accountToken('acct-2');
-    const { fetchImpl, calls } = recordingFetch(() =>
-      tokenAnswer({ access_token: rotated, refresh_token: 'refresh-2', expires_in: 1800 }),
-    );
-    setAuthFetch(fetchImpl);
-
-    const signal = new AbortController().signal;
-    const credential = await oauth().refresh(
-      { type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0, accountId: 'acct-1' },
-      signal,
-    );
-
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, TOKEN_URL);
-    assert.equal(calls[0].options.redirect, 'error');
-    assert.equal(calls[0].options.signal, signal);
-    const body = new URLSearchParams(calls[0].options.body);
-    assert.deepEqual([...body.keys()].sort(), ['client_id', 'grant_type', 'refresh_token']);
-    assert.equal(body.get('grant_type'), 'refresh_token');
-    assert.equal(body.get('client_id'), CLIENT_ID);
-    assert.equal(body.get('refresh_token'), REFRESH_TOKEN);
-
-    assert.equal(credential.type, 'oauth');
-    assert.equal(credential.access, rotated);
-    assert.equal(credential.refresh, 'refresh-2');
-    assert.equal(credential.accountId, 'acct-2');
-  });
-
-  test('keeps the account and the refresh token the rotation did not replace', async () => {
-    const bare = jwt({ sub: 'user-1' });
-    setAuthFetch(recordingFetch(() => tokenAnswer({ access_token: bare, refresh_token: undefined })).fetchImpl);
-
-    const credential = await oauth().refresh(
-      { type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0, accountId: 'acct-1' },
-      new AbortController().signal,
-    );
-
-    assert.equal(credential.accountId, 'acct-1');
-    assert.equal(credential.refresh, REFRESH_TOKEN);
-  });
-
-  test('fails closed when neither the rotated token nor the credential names an account', async () => {
-    setAuthFetch(recordingFetch(() => tokenAnswer({ access_token: jwt({ sub: 'user-1' }) })).fetchImpl);
-
-    await rejectsSanitized(
-      oauth().refresh({ type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0 }, new AbortController().signal),
-      { code: 'account_missing', message: ACCOUNT_MISSING_MESSAGE },
-    );
-  });
-
-  test('sanitizes a rejected refresh', async () => {
-    const secret = 'refresh-rejected-provider-detail';
-    setAuthFetch(
-      recordingFetch(() =>
-        new Response(JSON.stringify({ error: 'invalid_grant', error_description: secret }), { status: 400 }),
-      ).fetchImpl,
-    );
-
-    await rejectsSanitized(
-      oauth().refresh({ type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0 }, new AbortController().signal),
-      { code: 'login_failed', message: LOGIN_FAILED_MESSAGE, secret },
-    );
-  });
-
-  test('refuses to refresh a credential with no refresh token', async () => {
-    const { fetchImpl, calls } = recordingFetch(() => tokenAnswer());
-    setAuthFetch(fetchImpl);
-
-    await rejectsSanitized(
-      oauth().refresh({ type: 'oauth', access: ACCESS_TOKEN, refresh: '', expires: 0 }, new AbortController().signal),
-      { code: 'relogin_required', message: RELOGIN_REQUIRED_MESSAGE },
-    );
-    assert.equal(calls.length, 0);
-  });
-});
+function registry({ resolved, status, throws } = {}) {
+  const calls = { auth: 0, status: 0 };
+  return {
+    calls,
+    async getProviderAuth(provider) {
+      calls.auth += 1;
+      assert.equal(provider, PROVIDER_ID);
+      if (throws) throw throws;
+      return resolved;
+    },
+    getProviderAuthStatus(provider) {
+      calls.status += 1;
+      assert.equal(provider, PROVIDER_ID);
+      return status;
+    },
+  };
+}
 
 describe('resolveImageAuth', () => {
-  function registry({ resolved, status, throws } = {}) {
-    const calls = { auth: 0, status: 0 };
-    return {
-      calls,
-      async getProviderAuth(provider) {
-        calls.auth += 1;
-        assert.equal(provider, PROVIDER_ID);
-        if (throws) throw throws;
-        return resolved;
-      },
-      getProviderAuthStatus(provider) {
-        calls.status += 1;
-        assert.equal(provider, PROVIDER_ID);
-        return status;
-      },
-    };
-  }
-
-  test('resolves the OAuth access token and the account hint', async () => {
+  test('reads only the Codex OAuth credential Pi already holds', async () => {
     const access = accountToken('acct-1');
     const modelRegistry = registry({ resolved: { auth: { apiKey: access }, source: 'OAuth' } });
 
@@ -770,46 +82,80 @@ describe('resolveImageAuth', () => {
       accessToken: access,
       accountId: 'acct-1',
     });
+    assert.equal(PROVIDER_ID, 'openai-codex', 'one credential source, and it is Pi\'s');
+    assert.equal(modelRegistry.calls.auth, 1, 'one provider is asked, once');
   });
 
-  test('reports the exact missing-login error', async () => {
+  test('reports the exact missing-login error, naming the login Pi offers', async () => {
     const modelRegistry = registry({ resolved: undefined, status: { configured: false } });
 
     await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
       assert.ok(error instanceof Error);
       assert.equal(error.message, LOGIN_REQUIRED_MESSAGE);
-      assert.equal(error.message, 'Image login required. Run /login odd-images.');
+      assert.equal(error.message, 'Image login required. Sign in with the Codex login Pi offers (/login openai-codex).');
       assert.equal(error.code, 'login_required');
+      assert.ok(error.message.includes('/login openai-codex'), 'the remedy is Pi\'s own login');
+      assert.equal(error.message.includes('odd-images'), false, 'no login of this package is named');
       return true;
     });
   });
 
-  test('distinguishes an unresolved but configured login', async () => {
+  test('distinguishes a login Pi reports but cannot resolve', async () => {
     const modelRegistry = registry({ resolved: undefined, status: { configured: true } });
 
     await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
       assert.equal(error.code, 'relogin_required');
       assert.equal(error.message, RELOGIN_REQUIRED_MESSAGE);
       assert.notEqual(error.message, LOGIN_REQUIRED_MESSAGE);
-      assert.ok(error.message.includes('/login odd-images'));
+      assert.ok(error.message.includes('/login openai-codex'));
       return true;
     });
   });
 
-  test('never accepts a credential from another source', async () => {
-    const modelRegistry = registry({
-      resolved: { auth: { apiKey: ACCESS_TOKEN }, source: 'stored API key' },
-      status: { configured: true },
-    });
-
-    await rejectsSanitized(resolveImageAuth({ modelRegistry }, new AbortController().signal), {
-      code: 'relogin_required',
-      message: RELOGIN_REQUIRED_MESSAGE,
-      secret: ACCESS_TOKEN,
-    });
+  test('never accepts a credential that is not the Codex OAuth login', async () => {
+    for (const source of ['stored API key', 'models_json_key', 'environment', 'OAuth ', '']) {
+      for (const status of [{ configured: true }, { configured: false }]) {
+        const modelRegistry = registry({
+          resolved: { auth: { apiKey: accountToken('acct-1') }, source },
+          status,
+        });
+        await rejectsSanitized(resolveImageAuth({ modelRegistry }, new AbortController().signal), {
+          code: 'login_required',
+          message: LOGIN_REQUIRED_MESSAGE,
+          secret: 'acct-1',
+        });
+      }
+    }
   });
 
-  test('sanitizes a failing resolution and does not guess a fallback', async () => {
+  test('refuses an OAuth answer with no access token', async () => {
+    for (const auth of [{}, { apiKey: '' }, { apiKey: '   ' }, undefined]) {
+      const modelRegistry = registry({ resolved: { auth, source: 'OAuth' }, status: { configured: true } });
+      await rejectsSanitized(resolveImageAuth({ modelRegistry }, new AbortController().signal), {
+        code: 'login_required',
+        message: LOGIN_REQUIRED_MESSAGE,
+      });
+    }
+  });
+
+  test('fails closed when the access token names no subscription account', async () => {
+    for (const apiKey of [
+      ACCESS_TOKEN,
+      jwt({ sub: 'user-1' }),
+      jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: '   ' } }),
+      jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: 42 } }),
+      jwt({ 'https://example.com/auth': { chatgpt_account_id: 'other' } }),
+      jwt({ [ACCOUNT_CLAIM]: 'not-an-object' }),
+    ]) {
+      const modelRegistry = registry({ resolved: { auth: { apiKey }, source: 'OAuth' }, status: { configured: true } });
+      await rejectsSanitized(resolveImageAuth({ modelRegistry }, new AbortController().signal), {
+        code: 'account_missing',
+        message: ACCOUNT_MISSING_MESSAGE,
+      });
+    }
+  });
+
+  test('sanitizes a failing resolution instead of guessing a fallback', async () => {
     const secret = 'registry-internal-detail';
     const modelRegistry = registry({ throws: new Error(secret), status: { configured: false } });
 
@@ -832,19 +178,17 @@ describe('resolveImageAuth', () => {
     });
   });
 
-  test('requires a nonblank account hint on the resolved token', async () => {
-    for (const apiKey of [
-      ACCESS_TOKEN,
-      jwt({ sub: 'user-1' }),
-      jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: '   ' } }),
-      jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: 42 } }),
-    ]) {
-      const modelRegistry = registry({ resolved: { auth: { apiKey }, source: 'OAuth' }, status: { configured: true } });
-      await rejectsSanitized(resolveImageAuth({ modelRegistry }, new AbortController().signal), {
-        code: 'account_missing',
-        message: ACCOUNT_MISSING_MESSAGE,
-      });
-    }
+  test('honours an already-aborted signal without reading credentials', async () => {
+    const modelRegistry = registry({ resolved: { auth: { apiKey: accountToken('acct-1') }, source: 'OAuth' } });
+    const controller = new AbortController();
+    controller.abort();
+
+    await rejectsSanitized(resolveImageAuth({ modelRegistry }, controller.signal), {
+      code: 'cancelled',
+      message: CANCELLED_MESSAGE,
+      name: 'AbortError',
+    });
+    assert.equal(modelRegistry.calls.auth, 0);
   });
 
   test('settles a caller cancel while the host is still resolving, and absorbs the late rejection', async () => {
@@ -878,22 +222,47 @@ describe('resolveImageAuth', () => {
 
     assert.deepEqual(unhandled, []);
   });
-  test('honours an already-aborted signal without reading credentials', async () => {
-    const modelRegistry = registry({ resolved: { auth: { apiKey: ACCESS_TOKEN }, source: 'OAuth' } });
-    const controller = new AbortController();
-    controller.abort();
 
-    await rejectsSanitized(resolveImageAuth({ modelRegistry }, controller.signal), {
-      code: 'cancelled',
-      name: 'AbortError',
+  test('no refusal names a provider as if it were the account', async () => {
+    // The account line names no provider at all: the token identified no subscription account, and
+    // saying which provider supplied it would read as if that were the account.
+    const modelRegistry = registry({
+      resolved: { auth: { apiKey: jwt({ sub: 'user-1' }) }, source: 'OAuth' },
+      status: { configured: true },
     });
-    assert.equal(modelRegistry.calls.auth, 0);
+    await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
+      assert.equal(error.code, 'account_missing');
+      const withoutRemedy = error.message.replace('/login openai-codex', '');
+      assert.equal(withoutRemedy.includes('odd-images'), false);
+      assert.equal(withoutRemedy.includes('openai-codex'), false, 'no provider is named as the account');
+      assert.ok(error.message.includes('This Codex login'));
+      return true;
+    });
+
+    // The other two name Pi's own login because renewing it IS the remedy; neither names a login
+    // or a provider of this package.
+    const renewal = registry({ resolved: undefined, status: { configured: true } });
+    await assert.rejects(resolveImageAuth({ modelRegistry: renewal }, new AbortController().signal), (error) => {
+      assert.equal(error.code, 'relogin_required');
+      assert.equal(error.message.replace('/login openai-codex', '').includes('odd-images'), false);
+      assert.ok(error.message.includes('/login openai-codex'));
+      return true;
+    });
+    const missing = registry({ resolved: undefined, status: { configured: false } });
+    await assert.rejects(resolveImageAuth({ modelRegistry: missing }, new AbortController().signal), (error) => {
+      assert.equal(error.code, 'login_required');
+      assert.equal(error.message.replace('/login openai-codex', '').includes('odd-images'), false);
+      assert.ok(error.message.includes('/login openai-codex'), 'the remedy is Pi\'s own login');
+      assert.ok(error.message.includes('the Codex login Pi offers'));
+      return true;
+    });
   });
 });
 
 describe('the account hint', () => {
   test('comes from the OpenAI auth claim only', () => {
     assert.equal(accountIdFromJwt(accountToken('acct-1')), 'acct-1');
+    assert.equal(accountIdFromJwt(jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: ' acct-2 ' } })), 'acct-2');
     assert.equal(accountIdFromJwt(jwt({ 'https://example.com/auth': { chatgpt_account_id: 'other' } })), undefined);
     assert.equal(accountIdFromJwt(jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: '' } })), undefined);
     assert.equal(accountIdFromJwt(jwt({ [ACCOUNT_CLAIM]: { chatgpt_account_id: 42 } })), undefined);
@@ -902,100 +271,40 @@ describe('the account hint', () => {
     assert.equal(accountIdFromJwt(`${base64url('{}')}.not-base64url-payload.sig`), undefined);
     assert.equal(accountIdFromJwt(undefined), undefined);
     assert.equal(accountIdFromJwt(42), undefined);
+    assert.equal(accountIdFromJwt(jwt([1, 2])), undefined);
   });
 });
 
-describe('the loopback callback listener', () => {
-  function request(port, path) {
-    return new Promise((resolve, reject) => {
-      const req = http.request({ host: CALLBACK_HOST, port, path, method: 'GET' }, (res) => {
-        const chunks = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
-      });
-      req.on('error', reject);
-      req.end();
-    });
-  }
-
-  test('answers only the exact callback path on the loopback host', async () => {
-    const listener = await createLoopbackListener({ port: 0, state: 'state-1' });
-    try {
-      assert.equal(listener.host, CALLBACK_HOST);
-      const ignored = await request(listener.port, '/somewhere-else?code=code-1&state=state-1');
-      assert.equal(ignored.status, 404);
-
-      const accepted = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`);
-      assert.equal(accepted.status, 200);
-      assert.ok(!accepted.body.includes('code-1'), 'the answer never echoes the callback query');
-
-      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
-    } finally {
-      listener.close();
+describe('what T5 deleted', () => {
+  test('the owned provider, its login flow and its network seams are gone', () => {
+    const auth = require('../lib/image-generation/auth.js');
+    for (const gone of [
+      'registerImageAuth',
+      'createImageAuthProvider',
+      'createLoopbackListener',
+      'setAuthFetch',
+      'setCallbackListener',
+      'buildAuthorizeUrl',
+      'generatePkce',
+      'parseCallback',
+    ]) {
+      assert.equal(auth[gone], undefined, `${gone} no longer exists`);
     }
-  });
-
-  test('refuses a stale state with 4xx and stays available for the correct call', async () => {
-    const listener = await createLoopbackListener({ port: 0, state: 'state-1' });
-    try {
-      const stale = await request(listener.port, `${CALLBACK_PATH}?code=stale-code&state=state-2`);
-      assert.equal(stale.status, 400);
-
-      const accepted = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`);
-      assert.equal(accepted.status, 200);
-      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
-    } finally {
-      listener.close();
-    }
-  });
-
-  test('ignores optional response fields but rejects nonliteral paths and nonmatching Unicode state', async () => {
-    const listener = await createLoopbackListener({ port: 0, state: 'state-1' });
-    try {
-      const normalized = await request(listener.port, `/auth/./callback?code=bad&state=state-1`);
-      assert.equal(normalized.status, 404);
-      const foreign = await request(listener.port, `${CALLBACK_PATH}?code=bad&state=%C3%A9tate-1`);
-      assert.equal(foreign.status, 400);
-      const valid = await request(listener.port, `${CALLBACK_PATH}?code=good&scope=openid+profile&state=state-1`);
-      assert.equal(valid.status, 200);
-      assert.deepEqual(await listener.result, { code: 'good', state: 'state-1' });
-    } finally {
-      listener.close();
-    }
-  });
-
-  test('refuses a duplicated callback parameter and stays available', async () => {
-    const listener = await createLoopbackListener({ port: 0, state: 'state-1' });
-    try {
-      const duplicated = await request(listener.port, `${CALLBACK_PATH}?code=code-1&code=code-2&state=state-1`);
-      assert.equal(duplicated.status, 400);
-
-      const accepted = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`);
-      assert.equal(accepted.status, 200);
-      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
-    } finally {
-      listener.close();
-    }
-  });
-
-  test('refuses a callback that carries a provider error', async () => {
-    const listener = await createLoopbackListener({ port: 0, state: 'state-1' });
-    try {
-      const refused = await request(listener.port, `${CALLBACK_PATH}?error=access_denied&state=state-1`);
-      assert.equal(refused.status, 400);
-
-      await assert.rejects(listener.result, (error) => {
-        assert.equal(error.message, LOGIN_FAILED_MESSAGE);
-        assert.ok(!error.message.includes('access_denied'));
-        return true;
-      });
-    } finally {
-      listener.close();
-    }
-  });
-
-  test('requires the login state it must validate against', () => {
-    assert.throws(() => createLoopbackListener({ port: 0 }), TypeError);
-    assert.throws(() => createLoopbackListener({ port: 0, state: '' }), TypeError);
+    assert.deepEqual(
+      Object.keys(auth).sort(),
+      [
+        'ACCOUNT_CLAIM',
+        'ACCOUNT_ID_FIELD',
+        'ACCOUNT_MISSING_MESSAGE',
+        'CANCELLED_MESSAGE',
+        'ImageAuthError',
+        'LOGIN_REQUIRED_MESSAGE',
+        'PROVIDER_ID',
+        'RELOGIN_REQUIRED_MESSAGE',
+        'accountIdFromJwt',
+        'resolveImageAuth',
+      ],
+      'one resolver, its codes and its account hint — nothing to register and nothing to log in with',
+    );
   });
 });

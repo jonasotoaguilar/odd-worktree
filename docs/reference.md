@@ -2706,9 +2706,9 @@ A journal with a line that does not fold is refused with one line and left untou
 
 One tool, one model, one skill. `image_generate` is a SURFACE, so it registers inside the shell
 API gate like every other one, and outside the module switches: it is there with `Worktrees+`,
-`Skills+` and `Codegraph+` off. It also needs a host that can register a provider, because its
-login is one — an older Pi with no `registerProvider` keeps every worktree surface and is offered
-no image tool it could not run (invariant 3).
+`Skills+` and `Codegraph+` off. It needs no provider registration of its own: the credential it uses is
+the Codex OAuth login Pi already holds, so a host with no `registerProvider` gets the tool too
+(invariant 3).
 
 **The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
 `model` is optional and its only value is `chatgpt-subscription`. Those two are the ONLY parameters:
@@ -2722,10 +2722,15 @@ refresh, no model listing tool, no status command and no background probe — an
 model, no CLI and no proxy in this slice. An explicit `null` or any other type for `model` is refused
 rather than treated as absent.
 
-**The login is Pi's, and it is resolved only on invocation.** The package registers its own
-provider, `odd-images`, from the same factory, and `/login odd-images` runs that OAuth flow. The
-tool asks for that credential when it runs and hands it to the one fixed backend route. Nothing
-falls back: not the chat login, not an API key, not another provider, not another account.
+**The login is Pi's, and it is resolved only on invocation.** The package registers no provider and
+runs no login command of its own: the credential is the Codex OAuth login Pi already holds for
+`openai-codex`, so nothing has to be signed into twice. The tool asks Pi's registry for that one
+credential when it runs and hands it to the one fixed backend route. The fallback is closed by
+construction, because there is only one source: not the chat login, not an API key, not an `openai`
+plan-sharing token, not another provider and not another account. An OAuth credential that Pi
+reports but cannot resolve answers as a login to renew, and a token that carries no
+`https://api.openai.com/auth` → `chatgpt_account_id` claim is refused **before dispatch** instead of
+being sent under an account this client cannot name.
 
 **The prompt is sent verbatim.** It is not trimmed, translated, shortened or re-worded. A blank
 one is refused with `image_generate needs a prompt: pass the user's request in "prompt".`; one over
@@ -2773,13 +2778,13 @@ its own directory.
 **Failures are different sentences, and none carries a secret.** The tool reads only a fixed code
 off an adapter failure — never its message, name or body — and answers with its OWN line, so the
 three classes the design requires stay distinguishable: a missing login
-(`image generation needs the ChatGPT subscription login. Run /login odd-images and retry; no other
-billing is used.`), a rejected login or backend (`… was rejected. Run /login odd-images again …`,
+(`image generation needs the ChatGPT subscription login. Run /login openai-codex and retry; no other
+billing is used.`), a rejected login or backend (`… was rejected. Run /login openai-codex again …`,
 `… was refused by the backend.`), and a generation nobody can confirm (`image generation could not
 confirm an image. Nothing was saved and nothing is retried.`). A login that has to be renewed and a
-token that identifies no subscription account (T1's `account_missing`) each get their own re-login
-line too, and the account case is refused **before dispatch** — never labelled a missing login and
-never routed to another account. No token, header, URL or raw body is ever printed.
+token that identifies no subscription account (`account_missing`) each get their own re-login line
+too, and the account case is refused **before dispatch** — never labelled a missing login, never
+attributed to a provider, and never routed to another account. No token, header, URL or raw body is ever printed.
 
 **The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills`: when
 to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call

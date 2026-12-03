@@ -40,13 +40,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
    NOT a worktree surface: `lib/image-generation/tool.js` registers it inside the shell API
    gate like every other surface (nothing registers without a compatible published object) and
-   outside every module switch, so `Worktrees+` Off keeps it — but only on a host that can
-   register the provider its login lives in, so an older Pi with no `registerProvider` keeps
-   every worktree surface and gets no image tool it could not run. Its one-model enum
-   (`chatgpt-subscription`) and its description are fixed at registration — no per-turn refresh,
-   model listing tool, status command, background probe or local model — it resolves the
-   Pi-owned `odd-images` login only on invocation and never falls back to the chat login,
-   API billing or another provider, sends the prompt verbatim, and returns the accepted PNG
+   outside every module switch, so `Worktrees+` Off keeps it. It registers no provider and runs
+   no login command of its own, so a host with no `registerProvider` gets it too: the credential
+   it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
+   on invocation. Its one-model enum (`chatgpt-subscription`) and its description are fixed at
+   registration — no per-turn refresh, model listing tool, status command, background probe or
+   local model — it accepts only an `OAuth` credential from `openai-codex` and never falls back
+   to the chat login, an API key, an `openai` plan-sharing token or another provider, refuses a
+   token with no `chatgpt_account_id` claim before dispatch, sends the prompt verbatim, and
+   returns the accepted PNG
    inline beside the path of the original it saved once in a fresh private OS-temp
    directory (never project storage, never overwritten, never retried); the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a

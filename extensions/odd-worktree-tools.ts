@@ -12398,39 +12398,24 @@ function oddSessionStillCurrent(ctx) {
 // twice, whichever moment arrives first.
 let oddSurfaceRegistered = false;
 
-// image-generation (S1, S3, S4): image generation is NOT a worktree surface, but it is
-// still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing
+// image-generation (S1, S3, S4, S6): image generation is NOT a worktree surface, but it
+// is still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing
 // registers without a compatible published object) and outside the `Worktrees+` block,
-// which is what makes `Worktrees+` Off keep it. It also needs a host that can register
-// the provider its login lives in: an older Pi with no `registerProvider` keeps every
-// worktree surface and simply does not get an image tool it could not run. Each half is
-// fail-closed and independent, and a host that refuses one registration still loads
-// every other surface of this package.
+// which is what makes `Worktrees+` Off keep it. It owns no login and registers no
+// provider: the credential it uses is the Codex OAuth login Pi already holds, resolved by
+// its own module when the tool runs. A host that cannot register a provider is therefore
+// not a host to withhold it from, and a host that refuses the tool registration still
+// loads every other surface of this package.
 //
 // Nothing here is per turn: the model enum and the description are fixed by the tool
 // module when it registers, and no hook, probe, listing or refresh is added. The login is
 // resolved only when the tool is invoked (invariant 3).
 function registerImageGeneration(pi) {
-  if (typeof pi?.registerProvider !== "function") return false;
-  let imageAuth = null;
-  try {
-    imageAuth = libRequire("image-generation/auth.js");
-  } catch {
-    imageAuth = null;
-  }
-  if (imageAuth === null || typeof imageAuth.registerImageAuth !== "function") return false;
-  try {
-    imageAuth.registerImageAuth(pi);
-  } catch {
-    // Without its login the tool would be nonfunctional, so neither half registers.
-    return false;
-  }
   try {
     libRequire("image-generation/tool.js").registerImageGenerateTool(pi);
   } catch {
     // An unloadable tool module leaves the package exactly as it was.
   }
-  return true;
 }
 
 // ONE registration per factory call. The flag is set FIRST, so a path that fails

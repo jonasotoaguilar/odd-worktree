@@ -86,7 +86,7 @@ describe('the image tool declares one fixed surface', () => {
     assert.equal(tool.name, 'image_generate');
     assert.equal(tool.label, 'Image Generate');
     assert.match(tool.description, /chatgpt-subscription/, 'the description names the only model');
-    assert.match(tool.description, /\/login odd-images/, 'the description names the login it needs');
+    assert.match(tool.description, /\/login openai-codex/, 'the description names the login Pi already holds');
     assert.equal(tool.prepareArguments, undefined, 'no compatibility shim: the schema is the input');
   });
 
@@ -199,14 +199,14 @@ describe('a request is validated before any directory or quota is spent', () => 
 });
 
 describe('the login is resolved on invocation and never guessed', () => {
-  const loginHint = '/login odd-images';
+  const loginHint = '/login openai-codex';
 
   test('no resolved login is a login failure, before any directory or dispatch', async () => {
     for (const resolveAuth of [async () => null, async () => ({}), async () => ({ accessToken: '' })]) {
       const { tool, seen, tempRoot } = makeTool({ resolveAuth });
       const result = await run(tool, { prompt: 'a red fox' });
       assert.equal(result.isError, true);
-      assert.equal(textOf(result), 'image generation needs the ChatGPT subscription login. Run /login odd-images and retry; no other billing is used.');
+      assert.equal(textOf(result), 'image generation needs the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.');
       assert.equal(seen.request, 0, 'nothing was dispatched, so no quota was used');
       assert.deepEqual(tmpDirs(tempRoot), []);
     }
@@ -215,14 +215,14 @@ describe('the login is resolved on invocation and never guessed', () => {
   test('the login adapter says which login failure it is, and every one of them names the command', async () => {
     const authError = (code, message) => Object.assign(new Error(message), { name: 'ImageAuthError', code });
     const cases = [
-      [authError('login_required', 'Image login required. Run /login odd-images.'),
-        'image generation needs the ChatGPT subscription login. Run /login odd-images and retry; no other billing is used.'],
-      [authError('relogin_required', 'Image login needs to be renewed. Run /login odd-images again.'),
-        'image generation needs the odd-images login renewed. Run /login odd-images again and retry; no other billing is used.'],
-      [authError('account_missing', 'This ChatGPT login does not identify a subscription account. Run /login odd-images again.'),
-        'image generation cannot use the stored odd-images token: it carries no subscription account. Run /login odd-images again and retry; no other billing is used. Nothing was sent.'],
-      [new Error('no odd-images credentials'),
-        'image generation could not resolve the ChatGPT subscription login. Run /login odd-images and retry; no other billing is used.'],
+      [authError('login_required', 'Image login required. Sign in with the Codex login Pi offers (/login openai-codex).'),
+        'image generation needs the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.'],
+      [authError('relogin_required', 'The Codex login Pi holds could not be resolved. Run /login openai-codex again.'),
+        'image generation needs the Codex login renewed. Run /login openai-codex again and retry; no other billing is used.'],
+      [authError('account_missing', 'This Codex login does not identify a ChatGPT subscription account. Run /login openai-codex again.'),
+        'image generation cannot use the stored Codex token: it carries no subscription account. Run /login openai-codex again and retry; no other billing is used. Nothing was sent.'],
+      [new Error('no codex credentials'),
+        'image generation could not resolve the ChatGPT subscription login. Run /login openai-codex and retry; no other billing is used.'],
     ];
     for (const [error, expected] of cases) {
       const { tool, seen, tempRoot } = makeTool({ resolveAuth: async () => { throw error; } });
@@ -230,7 +230,7 @@ describe('the login is resolved on invocation and never guessed', () => {
       assert.equal(result.isError, true);
       assert.equal(textOf(result), expected);
       assert.ok(textOf(result).includes(loginHint));
-      assert.equal(textOf(result).includes('no odd-images credentials'), false, 'the adapter\'s own text is never printed');
+      assert.equal(textOf(result).includes('no codex credentials'), false, 'the adapter\'s own text is never printed');
       assert.equal(seen.request, 0);
       assert.deepEqual(tmpDirs(tempRoot), []);
     }
@@ -246,7 +246,7 @@ describe('the login is resolved on invocation and never guessed', () => {
       assert.equal(result.isError, true);
       assert.equal(
         textOf(result),
-        'image generation cannot use the stored odd-images token: it carries no subscription account. Run /login odd-images again and retry; no other billing is used. Nothing was sent.',
+        'image generation cannot use the stored Codex token: it carries no subscription account. Run /login openai-codex again and retry; no other billing is used. Nothing was sent.',
       );
       assert.equal(/needs the ChatGPT subscription login/.test(textOf(result)), false, 'never labelled a missing login');
       assert.equal(seen.request, 0, 'no request and no borrowed account: nothing was sent');
@@ -265,7 +265,7 @@ describe('the login is resolved on invocation and never guessed', () => {
     });
     const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
-    assert.equal(textOf(result), 'image generation was rejected. Run /login odd-images again and retry; no other billing is used.');
+    assert.equal(textOf(result), 'image generation was rejected. Run /login openai-codex again and retry; no other billing is used.');
     assert.ok(textOf(result).includes(loginHint));
     assert.equal(textOf(result).includes('the subscription refused this token'), false, 'no transport text reaches the result');
     assert.equal(seen.request, 1, 'one request, no retry');
@@ -289,7 +289,7 @@ describe('the login is resolved on invocation and never guessed', () => {
   test('the transport codes land in the three failures the design requires', async () => {
     const transportError = (code, message) => Object.assign(new Error(message), { name: 'SubscriptionImageError', code });
     const cases = [
-      ['auth_rejected', /^image generation was rejected\. Run \/login odd-images again and retry; no other billing is used\.$/],
+      ['auth_rejected', /^image generation was rejected\. Run \/login openai-codex again and retry; no other billing is used\.$/],
       ['backend_rejected', /^image generation was refused by the backend\. Nothing was saved and nothing is retried\.$/],
       ['generation_failed', /^image generation was refused by the backend\./],
       ['malformed_response', /^image generation could not confirm an image\. Nothing was saved and nothing is retried\.$/],
@@ -621,11 +621,9 @@ describe('the extension registers it inside the shell API gate, outside the swit
   // The login lives in a Pi provider, so only a host that can register one gets the tool:
   // this is the fixture override that makes the image half observable, exactly like a
   // real Pi host.
-  const providerCapable = () => ({ registerProvider: () => {} });
-
   test('with no published shell API NOTHING registers, the image tool included', async () => {
     delete globalThis[SHELL_SLOT];
-    const { tools, commands, hooks } = await loadExtension(providerCapable(), { shellApi: false });
+    const { tools, commands, hooks } = await loadExtension({}, { shellApi: false });
     assert.deepEqual([...tools.keys()], [], 'no registration without a compatible shell API');
     assert.deepEqual([...commands.keys()], [], 'not even a command');
     assert.deepEqual(hooks, [], 'and no hook');
@@ -641,7 +639,7 @@ describe('the extension registers it inside the shell API gate, outside the swit
     const previous = globalThis[SHELL_SLOT];
     globalThis[SHELL_SLOT] = shell.api;
     try {
-      const { tools } = await loadExtension(providerCapable());
+      const { tools } = await loadExtension({});
       assert.deepEqual([...tools.keys()], ['image_generate'], 'Worktrees+ Off does not take image generation away');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];
@@ -649,32 +647,29 @@ describe('the extension registers it inside the shell API gate, outside the swit
     }
   });
 
-  test('an older host without a provider registry keeps the worktree surface and gets no image tool', async () => {
+  // image-generation T5 (S6): the tool owns no login, so a host without `registerProvider`
+  // is a host it registers on like any other.
+  test('a host without a provider registry still gets the image tool', async () => {
     delete globalThis[SHELL_SLOT];
     const { tools } = await loadExtension({});
-    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'],
-      'a tool whose login cannot be registered is not registered at all');
+    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
+      'the tool needs no provider of its own');
   });
 
-  test('a provider-capable host gets the odd-images login and the tool together', async () => {
+  test('registers no provider and no login command of its own', async () => {
     delete globalThis[SHELL_SLOT];
     const providers = [];
-    const { tools } = await loadExtension({ registerProvider: (provider) => providers.push(provider) });
-    assert.equal(providers.length, 1, 'one provider registration');
-    assert.equal(providers[0].id, 'odd-images', 'the login the tool description names');
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list']);
-  });
-
-  test('a host that refuses the provider registration gets no image tool either', async () => {
-    delete globalThis[SHELL_SLOT];
-    const { tools } = await loadExtension({ registerProvider: () => { throw new Error('refused'); } });
-    assert.equal(tools.has('image_generate'), false, 'no half-registered image surface');
-    assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'], 'the worktree surface is untouched');
+    const { tools, commands } = await loadExtension({
+      registerProvider: (provider) => providers.push(provider),
+    });
+    assert.deepEqual(providers, [], 'the package registers no provider any more');
+    assert.equal(tools.has('image_generate'), true, 'the tool is there without one');
+    assert.equal(commands.has('login'), false, 'and it adds no login command');
   });
 
   test('the registered tool keeps the module declaration', async () => {
     delete globalThis[SHELL_SLOT];
-    const { tools } = await loadExtension(providerCapable());
+    const { tools } = await loadExtension({});
     const registered = tools.get('image_generate');
     const moduleTool = TOOL.createImageGenerateTool({});
     assert.equal(registered.label, moduleTool.label);

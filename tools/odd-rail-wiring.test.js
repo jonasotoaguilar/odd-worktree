@@ -318,7 +318,7 @@ describe('registration (S1, corrected S7)', () => {
     // Corrected S7: the rail is not one of the Worktrees+ surfaces. With that
     // module off the worktree TOOLS are gone — and the rail is still there, so
     // nothing it registered read `oddModules.worktrees`.
-    assert.deepEqual([...loaded.tools.keys()], [], 'Worktrees+ off registers no worktree tool');
+    assert.deepEqual([...loaded.tools.keys()], ['image_generate'], 'Worktrees+ off registers no worktree tool');
     assert.ok(loaded.commands.has('odd'), 'and `/odd` is still the command a click dispatches');
   });
 

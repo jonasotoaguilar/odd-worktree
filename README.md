@@ -33,9 +33,9 @@ Moving the session and removing a checkout are human actions: only `/warp` does 
 | --- | --- |
 | Pi (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`) | Peer dependencies supplied by the host; the package installs no runtime dependencies. |
 | Node.js >= 18 and `git` | Every repository operation is a `git` child process. |
-| Gentle Shell (`gentle-pi`) | Supplies the session records the deletion guard reads to see other sessions, the rail the `GITHUB` and `ODD` sections are drawn in, the `/gentle:customize` command the shell API checks before it arms any row, section or design, and the host theme those draw with. Without it the six commands, the two worktree tools and this package's own cards still load; the customize rows, both rails and the `Card tool`/`Card file` designs stay off, and the package says so once, naming `gentle-pi`. The image tool needs the published API too — no registration happens without a compatible object — and a host that can register a provider. |
+| Gentle Shell (`gentle-pi`) | Supplies the session records the deletion guard reads to see other sessions, the rail the `GITHUB` and `ODD` sections are drawn in, the `/gentle:customize` command the shell API checks before it arms any row, section or design, and the host theme those draw with. Without it the six commands, the two worktree tools and this package's own cards still load; the customize rows, both rails and the `Card tool`/`Card file` designs stay off, and the package says so once, naming `gentle-pi`. The image tool needs the published API too — no registration happens without a compatible object. |
 | `gh`, authenticated (`gh auth login`) | `/issues`, `/prs` and the `GITHUB` rail section, and them alone. Without `gh` on `PATH` none of the three is registered at all — `/issues` and `/prs` never load and the section is never added to the rail, so there is nothing to refuse and no line to draw — and every other surface keeps working. |
-| A ChatGPT subscription login (`/login odd-images`) | `image_generate`, and it alone: the package registers its own `odd-images` provider, so `/login odd-images` runs the flow. Without it the tool answers with that login command instead of generating, and nothing else changes — no chat login, API key or other provider is used as a fallback. On an older Pi with no `registerProvider` the tool is not registered at all and every worktree surface keeps working. |
+| A ChatGPT subscription login (the Codex OAuth login Pi already holds, `/login openai-codex`) | `image_generate`, and it alone. The package registers no provider and runs no login of its own: the tool resolves that one OAuth credential through Pi's registry when it runs, so nothing has to be signed into twice. Without it the tool answers with Pi's own login instead of generating, and nothing else changes — no chat login, API key, `openai` plan-sharing token or other provider is used as a fallback. |
 
 ### Install
 
@@ -60,8 +60,8 @@ The shell API ships inside this package, so no second package is needed.
 
 `/warp`, `/odd`, `/files`, `/identity`, `/issues` and `/prs` are available as commands — `/issues`
 and `/prs` only where `gh` is on `PATH` — the agent is offered `worktree_create`,
-`worktree_list` and `image_generate` (the image tool needs `/login odd-images` before it can
-generate), a Gentle Shell whose rail is drawn shows a `GITHUB` section for this checkout and an
+`worktree_list` and `image_generate` (the image tool uses the Codex login Pi already holds,
+`/login openai-codex`, and needs nothing of its own), a Gentle Shell whose rail is drawn shows a `GITHUB` section for this checkout and an
 `ODD` section listing the ODDs the session is working on, and its `/gentle:customize` → `Cards` page
 offers `activity` on its `Card tool` line and `chat` on its own `Card message` line. The one skill
 ships as `skills/image-generation/SKILL.md`.

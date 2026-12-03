@@ -893,7 +893,7 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
     const [{ url, init }] = calls;
     assert.equal(url, ENDPOINT, 'and only to the one fixed route');
     assert.equal(init.method, 'POST');
-    assert.equal(init.headers.authorization, `Bearer ${expectedToken}`, 'the credential is a Bearer token');
+    assert.equal(init.headers.authorization === `Bearer ${expectedToken}`, true, 'the credential is a Bearer token');
     assert.equal(init.headers['chatgpt-account-id'], ACCOUNT_ID, 'beside the account id the token claims');
     assert.deepEqual(
       Object.entries(init.headers).filter(([, value]) => value.includes(expectedToken)).map(([name]) => name),
@@ -918,7 +918,7 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
       'registry-internal-detail',
       ...extra,
     ]) {
-      assert.equal(answer.includes(secret), false, `the answer never carries ${secret}`);
+      assert.equal(answer.includes(secret), false, 'the answer never carries that text');
     }
   }
 

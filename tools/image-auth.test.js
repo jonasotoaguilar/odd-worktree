@@ -33,6 +33,7 @@ const {
   ACCOUNT_CLAIM,
   ACCOUNT_MISSING_MESSAGE,
   AUTHORIZE_URL,
+  CALLBACK_AUTHORITY,
   CALLBACK_HOST,
   CALLBACK_PATH,
   CALLBACK_PORT,
@@ -185,15 +186,18 @@ async function rejectsSanitized(promise, { code, message, name, secret }) {
     if (code !== undefined) assert.equal(error.code, code);
     if (message !== undefined) assert.equal(error.message, message);
     if (name !== undefined) assert.equal(error.name, name);
-    if (secret !== undefined) assert.ok(!error.message.includes(secret), `the error must not carry ${secret}`);
+    // A refusal this module returns is never a stack trace to print.
+    assert.equal(error.stack, undefined, 'the error carries no stack');
+    // A boolean, never the value: a failing assertion must not render the secret it looks for.
+    if (secret !== undefined) assert.equal(error.message.includes(secret), false, 'the error carries no rejected value');
     return true;
   });
 }
 
 /**
  * Pi's provider registry, faked per provider id: `providers[id]` is
- * `{ resolved, status, throws }`. Every id it is asked about is recorded IN ORDER, so a test can
- * prove that a fallback was never consulted after a failure.
+ * `{ resolved, status, throws, syncThrow, statusThrows, onStatus }`. Every id it is asked about is
+ * recorded IN ORDER, so a test can prove that a fallback was never consulted after a failure.
  */
 function registry(providers = {}) {
   const asked = [];
@@ -201,15 +205,21 @@ function registry(providers = {}) {
   return {
     asked,
     statusAsked,
-    async getProviderAuth(provider) {
+    getProviderAuth(provider) {
       asked.push(provider);
       const answer = providers[provider] ?? {};
-      if (answer.throws !== undefined) throw answer.throws;
-      return answer.resolved;
+      // A synchronous throw and a rejected promise are two different failures, and both are
+      // failures: neither may read as "nothing is stored".
+      if (answer.syncThrow !== undefined) throw answer.syncThrow;
+      if (answer.throws !== undefined) return Promise.reject(answer.throws);
+      return Promise.resolve(answer.resolved);
     },
     getProviderAuthStatus(provider) {
       statusAsked.push(provider);
-      return (providers[provider] ?? {}).status;
+      const answer = providers[provider] ?? {};
+      if (answer.onStatus) answer.onStatus();
+      if (answer.statusThrows !== undefined) throw answer.statusThrows;
+      return answer.status;
     },
   };
 }
@@ -244,14 +254,17 @@ describe('the codex-images provider', () => {
     assert.equal(typeof auth.toAuth, 'function');
   });
 
-  test('refuses chat traffic without echoing what it was given', () => {
+  test('refuses chat traffic without echoing what it was given or naming a provider', () => {
     const provider = createImageAuthProvider();
     for (const channel of ['stream', 'streamSimple']) {
       assert.throws(
         () => provider[channel]({}, {}, { apiKey: ACCESS_TOKEN }),
         (error) => {
           assert.ok(error instanceof Error);
-          assert.ok(!error.message.includes(ACCESS_TOKEN));
+          assert.equal(error.message.includes(ACCESS_TOKEN), false, 'no credential is echoed');
+          assert.equal(/[a-z][a-z0-9]*(?:-[a-z0-9]+)+/.test(error.message), false,
+            'and no provider id is printed outside a `/login` remedy — there is no remedy here');
+          assert.equal(error.stack, undefined, 'a refusal carries no stack');
           return true;
         },
       );
@@ -260,9 +273,9 @@ describe('the codex-images provider', () => {
 
   test('projects only the access token into request auth', async () => {
     const auth = oauth();
-    assert.deepEqual(await auth.toAuth({ type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0 }), {
-      apiKey: ACCESS_TOKEN,
-    });
+    const projected = await auth.toAuth({ type: 'oauth', access: ACCESS_TOKEN, refresh: REFRESH_TOKEN, expires: 0 });
+    assert.deepEqual(Object.keys(projected), ['apiKey'], 'one field, and it is the request key');
+    assert.equal(projected.apiKey === ACCESS_TOKEN, true, 'the access token is projected unchanged');
   });
 
   test('needs a Pi extension API that can register a provider, and never throws without one', () => {
@@ -441,8 +454,8 @@ describe('the login flow', () => {
     );
 
     assert.equal(credential.type, 'oauth');
-    assert.equal(credential.access, access);
-    assert.equal(credential.refresh, REFRESH_TOKEN);
+    assert.equal(credential.access === access, true, 'the access token the answer carried is stored');
+    assert.equal(credential.refresh === REFRESH_TOKEN, true, 'and so is its refresh token');
     assert.equal(credential.accountId, 'acct-1');
     assert.ok(credential.expires >= before + 3600 * 1000 - 120 * 1000);
     assert.ok(credential.expires <= Date.now() + 3600 * 1000);
@@ -476,7 +489,7 @@ describe('the login flow', () => {
     settle({ code: 'server-code', state });
 
     const credential = await login;
-    assert.equal(credential.access, access);
+    assert.equal(credential.access === access, true, 'the loopback code was exchanged for that token');
     assert.equal(closed, true);
     assert.equal(interaction.prompts.length, 1);
     assert.equal(interaction.prompts[0].signal.aborted, true);
@@ -755,11 +768,11 @@ describe('the refresh hook', () => {
     assert.deepEqual([...body.keys()].sort(), ['client_id', 'grant_type', 'refresh_token']);
     assert.equal(body.get('grant_type'), 'refresh_token');
     assert.equal(body.get('client_id'), CLIENT_ID);
-    assert.equal(body.get('refresh_token'), REFRESH_TOKEN);
+    assert.equal(body.get('refresh_token') === REFRESH_TOKEN, true, 'the stored refresh token is what was sent');
 
     assert.equal(credential.type, 'oauth');
-    assert.equal(credential.access, rotated);
-    assert.equal(credential.refresh, 'refresh-2');
+    assert.equal(credential.access === rotated, true, 'the rotated token replaces the old one');
+    assert.equal(credential.refresh === 'refresh-2', true, 'and the rotated refresh token too');
     assert.equal(credential.accountId, 'acct-2');
   });
 
@@ -773,7 +786,7 @@ describe('the refresh hook', () => {
     );
 
     assert.equal(credential.accountId, 'acct-1');
-    assert.equal(credential.refresh, REFRESH_TOKEN);
+    assert.equal(credential.refresh === REFRESH_TOKEN, true, 'the refresh token the rotation did not replace');
   });
 
   test('fails closed when neither the rotated token nor the credential names an account', async () => {
@@ -964,30 +977,58 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     }
   });
 
-  test('sanitizes a failing resolution, and only an unconfigured one counts as absent', async () => {
+  test('treats a failed lookup as a refusal, never as absence', async () => {
     const secret = 'registry-internal-detail';
-    // Pi reports the image login as configured: a resolution that failed is a renewal, never a
-    // reason to read the account login instead.
-    const configured = registry({
-      [PROVIDER_ID]: { throws: new Error(secret), status: { configured: true } },
-      [FALLBACK_PROVIDER_ID]: oauthAnswer('acct-account'),
-    });
-    await assert.rejects(resolveImageAuth({ modelRegistry: configured }, new AbortController().signal), (error) => {
-      assert.equal(error.code, 'relogin_required');
-      assert.equal(error.message, RELOGIN_REQUIRED_MESSAGE);
-      assert.ok(!error.message.includes(secret), 'the registry\'s own text never escapes');
-      return true;
-    });
-    assert.deepEqual(configured.asked, [PROVIDER_ID], 'no second provider after a failure');
+    // A throw, a rejection and an unreadable status are FAILURES: each one is a sanitized refusal
+    // and the account login is never read beside it. The status the registry reports does not
+    // change that — a broken read is not proof that nothing is stored.
+    const failures = [
+      { syncThrow: new Error(secret), status: { configured: false } },
+      { throws: new Error(secret), status: { configured: false } },
+      { syncThrow: new Error(secret), status: { configured: true } },
+      { resolved: undefined, statusThrows: new Error(secret) },
+      { resolved: undefined, status: undefined },
+      { resolved: undefined, status: {} },
+      { resolved: undefined, status: { configured: 'false' } },
+    ];
+    for (const entry of failures) {
+      const modelRegistry = registry({
+        [PROVIDER_ID]: entry,
+        [FALLBACK_PROVIDER_ID]: oauthAnswer('acct-account'),
+      });
+      await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
+        assert.equal(error.code, 'relogin_required', JSON.stringify(Object.keys(entry)));
+        assert.equal(error.message, RELOGIN_REQUIRED_MESSAGE);
+        assert.equal(error.message.includes(secret), false, 'the registry\'s own text never escapes');
+        assert.equal(error.stack, undefined, 'a refusal carries no stack');
+        return true;
+      });
+      assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'no second provider after a failure');
+    }
+  });
 
-    // Nothing is stored under the preferred id, so it is ABSENT and the account login serves.
-    const unconfigured = registry({
-      [PROVIDER_ID]: { throws: new Error(secret), status: { configured: false } },
+  test('falls through only on a successful read that reports no login, and reads one fallback', async () => {
+    const modelRegistry = registry({
+      [PROVIDER_ID]: { resolved: undefined, status: { configured: false } },
       [FALLBACK_PROVIDER_ID]: oauthAnswer('acct-account'),
     });
-    const credential = await resolveImageAuth({ modelRegistry: unconfigured }, new AbortController().signal);
+    const credential = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
     assert.equal(credential.accountId, 'acct-account');
-    assert.equal(credential.accessToken.includes(secret), false, 'the registry\'s own text never becomes a token');
+    assert.deepEqual(modelRegistry.asked, [PROVIDER_ID, FALLBACK_PROVIDER_ID], 'preferred first, fallback second');
+  });
+
+  test('a cancel that lands before the fallback read never starts it', async () => {
+    const controller = new AbortController();
+    const modelRegistry = registry({
+      [PROVIDER_ID]: { resolved: undefined, status: { configured: false }, onStatus: () => controller.abort() },
+      [FALLBACK_PROVIDER_ID]: oauthAnswer('acct-account'),
+    });
+    await rejectsSanitized(resolveImageAuth({ modelRegistry }, controller.signal), {
+      code: 'cancelled',
+      message: CANCELLED_MESSAGE,
+      name: 'AbortError',
+    });
+    assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the account login is never read after a cancel');
   });
 
   test('requires the provider registry', async () => {
@@ -1049,6 +1090,16 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
   test('no refusal names a provider except inside the remedy it gives', async () => {
     const stripped = (message) => message.split(PREFERRED_REMEDY).join('').split(FALLBACK_REMEDY).join('');
     const providerLike = /[a-z][a-z0-9]*(?:-[a-z0-9]+)+/;
+
+    // Every fixed sentence, including the login-failure one the OAuth surface returns: each names
+    // both remedies, preferred first, and names no provider anywhere else.
+    for (const message of [LOGIN_REQUIRED_MESSAGE, RELOGIN_REQUIRED_MESSAGE, ACCOUNT_MISSING_MESSAGE, LOGIN_FAILED_MESSAGE]) {
+      assert.equal(providerLike.test(stripped(message)), false, 'no provider id outside a `/login` remedy');
+      assert.equal(message.includes(PREFERRED_REMEDY), true, 'the image login is the preferred remedy');
+      assert.equal(message.includes(FALLBACK_REMEDY), true, 'and the account login is the other one');
+      assert.equal(message.indexOf(PREFERRED_REMEDY) < message.indexOf(FALLBACK_REMEDY), true, 'preferred before fallback');
+    }
+
     const cases = [
       [{ [PROVIDER_ID]: { resolved: undefined, status: { configured: false } }, [FALLBACK_PROVIDER_ID]: { resolved: undefined, status: { configured: false } } }],
       [{ [PROVIDER_ID]: { resolved: undefined, status: { configured: true } } }],
@@ -1057,8 +1108,9 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     for (const providers of cases) {
       const modelRegistry = registry(providers);
       await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
-        assert.equal(providerLike.test(stripped(error.message)), false, `no provider outside the remedy: ${error.message}`);
+        assert.equal(providerLike.test(stripped(error.message)), false, 'no provider outside the remedy');
         assert.equal(stripped(error.message).includes('account'), true, 'an account is never named as a provider');
+        assert.equal(error.stack, undefined, 'and no refusal carries a stack');
         return true;
       });
     }
@@ -1082,9 +1134,12 @@ describe('the account hint', () => {
 });
 
 describe('the loopback callback listener', () => {
-  function request(port, path) {
+  // The fixed redirect's own authority: the browser reaches the callback at `localhost:1455`, so
+  // that is the only Host this listener answers. Every request below carries it unless a test is
+  // deliberately probing another one.
+  function request(port, path, host = CALLBACK_AUTHORITY) {
     return new Promise((resolve, reject) => {
-      const req = http.request({ host: CALLBACK_HOST, port, path, method: 'GET' }, (res) => {
+      const req = http.request({ host: CALLBACK_HOST, port, path, method: 'GET', headers: { host } }, (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));
         res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
@@ -1093,6 +1148,25 @@ describe('the loopback callback listener', () => {
       req.end();
     });
   }
+
+  test('answers only the fixed callback authority', async () => {
+    assert.equal(CALLBACK_AUTHORITY, 'localhost:1455', 'the authority the fixed redirect names');
+    const listener = await createLoopbackListener({ port: 0, state: 'state-1' });
+    try {
+      const foreign = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`, 'evil.example');
+      assert.equal(foreign.status, 404, 'a foreign Host is not this callback');
+      assert.equal(foreign.body.includes('code-1'), false, 'and the query is never echoed');
+
+      const otherOrigin = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`, '127.0.0.1:1455');
+      assert.equal(otherOrigin.status, 404, 'the loopback address is not the redirect origin either');
+
+      const accepted = await request(listener.port, `${CALLBACK_PATH}?code=code-1&state=state-1`);
+      assert.equal(accepted.status, 200, 'the attempt survived both refusals');
+      assert.deepEqual(await listener.result, { code: 'code-1', state: 'state-1' });
+    } finally {
+      listener.close();
+    }
+  });
 
   test('answers only the exact callback path on the loopback host', async () => {
     const listener = await createLoopbackListener({ port: 0, state: 'state-1' });

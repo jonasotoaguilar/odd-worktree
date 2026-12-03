@@ -131,6 +131,127 @@ describe('moveTask', () => {
   });
 });
 
+// S15/L2: the MANUAL moves are the person's keys — in progress to backlog, in progress to
+// done, and backlog to in progress — and ANY session may make them. `manual: true` is what
+// tells them apart from the automatic paths, which keep their own rules byte for byte: the
+// tests above and below call `moveTask` WITHOUT it and still pin the exact-owner and
+// lineage readings.
+describe('the manual moves (S15)', () => {
+  const inProgress = () => board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'owner', now: T0 }).board;
+
+  test('in progress to backlog is any session\'s manual move, and clears the owner', () => {
+    const moved = board.moveTask(inProgress(), 1, 'backlog', { sessionId: 'stranger', manual: true, now: T0 + 1 });
+    assert.equal(moved.ok, true, moved.error);
+    const task = moved.board.tasks[0];
+    assert.equal(task.status, 'backlog');
+    assert.equal(task.sessionId, null);
+    assert.equal(task.startedAt, null);
+    assert.equal(task.createdAt, T0);
+    // The automatic reading is untouched: without `manual` the exact owner is the only one.
+    const automatic = board.moveTask(inProgress(), 1, 'backlog', { sessionId: 'stranger', now: T0 + 1 });
+    assert.equal(automatic.ok, false);
+    assert.equal(automatic.error, 'only the session that owns this task can move it back to backlog');
+  });
+
+  test('in progress to done is any session\'s manual move, and keeps the owner', () => {
+    const moved = board.moveTask(inProgress(), 1, 'done', { sessionId: 'stranger', manual: true, now: T0 + 2 });
+    assert.equal(moved.ok, true, moved.error);
+    assert.equal(moved.board.tasks[0].status, 'done');
+    assert.equal(moved.board.tasks[0].sessionId, 'owner');
+    assert.equal(moved.board.tasks[0].doneAt, T0 + 2);
+    // The automatic forward move still needs the owner or its `/warp` lineage.
+    const automatic = board.moveTask(inProgress(), 1, 'done', { sessionId: 'stranger', now: T0 + 2 });
+    assert.equal(automatic.ok, false);
+    assert.equal(automatic.error, 'only the session that owns this task can move it');
+  });
+
+  test('backlog to in progress is the same manual move from any session', () => {
+    for (const options of [{ sessionId: 'a', manual: true }, { sessionId: 'b', sessionIds: ['b'], manual: true }, { sessionId: 'c', manual: true }]) {
+      const moved = board.moveTask(withTasks('A'), 1, 'in_progress', { ...options, now: T0 + 3 });
+      assert.equal(moved.ok, true, JSON.stringify(options));
+      assert.equal(moved.board.tasks[0].sessionId, options.sessionId);
+    }
+  });
+
+  test('a manual move out of done is refused, and so is one that keeps the column', () => {
+    const started = inProgress();
+    const done = board.linkPr(started, 1, 7, T0 + 2, { sessionId: 'owner' }).board;
+    for (const to of ['backlog', 'in_progress', 'done']) {
+      assert.equal(board.moveTask(done, 1, to, { sessionId: 'stranger', manual: true, now: T0 + 3 }).ok, false, to);
+    }
+    const same = board.moveTask(started, 1, 'in_progress', { sessionId: 'stranger', manual: true, now: T0 + 3 });
+    assert.equal(same.ok, false, 'a manual move always changes the column');
+    assert.match(same.error, /already in progress/);
+  });
+
+  test('the `from` guard still refuses a manual move pressed on a column the card left', () => {
+    const stale = board.moveTask(inProgress(), 1, 'done', { sessionId: 'stranger', manual: true, from: 'backlog', now: T0 + 1 });
+    assert.equal(stale.ok, false);
+    assert.match(stale.error, /no longer in backlog/);
+    const moved = board.moveTask(inProgress(), 1, 'backlog', { sessionId: 'stranger', manual: true, from: 'in_progress', now: T0 + 2 });
+    assert.equal(moved.ok, true, moved.error);
+  });
+});
+
+// S16/L3: a done card's ONE move is `reopen`, back to backlog, under the human's own name
+// for it. It takes the session and the associated PR away, KEEPS the original date record
+// and adds its own reopen stamp.
+describe('reopen (S16)', () => {
+  const done = () => {
+    const started = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 'owner', now: T0 + 1 }).board;
+    return board.linkPr(started, 1, 42, T0 + 2, { sessionId: 'owner' }).board;
+  };
+  const reopened = (now = T0 + 3) => board.reopen(done(), 1, { now });
+
+  test('it is named reopen, and puts the card back in backlog without its session or PR', () => {
+    assert.equal(typeof board.reopen, 'function');
+    const answer = reopened();
+    assert.equal(answer.ok, true, answer.error);
+    const task = answer.board.tasks[0];
+    assert.equal(task.status, 'backlog');
+    assert.equal(task.sessionId, null);
+    assert.equal(task.startedAt, null);
+    assert.equal(task.prNumber, null);
+  });
+
+  test('it keeps the original date record and adds reopenedAt', () => {
+    const task = reopened().board.tasks[0];
+    assert.equal(task.createdAt, T0, 'the creation is never erased');
+    assert.equal(task.doneAt, T0 + 2, 'nor the close instant');
+    assert.equal(task.reopenedAt, T0 + 3);
+  });
+
+  test('a second reopen replaces reopenedAt and still keeps both originals', () => {
+    const once = reopened().board;
+    let again = board.moveTask(once, 1, 'in_progress', { sessionId: 'owner', manual: true, now: T0 + 4 }).board;
+    again = board.moveTask(again, 1, 'done', { sessionId: 'owner', manual: true, now: T0 + 5 }).board;
+    const twice = board.reopen(again, 1, { now: T0 + 6 });
+    assert.equal(twice.ok, true, twice.error);
+    assert.equal(twice.board.tasks[0].reopenedAt, T0 + 6, 'the newest instant, never a list');
+    assert.equal(twice.board.tasks[0].createdAt, T0);
+    assert.equal(twice.board.tasks[0].doneAt, T0 + 5);
+    assert.equal(twice.board.tasks[0].status, 'backlog');
+  });
+
+  test('a card that is not done, an unknown id, and a refusal never mutate the board', () => {
+    const backlog = withTasks('A');
+    assert.equal(board.reopen(backlog, 1, { now: T0 }).ok, false);
+    assert.match(board.reopen(backlog, 1, { now: T0 }).error, /done/i);
+    const started = board.moveTask(backlog, 1, 'in_progress', { sessionId: 's', now: T0 }).board;
+    assert.equal(board.reopen(started, 1, { now: T0 + 1 }).ok, false);
+    assert.equal(board.reopen(backlog, 9, { now: T0 }).ok, false);
+    assert.deepEqual(backlog, withTasks('A'));
+    assert.equal(started.tasks[0].status, 'in_progress');
+  });
+
+  test('a reopen the move key cannot do is still refused: moveTask never leaves done', () => {
+    for (const to of ['backlog', 'in_progress']) {
+      assert.equal(board.moveTask(done(), 1, to, { sessionId: 'owner', manual: true, now: T0 + 3 }).ok, false, to);
+    }
+    assert.equal(done().tasks[0].status, 'done');
+  });
+});
+
 describe('editTask', () => {
   test('a backlog task takes a new title and description', () => {
     const edited = board.editTask(withTasks('A'), 1, { title: ' B ', description: ' more ' });
@@ -587,6 +708,40 @@ describe('parseBoard', () => {
     assert.equal(board.parseBoard('{nope').ok, false);
     assert.equal(board.parseBoard(JSON.stringify({ version: 99, rev: 0, nextId: 1, tasks: [] })).ok, false);
     assert.equal(board.parseBoard(JSON.stringify({ version: 1, rev: 0, nextId: 1, tasks: [{ id: 1 }] })).ok, false);
+  });
+});
+
+// S16: `reopenedAt` is part of the task shape the board accepts — nullable like the other
+// optional instants — so a reopened card survives the journal round trip and a value the
+// model cannot hold is refused instead of stored.
+describe('parseBoard and reopenedAt (S16)', () => {
+  const doc = (extra) => JSON.stringify({
+    version: 1,
+    rev: 0,
+    nextId: 2,
+    tasks: [{ id: 1, title: 't', status: 'backlog', sessionId: null, prNumber: null, createdAt: 1, startedAt: null, doneAt: null, ...extra }],
+  });
+
+  test('a numeric or a null reopenedAt is accepted, and so is a task without the field', () => {
+    for (const value of [1_700_000_000_000, 0, null, undefined]) {
+      const parsed = board.parseBoard(doc(value === undefined ? {} : { reopenedAt: value }));
+      assert.equal(parsed.ok, true, String(value));
+      assert.equal(parsed.board.tasks[0].reopenedAt, value);
+    }
+  });
+
+  test('a reopenedAt the model cannot hold is refused', () => {
+    for (const value of ['yesterday', '0', {}, [], true]) {
+      assert.equal(board.parseBoard(doc({ reopenedAt: value })).ok, false, JSON.stringify(value));
+    }
+  });
+
+  test('a reopened card round-trips through the document', () => {
+    let current = board.moveTask(withTasks('A'), 1, 'in_progress', { sessionId: 's', now: T0 }).board;
+    current = board.linkPr(current, 1, 5, T0 + 1, { sessionId: 's' }).board;
+    const folded = board.reopen(current, 1, { now: T0 + 2 }).board;
+    assert.deepEqual(board.parseBoard(JSON.stringify(folded)).board, folded);
+    assert.equal(folded.tasks[0].reopenedAt, T0 + 2);
   });
 });
 

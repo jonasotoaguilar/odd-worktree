@@ -124,13 +124,17 @@ describe('finding 7: a stale key never undoes what another session did', () => {
     assert.equal(calls.notices.at(-1).level, 'error');
   });
 
-  test('a move pressed on a card whose owner is another session is refused', async () => {
+  test('a move pressed on a card that moved meanwhile is refused by its own column', async () => {
     await store.updateBoard(file, add('A'));
-    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: 5 }));
     const stale = taskOf(1);
-    await controller.apply({ type: 'move', to: 'done', task: stale }, mkEnv({ sessionId: 'sess-other', sessionIds: ['sess-other'] }).e);
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'owner', now: 5 }));
+    // S15: the manual move is any session's now, but the card the key saw was in backlog and
+    // is not any more, so the press is refused instead of undoing the send it never saw.
+    const { e, calls } = mkEnv({ sessionId: 'sess-other', sessionIds: ['sess-other'] });
+    await controller.apply({ type: 'move', to: 'in_progress', task: stale }, e);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'owner');
+    assert.equal(calls.notices.at(-1).level, 'error');
   });
 });
 
@@ -260,7 +264,11 @@ describe('findings 2 and 8: the card', () => {
     };
     assert.doesNotMatch(footer(view), /x send|> in progress/);
     view.handleInput('right');
-    assert.doesNotMatch(footer(view), /< backlog|> done|p pr/);
+    // S15: the two manual moves of an in-progress card need no session, so they stay; the
+    // PR key does not, because linking one is still the owner's or its lineage's.
+    assert.match(footer(view), /< backlog/);
+    assert.match(footer(view), /> done/);
+    assert.doesNotMatch(footer(view), /p pr/);
   });
 
   test('a wide-character session name is clamped by width and still shown beside the PR', () => {
@@ -336,7 +344,7 @@ describe('re-verification round 2: the card', () => {
     return lines[lines.length - 2];
   };
 
-  test('without a session id: in progress keeps no move at all, done offers no "< in progress"', () => {
+  test('without a session id the manual moves stay, and only a session-gated key is gone (S15)', () => {
     let b = board.createTask(board.emptyBoard(), { title: 'A' }, 1).board;
     b = board.createTask(b, { title: 'B' }, 2).board;
     b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 3 }).board;
@@ -345,13 +353,16 @@ describe('re-verification round 2: the card', () => {
     const actions = [];
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, canAssign: false, onAction: (a) => actions.push(a) });
     view.handleInput('right');
-    assert.doesNotMatch(footer(view), /> done|< backlog|p pr/);
+    assert.doesNotMatch(footer(view), /p pr|x send/);
+    assert.match(footer(view), /< backlog/);
+    assert.match(footer(view), /> done/);
     view.handleInput('right');
-    assert.doesNotMatch(footer(view), /< in progress/);
+    assert.match(footer(view), /r reopen/);
     view.handleInput('left');
     view.handleInput('>');
     view.handleInput('<');
     view.handleInput('p');
+    // A move to in progress needs a session, so it is neither offered nor acted on.
     assert.deepEqual(actions, []);
   });
 
@@ -493,8 +504,8 @@ describe('round 7: the prompt follows the card that is actually ours', () => {
   });
 });
 
-describe('round 8: the send window is closed by the exact owner, not by adoption', () => {
-  test('a fork cannot adopt, return or re-send a card whose sending session is paused before its prompt', async (t) => {
+describe('round 8: a manual return is any session\'s, and a stale prompt is swallowed by its claim (S15)', () => {
+  test('a fork returns and re-sends a card whose sender is paused, and the ancestor\'s stale text is refused', async (t) => {
     await store.updateBoard(file, add('T', 'do it'));
     const ancestor = mkEnv({ sessionId: 'sess-parent', sessionIds: ['sess-parent'] });
     const fork = mkEnv({ sessionId: 'sess-child', sessionIds: ['sess-child', 'sess-parent'] });
@@ -507,24 +518,34 @@ describe('round 8: the send window is closed by the exact owner, not by adoption
       if (!paused) {
         paused = true;
         assert.equal(store.readBoard(file).board.tasks[0].sessionId, 'sess-parent', 'the ancestor holds the card');
-        // The fork opens the board: there is no adoption mechanism to take it over.
+        // There is still no adoption: opening the board never re-points the card.
         assert.equal(controller.adoptLineage, undefined);
         assert.equal(board.adoptByLineage, undefined);
-        // It cannot return the card to backlog, so it can never send it again.
-        await controller.apply({ type: 'move', to: 'backlog', task: store.readBoard(file).board.tasks[0] }, fork.e);
-        await controller.apply({ type: 'send', task: store.readBoard(file).board.tasks[0] }, fork.e);
+        // S15: the fork may move the card by hand (the panel asks first; this is what the
+        // confirmation applies) and send it, which is a NEW claim on the same card.
+        const returned = await controller.apply({ type: 'move', to: 'backlog', task: store.readBoard(file).board.tasks[0] }, fork.e);
+        assert.equal(returned.ok, true, returned.error);
+        const card = store.readBoard(file).board.tasks[0];
+        await controller.apply({ type: 'send', task: card }, fork.e);
         assert.equal(store.readBoard(file).board.tasks[0].status, 'in_progress');
-        assert.equal(store.readBoard(file).board.tasks[0].sessionId, 'sess-parent');
+        assert.equal(store.readBoard(file).board.tasks[0].sessionId, 'sess-child');
       }
       return result;
     });
     await controller.apply({ type: 'send', task: taskOf(1) }, ancestor.e);
     t.mock.restoreAll();
-    assert.equal(ancestor.calls.sent.length, 1, 'the resumed ancestor is the only dispatch');
-    assert.equal(body(ancestor.calls.sent[0]), 'do it');
-    assert.deepEqual(fork.calls.sent, [], 'and the fork never dispatched it');
-    assert.equal(taskOf(1).status, 'in_progress');
-    assert.equal(taskOf(1).sessionId, 'sess-parent');
+    assert.equal(ancestor.calls.sent.length, 0, 'the resumed ancestor dispatches nothing');
+    assert.match(ancestor.calls.notices.at(-1).text, /taken by another session/);
+    assert.equal(fork.calls.sent.length, 1, 'and the fork\'s send is a claim of its own');
+    // Its text names the claim the card holds, so the one hook that decides a consumed
+    // text delivers it — and the ancestor has no claim left to deliver.
+    const verdict = claims.claimVerdict({
+      text: fork.calls.sent[0],
+      sessionId: 'sess-child',
+      board: store.readBoard(file).board,
+    });
+    assert.equal(verdict.action, 'deliver');
+    assert.equal(taskOf(1).sessionId, 'sess-child');
   });
 });
 

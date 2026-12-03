@@ -419,7 +419,7 @@ describe('sessions (S17, D14)', () => {
     }
   });
 
-  test('a /warp fork never takes its ancestor\'s card over, and never returns it (D12)', async () => {
+  test('a /warp fork never takes its ancestor\'s card over, and returns it by hand after the confirmation (D12, S15)', async () => {
     await seed({ title: 'Mine by fork' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-parent', now: 5 }));
     const parentFile = path.join(dir, 'parent.jsonl');
@@ -427,11 +427,14 @@ describe('sessions (S17, D14)', () => {
     const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
       view.handleInput('right');
       log.screen = view.render(110).map(strip).join('\n');
+      // S15: the return is offered to every session, and it asks first: the key alone
+      // writes nothing, and the confirmation is what applies it.
       view.handleInput('<');
       await sleep(40);
-      log.afterReturn = tasks()[0];
-      view.handleInput('>');
+      log.asked = tasks()[0];
+      view.handleInput('y');
       await sleep(40);
+      log.afterReturn = tasks()[0];
       done(null);
     }] });
     ctx.sessionManager = {
@@ -441,12 +444,40 @@ describe('sessions (S17, D14)', () => {
     };
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.screen, /> done/);
-    assert.doesNotMatch(log.screen, /< backlog/, 'the fork never offers the return to backlog');
-    assert.equal(log.afterReturn.status, 'in_progress');
-    assert.equal(log.afterReturn.sessionId, 'sess-parent', 'the card still belongs to the ancestor');
-    assert.equal(tasks()[0].status, 'done', 'and its forward keys still work');
-    assert.equal(tasks()[0].sessionId, 'sess-parent', 'without ever re-pointing the owner');
+    assert.match(log.screen, /< backlog/, 'the return is offered to the fork too');
+    assert.equal(log.asked.status, 'in_progress', 'nothing is written before the confirmation');
+    assert.equal(log.asked.sessionId, 'sess-parent');
+    assert.equal(log.afterReturn.status, 'backlog');
+    assert.equal(log.afterReturn.sessionId, null, 'and the fork never becomes the owner');
     assert.equal(log.mounts, 1);
+  });
+
+  // S16: `reopen` is the panel's own action name, wired through the controller like every
+  // other key: the done card goes back to backlog, keeps its dates and gains `reopenedAt`.
+  test('r on a done card reopens it after the confirmation, and the board keeps the dates (S16)', async () => {
+    await seed({ title: 'Closed' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-current', now: 6 }));
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('right');
+      view.handleInput('right');
+      log.screen = view.render(110).map(strip).join('\n');
+      view.handleInput('r');
+      await sleep(40);
+      log.asked = tasks()[0];
+      view.handleInput('y');
+      await sleep(40);
+      done(null);
+    }] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.screen, /r reopen/);
+    assert.equal(log.asked.status, 'done', 'nothing is written before the confirmation');
+    const task = tasks()[0];
+    assert.equal(task.status, 'backlog');
+    assert.equal(task.sessionId, null);
+    assert.equal(task.createdAt, 1);
+    assert.equal(task.doneAt, 6);
+    assert.equal(typeof task.reopenedAt, 'number');
   });
 });
 
@@ -674,17 +705,21 @@ describe('sending and live changes', () => {
     assert.equal(tasks()[0].sessionId, 'sess-current');
   });
 
-  test('a manual move repaints the card from the saved board and keeps it open', async () => {
+  test('a manual move asks first, then repaints the card from the saved board and keeps it open', async () => {
     await seed({ title: 'T' });
     const { ctx, pi, seams, log } = harness({
       scripts: [async (view, done) => {
         view.handleInput('>');
+        await sleep(40);
+        log.asked = view.render(110).map(strip).join('\n');
+        view.handleInput('y');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
         done(null);
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.asked, /y in progress #1/, 'the move asks before it is applied (S15)');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.match(log.after, /In progress \(1\)/);
   });

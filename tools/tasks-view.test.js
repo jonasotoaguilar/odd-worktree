@@ -156,7 +156,7 @@ describe('what sits under each card', () => {
   });
 });
 
-describe('the footer lists only the keys the focused task can use (S13, D16)', () => {
+describe('the footer lists only the keys the focused task can use (S13, D16, S15, S16)', () => {
   const footer = (m) => footerOf(m.screen(170));
 
   test('a backlog task offers edit, send and the move to in progress, never a claim', () => {
@@ -177,38 +177,47 @@ describe('the footer lists only the keys the focused task can use (S13, D16)', (
     assert.doesNotMatch(line, /e edit|x send|c claim/);
   });
 
-  test('a /warp fork gets the forward keys on its ancestor\'s card, never the return to backlog (S14, D12)', () => {
+  // S15: the manual moves belong to every session, so a backlog card offers `>` and an
+  // in-progress one offers `<` and `>` to the owner, to a `/warp` fork and to a stranger.
+  test('the move keys are offered to EVERY session (S15)', () => {
+    for (const [name, options] of [
+      ['the owner', {}],
+      ['a /warp fork', { sessionId: 'sess-child', sessionIds: ['sess-child', OWNER] }],
+      ['a stranger', { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] }],
+    ]) {
+      const inProgress = mount(options);
+      inProgress.press('right');
+      assert.match(footer(inProgress), /< backlog/, name);
+      assert.match(footer(inProgress), /> done/, name);
+      assert.match(footer(mount(options)), /> in progress/, name);
+    }
+  });
+
+  test('a /warp fork moves its ancestor\'s card by hand, after the confirmation (S15)', () => {
     const m = mount({ sessionId: 'sess-child', sessionIds: ['sess-child', OWNER] });
     m.press('right');
-    const line = footer(m);
-    assert.match(line, /> done/);
-    assert.match(line, /p pr/);
-    assert.doesNotMatch(line, /< backlog/);
-    // Its `<` is refused, not merely hidden, and its forward keys still act.
+    assert.match(footer(m), /< backlog/);
+    // Asking first: the key alone writes nothing and hands nothing over.
     m.press('<');
     assert.deepEqual(m.actions, []);
-    m.press('>');
-    assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'done']]);
+    assert.match(footer(m), /y backlog #3/);
+    m.press('y');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
+    assert.equal(m.actions[0].task.id, 3, 'the card the confirmation belonged to');
     m.press('p');
-    assert.equal(m.actions.at(-1).type, 'load-prs');
+    assert.equal(m.actions.at(-1).type, 'load-prs', 'the lineage keeps the PR key');
   });
 
-  test('the return to backlog is the EXACT owner\'s, even when the owner sits in the lineage', () => {
-    const m = mount({ sessionId: 'sess-child', sessionIds: [OWNER, 'sess-child'] });
-    m.press('right');
-    assert.doesNotMatch(footer(m), /< backlog/);
-    m.press('<');
-    assert.deepEqual(m.actions, []);
-  });
-
-  test('an in-progress task of ANOTHER session offers only delete (S14)', () => {
+  test('an in-progress task of ANOTHER session offers the two manual moves and its delete, never the PR key (S15)', () => {
     const m = mount();
     m.press('right', 'down');
     const line = footer(m);
+    assert.match(line, /< backlog/);
+    assert.match(line, /> done/);
     assert.match(line, /d delete/);
-    assert.doesNotMatch(line, /< backlog|> done|p pr|e edit|x send|c claim/);
-    // Its keys are refused too, not merely hidden.
-    m.press('<', '>', 'p', 'e', 'x');
+    assert.doesNotMatch(line, /p pr|e edit|x send|c claim/);
+    // The PR key is refused too, not merely hidden: linking one is still the owner's.
+    m.press('p', 'e', 'x');
     assert.deepEqual(m.actions, []);
   });
 
@@ -219,15 +228,20 @@ describe('the footer lists only the keys the focused task can use (S13, D16)', (
     assert.match(line, /< backlog/);
     assert.match(line, /> done/);
     assert.match(line, /p pr/);
-    // The key hands the intent over, so the wiring decides and can say why it refused.
+    // The key asks first, then hands the intent over so the wiring decides and can say
+    // why it refused.
     m.press('<');
+    assert.deepEqual(m.actions, []);
+    assert.match(footer(m), /y backlog #3/);
+    m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
   });
 
-  test('a done task offers only delete and its open PR: done is terminal (S16)', () => {
+  test('a done task offers reopen, its delete and its open PR (S16)', () => {
     const m = mount();
     m.press('right', 'right');
     const line = footer(m);
+    assert.match(line, /r reopen/);
     assert.match(line, /d delete/);
     assert.match(line, /o open pr/);
     assert.doesNotMatch(line, /< in progress|> done|p pr|e edit|x send|c claim/);
@@ -255,7 +269,7 @@ describe('navigation and detail', () => {
     m.press('down');
     m.press('x');
     assert.deepEqual(m.actions.map((a) => a.task.id), [2]);
-    m.press('left', 'right', '<');
+    m.press('left', 'right', '<', 'y');
     assert.equal(m.actions.at(-1).task.id, 3);
     m.press('right', 'right', 'right', 'o');
     assert.equal(m.actions.at(-1).task.id, 6);
@@ -401,21 +415,13 @@ describe('intents', () => {
   test('> moves a backlog task to in progress; < returns an owned one to backlog; > makes it done', () => {
     const m = mount();
     m.press('>');
+    assert.deepEqual(m.actions, [], 'the move asks first (S15)');
+    m.press('y');
     assert.deepEqual(m.actions[0], { type: 'move', to: 'in_progress', task: m.actions[0].task });
-    m.press('right', '<');
+    m.press('right', '<', 'y');
     assert.equal(m.actions[1].to, 'backlog');
-    m.press('>');
+    m.press('>', 'y');
     assert.equal(m.actions[2].to, 'done');
-  });
-
-  test('another session\'s in-progress task moves nowhere, and a done one neither (S14, S16)', () => {
-    const m = mount();
-    m.press('right', 'down', '<', '>', 'p');
-    assert.deepEqual(m.actions, []);
-    m.press('right', '<', '>', 'p');
-    assert.deepEqual(m.actions, []);
-    m.press('right', 'right', '<', '>', 'p', 'e', 'x');
-    assert.deepEqual(m.actions, []);
   });
 
   test('p opens the PR picker on an owned in-progress task, o opens one wherever it is', () => {
@@ -443,6 +449,130 @@ describe('intents', () => {
     stranger.press('right', 'd', 'y');
     assert.deepEqual(stranger.actions.map((a) => a.type), ['delete']);
     assert.equal(stranger.actions[0].task.id, 3);
+  });
+});
+
+// S15/L2: the three manual moves are any session's — in progress to backlog, in progress to
+// done and backlog to in progress — and each one ASKS before it is applied: the same inline
+// confirmation the delete already used, generalised. A cancelled confirmation writes nothing.
+describe('every manual move asks first, and any session may make it (S15)', () => {
+  const footer = (m) => footerOf(m.screen(170));
+  const stranger = { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] };
+  const cases = [
+    ['backlog to in progress', null, '>', 'y in progress #1', { to: 'in_progress', id: 1 }],
+    ['in progress to backlog', 'right', '<', 'y backlog #3', { to: 'backlog', id: 3 }],
+    ['in progress to done', 'right', '>', 'y done #3', { to: 'done', id: 3 }],
+  ];
+
+  for (const [name, focus, key, confirmation, expected] of cases) {
+    test(`${name} succeeds from a different session, and asks first`, () => {
+      const m = mount(stranger);
+      if (focus !== null) m.press(focus);
+      m.press(key);
+      assert.deepEqual(m.actions, [], 'nothing is written before the confirmation');
+      assert.ok(footer(m).includes(confirmation), footer(m));
+      m.press('y');
+      assert.equal(m.actions.length, 1, name);
+      assert.equal(m.actions[0].type, 'move');
+      assert.equal(m.actions[0].to, expected.to);
+      assert.equal(m.actions[0].task.id, expected.id);
+    });
+  }
+
+  test('a cancelled confirmation writes nothing and leaves the board untouched', () => {
+    for (const [name, focus, key] of cases) {
+      const m = mount(stranger);
+      if (focus !== null) m.press(focus);
+      const before = m.screen(170);
+      m.press(key);
+      assert.notDeepEqual(m.screen(170), before, `${name}: the confirmation is shown`);
+      m.press('escape');
+      assert.deepEqual(m.actions, [], name);
+      assert.equal(m.closed(), 0, 'esc cancels the confirmation, it does not close the card');
+      assert.deepEqual(m.screen(170), before, `${name}: the board is exactly as it was`);
+    }
+  });
+
+  test('the confirmation names its own move and card, never another one', () => {
+    const back = mount();
+    back.press('right', '<');
+    assert.match(footer(back), /y backlog #3/);
+    assert.match(footer(back), /esc cancel/);
+    assert.doesNotMatch(footer(back), /delete|reopen/);
+    const forward = mount();
+    forward.press('>');
+    assert.match(footer(forward), /y in progress #1/);
+    const done = mount();
+    done.press('right', '>');
+    assert.match(footer(done), /y done #3/);
+  });
+
+  test('a confirmation dies with its card: the next one is never moved by the same y', () => {
+    const m = mount();
+    m.press('>');
+    m.view.setBoard(board.deleteTask(sample(), 1).board);
+    m.press('y');
+    assert.deepEqual(m.actions, []);
+  });
+});
+
+// S16/L3: a done card's ONE move is `reopen`, back to backlog, under the human's own name for
+// it: always confirmed, keeping the original date record and adding `reopenedAt`.
+describe('a done card reopens (S16)', () => {
+  const footer = (m) => footerOf(m.screen(170));
+  const DAY = 24 * 60 * 60 * 1000;
+  const closedByHand = () => {
+    let current = board.createTask(board.emptyBoard(), { title: 'Closed by hand' }, T0).board;
+    current = board.moveTask(current, 1, 'in_progress', { sessionId: OWNER, now: T0 + 1 }).board;
+    return board.moveTask(current, 1, 'done', { sessionId: OWNER, now: T0 + 2 }).board;
+  };
+  const reopenedCard = (at) => board.reopen(closedByHand(), 1, { now: at }).board;
+
+  test('r is offered only on a done card, and it asks before anything happens', () => {
+    const m = mount();
+    assert.doesNotMatch(footer(m), /r reopen/, 'not on a backlog card');
+    m.press('right');
+    assert.doesNotMatch(footer(m), /r reopen/, 'not on an in-progress card');
+    m.press('right');
+    assert.match(footer(m), /r reopen/);
+    m.press('r');
+    assert.deepEqual(m.actions, [], 'a reopen is never silent');
+    // The Done column leads with the newest close, which is #6 in this board.
+    assert.match(footer(m), /y reopen #6/);
+    m.press('y');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.task.id]), [['reopen', 6]]);
+  });
+
+  test('a cancelled reopen changes nothing', () => {
+    const m = mount();
+    m.press('right', 'right');
+    const before = m.screen(170);
+    m.press('r', 'escape');
+    assert.deepEqual(m.actions, []);
+    assert.equal(m.closed(), 0);
+    assert.deepEqual(m.screen(170), before);
+  });
+
+  test('reopen coexists with the PR keys a done card already has (S8, S16)', () => {
+    const withPr = mount();
+    withPr.press('right', 'right');
+    assert.match(footer(withPr), /r reopen/);
+    assert.match(footer(withPr), /o open pr/);
+    const noPr = mount({ board: closedByHand() });
+    noPr.press('right', 'right');
+    assert.match(footer(noPr), /r reopen/);
+    assert.match(footer(noPr), /p pr/);
+  });
+
+  test('the detail shows a Reopened row with its age, and nothing without the field', () => {
+    const m = mount({ board: reopenedCard(RENDER_NOW - 2 * DAY) });
+    m.press('enter');
+    assert.match(m.text(), /Reopened\s+\d{4}-\d\d-\d\d \d\d:\d\d · 2d/);
+    // The original close the card keeps is still printed beside it.
+    assert.match(m.text(), /Done\s+\d{4}-\d\d-\d\d \d\d:\d\d/);
+    const plain = mount();
+    plain.press('right', 'right', 'enter');
+    assert.doesNotMatch(plain.text(), /Reopened/);
   });
 });
 
@@ -708,7 +838,7 @@ describe('the PR picker (S1)', () => {
     assert.deepEqual(m.actions, []);
     const frame = m.screen();
     assert.equal(m.view.handleMouse({ type: 'click', button: 'left', x: 2, y: 3, width: 110, height: frame.length }), undefined);
-    m.press('escape', '<');
+    m.press('escape', '<', 'y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.task.id, a.to]), [['move', 3, 'backlog']], 'the focus never moved');
   });
 
@@ -1137,7 +1267,7 @@ describe('degradation and mouse', () => {
     const x = lines[y].indexOf('Ship it');
     const frame = { type: 'click', button: 'left', x, y, width: 110, height: lines.length };
     m.view.handleMouse(frame);
-    m.press('<');
+    m.press('<', 'y');
     assert.equal(m.actions.at(-1).task.id, 3);
   });
 

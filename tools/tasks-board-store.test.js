@@ -250,3 +250,45 @@ describe('delete works for every readable task, whatever extra fields it carries
     assert.equal('legacyNote' in last.when, false);
   });
 });
+
+// S16: `reopenedAt` is a field the model holds, so a record may SET it and a condition may
+// name it; a reopen is then an ordinary update whose `when` states the done card it read.
+describe('reopenedAt in the journal (S16)', () => {
+  const doneTask = { status: 'done', sessionId: 'sess-owner', startedAt: 5, doneAt: 6 };
+
+  test('a record may set it and a condition may name it', () => {
+    fs.writeFileSync(file, create('A', { ...doneTask, prNumber: 7 })
+      + update(1, { reopenedAt: 900 }, { status: 'done', reopenedAt: null }));
+    assert.equal(read().ok, true, read().error);
+    assert.equal(taskOf(1).reopenedAt, 900);
+    assert.equal(taskOf(1).doneAt, 6, 'and the close instant is untouched');
+  });
+
+  test('a value the model cannot hold poisons nothing but refuses the read', () => {
+    const rawText = create('A', doneTask) + update(1, { reopenedAt: 'yesterday' }, { status: 'done' });
+    fs.writeFileSync(file, rawText);
+    assert.equal(read().ok, false);
+    assert.equal(raw(), rawText, 'left byte identical');
+  });
+
+  test('a reopen written through updateBoard appends the record it decided on', async () => {
+    await store.updateBoard(file, (current) => board.createTask(current, { title: 'A' }, T0));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: T0 + 1 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 42, T0 + 2, { sessionId: 'sess-owner' }));
+    const result = await store.updateBoard(file, (current) => board.reopen(current, 1, { now: T0 + 3 }));
+    assert.equal(result.ok, true, result.error);
+    const task = taskOf(1);
+    assert.equal(task.status, 'backlog');
+    assert.equal(task.reopenedAt, T0 + 3);
+    assert.equal(task.doneAt, T0 + 2);
+    const record = lines().at(-1);
+    assert.equal(record.op, 'update');
+    assert.equal(record.id, 1);
+    assert.equal(record.set.reopenedAt, T0 + 3);
+    // The journal's own condition states the done card it read, `reopenedAt` included, so
+    // an overtaken reopen is a no-op instead of an overwrite.
+    assert.equal(record.when.status, 'done');
+    assert.equal(record.when.prNumber, 42);
+    assert.equal(record.when.reopenedAt, null);
+  });
+});

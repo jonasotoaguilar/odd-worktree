@@ -3103,7 +3103,7 @@ function noteSkillTriggerBash(event, pi) {
 }
 
 // S3/S6 (skill-triggers): one user input. An input starting with `/skill:<name>` is a read of that
-// skill; the rest is matched against the pending `prompt` regular expressions. The host awaits
+// skill; the rest is matched against the pending `prompt` fragments. The host awaits
 // this handler and treats a return value as a decision, so it answers `undefined` and nothing else.
 function noteSkillTriggerInput(event, pi) {
   try {

@@ -2077,7 +2077,7 @@ skill's own `SKILL.md`, inside a `hooks` folder:
 <skill baseDir>/hooks/triggers.json
 {
   "bash": ["gh pr create", "git branch"],
-  "prompt": ["^(release|deploy)\\b"]
+  "prompt": ["deploy", "pull request"]
 }
 ```
 

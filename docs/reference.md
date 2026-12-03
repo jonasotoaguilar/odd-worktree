@@ -2040,7 +2040,8 @@ the row — `Card file` IS registered and nothing is selected, so the line opens
 
 `/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with two Off/On lines.
 Both are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
-`/identity`, every card, the skill-read guard) is transversal and has no switch.
+`/identity`, `/image-model`, the image tool, every card, the skill-read guard) is transversal and has
+no switch.
 
 The page sits right after the host's `Sections` page and before `Keymaps`: the provider asks for that
 position with `categoryPlacement: { after: "Sections" }`, because the shell API derives its page list from
@@ -2702,6 +2703,60 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
 
+## The image model command: `/image-model`
+
+One command, two sections, in this order. It is a COMMAND and not a tool (invariant 3): nothing here
+adds a name the agent can call, and the image tool's `model` enum is unchanged by it. It registers
+inside the shell API gate and outside every module switch, beside the login and the tool.
+
+**The first section is the external roster.** Every provider Pi knows is listed with its readiness —
+`ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
+(`current: <id>`) when it belongs to that provider, otherwise that provider's own default
+(`default: <id>`). `codex` comes first and is the ChatGPT subscription, NOT `openai`: it carries no
+image model of its own, so its readiness is the `openai-codex` account login's (OAuth only) and its
+list is the ROUTING ids Pi's catalog reports for `openai-codex`, never a hardcoded list. Its default
+is the astra id (`gpt-6-astra`, the id the subscription transport itself asks the backend for) when
+Pi lists it, else the newest listed by id version, else the session's own `openai-codex` model.
+`openai` then offers the `gpt-image` family, `google` the Gemini image ids and `openrouter` whatever
+image models Pi lists for it. Choosing a ready provider opens its model list; a provider that is
+not ready is SHOWN with its reason and cannot be chosen, and answers one fixed sentence ending
+`Nothing was changed.`
+
+**Then the effort.** After the model, the command offers that model's effort values when Pi's own
+metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels that map to
+something), and only the single `default` entry when it does not: a model that reports nothing is
+never given an invented level. A chosen level is stored as `effort`; choosing `default` writes
+nothing, so the block never holds a level the provider does not accept.
+
+**The write is Pi's own document, one key at a time.** The choice goes through
+`settings.writeImageSetting` — the byte-preserving single-key splice — into the `imageGeneration`
+block of Pi's global settings document, `<agent dir>/settings.json`. Nothing is reserialized:
+neighbouring keys, indentation, escapes and line endings stay byte-identical, and a document this
+command cannot splice is refused instead of rewritten. Both choices are collected BEFORE either
+write, so cancelling at any prompt writes nothing at all.
+
+**The second section is the local catalog.** Every entry of `lib/image-generation/local/catalog.js`
+is a row marked `local` with `installed` or `not installed` and its size — the published download
+size before an install, the bytes on disk after it. A not-installed row asks first, naming the
+download size, the memory requirement stated as `estimated, not a measured minimum`, the format, the
+family and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
+licence is one; only then does the transport run, reporting progress in the footer and offering ONE
+cancel path (`Escape`) that installs nothing. No download transport ships with this package today,
+so an accepted install answers exactly `image-model cannot download that model: this build has no
+download transport. Nothing was downloaded.` — and the confirmation it already showed names what
+that download would cost. An installed row is removed after a confirmation naming the file and its
+size (`File: <name>`, `Size: <bytes>`), and only that file is removed.
+
+**Every failure is one fixed sentence**, with no raw path, OS message or stack. A cancelled download
+says `The download was cancelled; nothing was installed.`; a settings write that cannot happen says
+`The choice could not be saved in Pi's image settings document.`; the local store's own fixed
+sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
+`/image-model` takes no argument: what it reports, it reports through the picker.
+
+The one image tool keeps its single `model` value (`chatgpt-subscription`): what this command stores
+is the provider model and its `effort` in the `imageGeneration` block, and the tool's schema is
+unchanged by it.
+
 ## The image tool: `image_generate`
 
 One tool, one model, one skill. `image_generate` is a SURFACE, so it registers inside the shell
@@ -2845,8 +2900,8 @@ third line of its own on that page, [`Card message`](#the-card-message-switch) (
 `chat`), which gates the user prompt card and the identity line. It adds no command or tool of its own, and the file
 picker's `alt+p` and the issues panel's `alt+i` are bound on the host directly
 rather than contributed to any shell surface. There is
-nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/issues`, `/prs` and `/tasks` are
-always on: seven commands, and no diagnostics command among them — what the shell API has to say
+nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks` are
+always on: eight commands, and no diagnostics command among them — what the shell API has to say
 it says as one notice, once per process (invariant 32). Paths,
 branches and arguments reach `git` and `gh` as fixed argv arrays,
 never as a shell string.

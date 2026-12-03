@@ -72,7 +72,7 @@ never added — every other surface keeps working.
    factory calls the shell API's factory first (`lib/shell-api/`, imported as
    `../lib/shell-api/extension.ts`, which published the API slot at module load), so
    the API is published before anything here looks for its object; then, if the slot
-   holds a compatible object, it registers the seven commands this package owns
+   holds a compatible object, it registers the eight commands this package owns
    (`/issues` and `/prs`
    only when the
    local `gh` probe finds the CLI), the two worktree tools, the message renderer, the file
@@ -135,7 +135,7 @@ for each is in [`invariants.md`](invariants.md).
 | --- | --- |
 | [1](invariants.md) | One extension entry point: `pi.extensions` is exactly `["./extensions/odd-worktree-tools.ts"]` and `extensions/` holds no other file. |
 | [2](invariants.md) | No customize command, plugin-tools toggle or Herdr panel surface; CodeGraph only as 18 and 19 allow. |
-| [3](invariants.md) | The shipped surface is exactly seven commands (`/warp`, `/odd`, `/files`, `/identity`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
+| [3](invariants.md) | The shipped surface is exactly eight commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
 | [4](invariants.md) | Deletion refuses on a live session and discloses every caveat it could not resolve. |
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |

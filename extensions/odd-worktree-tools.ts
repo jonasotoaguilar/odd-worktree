@@ -12416,6 +12416,15 @@ let oddSurfaceRegistered = false;
 // module when it registers, and no hook, probe, listing or refresh is added. The login is
 // resolved only when the tool is invoked (invariant 3).
 function registerImageGeneration(pi) {
+  // T12 (S9, S10, S13): `/image-model` is its own surface beside the tool — the picker that
+  // writes the chosen model and its effort into Pi's own settings document, and the local model
+  // catalog with its install and remove. It registers first and on its own, because it needs no
+  // provider registration and no host tool: a host that refuses the tool still gets the picker.
+  try {
+    libRequire("image-generation/command.js").registerImageModelCommand(pi);
+  } catch {
+    // An unloadable command module leaves the tool and the login exactly as they were.
+  }
   let toolRegistered = false;
   try {
     toolRegistered = libRequire("image-generation/tool.js").registerImageGenerateTool(pi) === true;

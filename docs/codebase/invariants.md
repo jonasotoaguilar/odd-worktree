@@ -32,9 +32,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `tools/package-surface.test.js` asserts the loaded surface, the one-line
    registration in the extension, the closed list of `lib/codegraph-*` modules and
    what each may do.
-3. **The shipped surface is exactly seven commands, three tools, TWO sidebar
+3. **The shipped surface is exactly eight commands, three tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/issues`, `/prs`, `/tasks` — seven, with no diagnostics command among
+   `/files`, `/identity`, `/image-model`, `/issues`, `/prs`, `/tasks` — eight, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create` and `worktree_list`, the
    worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
@@ -45,12 +45,23 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
    on invocation. Its one-model enum (`chatgpt-subscription`) and its description are fixed at
    registration — no per-turn refresh, model listing tool, status command, background probe or
-   local model — it accepts only an `OAuth` credential from `openai-codex` and never falls back
+   local model; the picker that chooses a model is `/image-model`, its own command, and it changes
+   nothing about this tool's own enum — and it accepts only an `OAuth`
+   credential from `openai-codex` and never falls back
    to the chat login, an API key, an `openai` plan-sharing token or another provider, refuses a
    token with no `chatgpt_account_id` claim before dispatch, sends the prompt verbatim, and
    returns the accepted PNG
    inline beside the path of the original it saved once in a fresh private OS-temp
-   directory (never project storage, never overwritten, never retried); the one fourth kind of
+   directory (never project storage, never overwritten, never retried); `/image-model` is the
+   image model picker (T12) and not a tool: one command whose picker lists, in this order, the
+   external providers Pi knows plus the `codex` routing ids with their readiness (`ready`,
+   `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
+   installed`, whose chosen model and `effort` are written one key at a time into Pi's own
+   settings document through the byte-preserving splice of `lib/image-generation/settings.js`
+   and never by reserializing it, and whose local install states size, estimated memory, format,
+   family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
+   answers one fixed sentence while no download transport ships, and cancels without writing or
+   downloading anything; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a
    tool and each registering no name the host or the agent can call: the issues rail
    (`lib/issues-section.js`, id `odd-worktree.issues`, headed `GITHUB`, `rowLabel`

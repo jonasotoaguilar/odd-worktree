@@ -1134,3 +1134,36 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     second agent receives the task but the frozen sender's turn does not happen either. None of them
     can be closed without forbidding what the person asked for, recalling a delivered prompt, hooking
     the host's own turn start, or watching the command's start as well as its result.
+
+34. **A skill's triggers are DATA, and one reminder per skill per session is the whole effect.**
+    `lib/skill-triggers.js` parses and validates `<skill baseDir>/hooks/triggers.json` and nothing under
+    a skill directory is ever executed: a skill may arrive from an npm or git package, another
+    repository or a project, so running discovered code at session start would run third-party code
+    with the session's privileges on every start. The manifest is keyed by tool — `bash`, a list of
+    literal command fragments matched case-insensitively against the whole `bash` command text, and
+    `prompt`, a list of regular-expression sources matched against the user's prompt — and those are
+    the only two keys. An unknown key, a value that is not a list of non-empty strings, or a `prompt`
+    that does not compile rejects the WHOLE file, and a missing, unreadable, malformed or invalid
+    manifest is SILENT: the skill simply has no triggers. A rejected file contributes no trigger at
+    all, and the reminder is advisory — it never obstructs a tool call, blocks one, or throws.
+
+    **The reminder is user-facing text, not a tool** (S4): one `pi.sendMessage({ customType, display:
+    true, content }, { deliverAs: "steer" })` per matched skill, whose content names the skill and its
+    exact `SKILL.md` path, ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``. A
+    `prompt` match is judged in `before_agent_start` — the only place the FIRST prompt of a session can
+    count, since `input` fires before a turn exists — and rides out as that handler's own `message`.
+    Either way the effect is text the model reads, never a tool call and never a blocked one.
+
+    **Exactly one of three states per skill per session, and only `pending` is matched** (S5/S6): the
+    reminder fires AT MOST ONCE, and a skill the session already read is silenced — its `SKILL.md`
+    through the `read` tool, which invariant 22 makes exact by refusing a `bash` reader of a skill
+    file, or an input starting with `/skill:<name>`. A matched skill is pruned from the index, so the
+    matchers never visit it again, and a session with nothing pending returns before matching
+    anything. The skill list is the host's own `event.systemPromptOptions.skills` on
+    `before_agent_start` — what Pi actually loaded — never `.atl`; a `disable-model-invocation: true`
+    skill contributes no reminder (S9).
+
+    **All of it follows `Skills+`** (S7, OFF by default): with the module off — or a store that cannot
+    be read — no manifest is read, no handler is registered and no message is ever sent, and no
+    worktree surface moves either way. `tools/skill-triggers.test.js` pins each rule through the
+    exported functions and the registered handlers.

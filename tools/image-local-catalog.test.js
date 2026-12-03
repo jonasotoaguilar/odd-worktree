@@ -139,20 +139,22 @@ describe('the local catalog (S9, S12)', () => {
   test('states the families, formats and requirements S9 and S12 name', () => {
     const sd15 = localModel('sd15');
     assert.equal(sd15.format, 'safetensors');
-    assert.equal(sd15.cpuPractical, true, 'SD 1.5 is practical on CPU');
+    // The ONE measured CPU figure this catalog has: ~9.3 s/iteration at 512x512 on an i5-12400,
+    // so 30 steps is ~280 s per image. A measurement backs this `true`, and only a measurement does.
+    assert.equal(sd15.cpuPractical, true, 'SD 1.5 is practical on CPU, measured');
     assert.equal(sd15.minRamBytes, 4000000000);
     assert.match(sd15.license, /openrail/i, 'SD 1.5 ships under its OpenRAIL license');
 
     const turbo = localModel('sd-turbo');
     assert.equal(turbo.format, 'safetensors');
-    assert.equal(turbo.cpuPractical, true, 'SD-Turbo is practical on CPU: it needs few steps');
+    assert.equal(turbo.cpuPractical, null, 'no measured or published CPU figure for SD-Turbo: marked, not guessed');
     // Read off the model card, SD-Turbo is NOT permissive: Stability AI ships it under a
     // non-commercial research license, and the catalog states what the weights actually carry.
     assert.match(turbo.license, /non-commercial/i, 'SD-Turbo is non-commercial');
 
     const sdxl = localModel('sdxl-base-1.0');
     assert.equal(sdxl.format, 'safetensors');
-    assert.equal(sdxl.cpuPractical, false, 'SDXL is CPU-heavy');
+    assert.equal(sdxl.cpuPractical, null, 'no measured or published CPU figure for SDXL either');
 
     const schnell = localModel('flux1-schnell-q4');
     assert.equal(schnell.format, 'gguf', 'the quantized FLUX weights are the identity, not converted ones');
@@ -163,6 +165,14 @@ describe('the local catalog (S9, S12)', () => {
     assert.equal(dev.format, 'gguf');
     assert.match(dev.license, /NON-COMMERCIAL/, 'FLUX.1-dev is marked NON-COMMERCIAL in its license field');
     assert.equal(dev.cpuPractical, null);
+  });
+
+  test('marks the memory figure as an estimate, never as a measured minimum', () => {
+    for (const entry of LOCAL_MODELS) {
+      assert.equal(entry.ramBasis, 'estimate', `${entry.id} states what its RAM figure is worth`);
+      assert.ok(entry.minRamBytes > 0, `${entry.id} still states the figure a confirmation shows`);
+    }
+    assert.equal(confirmationData(localModel('sd15')).ramBasis, 'estimate');
   });
 
   test('only the models whose license forbids it say NON-COMMERCIAL', () => {
@@ -316,6 +326,110 @@ describe('the local store (S9)', () => {
     assert.equal(calls.length, 0, 'nothing is downloaded');
     assert.deepEqual(fs.readdirSync(root), []);
     assert.equal(fs.existsSync(path.join(root, '..', 'escape.gguf')), false, 'and nothing lands beside the root');
+  });
+
+  test('install and remove through an outbound root symlink are both refused', async () => {
+    const outside = makeRoot();
+    const sentinel = path.join(outside, 'sd15.safetensors');
+    fs.writeFileSync(sentinel, Buffer.alloc(12, 9));
+    const linkedRoot = path.join(makeRoot(), 'models');
+    fs.symlinkSync(outside, linkedRoot);
+
+    const calls = [];
+    await assert.rejects(
+      () => store.installModel({
+        root: linkedRoot,
+        id: 'tiny',
+        catalog: TINY,
+        transport: writingTransport(TINY_WEIGHTS, calls),
+      }),
+      (error) => {
+        assert.equal(error.code, 'outside_root', 'a root that is a link is refused');
+        return true;
+      },
+    );
+    assert.equal(calls.length, 0, 'zero transport calls: nothing is downloaded through a link');
+    assert.deepEqual(fs.readdirSync(outside), ['sd15.safetensors'], 'nothing is created outside the root');
+
+    assert.throws(() => store.removeModel({ root: linkedRoot, id: 'sd15' }), (error) => {
+      assert.equal(error.code, 'outside_root');
+      return true;
+    });
+    assert.deepEqual(fs.readFileSync(sentinel), Buffer.alloc(12, 9), 'the model outside is untouched');
+    assert.throws(() => store.listInstalled(linkedRoot), (error) => {
+      assert.equal(error.code, 'outside_root', 'listing cannot read a root it refuses to name');
+      return true;
+    });
+  });
+
+  test('refuses to traverse a symlinked directory, and leaves what is behind it alone', async () => {
+    const root = makeRoot();
+    const outside = makeRoot();
+    const sentinel = path.join(outside, 'tiny.gguf');
+    fs.writeFileSync(sentinel, TINY_WEIGHTS);
+    fs.symlinkSync(outside, path.join(root, 'sub'));
+    const catalog = tinyEntry({ id: 'sub/tiny' });
+
+    assert.throws(() => store.removeModel({ root, id: 'sub/tiny', catalog }), (error) => {
+      assert.equal(error.code, 'outside_root', 'a name reaching through a link is refused');
+      return true;
+    });
+    assert.deepEqual(fs.readFileSync(sentinel), TINY_WEIGHTS, 'the file behind the link is untouched');
+
+    const calls = [];
+    await assert.rejects(
+      () => store.installModel({ root, id: 'sub/tiny', catalog, transport: writingTransport(TINY_WEIGHTS, calls) }),
+      (error) => {
+        assert.equal(error.code, 'outside_root');
+        return true;
+      },
+    );
+    assert.equal(calls.length, 0, 'zero transport calls');
+    assert.deepEqual(fs.readdirSync(outside), ['tiny.gguf'], 'and nothing is written behind the link');
+
+    // The same rule for a root whose own path passes through a linked directory.
+    assert.throws(
+      () => store.removeModel({ root: path.join(root, 'sub', 'nested'), id: 'sd15' }),
+      (error) => {
+        assert.equal(error.code, 'outside_root', 'a root reached through a link is refused');
+        return true;
+      },
+    );
+  });
+
+  test('a resumed download is verified by its digest, not by its byte count', async () => {
+    const root = makeRoot();
+    const catalog = tinyEntry({ sha256: TINY_SHA256 });
+    // A previous attempt left a partial of exactly the right size and the wrong weights: a resume
+    // that trusts it would install the wrong model, so the digest decides.
+    const partial = `${installedName(root)}${store.PARTIAL_SUFFIX}`;
+    fs.writeFileSync(partial, Buffer.from('evil-gguf'));
+    assert.equal(fs.statSync(partial).size, TINY_BYTES, 'the size window alone would accept this');
+
+    await assert.rejects(
+      () => store.installModel({ root, id: 'tiny', catalog, transport: async () => ({ bytes: TINY_BYTES }) }),
+      (error) => {
+        assert.equal(error.code, 'hash_mismatch');
+        assert.match(error.message, /nothing was installed/i);
+        return true;
+      },
+    );
+    assert.equal(fs.existsSync(installedName(root)), false, 'no entry at the installed name');
+    assert.deepEqual(store.listInstalled(root, catalog), [], 'nothing is listed as installed');
+  });
+
+  test('a matching digest outranks the rounded size window', async () => {
+    const bytes = Buffer.alloc(1030000, 3);
+    const catalog = tinyEntry({
+      downloadBytes: 1000000,
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    });
+    const root = makeRoot();
+    const result = await store.installModel({ root, id: 'tiny', catalog, transport: writingTransport(bytes) });
+
+    assert.equal(result.check, 'hash', 'the digest is what decided, not the 3%-off size');
+    assert.equal(result.bytes, bytes.length);
+    assert.deepEqual(store.listInstalled(root, catalog).map((entry) => entry.bytes), [bytes.length]);
   });
 
   test('does not install a download that never landed', async () => {

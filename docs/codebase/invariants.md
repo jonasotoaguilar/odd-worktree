@@ -524,8 +524,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     but the `tools.json` check when the `codegraph` CLI is not installed or `Codegraph+`
     is Off; the probe runs once per process, so installing it needs a restart. With the CLI: (a) a primary session ensures, once per process,
     `mcpServers.codegraph` of `<agent dir>/mcp.json` (`command: "codegraph"`,
-    `args: ["serve", "--mcp"]`, `toolExposure.codegraph_explore: "direct"`) — it adds
-    the entry or fixes only the fields that differ, keeps every other server and
+    `args: ["serve", "--mcp"]`, `exposure: "direct"`, `env.CODEGRAPH_MCP_TOOLS`, the five
+    tools the roles name) — it adds the entry or fixes only the fields that differ, keeps
+    what the user chose (a `hidden` server, a tool list of their own, a per-tool
+    `toolExposure`) and every other server and
     field, rewrites only when something changed, atomically and with the file's
     permission bits, and leaves an invalid file untouched. It is the only writer of
     the user's MCP configuration; the only writer of the agents' `tools.json` is

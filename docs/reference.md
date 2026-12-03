@@ -2549,15 +2549,23 @@ names another) has these fields:
 {
   "command": "codegraph",
   "args": ["serve", "--mcp"],
-  "toolExposure": { "codegraph_explore": "direct" }
+  "exposure": "direct",
+  "env": { "CODEGRAPH_MCP_TOOLS": "explore,search,callers,impact,node" }
 }
 ```
+
+`CODEGRAPH_MCP_TOOLS` is the server's own allowlist: it lists exactly those five tools, and
+`exposure: "direct"` declares each of them to the model like a built-in tool. Other CodeGraph
+tools (`callees`, `files`, `status`) stay unlisted. The values yield to the user: a server
+set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there is kept.
+An entry an earlier version wrote (with `toolExposure.codegraph_explore`) gains the two fields
+and keeps its per-tool entry.
 
 It adds the entry when it is missing, fixes only the fields that differ, and keeps every
 other server and field. The file is rewritten only when something changed, atomically and
 with its permission bits; the formatting is not preserved beyond its indentation. An
 invalid file is left untouched and reported. After a change Pi must be reloaded for the MCP
-tool to appear. A project-level MCP file is never edited.
+tools to appear. A project-level MCP file is never edited.
 
 **Creating, rebuilding or syncing it.** A session's first `session_start` (not `/reload`) prepares
 one index for its checkout, off the host's path, and a search that arrives while it runs joins it for

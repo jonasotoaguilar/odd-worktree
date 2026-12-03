@@ -1,6 +1,7 @@
 'use strict';
-// S12: the global MCP entry. The package ensures `mcpServers.codegraph` of <agent dir>/mcp.json has the three fields CodeGraph's
-// explore tool needs, adds it when it is missing, fixes only what differs, keeps everything else, and never rewrites a file
+// S12: the global MCP entry. The package ensures `mcpServers.codegraph` of <agent dir>/mcp.json has the fields CodeGraph's
+// tools need (command, arguments, a direct exposure and the tool allowlist), adds it when it is missing, fixes only what
+// differs, keeps everything else, and never rewrites a file
 // that is already right. Every case uses a scratch directory: no test reads or writes a real agent directory.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,39 +26,61 @@ const write = (agentDir, value, mode) => {
 const read = (agentDir) => JSON.parse(fs.readFileSync(path.join(agentDir, 'mcp.json'), 'utf8'));
 const leftovers = (agentDir) => fs.readdirSync(agentDir).filter((name) => name !== 'mcp.json');
 
-test('the entry CodeGraph needs is exactly three fields', () => {
+test('the entry is the command, its arguments, a direct exposure and the tool allowlist', () => {
   assert.deepEqual(CODEGRAPH_SERVER, {
     command: 'codegraph',
     args: ['serve', '--mcp'],
-    toolExposure: { codegraph_explore: 'direct' },
+    exposure: 'direct',
+    env: { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' },
   });
   assert.equal(mcpConfigPath('/x/agent'), path.join('/x/agent', 'mcp.json'));
 });
 
-// S4: direct callability of one MCP tool is the documented per-tool `toolExposure` map, not an entry-level field.
-// Pi docs, `docs/mcp.md` § "Control tool exposure": "To make the model see a tool without searching, give it
-// `direct` exposure with `toolExposure`." and "`toolExposure` overrides the server exposure for individual
-// tools." An entry-level `exposure: "direct"` would declare every CodeGraph tool instead of the one that needs it,
-// so this shape is pinned against a future rewrite to the upstream PR's entry-level spelling.
-test('direct callability is the per-tool toolExposure map, never an entry-level exposure', async () => {
-  assert.equal(Object.hasOwn(CODEGRAPH_SERVER, 'exposure'), false, 'the entry carries no server-wide exposure');
-  assert.deepEqual(CODEGRAPH_SERVER.toolExposure, { codegraph_explore: 'direct' });
+// Direct callability is the documented entry-level `exposure` (Pi docs, `docs/mcp.md` § "Control tool exposure":
+// "`direct`: Declared to the model like a built-in tool"). It used to be a per-tool `toolExposure` entry because a
+// server-wide `direct` declared every CodeGraph tool. `CODEGRAPH_MCP_TOOLS` now bounds what the server lists to the
+// five tools this package names, so one server-wide value is the simpler spelling and declares exactly those.
+test('direct callability is the entry-level exposure, bounded by the tool allowlist', async () => {
+  assert.equal(Object.hasOwn(CODEGRAPH_SERVER, 'toolExposure'), false, 'the entry carries no per-tool exposure');
+  assert.deepEqual(CODEGRAPH_SERVER.env, { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' });
 
   const fresh = dir();
   await ensureCodegraphServer({ agentDir: fresh });
-  assert.equal(Object.hasOwn(read(fresh).mcpServers.codegraph, 'exposure'), false, 'an added entry writes no exposure');
+  assert.equal(Object.hasOwn(read(fresh).mcpServers.codegraph, 'toolExposure'), false, 'an added entry writes no per-tool exposure');
 
   const kept = dir();
   write(kept, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'codemode' } } });
   const result = await ensureCodegraphServer({ agentDir: kept });
   assert.equal(result.status, 'fixed');
-  assert.deepEqual(result.changes, ['toolExposure.codegraph_explore']);
-  assert.deepEqual(read(kept).mcpServers.codegraph, {
-    command: 'codegraph',
-    args: ['serve', '--mcp'],
-    exposure: 'codemode',
-    toolExposure: { codegraph_explore: 'direct' },
+  assert.deepEqual(result.changes.sort(), ['env.CODEGRAPH_MCP_TOOLS', 'exposure']);
+  assert.deepEqual(read(kept).mcpServers.codegraph, CODEGRAPH_SERVER);
+});
+
+test('an entry an earlier version wrote gains the exposure and the allowlist and keeps its per-tool entry', async () => {
+  const agentDir = dir();
+  write(agentDir, {
+    mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], toolExposure: { codegraph_explore: 'direct' } } },
   });
+  const result = await ensureCodegraphServer({ agentDir });
+  assert.equal(result.status, 'fixed');
+  assert.deepEqual(result.changes.sort(), ['env.CODEGRAPH_MCP_TOOLS', 'exposure']);
+  assert.deepEqual(read(agentDir).mcpServers.codegraph, { ...CODEGRAPH_SERVER, toolExposure: { codegraph_explore: 'direct' } });
+});
+
+test('what the user chose is kept: a hidden server and a tool list of their own', async () => {
+  const hidden = dir();
+  write(hidden, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'hidden', env: CODEGRAPH_SERVER.env } } });
+  assert.equal((await ensureCodegraphServer({ agentDir: hidden })).status, 'unchanged');
+  assert.equal(read(hidden).mcpServers.codegraph.exposure, 'hidden');
+
+  const own = dir();
+  write(own, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'direct', env: { CODEGRAPH_MCP_TOOLS: 'explore,node' } } } });
+  assert.equal((await ensureCodegraphServer({ agentDir: own })).status, 'unchanged');
+  assert.equal(read(own).mcpServers.codegraph.env.CODEGRAPH_MCP_TOOLS, 'explore,node');
+
+  const blank = dir();
+  write(blank, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'direct', env: { CODEGRAPH_MCP_TOOLS: ' ' } } } });
+  assert.deepEqual((await ensureCodegraphServer({ agentDir: blank })).changes, ['env.CODEGRAPH_MCP_TOOLS']);
 });
 
 test('a missing entry is added and every other server and key is kept', async () => {
@@ -95,16 +118,17 @@ test('an entry that differs is fixed field by field and the rest of the entry is
   });
   const result = await ensureCodegraphServer({ agentDir });
   assert.equal(result.status, 'fixed');
-  assert.deepEqual(result.changes.sort(), ['args', 'command', 'toolExposure.codegraph_explore']);
+  assert.deepEqual(result.changes.sort(), ['args', 'command', 'env.CODEGRAPH_MCP_TOOLS', 'exposure']);
   assert.deepEqual(read(agentDir).mcpServers.codegraph, {
     command: 'codegraph',
     args: ['serve', '--mcp'],
-    env: { A: 'b' },
-    toolExposure: { codegraph_explore: 'direct', other_tool: 'hidden' },
+    exposure: 'direct',
+    env: { A: 'b', CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' },
+    toolExposure: { codegraph_explore: 'codemode', other_tool: 'hidden' },
   });
 });
 
-test('a missing toolExposure or a non-object entry is repaired too', async () => {
+test('a missing exposure or env, or a non-object entry, is repaired too', async () => {
   const a = dir();
   write(a, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'] } } });
   assert.equal((await ensureCodegraphServer({ agentDir: a })).status, 'fixed');
@@ -120,7 +144,7 @@ test('a missing toolExposure or a non-object entry is repaired too', async () =>
 
 test('a file that is already right is not rewritten, whatever its formatting', async () => {
   const agentDir = dir();
-  const text = '{"mcpServers":{"codegraph":{"command":"codegraph","args":["serve","--mcp"],"toolExposure":{"codegraph_explore":"direct"}}}}';
+  const text = '{"mcpServers":{"codegraph":{"command":"codegraph","args":["serve","--mcp"],"exposure":"direct","env":{"CODEGRAPH_MCP_TOOLS":"explore,search,callers,impact,node"}}}}';
   const file = write(agentDir, text);
   const before = fs.statSync(file);
   await new Promise((resolve) => setTimeout(resolve, 20));

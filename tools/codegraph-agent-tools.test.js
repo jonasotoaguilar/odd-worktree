@@ -255,7 +255,8 @@ describe('the switch', () => {
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agentDir, 'mcp.json'), 'utf8')).mcpServers.codegraph, {
       command: 'codegraph',
       args: ['serve', '--mcp'],
-      toolExposure: { codegraph_explore: 'direct' },
+      exposure: 'direct',
+      env: { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact,node' },
     });
     assert.deepEqual(read(home), allAdd());
     const off = await agentTools.applyCodegraphSwitch({ on: false, env, agentDir });

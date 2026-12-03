@@ -46,13 +46,17 @@ function freshModule() {
   }
 }
 
-test('one ASCII tag line names the claim, then a blank line, then the fresh text', () => {
+// S6/L1: the tag stays the very FIRST line and the prompt below it carries both fields of
+// the task — its title, a blank line, then its description — so a send never drops the name
+// of a card that has a description. The tag still parses back to the claim it was made for.
+test('one ASCII tag line names the claim, then a blank line, then the title and the description', () => {
   const tagged = claims.taggedPrompt(task);
   const [tag, blank, ...body] = tagged.split('\n');
   assert.equal(tag, TAG);
   assert.equal(blank, '');
-  assert.equal(body.join('\n'), 'It fails on Safari.');
+  assert.equal(body.join('\n'), 'Fix login\n\nIt fails on Safari.');
   assert.match(tag, /^[\x20-\x7e]+$/, 'the tag is plain ASCII');
+  assert.deepEqual(claims.parseClaimTag(tagged), { tag: TAG, id: 3, startedAt: T0, ownerPrefix: 'abcdef12' }, "the tag the prompt carries is still the board's own");
 });
 
 test('a task without a description is tagged too, and sends its title', () => {

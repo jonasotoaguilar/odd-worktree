@@ -11,6 +11,8 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - S4. “bien, ahora con la idea mas encaminada, implementalo, tambien con la skill segun skill creator (solo 1 SKILL.md, nada mas)”
 - S5. The tool must recognise the ChatGPT subscription login the person ALREADY has, without asking for a second one. The user asked: "pero el de pi-mono no me lo pedia, me reconocia la sub recuerdo, ese era el paquete que tenia de pi-codex-image". Measured on this machine: `odd-images` and `codex-images` are `configured=false`; `openai-codex` resolves as `OAuth`. The reviewed package never required its own login because it accepted that credential as a fallback.
 
+- S6. No login command of our own. The tool uses the subscription credential Pi already holds and nothing else; the `odd-images` provider and its `/login` entry are removed. The user asked: "el /login odd-images esta demas, deberia ser automatico, hay que sacar ese command."
+
 ## Approved design
 
 - One `image_generate` tool with a required `prompt` (nonblank, max 32,000 characters) and optional `model` enum containing `chatgpt-subscription`. The enum and description are fixed at registration; no per-turn refresh, model listing tool, status command or background probe. Resolve login only on invocation using Pi's provider registry; never use the chat login, API billing or any other provider as a fallback.
@@ -18,6 +20,7 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - Return an inline image and a path to the original saved without overwriting. Bound network bodies, cancellation, file bytes and output format. Save outside the project by default in a private OS-temp directory; never imply that this is durable project storage. Failures must distinguish missing login, rejected auth/backend and indeterminate generation without logging secrets or raw bodies.
 
 ## Tasks
+- [ ] T5 (S2–S6) worker: delete the owned OAuth provider and its command, resolve only the existing `openai-codex` OAuth credential, and update tool, docs, skill and tests. Risk: item 2.
 - [ ] T4 (S2–S5) worker: accept the already-present `openai-codex` OAuth credential when the owned login is absent, without account switching. Risk: item 2.
 
 - [x] T1 (S2–S3) worker: Pi-owned OAuth provider `odd-images` and auth resolution tests. Risk: item 2 (credential boundary). Commit: `8607797`. Focused suite: 46 passed; independent recheck cleared the original blockers. Pi offline confirmed provider registration and the missing-login error. This security work unit exceeds the 400-line review target; OAuth and its tests stay together.
@@ -37,3 +40,4 @@ One Pi tool, one skill. Local inference is deferred; the earlier proxy-based des
 - L7. The earlier openai-wire/local proxy, artifact tool and slash command tasks are dropped. No external dependencies, local runtime, extra skill assets or model capability probes in this slice.
 - L8. Delivered: one `image_generate` tool on the ChatGPT subscription, a Pi-owned `odd-images` login, one `SKILL.md`, no dependency. Not delivered, and therefore still open against the original request: local models. S2 reads "con subs como de openai o con modelos locales"; embedded inference cannot ship without a runtime, and a `baseUrl` server is the dependency the user rejected. A local slice needs its own decision.
 - L9. "pero el de pi-mono no me lo pedia, me reconocia la sub recuerdo, ese era el paquete que tenia de pi-codex-image" — constraint confirmed by measurement: `odd-images`/`codex-images` unset, `openai-codex` OAuth configured. S5 and T4 added; the fallback keeps every fail-closed rule: owned login first, OAuth source only, no account switch after a failure, no chat plan-sharing token, no API key.
+- L10. "el /login odd-images esta demas, deberia ser automatico, hay que sacar ese command" — S6 and T5 added. T1's OAuth client, PKCE flow and loopback listener are deleted rather than left unused; the resolver keeps one credential source, and the refusal sentence names the Codex login the person already has.

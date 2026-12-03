@@ -634,7 +634,9 @@ test('a task sent to an idle agent is claimed and dispatched once, with its clai
   assert.equal(host.delivered[0].options, undefined, 'an idle agent gets an ordinary message');
   assert.match(claimLine(host.delivered[0].text), /^\[tasks #1 - claim \d+-sess-idl\]$/);
   assert.equal(host.delivered[0].text.split('\n')[1], '');
-  assert.deepEqual(host.delivered[0].text.split('\n').slice(2), ['do the thing']);
+  // S6: the prompt carries the title AND the description — the title first, then a blank
+  // line, then the body.
+  assert.deepEqual(host.delivered[0].text.split('\n').slice(2), ['T', '', 'do the thing']);
   assert.deepEqual(pasted, [], 'nothing is written to the input');
   const claimed = tasksOf(file)[0];
   assert.equal(claimed.status, 'in_progress');

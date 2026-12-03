@@ -504,16 +504,18 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     It rides `systemPromptOptions.appendSystemPrompt` like invariant 14: appended,
     idempotent by heading, never a returned `systemPrompt`, suppressed by
     `ODD_WORKTREE_PROMPT=0`. It is added only when the session already holds the
-    `mcp__codegraph__codegraph_explore`, the only CodeGraph tool (in a child, the
-    requested-tools list counts). The text is chosen by role: a primary session gets
+    `mcp__codegraph__codegraph_explore`, the entry point of the five the MCP entry lists
+    (in a child, the requested-tools list counts). The text is chosen by role: a primary session gets
     `orchestrator.md`; a child's agent name, read from its own argv
     (`gentle-pi-subagent-<agent>-<random>/`), picks `explore`, `verify`, `worker`,
     `fix` or `judge` (both judges share one); any other child, or a name that cannot
     be read, gets `generic.md`; a `review-*` agent gets nothing. A missing or
     heading-less file falls back to `generic.md`, and a missing generic means no
-    section. Every text names the MCP tool only, says what one call returns, that the source shown
-    counts as read with the files it names read directly, and that the query takes known names or a
-    plain question. No text explains how CodeGraph works: indexing, sync and init belong to the
+    section. Every text names its MCP tools by full name, picked by question and limited to the ones that
+    fit the role (`explore` always; `search`, `callers`, `impact`, `node` where the role's work calls for
+    them, in the role's own terms: handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`),
+    says that the source shown counts as read with the files it names read directly, and that
+    `explore` takes known names or a plain question. No text explains how CodeGraph works: indexing, sync and init belong to the
     package (invariant 19) and never to the agent. The tool is support, not authority: it never
     widens a scope, an edit surface or an authorized batch, and scoped re-judgment leaves it aside.
     Only the orchestrator points `projectPath` at another checkout.

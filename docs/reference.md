@@ -2475,21 +2475,32 @@ short hint; it can never land inside or in place of another extension's text.
 ## The `## CodeGraph` block in the system prompt
 
 A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role, read from
-`lib/codegraph-prompt/<role>.md`. Every rule says what one call returns — the source verbatim with
-line numbers, the call paths between those symbols, what a change reaches and the tests that already
-touch it — that the source shown already counts as read with the files it names read directly, and
-that the query takes known symbols or files, or a plain question. None of them explains how CodeGraph
-works: indexing, sync and init belong to the package and never to the agent.
+`lib/codegraph-prompt/<role>.md`. Each rule opens with the reason (one or two CodeGraph calls usually
+replace a chain of `grep` and `read` turns) and then picks the tool by question, naming only the ones
+that fit the role:
 
-The tool is support, never authority. The orchestrator names the situations it meets — changing code
-it has not read, tracing a bug or a flow across files, what an edit would reach, sizing or handing
-off — reads an exact path or searches an exact string directly, and points `projectPath` at another checkout. Explore uses it in place of
-the chain of greps for callers and reads what it points at, because the answer says where code lives,
-not what it does. Verify chooses probes with it, and the probe is what proves. Worker uses it for what
-the edit must keep working. Fix stays inside the finding's reach, in the checkout it is authorized to
-fix. The judges sweep with it in initial discovery and leave it aside in scoped re-judgment. None of
-them lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
-`review-*` agents and sessions without the tool get no section.
+| Tool | Question | Named by |
+| --- | --- | --- |
+| `explore` | how it works, where it lives (source with line numbers, call paths, tests) | every role |
+| `search` | only part of a name is known | orchestrator, explore, worker, generic |
+| `callers` | who calls one symbol (misses calls through injected objects) | every role |
+| `impact` | what a change to one symbol reaches | every role but generic |
+| `node` | one file's symbols and who imports it | orchestrator, explore, worker |
+
+The source shown already counts as read with the files it names read directly, and `explore` takes
+known symbols or files, or a plain question. None of the rules explains how CodeGraph works:
+indexing, sync and init belong to the package and never to the agent.
+
+The tool is support, never authority. The orchestrator runs `impact` before sizing or handing off, so
+the allowed edit surfaces and tests cover what a change reaches; it reads an exact path or searches an
+exact string directly, and points `projectPath` at another checkout. Explore maps the checkout with it
+and reads what it points at, because the answer says where code lives, not what it does. Verify
+chooses probes with it, and the probe is what proves. Worker runs `impact` before shared code, `search`
+before adding code and after a rename, and `node` on the files it will edit. Fix stays inside the
+finding's reach, in the checkout it is authorized to fix. The judges sweep with it in initial
+discovery and leave it aside in scoped re-judgment. None of them lets it widen a scope, an edit
+surface or a batch. Unknown child roles get the generic rule; `review-*` agents and sessions without
+the tool get no section.
 
 It is appended the same way as the worktrees block, after whatever the host put
 there, and skipped when its heading is already present. The prompt section only

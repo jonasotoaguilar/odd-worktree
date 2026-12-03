@@ -30,11 +30,12 @@ const child = (agent, tools = [MCP]) => ({
 describe('the seven texts on disk', () => {
   const prose = (variant) => file(variant).replace(/\s+/g, ' ');
 
-  test('the MCP tool is primary for code exploration, with a focused query and refinement', () => {
+  test('explore is the entry point, with a focused query and refinement', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.ok(text.startsWith('## CodeGraph '), variant);
-      assert.match(text, /`mcp__codegraph__codegraph_explore` as the primary tool/, variant);
+      assert.match(text, /`mcp__codegraph__codegraph_explore`: how something works or where it lives/, variant);
+      assert.match(text, /one or two calls usually replace a chain of `grep` and `read` turns/, variant);
       for (const rule of [/symbols or paths/, /focused question/, /too broad.*(?:refine|narrow)/]) {
         assert.match(text, rule, variant);
       }
@@ -79,10 +80,10 @@ describe('the seven texts on disk', () => {
 
   test('each role keeps its native scope and purpose', () => {
     const goals = {
-      orchestrator: [/cross-file bugs/, /sizing work or preparing a handoff/],
-      explore: [/assigned checkout/, /follow call paths/],
+      orchestrator: [/sizing work or preparing a handoff/, /allowed edit surfaces and tests/],
+      explore: [/assigned checkout/, /Follow call paths/, /the handoff lists/],
       worker: [/existing implementation/, /old name after a rename/, /do not widen your allowed edit surfaces/],
-      verify: [/Derive probes from the spec/, /verify behavior by running the probes/],
+      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/],
       fix: [/confirmed finding/, /assigned checkout/, /allowed edit surfaces/],
       judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/],
       generic: [/assigned checkout/, /tools available to your role/],
@@ -90,6 +91,38 @@ describe('the seven texts on disk', () => {
     for (const [variant, patterns] of Object.entries(goals)) {
       for (const pattern of patterns) assert.match(prose(variant), pattern, variant);
     }
+  });
+});
+
+// Each role names only the tools that fit what it does; `callees`, `files` and `status` are never named.
+describe('the tools each role names', () => {
+  const ALL = ['explore', 'search', 'callers', 'impact', 'node'];
+  const menus = {
+    orchestrator: ALL,
+    explore: ALL,
+    worker: ALL,
+    verify: ['explore', 'callers', 'impact'],
+    fix: ['explore', 'callers', 'impact'],
+    judge: ['explore', 'callers', 'impact'],
+    generic: ['explore', 'search', 'callers'],
+  };
+  test('the menu of each role is the tools that fit it', () => {
+    for (const [variant, named] of Object.entries(menus)) {
+      const text = file(variant);
+      for (const name of ALL) {
+        assert.equal(text.includes(`\`mcp__codegraph__codegraph_${name}\``), named.includes(name), `${variant} ${name}`);
+      }
+      assert.doesNotMatch(text, /codegraph_(?:callees|files|status|query)/, variant);
+    }
+  });
+
+  test('the CLI-listed tools are the ones the MCP entry exposes', () => {
+    const { CODEGRAPH_SERVER } = require('../lib/codegraph-mcp-config.js');
+    assert.deepEqual(CODEGRAPH_SERVER.env.CODEGRAPH_MCP_TOOLS.split(','), ALL);
+  });
+
+  test('every role stays within a token budget', () => {
+    for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1400, `${variant}: ${file(variant).length} B`);
   });
 });
 

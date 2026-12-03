@@ -1146,7 +1146,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     inside an awaited handler, where one catastrophic backtrack stalls the run and no length cap bounds
     the time. An unknown key or a value that is not a list of non-empty strings rejects the WHOLE file,
     and a missing, unreadable, malformed or invalid manifest is SILENT: the skill simply has no
-    triggers. A rejected file contributes no trigger at
+    triggers. Only a REGULAR file of at most 16 KiB is read — a directory, a FIFO or an oversized
+    document named `triggers.json` contributes nothing — because the read is synchronous inside an
+    awaited handler and must never block it. A rejected file contributes no trigger at
     all, and the reminder is advisory — it never obstructs a tool call, blocks one, or throws.
 
     **The reminder is user-facing text, not a tool** (S4): one `pi.sendMessage({ customType, display:

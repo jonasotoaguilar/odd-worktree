@@ -2089,7 +2089,9 @@ and no length cap bounds the time, so the manifest stays data end to end. Those 
 keys. A missing, unreadable, unparseable or invalid manifest is silent — the skill simply has no triggers — and
 an unknown key or a value that is not a list of non-empty strings rejects the
 WHOLE file, so a typo never half-loads. Nothing under a skill directory is executed: a skill may arrive from an
-npm or git package, so the manifest is parsed and never run.
+npm or git package, so the manifest is parsed and never run. A manifest is read only when it is a regular file of
+at most 16 KiB: a directory, a FIFO or an oversized document named `triggers.json` contributes nothing, because this
+read is synchronous inside an awaited handler and a blocking reminder is what the feature must never be.
 
 The reminder is user-facing text, not a tool, and it reaches the model by the seam that fits the moment. A `bash`
 or `input` match sends one `pi.sendMessage({ customType: "odd-worktree.skill-trigger", content, display: true },

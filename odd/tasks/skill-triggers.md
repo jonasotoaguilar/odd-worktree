@@ -44,7 +44,9 @@ With `Skills+` off — its default — no manifest is read, no handler is regist
 surface changes either way.
 
 S8. A missing, unreadable, malformed or invalid manifest is silent: the skill simply has no triggers. A rejected file
-contributes no trigger at all. The reminder is advisory and must never obstruct a tool call, block one, or throw.
+contributes no trigger at all, and only a regular file of at most 16 KiB is read, so a FIFO or a directory named
+`triggers.json` cannot block the awaited handler. The reminder is advisory and must never obstruct a tool call, block
+one, or throw.
 
 S9. Skills whose frontmatter sets `disable-model-invocation: true` contribute no reminder: Pi already told the model not to
 select them on its own.

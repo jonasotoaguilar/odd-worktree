@@ -159,10 +159,20 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
     fs.rmSync(path.join(skill.baseDir, 'hooks'), { recursive: true, force: true });
     const session = triggers.createTriggerSession();
     let attempts = 0;
-    const readFile = (file) => { attempts += 1; return fs.readFileSync(file, 'utf8'); };
-    triggers.setSkills(session, [skill], { readFile });
-    triggers.setSkills(session, [skill], { readFile });
-    assert.equal(attempts, 1, 'a missing manifest is not re-read on the next run');
+    const statFile = (file) => { attempts += 1; return fs.statSync(file); };
+    triggers.setSkills(session, [skill], { statFile });
+    triggers.setSkills(session, [skill], { statFile });
+    assert.equal(attempts, 1, 'a missing manifest is not looked for again on the next run');
+  });
+
+  test('only a small regular file is read: a directory or an oversized manifest contributes nothing', () => {
+    const asDirectory = writeSkill({ name: 'dir-manifest' });
+    fs.mkdirSync(path.join(asDirectory.baseDir, 'hooks', 'triggers.json'));
+    const oversized = writeSkill({ name: 'fat', manifest: JSON.stringify({ bash: ['x'.repeat(20000)] }) });
+    const good = writeSkill({ name: 'branch', manifest: { bash: ['git branch'] } });
+    const session = sessionFor([asDirectory, oversized, good]);
+    assert.deepEqual(triggers.noteBashCommand(session, 'git branch').map((hit) => hit.name), ['branch']);
+    assert.deepEqual(triggers.noteBashCommand(session, 'x'.repeat(20000)), [], 'the oversized manifest was never read');
   });
 
   test('an input starting with /skill:<name> counts as read', () => {

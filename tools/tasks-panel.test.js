@@ -177,10 +177,12 @@ describe('the create/edit view (S3, S4, S8)', () => {
         view.handleInput('n');
         log.popup = view.render(110).map(strip).join('\n');
         type(view, 'Fix login');
-        // S8: `enter` on the title saves, so the description is reached with `tab`.
+        // S5: `enter` on the title does nothing, so the description is reached with `tab`.
         view.handleInput('tab');
         type(view, 'It fails on Safari.');
+        // S6/S3: `ctrl+s` asks first, and `enter` is what confirms it.
         view.handleInput('ctrl+s');
+        view.handleInput('enter');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
         done(null);
@@ -199,12 +201,14 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.equal(log.mounts, 1, 'the board is repainted, not remounted');
   });
 
-  test('e opens the same view prefilled with the two fields and enter saves them back', async () => {
+  test('e opens the same view prefilled with the two fields and a confirmed save writes them back', async () => {
     await seed({ title: 'Old', description: 'body' });
     const { ctx, pi, seams, log } = harness({
       scripts: [async (view, done) => {
         view.handleInput('e');
         log.popup = view.render(110).map(strip).join('\n');
+        // S6: an edit asks exactly like creating.
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
@@ -277,6 +281,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
       scripts: [async (view, done) => {
         view.handleInput('n');
         view.handleInput('   ');
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         done(null);
@@ -717,14 +722,14 @@ describe('sending and live changes', () => {
         view.handleInput('>');
         await sleep(40);
         log.asked = view.render(110).map(strip).join('\n');
-        view.handleInput('y');
+        view.handleInput('enter');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
         done(null);
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.match(log.asked, /y in progress #1/, 'the move asks before it is applied (S15)');
+    assert.match(log.asked, /enter in progress #1/, 'the move asks before it is applied, under the key the footer offers (S15, S3)');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.match(log.after, /In progress \(1\)/);
   });
@@ -950,6 +955,7 @@ describe('the related issue (S10, S11)', () => {
         log.picker = screenOf(view);
         view.handleInput('enter');
         log.form = screenOf(view);
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         log.after = screenOf(view);
@@ -979,6 +985,7 @@ describe('the related issue (S10, S11)', () => {
         view.handleInput('c');
         await sleep(40);
         log.form = screenOf(view);
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         done(null);
@@ -1003,6 +1010,7 @@ describe('the related issue (S10, S11)', () => {
         view.handleInput('e');
         log.before = screenOf(view);
         view.handleInput('alt+u');
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(60);
         done(null);
@@ -1025,6 +1033,7 @@ describe('the related issue (S10, S11)', () => {
         view.handleInput('alt+i');
         await sleep(40);
         view.handleInput('enter');
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(60);
         log.after = screenOf(view);

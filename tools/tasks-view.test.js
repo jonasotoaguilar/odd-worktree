@@ -214,7 +214,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     // Asking first: the key alone writes nothing and hands nothing over.
     m.press('<');
     assert.deepEqual(m.actions, []);
-    assert.match(footer(m), /y backlog #3/);
+    assert.match(footer(m), /enter backlog #3/);
     m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
     assert.equal(m.actions[0].task.id, 3, 'the card the confirmation belonged to');
@@ -246,7 +246,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     // why it refused.
     m.press('<');
     assert.deepEqual(m.actions, []);
-    assert.match(footer(m), /y backlog #3/);
+    assert.match(footer(m), /enter backlog #3/);
     m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
   });
@@ -454,19 +454,24 @@ describe('intents', () => {
     assert.equal(m.actions.at(-1).type, 'open-pr');
   });
 
-  test('d asks first; y deletes from any column, anything else cancels', () => {
+  test('d asks first; enter or y deletes from any column, anything else cancels', () => {
     const m = mount();
     m.press('d');
     assert.deepEqual(m.actions, []);
-    assert.match(footerOf(m.screen(170)), /y delete/);
+    // S3: the footer offers `enter` alone, and never prints `y`.
+    assert.match(footerOf(m.screen(170)), /enter delete #1/);
+    assert.doesNotMatch(footerOf(m.screen(170)), /\by\b/);
     m.press('escape');
     assert.deepEqual(m.actions, []);
     assert.equal(m.closed(), 0);
-    m.press('d', 'y');
+    m.press('d', 'enter');
     assert.deepEqual(m.actions.map((a) => a.type), ['delete']);
+    // `y` is still the same confirmation.
+    m.press('d', 'y');
+    assert.deepEqual(m.actions.map((a) => a.type), ['delete', 'delete']);
     // A stranger deletes another session's in-progress task the same way.
     const stranger = mount({ sessionIds: ['sess-nobody'] });
-    stranger.press('right', 'd', 'y');
+    stranger.press('right', 'd', 'enter');
     assert.deepEqual(stranger.actions.map((a) => a.type), ['delete']);
     assert.equal(stranger.actions[0].task.id, 3);
   });
@@ -479,9 +484,9 @@ describe('every manual move asks first, and any session may make it (S15)', () =
   const footer = (m) => footerOf(m.screen(170));
   const stranger = { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] };
   const cases = [
-    ['backlog to in progress', null, '>', 'y in progress #1', { to: 'in_progress', id: 1 }],
-    ['in progress to backlog', 'right', '<', 'y backlog #3', { to: 'backlog', id: 3 }],
-    ['in progress to done', 'right', '>', 'y done #3', { to: 'done', id: 3 }],
+    ['backlog to in progress', null, '>', 'enter in progress #1', { to: 'in_progress', id: 1 }],
+    ['in progress to backlog', 'right', '<', 'enter backlog #3', { to: 'backlog', id: 3 }],
+    ['in progress to done', 'right', '>', 'enter done #3', { to: 'done', id: 3 }],
   ];
 
   for (const [name, focus, key, confirmation, expected] of cases) {
@@ -491,7 +496,8 @@ describe('every manual move asks first, and any session may make it (S15)', () =
       m.press(key);
       assert.deepEqual(m.actions, [], 'nothing is written before the confirmation');
       assert.ok(footer(m).includes(confirmation), footer(m));
-      m.press('y');
+      assert.doesNotMatch(footer(m), /\by\b/, 'y is never printed (S3)');
+      m.press('enter');
       assert.equal(m.actions.length, 1, name);
       assert.equal(m.actions[0].type, 'move');
       assert.equal(m.actions[0].to, expected.to);
@@ -516,15 +522,15 @@ describe('every manual move asks first, and any session may make it (S15)', () =
   test('the confirmation names its own move and card, never another one', () => {
     const back = mount();
     back.press('right', '<');
-    assert.match(footer(back), /y backlog #3/);
+    assert.match(footer(back), /enter backlog #3/);
     assert.match(footer(back), /esc cancel/);
     assert.doesNotMatch(footer(back), /delete|reopen/);
     const forward = mount();
     forward.press('>');
-    assert.match(footer(forward), /y in progress #1/);
+    assert.match(footer(forward), /enter in progress #1/);
     const done = mount();
     done.press('right', '>');
-    assert.match(footer(done), /y done #3/);
+    assert.match(footer(done), /enter done #3/);
   });
 
   test('a confirmation dies with its card: the next one is never moved by the same y', () => {
@@ -534,6 +540,41 @@ describe('every manual move asks first, and any session may make it (S15)', () =
     m.press('y');
     assert.deepEqual(m.actions, []);
   });
+});
+
+// S3: ONE confirmation key for every ask of the panel — `enter`. `y` still confirms, and the
+// footer never prints it: the entry names the key the person is offered and what it will do
+// (`enter delete #3`, `enter in progress #3`, `enter save #3`).
+describe('enter is the confirmation key of every ask (S3)', () => {
+  const footer = (m) => footerOf(m.screen(170));
+  const cases = [
+    ['delete', (m) => m.press('d'), 'enter delete #1', ['delete', 1]],
+    ['backlog to in progress', (m) => m.press('>'), 'enter in progress #1', ['move', 1]],
+    ['in progress to backlog', (m) => m.press('right', '<'), 'enter backlog #3', ['move', 3]],
+    ['in progress to done', (m) => m.press('right', '>'), 'enter done #3', ['move', 3]],
+    ['reopen', (m) => m.press('right', 'right', 'r'), 'enter reopen #6', ['reopen', 6]],
+  ];
+
+  for (const [name, ask, entry, expected] of cases) {
+    test(`${name}: the footer offers enter and never y, and enter confirms it`, () => {
+      const m = mount();
+      ask(m);
+      const line = footer(m);
+      assert.ok(line.includes(entry), `${name}: ${line}`);
+      assert.doesNotMatch(line, /\by\b/, `${name}: y is never printed: ${line}`);
+      assert.match(line, /esc cancel/);
+      assert.deepEqual(m.actions, [], `${name}: nothing is written before the confirmation`);
+      m.press('enter');
+      assert.deepEqual(m.actions.map((a) => [a.type, a.task.id]), [expected], name);
+    });
+
+    test(`${name}: y confirms exactly as enter does`, () => {
+      const m = mount();
+      ask(m);
+      m.press('y');
+      assert.deepEqual(m.actions.map((a) => [a.type, a.task.id]), [expected], name);
+    });
+  }
 });
 
 // S16/L3: a done card's ONE move is `reopen`, back to backlog, under the human's own name for
@@ -558,7 +599,7 @@ describe('a done card reopens (S16)', () => {
     m.press('r');
     assert.deepEqual(m.actions, [], 'a reopen is never silent');
     // The Done column leads with the newest close, which is #6 in this board.
-    assert.match(footer(m), /y reopen #6/);
+    assert.match(footer(m), /enter reopen #6/);
     m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.task.id]), [['reopen', 6]]);
   });
@@ -651,7 +692,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.match(row('Description'), /^│ {3}Description/);
   });
 
-  test('enter on the title saves, enter inside the description breaks a line, ctrl+s saves from either', () => {
+  test('enter breaks a line inside the description, and the title takes it as nothing at all (S5)', () => {
     const typed = mount();
     typed.press('n');
     typed.press('B', 'u', 'y');
@@ -663,18 +704,21 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.ok(rows.some((line) => /^│ {3}It +│$/.test(line)), 'the description kept the break');
     typed.press('b', 'r');
     typed.press('ctrl+s');
+    assert.deepEqual(typed.actions, [], 'the save asks first (S6)');
+    typed.press('enter');
     const saved = typed.actions.at(-1);
     assert.equal(saved.type, 'save');
     assert.equal(saved.id, null);
     assert.deepEqual(controller.parseTaskText(saved.text), { title: 'Buy', description: 'It\nbr' });
 
+    // S6: `ctrl+s` from either field asks first, and the confirmed save writes it.
     const fromTitle = mount();
-    fromTitle.press('n', 'T', 'enter');
+    fromTitle.press('n', 'T', 'ctrl+s', 'enter');
     assert.equal(fromTitle.actions.at(-1).type, 'save');
     assert.deepEqual(controller.parseTaskText(fromTitle.actions.at(-1).text), { title: 'T', description: '' });
 
     const fromDescription = mount();
-    fromDescription.press('n', 'T', 'tab', 'D', 'ctrl+s');
+    fromDescription.press('n', 'T', 'tab', 'D', 'ctrl+s', 'enter');
     assert.deepEqual(controller.parseTaskText(fromDescription.actions.at(-1).text), { title: 'T', description: 'D' });
   });
 
@@ -683,12 +727,12 @@ describe('the create/edit view (S3, S4, S8)', () => {
     m.press('n');
     const footer = footerOf(m.screen(170));
     assert.match(footer, /tab\/shift\+tab field/);
-    assert.match(footer, /enter save/);
     assert.match(footer, /ctrl\+s save/);
     assert.match(footer, /alt\+i issue/);
     assert.match(footer, /esc cancel/);
+    assert.doesNotMatch(footer, /enter/, `the title offers no enter (S5): ${footer}`);
     assert.doesNotMatch(footer, /↑\/↓/, 'nothing scrolls on an empty form');
-    assert.equal(footer.split(' · ').length, 5, `exactly five entries: ${footer}`);
+    assert.equal(footer.split(' · ').length, 4, `exactly four entries: ${footer}`);
     m.press('tab');
     assert.match(footerOf(m.screen(170)), /enter newline/, 'enter says what it does on the focused field');
     m.press(Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n'));
@@ -707,13 +751,15 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.match(m.text(), /line 39/);
   });
 
-  test('e prefills the two fields from the ONE text format, and enter saves it back', () => {
+  test('e prefills the two fields from the ONE text format, and a confirmed save writes it back', () => {
     const m = mount();
     m.press('e');
     const lines = m.screen();
     assert.match(lines.find((line) => line.includes('Title')), /Write docs/);
     assert.match(m.text(), /Document the board in the README\./);
     assert.match(m.text(), /Second line\./);
+    m.press('ctrl+s');
+    assert.deepEqual(m.actions, [], 'an edit asks first (S6)');
     m.press('enter');
     const action = m.actions[0];
     assert.equal(action.type, 'save');
@@ -727,7 +773,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
 
   test('a blank title hands over nothing, so the description never becomes the title', () => {
     const m = mount();
-    m.press('n', 'tab', 'b', 'o', 'd', 'y', 'ctrl+s');
+    m.press('n', 'tab', 'b', 'o', 'd', 'y', 'ctrl+s', 'enter');
     const action = m.actions.at(-1);
     assert.equal(action.type, 'save');
     assert.equal(action.text, '', 'the board refuses it instead of promoting the body');
@@ -784,6 +830,82 @@ describe('the create/edit view (S3, S4, S8)', () => {
     });
     view.handleInput('n');
     assert.match(view.render(110).map(strip).join('\n'), /New task/);
+  });
+});
+
+// S5/S6: the create/edit view's keys. `enter` on the title does NOTHING — it is not a save,
+// not a newline and not a dismissal, and the footer does not offer it there; `ctrl+s` is the
+// one save key from either field and it ASKS first, with the same inline confirmation the
+// board uses and under the action's own name (`create`, `save #<id>`).
+describe('saving asks first, and the title ignores enter (S5, S6)', () => {
+  const footer = (m) => footerOf(m.screen(170));
+
+  test('enter on the title saves nothing, breaks nothing and is not offered (S5)', () => {
+    const m = mount();
+    m.press('n', 'T', 'i', 't', 'l', 'e');
+    const before = m.screen(170);
+    assert.doesNotMatch(footer(m), /enter/, `the title offers no enter: ${footer(m)}`);
+    m.press('enter');
+    assert.deepEqual(m.actions, [], 'enter on the title writes nothing');
+    assert.match(m.text(), /New task/, 'and never dismisses the view');
+    assert.deepEqual(m.screen(170), before, 'the frame is exactly as it was, so no line was added');
+  });
+
+  test('a legacy LF is the same enter, and it saves nothing either (S5)', () => {
+    const m = mount();
+    m.press('n', 'T', '\n');
+    assert.deepEqual(m.actions, []);
+    assert.match(m.text(), /New task/);
+  });
+
+  test('ctrl+s asks before it writes, and the confirmation names the action (S6)', () => {
+    const m = mount();
+    m.press('n', 'B', 'u', 'y');
+    m.press('ctrl+s');
+    assert.deepEqual(m.actions, [], 'asking first');
+    assert.match(footer(m), /enter create/, `the create confirmation: ${footer(m)}`);
+    assert.doesNotMatch(footer(m), /\by\b/, 'y is never printed');
+    assert.match(m.text(), /Buy/, 'the typed title is still there');
+    m.press('enter');
+    assert.equal(m.actions.at(-1).type, 'save');
+    assert.equal(m.actions.at(-1).id, null);
+    assert.deepEqual(controller.parseTaskText(m.actions.at(-1).text), { title: 'Buy', description: '' });
+  });
+
+  test('editing asks exactly like creating, under `save #<id>` (S6)', () => {
+    const m = mount();
+    m.press('e');
+    m.press('ctrl+s');
+    assert.deepEqual(m.actions, [], 'an edit asks too');
+    assert.match(footer(m), /enter save #1/, `the edit confirmation: ${footer(m)}`);
+    m.press('y');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.id]), [['save', 1]], 'y still confirms it (S3)');
+  });
+
+  test('esc cancels the save, writes nothing and keeps the typed fields (S6)', () => {
+    const m = mount();
+    m.press('n', 'K', 'e', 'e', 'p');
+    m.press('tab', 'm', 'e');
+    m.press('ctrl+s');
+    m.press('escape');
+    assert.deepEqual(m.actions, [], 'nothing was written');
+    assert.equal(m.closed(), 0, 'the view stays up');
+    assert.match(m.text(), /New task/);
+    const lines = m.screen();
+    assert.match(lines.find((line) => line.includes('Title')), /Keep/, 'the title survived');
+    assert.ok(lines.some((line) => /^│ {3}me/.test(line)), 'and so did the description');
+    assert.match(footer(m), /ctrl\+s save/, 'the form footer is back');
+  });
+
+  test('any other key cancels the confirmation without writing (S6)', () => {
+    const m = mount();
+    m.press('n', 'X', 'ctrl+s');
+    assert.match(footer(m), /enter create/);
+    m.press('tab');
+    assert.deepEqual(m.actions, []);
+    assert.match(m.text(), /New task/, 'the form is still up');
+    assert.match(footer(m), /ctrl\+s save/, 'and the keys are the form\'s again');
+    assert.doesNotMatch(footer(m), /enter/, 'the cancelling key is consumed, exactly as on the board');
   });
 });
 
@@ -1471,6 +1593,7 @@ describe('the silent scroll aliases (S3)', () => {
       ['edit view', (m) => m.press('e')],
       ['pr view', (m) => m.press('right', 'p')],
       ['issue view', (m) => m.press('n', 'alt+i')],
+      ['save confirm', (m) => m.press('n', 'ctrl+s')],
     ];
     for (const [name, run] of states) {
       const m = mount({ pullRequests: ready, issues: ready });
@@ -1582,7 +1705,7 @@ describe('the issue view (S7)', () => {
     assert.doesNotMatch(m.text(), /ctrl\+/);
   });
 
-  test('picking an issue shows its number in the form, and enter saves the task with it', () => {
+  test('picking an issue shows its number in the form, and a confirmed save writes the task with it', () => {
     const m = mount({ issues: ready });
     m.press('n');
     m.press('B', 'u', 'y');
@@ -1590,6 +1713,8 @@ describe('the issue view (S7)', () => {
     assert.doesNotMatch(m.text(), /Pick an issue/, 'the choice is a step of the same view');
     assert.match(m.text(), /New task/);
     assert.match(m.text(), /issue: #7/);
+    m.press('ctrl+s');
+    assert.equal(m.actions.filter((action) => action.type === 'save').length, 0, 'the save asks first (S6)');
     m.press('enter');
     const save = m.actions.filter((action) => action.type === 'save');
     assert.equal(save.length, 1);
@@ -1604,7 +1729,7 @@ describe('the issue view (S7)', () => {
     for (const char of 'issue u i') m.press(char);
     assert.doesNotMatch(m.text(), /Pick an issue/);
     assert.deepEqual(m.actions, []);
-    m.press('enter');
+    m.press('ctrl+s', 'enter');
     assert.equal(controller.parseTaskText(m.actions[0].text).title, 'issue u i');
     assert.equal(m.actions[0].issue, null);
   });
@@ -1657,7 +1782,7 @@ describe('the issue view (S7)', () => {
     const lines = m.screen();
     assert.match(lines.find((line) => line.includes('Title')), /Keep/);
     assert.match(lines.find((line) => line.includes('body')), /body/);
-    m.press('ctrl+s');
+    m.press('ctrl+s', 'enter');
     const action = m.actions.at(-1);
     assert.equal(action.type, 'save');
     assert.equal(action.id, null);
@@ -1680,7 +1805,7 @@ describe('the issue view (S7)', () => {
     assert.match(m.text(), /It takes 3s\./);
     assert.match(m.text(), /Every key\./);
     assert.match(m.text(), /issue: #7/);
-    m.press('ctrl+s');
+    m.press('ctrl+s', 'enter');
     const action = m.actions.at(-1);
     assert.equal(action.type, 'save');
     assert.equal(action.id, null);
@@ -1726,7 +1851,7 @@ describe('the issue view (S7)', () => {
     assert.match(boxFooter(m.screen()), /alt\+i issue/);
     m.press(OPEN, 'enter');
     assert.match(m.text(), /issue: #12/);
-    m.press('enter');
+    m.press('ctrl+s', 'enter');
     const action = m.actions.at(-1);
     assert.equal(action.type, 'save');
     assert.equal(action.id, 1);
@@ -1746,14 +1871,14 @@ describe('the issue view (S7)', () => {
     assert.deepEqual(m.actions, []);
   });
 
-  test('alt+u clears the related issue of a backlog card, and enter writes null (S11)', () => {
+  test('alt+u clears the related issue of a backlog card, and a confirmed save writes null (S11)', () => {
     const m = mount({ board: withIssue(42) });
     m.press('e');
     assert.match(boxFooter(m.screen()), /alt\+u unassign/);
     m.press(CLEAR);
     assert.doesNotMatch(m.text(), /issue: #42/);
     assert.match(m.text(), /Edit task #1/);
-    m.press('enter');
+    m.press('ctrl+s', 'enter');
     const action = m.actions.at(-1);
     assert.equal(action.type, 'save');
     assert.equal(action.id, 1);

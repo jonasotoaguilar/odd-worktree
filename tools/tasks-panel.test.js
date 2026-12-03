@@ -11,15 +11,27 @@
 
 const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const board = require('../lib/tasks-board.js');
 const store = require('../lib/tasks-board-store.js');
-const { openTasksPanel, NO_UI_LINE } = require('../lib/tasks-panel.js');
+const guard = require('../lib/worktree-session-guard.js');
+const { openTasksPanel, NO_UI_LINE, PRESENCE_REFRESH_MS, createSessionLiveness } = require('../lib/tasks-panel.js');
 
 const strip = (value) => String(value).replace(/\x1b\[[0-9;]*m/g, '');
+// S14: the circle's two states, and a theme that makes them observable in real escapes
+// (`warning` for an open session, the gray `dim` role for a closed one).
+const CIRCLE = '●';
+const WARNING = '\x1b[33m';
+const GRAY = '\x1b[2m';
+const roleTheme = (map) => ({
+  fg: (role, text) => (map[role] === undefined ? String(text) : `${map[role]}${text}\x1b[0m`),
+  bold: (text) => String(text),
+});
+const sessionHash = (id) => crypto.createHash('sha256').update(id).digest('hex');
 const helpers = {
   visibleWidth: (text) => [...strip(text)].length,
   truncateToWidth: (text, width, ellipsis = '…') => {
@@ -43,7 +55,7 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0 } = {}) {
+function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv } = {}) {
   const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
@@ -71,7 +83,7 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
       custom: (factory) => new Promise((resolve) => {
         log.mounts += 1;
         const tui = { terminal: { rows: 24 }, requestRender: () => {} };
-        const view = factory(tui, { fg: (_r, t) => String(t), bold: (t) => String(t) }, null, resolve);
+        const view = factory(tui, theme || { fg: (_r, t) => String(t), bold: (t) => String(t) }, null, resolve);
         const script = queue.shift();
         if (script) {
           log.screens.push(() => view.render(110).map(strip).join('\n'));
@@ -86,6 +98,10 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
   const seams = {
     helpers,
     pollMs: 10,
+    // S14: the presence store lives under an agent home this test owns, so no test ever
+    // reads the developer's real one — and a test that publishes a header points the
+    // panel at it with `presenceEnv`.
+    presenceEnv: presenceEnv || { PI_CODING_AGENT_DIR: dir },
     repoIdentity: async () => {
       if (identity === 'none') throw new Error('not a git repository');
       // A seam that names no repository at all: neither `repoName` nor `root`.
@@ -685,5 +701,173 @@ describe('sending and live changes', () => {
     });
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.after, /From elsewhere/);
+  });
+});
+
+describe('the live-status circle (S14, L4)', () => {
+  // One published presence header, exactly the shape `lib/worktree-session-guard.js`
+  // validates, under the agent home the panel is pointed at. `corrupt` writes a file
+  // whose name matches and whose body does not, which is what a half-written record or a
+  // different publisher leaves behind.
+  function publishPresence(home, sessionId, heartbeat, { corrupt = false } = {}) {
+    const presence = path.join(home, 'gentle-agents', 'presence');
+    fs.mkdirSync(presence, { recursive: true, mode: 0o700 });
+    const incarnation = '00000000-0000-4000-8000-000000000001';
+    const file = path.join(presence, `${sessionHash(sessionId)}.${incarnation}.header.json`);
+    if (corrupt) {
+      fs.writeFileSync(file, 'not a header at all');
+      return;
+    }
+    fs.writeFileSync(file, JSON.stringify({
+      schema: 1,
+      sessionHash: sessionHash(sessionId),
+      incarnation,
+      label: 'Panel',
+      heartbeat,
+      generation: 1,
+      counts: { running: 0, queued: 0, waiting: 0, finished: 0 },
+      digest: 'a'.repeat(64),
+      unavailable: null,
+    }), { mode: 0o600 });
+  }
+
+  // One in-progress card of this session (`sess-current`), and one another session owns.
+  async function twoCards() {
+    await seed({ title: 'Mine' }, { title: 'Theirs' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'sess-other', now: 6 }));
+  }
+
+  async function boardAfterMount(options = {}) {
+    const harnessed = harness({
+      theme: roleTheme({ warning: WARNING, dim: GRAY }),
+      scripts: [async (view, done) => {
+        await sleep(60);
+        harnessed.screen = view.render(110);
+        done(null);
+      }],
+      ...options,
+    });
+    await openTasksPanel({ ctx: harnessed.ctx, pi: harnessed.pi, seams: harnessed.seams });
+    return harnessed;
+  }
+
+  test('an open session draws the working circle, a closed one the gray one', async () => {
+    await twoCards();
+    publishPresence(dir, 'sess-current', Date.now());
+    const { screen, log } = await boardAfterMount();
+    assert.equal(log.mounts, 1);
+    const line = (needle) => screen.find((each) => each.includes(needle));
+    assert.ok(line('Mine').includes(`${WARNING}${CIRCLE}\x1b[0m`), line('Mine'));
+    assert.ok(line('Theirs').includes(`${GRAY}${CIRCLE}\x1b[0m`), line('Theirs'));
+    assert.ok(!line('Theirs').includes(WARNING), 'another session is never working on this board');
+  });
+
+  test('a session whose heartbeat stopped is idle, never working', async () => {
+    await twoCards();
+    publishPresence(dir, 'sess-current', Date.now() - guard.PRESENCE_FRESH_MS - 1000);
+    const { screen } = await boardAfterMount();
+    const mine = screen.find((each) => each.includes('Mine'));
+    assert.ok(mine.includes(`${GRAY}${CIRCLE}\x1b[0m`), mine);
+    assert.ok(!mine.includes(WARNING), mine);
+  });
+
+  test('a missing presence store leaves every circle gray', async () => {
+    await twoCards();
+    const { screen, log } = await boardAfterMount();
+    assert.equal(log.mounts, 1);
+    for (const needle of ['Mine', 'Theirs']) {
+      const line = screen.find((each) => each.includes(needle));
+      assert.ok(line.includes(`${GRAY}${CIRCLE}\x1b[0m`), line);
+      assert.ok(!line.includes(WARNING), line);
+    }
+  });
+
+  test('a malformed presence header is skipped and the board still draws', async () => {
+    await twoCards();
+    publishPresence(dir, 'sess-current', Date.now(), { corrupt: true });
+    const { screen, log } = await boardAfterMount();
+    assert.equal(log.mounts, 1);
+    const mine = screen.find((each) => each.includes('Mine'));
+    assert.ok(mine.includes(`${GRAY}${CIRCLE}\x1b[0m`), mine);
+    assert.equal(tasks().length, 2, 'a record nobody can read never touches the board');
+  });
+});
+
+describe('the bounded presence refresh (S14)', () => {
+  test('the store is asked at most once per window, however often the panel polls', async () => {
+    const start = 1_700_000_000_000;
+    let at = start;
+    let reads = 0;
+    const liveness = createSessionLiveness({
+      now: () => at,
+      read: async () => {
+        reads += 1;
+        return new Map([[sessionHash('sess-current'), at]]);
+      },
+    });
+    // 4.9 s of a 1.5 s poll: the view may paint many frames, the store is read once.
+    for (let tick = 0; tick < 49; tick += 1) {
+      await liveness.refresh();
+      at += 100;
+    }
+    assert.equal(reads, 1);
+    at = start + PRESENCE_REFRESH_MS;
+    await liveness.refresh();
+    assert.equal(reads, 2, 'the window expired, so the store is asked again');
+  });
+
+  test('the answer is judged fresh at the instant it is asked, not when it was read', async () => {
+    let at = 1_700_000_000_000;
+    const liveness = createSessionLiveness({ now: () => at, read: async () => new Map([[sessionHash('open'), at]]) });
+    assert.equal(liveness.sessionLive('open'), false, 'nothing has been read yet, so nobody is claimed working');
+    await liveness.refresh();
+    assert.equal(liveness.sessionLive('open'), true);
+    at += guard.PRESENCE_FRESH_MS;
+    assert.equal(liveness.sessionLive('open'), true, 'the last fresh instant still counts');
+    at += 1;
+    assert.equal(liveness.sessionLive('open'), false, 'one millisecond past the window is idle');
+    for (const other of ['closed', '', null, undefined, 42]) {
+      assert.equal(liveness.sessionLive(other), false, JSON.stringify(other));
+    }
+  });
+
+  test('a read that fails means nobody is live, and the next window tries again', async () => {
+    let at = 1_700_000_000_000;
+    let reads = 0;
+    let failing = true;
+    const liveness = createSessionLiveness({
+      now: () => at,
+      read: async () => {
+        reads += 1;
+        if (failing) throw new Error('the store is unreadable');
+        return new Map([[sessionHash('open'), at]]);
+      },
+    });
+    await liveness.refresh();
+    assert.equal(liveness.sessionLive('open'), false);
+    failing = false;
+    at += PRESENCE_REFRESH_MS;
+    await liveness.refresh();
+    assert.equal(reads, 2);
+    assert.equal(liveness.sessionLive('open'), true);
+  });
+
+  test('only a changed answer asks for a repaint', async () => {
+    let at = 1_700_000_000_000;
+    let repaints = 0;
+    let answer = () => new Map();
+    const liveness = createSessionLiveness({ now: () => at, read: async () => answer(), onChanged: () => { repaints += 1; } });
+    await liveness.refresh();
+    at += PRESENCE_REFRESH_MS;
+    await liveness.refresh();
+    assert.equal(repaints, 0, 'a board nobody joined does not repaint');
+    answer = () => new Map([[sessionHash('open'), at]]);
+    at += PRESENCE_REFRESH_MS;
+    await liveness.refresh();
+    assert.equal(repaints, 1, 'a session that opened repaints the board');
+    at += PRESENCE_REFRESH_MS;
+    await liveness.refresh();
+    assert.equal(repaints, 1, 'the same answer again repaints nothing');
   });
 });

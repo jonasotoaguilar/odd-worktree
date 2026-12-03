@@ -72,8 +72,10 @@ S18. The session cell of the meta line is labelled so it reads as a session, as 
 | --- | --- | --- | --- | --- |
 | T1a | S1, S2, S12 | Create/edit as a modal inside the board; `n` only on backlog | inline | d4cf142 |
 | T1b | S1 | PR selector as a modal inside the board | inline | 355864a |
-| T2 | S5, S9, S13, S3, S17, S18 | Card spacing, title gap, `Tasks · <project>` header, ctrl+j/k scrolling, `#id · title` and the labelled created-age/issue/session meta line | inline | — |
-| T3 | S6, S7, S8, S14, S4 | Model + view: reopen with confirmation, closed age, PR on done, session ordering with pin and live-status circle | inline | — |
+| T2 | S5, S9, S13, S3, S17, S18 | Card spacing, title gap, `Tasks · <project>` header, ctrl+j/k scrolling, `#id · title` and the labelled created-age/issue/session meta line | inline | 1d6bab3 |
+| T3a | S4, S14 | In progress: this session's cards first with a pin at the right, then the rest newest first; the live-status circle | inline | — |
+| T3d | S7, S8 | Done: closed age in the detail, and a PR linkable on a done card that has none | inline | — |
+| T3 | S6 | Done: reopen to backlog, asking for confirmation (folds into T3b/T3c) | inline | — |
 | T3c | S16 | `reopen` action name back to backlog, original dates kept, `reopenedAt` added | inline | — |
 | T3b | S15 | Manual confirmed moves: in progress→backlog, in progress→done, backlog→in progress, from any session | inline | — |
 | T4 | S10, S11 | Issue assignment, unassignment, and issue→task conversion with a shared issue picker | inline | — |

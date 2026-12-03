@@ -82,6 +82,7 @@ function mount(options = {}) {
     sessionOf: options.sessionOf ?? sessions,
     sessionId: options.sessionId ?? OWNER,
     sessionIds: options.sessionIds ?? [OWNER],
+    sessionLive: options.sessionLive,
     onAction: (action) => actions.push(action),
     onClose: () => { closed += 1; },
     requestRender: () => { renders += 1; },
@@ -799,6 +800,150 @@ describe('the title row carries the id, the meta row the creation age (S17, S18)
     for (const missing of [null, undefined, 'nope', Number.NaN]) {
       assert.equal(createdAge(missing, T0), '', `createdAt ${String(missing)}`);
     }
+  });
+});
+
+// S4/S14: the marks a card's title row can carry, in the order the row ends with them —
+// the pin of THIS session's in-progress card, then its live-status circle. The glyphs are
+// spelled out here on purpose: what a reader sees is the contract, not a constant name.
+const PIN = '\uf08d';
+const CIRCLE = '●';
+// A theme whose roles are visible in real escapes, so "painted with the warning role" and
+// "painted with the gray one" are observable without depending on a colour, and the width
+// measuring stays honest because the marks are ANSI, not extra characters.
+const WARNING = '\x1b[33m';
+const GRAY = '\x1b[2m';
+function roleTheme(map) {
+  return {
+    fg: (role, text) => (map[role] === undefined ? String(text) : `${map[role]}${text}\x1b[0m`),
+    bg: (_role, text) => String(text),
+    bold: (text) => String(text),
+  };
+}
+
+// A board whose `In progress` column is exactly `rows`, in the order the board model gives
+// it (started first), each row `{ title, sessionId }`.
+function inProgressBoard(rows) {
+  let current = board.emptyBoard();
+  rows.forEach((row, at) => {
+    current = board.createTask(current, { title: row.title }, T0 + at).board;
+    current = board.moveTask(current, current.nextId - 1, 'in_progress', {
+      sessionId: row.sessionId, now: T0 + 1000 + at,
+    }).board;
+  });
+  return current;
+}
+
+// The title rows of one column, top to bottom.
+const titleRows = (lines, column) => lines.map((line) => cellsOf(line)[column]).filter((cell) => /^#\d/.test(cell));
+const idsOf = (cells) => cells.map((cell) => Number(/^#(\d+)/.exec(cell)[1]));
+
+describe('this session\'s cards come first, with a pin (S4)', () => {
+  // Two of this session's cards sandwiched between two another session owns, so neither
+  // the board's own order nor the reverse of it can pass for the rule.
+  const mixed = () => inProgressBoard([
+    { title: 'Older other', sessionId: 'sess-other' },
+    { title: 'Mine one', sessionId: OWNER },
+    { title: 'Mine two', sessionId: OWNER },
+    { title: 'Newer other', sessionId: 'sess-other' },
+  ]);
+
+  test('the related cards lead the column, the rest keep the order the board gave them', () => {
+    const rows = titleRows(mount({ board: mixed() }).screen(), 1);
+    assert.deepEqual(idsOf(rows), [2, 3, 1, 4]);
+  });
+
+  test('a related card carries the pin at the far right, before its circle', () => {
+    const rows = titleRows(mount({ board: mixed() }).screen(), 1);
+    assert.match(rows[0], new RegExp(`Mine one +${PIN}${CIRCLE}$`));
+    assert.match(rows[1], new RegExp(`Mine two +${PIN}${CIRCLE}$`));
+    for (const other of [rows[2], rows[3]]) {
+      assert.ok(!other.includes(PIN), other);
+      assert.match(other, new RegExp(`${CIRCLE}$`), 'another session\'s card keeps its circle');
+    }
+  });
+
+  test('backlog and done keep their order and carry no mark at all', () => {
+    const lines = mount().screen();
+    const expected = board.columns(sample());
+    assert.deepEqual(idsOf(titleRows(lines, 0)), expected.backlog.map((task) => task.id));
+    assert.deepEqual(idsOf(titleRows(lines, 2)), expected.done.map((task) => task.id));
+    for (const cell of [...titleRows(lines, 0), ...titleRows(lines, 2)]) {
+      assert.ok(!cell.includes(PIN) && !cell.includes(CIRCLE), cell);
+    }
+  });
+
+  test('the focus band covers the whole title row, marks included', () => {
+    // A theme whose band is visible as «…», so where the highlight ENDS is observable.
+    const banded = {
+      ...plainTheme,
+      bg: (role, text) => (role === 'selectedBg' ? `«${text}»` : String(text)),
+    };
+    const m = mount({ board: mixed(), theme: banded });
+    m.press('right');
+    const focused = m.screen(140).map((line) => cellsOf(line)[1] || '').find((cell) => cell.includes('Mine one'));
+    assert.match(focused, /^«#\d+ · .*»$/);
+    assert.ok(focused.includes(`${PIN}${CIRCLE}»`), `the band closes after the marks: ${focused}`);
+  });
+});
+
+describe('the live-status circle (S14)', () => {
+  const two = () => inProgressBoard([
+    { title: 'Live mine', sessionId: OWNER },
+    { title: 'Idle other', sessionId: 'sess-other' },
+  ]);
+  const painted = (options = {}) => mount({ board: two(), ...options }).view.render(110);
+  const rowOf = (lines, needle) => lines.find((line) => line.includes(needle));
+
+  test('an open session draws the warning circle, a closed one the gray circle', () => {
+    const lines = painted({ theme: roleTheme({ warning: WARNING, dim: GRAY }), sessionLive: (id) => id === OWNER });
+    const live = rowOf(lines, 'Live mine');
+    const idle = rowOf(lines, 'Idle other');
+    assert.ok(live.includes(`${WARNING}${CIRCLE}\x1b[0m`), live);
+    assert.ok(!live.includes(GRAY + CIRCLE), 'the working mark is never the idle one');
+    assert.ok(idle.includes(`${GRAY}${CIRCLE}\x1b[0m`), idle);
+    assert.ok(!idle.includes(WARNING), idle);
+  });
+
+  test('a theme that does not name `warning` paints the gray role instead, never raw text', () => {
+    const lines = painted({ theme: roleTheme({ dim: GRAY }), sessionLive: (id) => id === OWNER });
+    for (const needle of ['Live mine', 'Idle other']) {
+      const row = rowOf(lines, needle);
+      assert.ok(row.includes(`${GRAY}${CIRCLE}\x1b[0m`), row);
+      assert.ok(!row.includes(WARNING), row);
+    }
+  });
+
+  test('a card with no session draws no circle: `⚠ no session` already says it', () => {
+    const orphan = sample();
+    orphan.tasks.find((task) => task.id === 4).sessionId = null;
+    const row = titleRows(mount({ board: orphan }).screen(), 1).find((cell) => cell.includes('Orphan'));
+    assert.ok(!row.includes(CIRCLE), row);
+    assert.ok(!row.includes(PIN), row);
+  });
+
+  test('a missing or throwing reader leaves every card idle, never crashed', () => {
+    const theme = roleTheme({ warning: WARNING, dim: GRAY });
+    for (const sessionLive of [undefined, () => { throw new Error('boom'); }, () => 'yes', () => undefined]) {
+      const lines = painted({ theme, sessionLive });
+      for (const needle of ['Live mine', 'Idle other']) {
+        const row = rowOf(lines, needle);
+        assert.ok(row.includes(`${GRAY}${CIRCLE}\x1b[0m`), `${needle}: ${row}`);
+      }
+    }
+  });
+
+  test('the marks never push the title out of a narrow column', () => {
+    const long = inProgressBoard([{ title: 'z'.repeat(90), sessionId: OWNER }]);
+    const view = mount({ board: long, sessionLive: () => true }).view;
+    // A narrow card draws only the focused column; 40 columns have to hold a title that
+    // cannot fit AND the two marks.
+    view.handleInput('right');
+    const lines = view.render(40);
+    for (const line of lines) assert.equal(helpers.visibleWidth(line), 40);
+    const title = strip(rowOf(lines, '#1 · z'));
+    assert.match(title, /^│ #1 · z+.*…/);
+    assert.match(title, new RegExp(`${PIN}${CIRCLE} *│$`));
   });
 });
 

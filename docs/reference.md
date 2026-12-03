@@ -2480,9 +2480,11 @@ A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role
 would only cost context). A text never names a tool its session does not hold: a numbered step naming
 an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered from 1, `explore` being
 the gate so its step always stays; a step or line whose action is the native `ls` is dropped the same
-way when the session does not hold `ls` (named explicitly, no wildcard standing in), while the
-prohibition sentence is never dropped. The orchestrator's rule is added everywhere, because it may point
-`projectPath` at another checkout; the omission is the child roles' alone. The MCP server already
+way when the session does not hold `ls` (named explicitly, no wildcard standing in), and `ls` follows the
+session's own selection: a non-empty `selectedTools` decides it, only an empty one lets the requested
+list add it; while the prohibition sentence is never dropped. The orchestrator's rule is added everywhere,
+because it may point `projectPath` at another checkout; the omission is the child roles' alone. The MCP
+server already
 declares what each tool does, so a rule says when to use which one, never what it does: `explore`
 first, with known symbols or a focused question; `search` when only part of a name is known;
 `callers`, confirmed with `explore` when the call may go through an injected object or a callback;
@@ -2575,7 +2577,7 @@ names another) has these fields:
 `exposure: "direct"` declares each of them to the model like a built-in tool. Other CodeGraph
 tools (`callees`, `files`, `status`) stay unlisted. The values yield to the user: a server
 set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there and not blank
-is kept — a blank or whitespace-only one is replaced with the five, because it would list nothing.
+is kept — a blank or whitespace-only one is replaced with the four, because it would list nothing.
 An entry an earlier version wrote (with `toolExposure.codegraph_explore`) gains the two fields
 and keeps its per-tool entry.
 

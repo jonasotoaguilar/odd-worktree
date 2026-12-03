@@ -525,7 +525,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
     `explore` being the gate so its step always stays, and a step or a standalone line whose action is the
     native `ls` goes the same way when the session does not hold `ls` (it is named explicitly; no wildcard
-    stands in for it), while the prohibition sentence is never dropped. The section is omitted, for a child role, when the
+    stands in for it), while the prohibition sentence is never dropped. `ls` follows the session's own
+    selection: a non-empty `selectedTools` decides it, an empty one lets the requested list add it. The
+    section is omitted, for a child role, when the
     session's directory is neither inside an indexed project (`.codegraph/codegraph.db`, the index file
     upstream's `indexExists` reads — an empty `.codegraph/` is not an index) nor a git checkout (`.git`),
     looking upward; an unknown directory keeps it, and the orchestrator's text is never scoped, since it may

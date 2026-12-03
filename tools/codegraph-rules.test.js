@@ -305,6 +305,22 @@ describe('selection', () => {
     assert.match(text, /`mcp__codegraph__codegraph_explore`/);
     assert.doesNotMatch(text, /mcp__codegraph__codegraph_(?!explore`)/);
   });
+
+  // S19a: the same authority, applied to the native `ls`. A non-empty selection decides whether the session holds
+  // `ls`, so the requested-tools list never adds it; only an empty selection lets the request decide, as it does for
+  // a child whose selection is not populated.
+  test('`ls` follows the session\'s own selection, never the requested list (S19a)', () => {
+    const step = 'A directory\'s entries: `ls`.';
+    const hasStep = (text) => text.split('\n').some((line) => line.includes(step));
+    const worker = child('gentle-ai-worker', ['mcp__codegraph', LS]);
+    const without = run({ selectedTools: ['grep', 'find', 'read'] }, worker.env, worker.argv);
+    assert.match(without, /`mcp__codegraph__codegraph_explore`/, 'the CodeGraph steps are still rendered');
+    assert.equal(hasStep(without), false, 'a selection without `ls` holds no `ls`, whatever the request says');
+    assert.equal(hasStep(run({ selectedTools: ['grep', 'find', 'read', LS] }, worker.env, worker.argv)), true, 'a selection naming `ls` holds it');
+    assert.equal(hasStep(run({ selectedTools: [] }, worker.env, worker.argv)), true, 'an empty selection lets the request decide');
+    assert.equal(hasStep(run({ selectedTools: ['codegraph', LS] }, {}, ['node'])), true, 'a primary session holding `ls` gets the step');
+    assert.equal(hasStep(run({ selectedTools: ['codegraph'] }, {}, ['node'])), false, 'and one that does not hold it does not');
+  });
 });
 
 describe('gates', () => {
@@ -715,6 +731,17 @@ describe('what the words say', () => {
     const readme = doc('README.md').replace(/\s+/g, ' ');
     assert.match(readme, /`## Code exploration` tells a session/);
     assert.match(readme, /`grep` for literal text, `find` for file names or patterns and `ls` for a directory's entries are steps of it/);
+  });
+
+  // S19b: the citations S14 and S15 left behind. The code map names the block the hook appends by its current
+  // heading, and the reference says a blank `CODEGRAPH_MCP_TOOLS` is replaced with the four the entry lists.
+  test('the docs cite the current heading and the four tools (S19b)', () => {
+    const map = doc('docs/codebase/code-map.md').replace(/\s+/g, ' ');
+    assert.doesNotMatch(map, /`## CodeGraph`/, 'the code map cites no old heading');
+    assert.match(map, /`## Code exploration`/);
+    const reference = doc('docs/reference.md').replace(/\s+/g, ' ');
+    assert.match(reference, /replaced with the four/);
+    assert.doesNotMatch(reference, /replaced with the five/);
   });
 });
 

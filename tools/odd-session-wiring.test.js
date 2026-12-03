@@ -440,7 +440,7 @@ describe('the module switch and the neighbouring observations', () => {
     await presentGh(async () => {
       publishShellApi(undefined);
       const on = await loadExtension({});
-      publishShellApi({ codegraph: true, worktrees: false });
+      publishShellApi({ codegraph: true, worktrees: false, skills: true });
       const off = await loadExtension({});
       const onToolResult = handlersOf(on, 'tool_result').length;
       const offToolResult = handlersOf(off, 'tool_result').length;

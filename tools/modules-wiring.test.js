@@ -121,10 +121,10 @@ describe('Worktrees+', () => {
 });
 
 describe('Skills+', () => {
-  test('off (the default): the two read rules are not registered, and no worktree surface moves', async () => {
+  test('off (the default): the two read rules and the trigger refusal are not registered, and no worktree surface moves', async () => {
     const on = await load({ skills: true, worktrees: true, codegraph: true });
     const off = await load({ skills: false, worktrees: true, codegraph: true });
-    assert.equal(toolCallHandlers(on) - toolCallHandlers(off), 2, 'the skill-read guard and the whole-read rule');
+    assert.equal(toolCallHandlers(on) - toolCallHandlers(off), 3, 'the skill-read guard, the whole-read rule and the skill-trigger refusal');
     assert.equal(toolCallHandlers(off), toolCallHandlers(await load({ worktrees: true, codegraph: true })), 'an unset switch and a stored false are the same half');
     for (const loaded of [off, await load({ skills: false, worktrees: true, codegraph: true })]) {
       assert.ok(loaded.tools.has('worktree_create'), 'the worktree tools stay');
@@ -133,10 +133,10 @@ describe('Skills+', () => {
     }
   });
 
-  test('on: the two read rules register without the worktree half', async () => {
+  test('on: the two read rules and the trigger refusal register without the worktree half', async () => {
     const on = await load({ skills: true, worktrees: false, codegraph: true });
-    // Two worktree guards gone, the two read rules still here.
-    assert.equal(toolCallHandlers(on) - toolCallHandlers(await load({ worktrees: false, codegraph: true })), 2);
+    // Two worktree guards gone, the two read rules and the trigger refusal still here.
+    assert.equal(toolCallHandlers(on) - toolCallHandlers(await load({ worktrees: false, codegraph: true })), 3);
     assert.equal(on.commands.has('warp'), false, 'the worktree half is still off');
   });
 });

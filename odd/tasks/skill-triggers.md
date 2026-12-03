@@ -1,0 +1,127 @@
+# skill-triggers
+
+A skill declares, next to its `SKILL.md`, the tool calls that should remind the model to read it, and the plugin
+turns that declaration into one reminder per session, only while the skill is still unread. Package:
+pi-odd-worktree. Branch: feat/skill-triggers (base main@1016b6d).
+
+## Specs
+
+S1. A skill declares its own triggers in one data file inside a `hooks` folder next to its `SKILL.md`:
+`<baseDir>/hooks/triggers.json`. The user said: "se me ocurrio que podriamos hacer que las skills incluyan una carpeta hooks
+y dentro algun script de .js que lo que hagan sea detectar cuales comandos invocan la skill o quizas en vez de eso algun
+.json donde defina esos comandos."
+
+S2. The manifest is DATA, never code: `triggers.json` is parsed and validated, and no `.js` inside a skill directory is
+ever executed. The user left the choice open ("quizas en vez de eso algunos .json"); this spec takes the JSON form because
+a skill directory can arrive from an npm or git package, another repository or a project, so executing discovered code at
+session start would run third-party code with the session's privileges on every start.
+
+S3. The manifest is keyed by tool, one key per tool: `bash` (literal command fragments matched case-insensitively against
+the whole `bash` command text), `read`/`write`/`edit` (S11, path patterns) and `prompt` (literal fragments matched
+against the user's prompt). `bash` and `prompt` fragments are not regular expressions: an author-supplied pattern would
+run synchronously inside an awaited handler, where one catastrophic backtrack stalls the run and no length cap bounds
+the time. The user said: "crea esos hooks para revisar en las tools del .json, por ejemplo skill branch-pr se lanza
+recordatorio cuando hace tool bash, comando \"gh pr create\", \"git bracnh\"".
+
+S4. The reminder is user-facing text, not a tool: one message whose content names the skill and the exact `SKILL.md` path,
+"Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>`". A `bash` match leaves as
+`pi.sendMessage({ customType, display: true, content }, { deliverAs: "steer" })`; a `prompt` match is judged in
+`before_agent_start` — the only place the first prompt of a session can count — and leaves as that handler's own
+`message` for the run. Neither is a tool call.
+
+S5. The reminder fires AT MOST ONCE per skill per session, and is silenced for a skill the session already read. The user
+said: "el recordatorio seria 1 vez por sesion y solo en caso de que no haya leido esa skill en la sesion actual claro" and
+"lo de 1 vez por sesion, tras mandarse en esa deberia apagarse ahi, para esa skill, es posible? pues no tiene sentido
+seguir revisando si ya la leyo." A skill therefore ends in exactly one of three states per session — `pending`, `read`,
+`notified` — and only `pending` is ever matched; once nothing is `pending`, the handler returns before matching anything.
+
+S6. A skill counts as read when the session read its `SKILL.md` through the `read` tool, or when the user invoked it as
+`/skill:<name>`. This is exact rather than heuristic because invariant 22 already refuses a `bash` reader pointed at a
+skill file and redirects it to `read`.
+
+S7. The whole feature follows the `Skills+` module. The user said: "igual esto solo activo si tiene opcion skills+ activo".
+With `Skills+` off — its default — no manifest is read, no handler is registered, and no message is ever sent; no worktree
+surface changes either way.
+
+S8. A missing, unreadable, malformed or invalid manifest is silent: the skill simply has no triggers. A rejected file
+contributes no trigger at all, and only a regular file of at most 16 KiB is read — decided on ONE open descriptor (a
+non-blocking open, `fstat` on that descriptor, a read bounded at the cap), so a FIFO or a directory named
+`triggers.json` cannot block the awaited handler and a file cannot be swapped or grown between a check and the read. The reminder is advisory and must never obstruct a tool call, block
+one, or throw.
+
+S9. Skills whose frontmatter sets `disable-model-invocation: true` contribute no reminder: Pi already told the model not to
+select them on its own.
+
+S10. Every tool entry declares its MOMENT, so one key serves both: an entry is a bare string (an `after` rule) or
+`{ match: [...], when?: "before" | "after" }`, and `after` is the default. `before` acts on the call's preflight and
+refuses it once — `{ block: true, reason: <the reminder> }` — because 'read it first' cannot be true of a message
+delivered after the call; `after` acts on the result and sends the reminder. A skill that needs both declares two
+entries, and because settling is per skill it still speaks once: the first moment that matches. The user said:
+"tambien modifica bash/before, hasta unna sola, \"bash\" y le pone dentro la opcion para definir si antes o despues.
+SI necesita de ambos crea 2 bash una con befor y otra con after. Esto para lo nuevo de read/write/edit igual (separadas
+claro) y con opcion de before/after, si no es especifica es por defecto after".
+S11. `read`, `write` and `edit` entries match the PATH the call names, by glob: `**` spans any depth, `*` and `?` stay
+inside one segment, everything else is literal, and a pattern matches the absolute path, the path relative to the
+session, or the file NAME — so `**/auth/**` is that folder wherever it is and `login.*` is that file name with any
+extension. Each tool is matched against its own key. The user said: "**/auth/** eso, que pueda ser por ruta o por
+arhivo para read/write/edit que agregue el recordatorio".
+
+## Non-goals
+
+- `path`/glob triggers on `write`/`edit` and any trigger kind beyond `bash` and `prompt`.
+- A user-level overlay for skills that ship no manifest, and any artifact under `.atl/`. The source of the skill list is
+  the host's own `event.systemPromptOptions.skills`, which is what Pi actually loaded; `.atl/skill-registry.md` is a
+  per-cwd Markdown table for delegators and carries no hooks.
+
+## Tasks
+
+| ID | Spec | Route | Commit |
+| --- | --- | --- | --- |
+| T1 | S1, S2, S3, S8 | RED test then `lib/skill-triggers.js`: manifest parse/validate, trigger index | 6b541a3 |
+| T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
+| T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
+
+**Fifth round, the user's own correction:** `before` (S10) refuses a command once so the skill is read before it
+runs — the existing kinds could only speak after the call, which is what "debe leerla previo a crear la pr" rules out.
+
+**Sixth round, the user's own extension:** one key per tool (`bash`, `read`, `write`, `edit`, `prompt`) with the moment
+inside each entry (`{ match, when }`, `after` by default) instead of a `before` key of its own, and path globs for
+`read`/`write`/`edit` — walked with memoisation rather than compiled, because `**` as `.*` is the same backtracking
+hazard the `prompt` kind lost.
+
+**Slice boundary.** 1523 authored lines over 10 commits, past the usual ~400: the wiring tests live in the same
+file as the pure ones and would be red without the extension half, so splitting the feature would create a failing
+bisect point. The nine commits after the feature are the rounds an independent verifier forced — plus the two probes it
+reproduced, kept as permanent tests — each one its own diagnosable step, and that is the reviewable unit here.
+
+**Post-verification corrections** (the independent verifier's first pass was static-only and found these; all are in
+T1-T3 above): the manifest is read once per session rather than once per run, and a skill whose file is MISSING is marked
+judged too; `prompt` triggers are judged in `before_agent_start`, because `input` fires before a turn exists and the first
+prompt of a session could never match; a `bash` command that ran and failed still matches, the text deciding rather than
+the exit status; the `input` observation is registered after every input guard; and the read-silences-the-skill case now
+uses a fresh session per assertion instead of one whose reminder was already spent.
+
+**Second verifier pass, applied here:** `prompt` triggers are LITERAL fragments, not regular expressions — a 41-character
+nonmatch against `^(a+)+$` stalled the awaited `before_agent_start` handler past 200 ms, and capping the input does not
+bound a backtracking pattern, so the manifest stays data end to end. The `read` signal expands a leading `~` the host
+already expanded, so a home-relative read settles its skill.
+
+**Third verifier pass, applied here:** the manifest is decided on ONE open descriptor — a non-blocking open, `fstat`
+on that descriptor, a read bounded at the cap plus one byte. A pathname `stat` followed by a pathname `read` let the
+file be swapped for a directory or a FIFO, or grown to 20,023 bytes past the 16 KiB cap, both reproduced.
+
+**Fourth verifier pass, applied here:** a `prompt` match was delivered two ways depending on the turn — the run message
+on the first prompt, an `input`-sent steer later, which can land after the model first step. Every prompt is now judged
+in `before_agent_start` and rides the message of the run it starts; `input` decides invocations only.
+
+## Log
+
+L1 (verbatim): "o sea, lo de 1 vez por sesion, tras mandarse en esa deberia apagarse ahi, para esa skill, es posible?
+pues no tiene sentido seguir revisando si ya la leyo."
+
+L2 (verbatim): "bien, implementalo, igual esto solo activo si tiene opcion skills+ activo"
+
+L3 (verbatim): "debe leerla previo a crear la pr"
+
+L4 (verbatim): "**/auth/** eso, que pueda ser por ruta o por arhivo para read/write/edit que agregue el
+recordatorio."

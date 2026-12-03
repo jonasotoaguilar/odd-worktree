@@ -2051,7 +2051,7 @@ page opens at the end instead — everything else works the same.
 | --- | --- | --- |
 | `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
-| `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — and the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown |
+| `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
 
 The choice is one document in the shell API's own store (`odd-worktree` → `modules`), read once when the
 extension registers. A change is saved at once and says so in one line — `Codegraph+ Off · run /reload
@@ -2068,6 +2068,76 @@ value, says the restart line, and wires what the next `/reload` needs: the `code
 ([the agents' `tools.json`](#the-agents-toolsjson)). Choosing Off takes the agents out of `tools.json` and
 leaves the user's MCP entry alone. `Worktrees+` needs nothing and wires nothing.
 
+## Skill triggers
+
+A skill can declare the tool calls that should remind the model to read it. The declaration is DATA next to the
+skill's own `SKILL.md`, inside a `hooks` folder, and it is the only file read:
+
+```text
+<skill baseDir>/hooks/triggers.json
+{
+  "bash": [
+    "git diff --stat",
+    { "match": ["gh pr create"], "when": "before" }
+  ],
+  "write": [{ "match": ["**/auth/**"], "when": "before" }, "**/config/*.json"],
+  "edit": ["login.*"],
+  "read": [{ "match": ["**/vendored/**"], "when": "before" }],
+  "prompt": ["partilo en prs", "armá la cadena"]
+}
+```
+
+The five keys are the tools a rule can ride, and there are no others: `bash` matches the whole command text,
+`read`/`write`/`edit` match the PATH the call names, and `prompt` matches the user's prompt. A `bash` or `prompt`
+entry is literal and case-insensitive; neither is a regular expression, because an author-supplied pattern runs
+synchronously inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
+time. A path entry is a GLOB this package compiles: `**` spans any depth, `*` and `?` stay inside one segment, and
+everything else is literal — so `**/auth/**` is that folder wherever it is, and `login.*` is a file called that with
+any extension, at any depth. A path entry matches the absolute path, the path relative to the session, or the file
+name.
+
+Every tool entry declares WHEN it acts. `after` — the default, and what a bare string means — rides the result and
+sends the reminder. `before` rides the call's preflight and REFUSES it once, with the reminder as the reason, so the
+skill is read before the command or the write: "read it before you create the PR" cannot be true of a message
+delivered afterwards. One entry per moment, so a skill that needs both declares two — and it still reminds only
+once per session, so the first moment that matches is the one that speaks.
+
+Each entry is either a non-empty string or an object with `match` and an optional `when` of `before` or `after`.
+An unknown key — at the top level or inside an entry — a value that is not a list, or a fragment that is not a
+non-empty string rejects the WHOLE file, so a typo never half-loads. A missing, unreadable, unparseable or invalid
+manifest is silent: the skill simply has no triggers. Nothing under a skill directory is executed — a skill may
+arrive from an npm or git package, so the manifest is parsed and never run. A manifest is read only when it is a
+regular file of at most 16 KiB: a directory, a FIFO or an oversized document named `triggers.json` contributes
+nothing, because this read is synchronous inside an awaited handler and a blocking reminder is what the feature must
+never be. The decision is made on ONE open descriptor — a non-blocking open, `fstat` on that descriptor, and a read
+that stops one byte past the cap — so the file cannot be swapped for a FIFO or grown past the limit between a check
+and the read.
+
+The reminder is user-facing text, not a tool, and it reaches the model by the seam the moment needs. A `before`
+match rides the refusal itself, since a `tool_call` preflight is the one seam the host lets refuse: the reason is
+exactly ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``. An `after` match sends one
+`pi.sendMessage({ customType: "odd-worktree.skill-trigger", content, display: true }, { deliverAs: "steer" })`
+with the same text. A `prompt` match is judged ONLY in `before_agent_start`, once the run's skill list is known —
+which is what lets the first prompt of a session count, since `input` fires before a turn exists, and what keeps a
+later prompt on the same seam — and it rides as that handler's own `message` for the run it starts. An `input` never
+consumes a prompt match, because a steered message from there can land after the model's first step.
+
+Each skill is `pending`, `read` or `notified` for a session, and only `pending` is matched. The reminder fires AT
+MOST ONCE per skill per session, and the skill is silenced when the session read its `SKILL.md` through the `read`
+tool or invoked it as `/skill:<name>`. A matched skill leaves the index at once, so the matchers never visit it
+again, and a session with nothing pending matches nothing. Each manifest is read at most once per session, not
+once per run. The skill list is the host's own `event.systemPromptOptions.skills` from `before_agent_start` — what
+Pi actually loaded, never a registry file — and a skill whose frontmatter sets `disable-model-invocation: true`
+contributes no reminder.
+
+The read signal is a path comparison, and it is lexical: a `read` whose resolved path is exactly the skill's
+`SKILL.md`, so the same file reached through a symlink settles nothing. Invariant 22 is what makes this exact on
+the other side: a `bash` reader pointed at a skill file is refused and redirected to `read`.
+
+All of it follows `Skills+` ([the module switches](#the-module-switches)): with the switch Off — its default — no
+manifest is read, no handler is registered and no message is sent. The state machine lives only in the session
+(`lib/skill-triggers.js`, a pure module over the parsed data), so a `/reload` or a new session starts with every
+skill pending again.
 ## The OpenCode Go usage source and the peak rows above the editor
 
 `gentle-pi:usage-source/v1` is how Gentle Shell's usage reader learns a provider it does not ship

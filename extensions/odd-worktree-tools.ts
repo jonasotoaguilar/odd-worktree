@@ -3024,6 +3024,146 @@ function guardSkillReadBashCall(event) {
   }
 }
 
+// S5 (skill-triggers): the per-session state machine, ONE per load. A `/reload` compiles this
+// module again, so the next load starts empty; `session_shutdown` clears it, so a session switch
+// (`/warp`, a resume, a fork) never carries one session's `notified` skills into the next, and a
+// remembered read belongs to the session that made it.
+let skillTriggerSession = null;
+
+/** The library module, read lazily so a module-off load never touches it. */
+function skillTriggers() {
+  return libRequire("skill-triggers.js");
+}
+
+/** The state machine of this session, built on first use. */
+function skillTriggerSessionOf() {
+  if (skillTriggerSession === null) skillTriggerSession = skillTriggers().createTriggerSession();
+  return skillTriggerSession;
+}
+
+// S2/S3/S9 (skill-triggers): the skill list is the host's own
+// `event.systemPromptOptions.skills` — what Pi actually loaded — and never a registry file. Each
+// skill's own `hooks/triggers.json` is parsed as DATA; a missing, unreadable or invalid manifest is
+// silent, and a `disable-model-invocation` skill contributes nothing.
+// S3/S5 (skill-triggers): the run's `prompt` triggers are matched HERE, right after that list is
+// read, because this is the only place the FIRST prompt of a session can be judged — `input` runs
+// before a turn exists, so nothing is pending yet when it fires. The reminder rides out as the
+// handler's own `message`, the host's seam for text that belongs to the run that is starting;
+// returning nothing leaves the run exactly as the host proposed it.
+function noteSkillTriggerSkills(event) {
+  try {
+    const options = event && typeof event === "object" ? event.systemPromptOptions : null;
+    const skills = options && Array.isArray(options.skills) ? options.skills : [];
+    const session = skillTriggerSessionOf();
+    skillTriggers().setSkills(session, skills);
+    if (!event || event.messageType !== "user" || typeof event.prompt !== "string") return undefined;
+    const reminders = skillTriggers().notePrompt(session, event.prompt);
+    if (reminders.length === 0) return undefined;
+    return {
+      message: {
+        customType: "odd-worktree.skill-trigger",
+        content: reminders.map((reminder) => reminder.text).join("\n"),
+        display: true,
+      },
+    };
+  } catch {
+    // S8: an advisory reminder never breaks the run it rides on.
+  }
+  return undefined;
+}
+
+// S6 (skill-triggers): a SUCCESSFUL `read` that resolves to a skill's `SKILL.md` is the read
+// signal, because invariant 22 already refuses a `bash` reader of a skill file and names `read`.
+function noteSkillTriggerRead(event, ctx) {
+  try {
+    if (!event || event.toolName !== "read" || event.isError === true) return undefined;
+    const input = event.input || {};
+    if (typeof input.path !== "string") return undefined;
+    const cwd = ctx && typeof ctx === "object" && typeof ctx.cwd === "string" ? ctx.cwd : undefined;
+    skillTriggers().noteSkillRead(skillTriggerSessionOf(), input.path, cwd);
+  } catch {
+    // S8: a read is never failed by a reminder rule.
+  }
+  return undefined;
+}
+
+// S3/S11 (skill-triggers): one tool call ABOUT TO run, matched against the `before` entries of the
+// pending skills. A `tool_call` preflight is the only seam the host lets refuse a call, so the
+// reminder rides out as the refusal itself and the model reads the skill before re-issuing. `bash`
+// matches the whole command text and `read`/`write`/`edit` match the path the call names. One skill
+// per call, so two skills that want the same moment refuse it in turn instead of burying the reason.
+function noteSkillTriggerCall(event, ctx) {
+  try {
+    if (!event || typeof event !== "object" || typeof event.toolName !== "string") return undefined;
+    const input = event.input && typeof event.input === "object" ? event.input : {};
+    const cwd = ctx && typeof ctx === "object" && typeof ctx.cwd === "string" ? ctx.cwd : undefined;
+    const session = skillTriggerSessionOf();
+    const reminders = event.toolName === "bash"
+      ? skillTriggers().noteBashCall(session, typeof input.command === "string" ? input.command : "")
+      : skillTriggers().noteToolCall(session, event.toolName, typeof input.path === "string" ? input.path : "", cwd);
+    if (reminders.length === 0) return undefined;
+    return { block: true, reason: reminders[0].text };
+  } catch {
+    // S8: a refused call is never failed twice by a reminder rule.
+  }
+  return undefined;
+}
+
+// S3/S11 (skill-triggers): a finished tool call, matched against the `after` entries of the pending
+// skills — the default moment. `bash` decides on the whole command text and on nothing else: a
+// command that FAILED still matched a trigger, because it ran and a `gh pr create` refused by auth
+// is exactly when the skill is worth reading. `read`/`write`/`edit` decide on the path. The
+// SKILL.md read signal above rides the same event and is not this rule.
+function noteSkillTriggerResult(event, ctx, pi) {
+  try {
+    if (!event || typeof event !== "object" || typeof event.toolName !== "string") return undefined;
+    const input = event.input && typeof event.input === "object" ? event.input : {};
+    const cwd = ctx && typeof ctx === "object" && typeof ctx.cwd === "string" ? ctx.cwd : undefined;
+    const session = skillTriggerSessionOf();
+    const reminders = event.toolName === "bash"
+      ? skillTriggers().noteBashCommand(session, typeof input.command === "string" ? input.command : "")
+      : skillTriggers().noteToolResult(session, event.toolName, typeof input.path === "string" ? input.path : "", cwd);
+    sendSkillTriggerReminders(pi, reminders);
+  } catch {
+    // S8: a tool result is never failed by a reminder rule.
+  }
+  return undefined;
+}
+
+// S3/S6 (skill-triggers): one user input, and its only decision is an invocation — an input starting
+// with `/skill:<name>` counts as a read. Prompt triggers are judged in `before_agent_start` instead:
+// this event fires before a turn exists, so a steered reminder from here can land after the model's
+// first step, while the run's own message always arrives before it. The host awaits this handler and
+// treats a return value as a decision, so it answers `undefined` and nothing else.
+function noteSkillTriggerInput(event) {
+  try {
+    const text = event && typeof event === "object" && typeof event.text === "string" ? event.text : "";
+    skillTriggers().noteUserInput(skillTriggerSessionOf(), text);
+  } catch {
+    // S8: an input is never stopped by a reminder rule.
+  }
+  return undefined;
+}
+
+// S4 (skill-triggers): the reminder is USER-FACING text, never a tool — one `pi.sendMessage` per
+// matched skill, with a `customType`, `display: true` and `deliverAs: "steer"`. A host without the
+// seam, or one that throws, costs the notice and never the tool call or the input.
+function sendSkillTriggerReminders(pi, reminders) {
+  if (Array.isArray(reminders) === false || reminders.length === 0) return;
+  if (!pi || typeof pi !== "object" || typeof pi.sendMessage !== "function") return;
+  for (const reminder of reminders) {
+    try {
+      pi.sendMessage({
+        customType: "odd-worktree.skill-trigger",
+        content: reminder.text,
+        display: true,
+      }, { deliverAs: "steer" });
+    } catch {
+      // S8: the reminder is advisory; a host that cannot show it still runs the call.
+    }
+  }
+}
+
 // The registered `tool_call` handler: the guard's one host surface. A non-`bash` call
 // returns before any module is read, and the git answers ride in as the guard's seams:
 // the identity and the default branch memoized per checkout, the current branch read
@@ -12309,8 +12449,9 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // out everything worktree below — the tools, `/warp` with its card and bookkeeping, the
   // worktree guards (the active-session guard included) and the prompt text; `Codegraph+`
   // off leaves out the CodeGraph wiring and text; `Skills+` off, its own default, leaves out
-  // the two skill-read rules. The fallback is the same shape, with `Skills+` off like an
-  // unset switch: a store that cannot be read keeps the package whole and the read rules out.
+  // the two skill-read rules and the skill-trigger reminders. The fallback is the same shape,
+  // with `Skills+` off like an unset switch: a store that cannot be read keeps the package
+  // whole and the skill half out.
   try {
     oddModules = libRequire("modules.js").readModules(issuesSidebarShellApi());
   } catch {
@@ -12510,6 +12651,9 @@ function registerOddWorktreeSurfaceEntries(pi) {
     teardownOpenCodePeakAlert();
     // S7: the prompt card's teardown belongs to the lifecycle pair the factory registers —
     // the same owner as its install, so a session whose install never landed still closes.
+    // S5 (skill-triggers): the reminder states are this session's alone, so the ended session
+    // leaves none of its `pending`/`read`/`notified` skills behind for the next one.
+    skillTriggerSession = null;
   });
   // Nothing deferred survives its session: shutdown advances the startup epoch,
   // so startup work still in flight drops instead of writing into the session
@@ -12542,6 +12686,22 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // Markdown is read whole, so a `read` that pages through one has its range dropped before
   // the host runs it. Same switch: with `Skills+` off, a read is left as the host proposed it.
   if (oddModules.skills) pi.on("tool_call", (event) => keepSkillReadWholeCall(event));
+  // S10 (skill-triggers): the one kind that acts BEFORE a command. Registered after the worktree
+  // guards and the two skill-read rules, so an existing refusal still wins and a call that would
+  // break two rules reports the earlier one. A `before` match refuses once per skill per session.
+  if (oddModules.skills) pi.on("tool_call", (event, ctx) => noteSkillTriggerCall(event, ctx));
+  // S4/S5/S6 (skill-triggers): the reminder half of the same module. The skill list comes from the
+  // host's own `before_agent_start` options, a successful `read` of a skill's `SKILL.md` and an
+  // input starting with `/skill:<name>` are its read signals, and a finished `bash` result and a
+  // user prompt are what the skill's own manifest is matched against. One reminder per skill per
+  // session at most, sent as user-facing text. With `Skills+` off — its default — none of these
+  // observations exists, so no manifest is read and no message is ever sent.
+  //
+  // The `input` observation is registered LAST, after every input guard this package registers,
+  // so a reminder is never sent for an input a later guard goes on to veto.
+  if (oddModules.skills) pi.on("before_agent_start", (event) => noteSkillTriggerSkills(event));
+  if (oddModules.skills) pi.on("tool_result", (event, ctx) => noteSkillTriggerRead(event, ctx));
+  if (oddModules.skills) pi.on("tool_result", (event, ctx) => noteSkillTriggerResult(event, ctx, pi));
   // S8/S9 (T8): the ODD documents THIS session wrote or edited. This observes
   // `tool_result` on purpose: a write that never landed is not a touch. Nothing here draws: the record is what the rail's
   // section reads (T4). It is deliberately NOT gated by `Worktrees+`: the rail's ODD
@@ -12579,6 +12739,9 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // `{ action: "handled" }` when the claim is gone or already delivered, and never rewrites
   // anything; it writes nothing to the journal.
   pi.on("input", (event, ctx) => guardTasksClaimedInput(event, ctx));
+  // S7 (skill-triggers): the reminder half's last observation, registered after every input guard
+  // above so a reminder never rides an input one of them refuses.
+  if (oddModules.skills) pi.on("input", (event) => noteSkillTriggerInput(event));
   // S10: the host's execution pair feeds the queue's in-flight tool counter for
   // EVERY tool of the session, not only this package's.
   if (oddModules.worktrees) {

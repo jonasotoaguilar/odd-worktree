@@ -548,7 +548,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     that fails leaves the previous index in place and is never called ready. The one
     notice names the action taken (`CodeGraph ready: init` | `: index` | `: sync` |
     `: seed`), never a generic `ready`; a warm-up that worked adds no second line.
-    The daemon is warmed per route, so a delegated child warms the checkout it was
+    A delegated child runs this same decision on the checkout it was given and
+    never a wider one: a linked worktree of its own is seeded from the main
+    checkout's index, any other git checkout with no `.codegraph` is initialised,
+    and a path that already has an index is left alone — which is every child that
+    shares a project someone already prepared. The daemon is warmed per route, so a
+    delegated child warms the checkout it was
     given when that checkout already has an index, and several sessions on one route
     share the one daemon. (c) A compaction requests one sync, never an init. (d) After a
     successful native `codegraph init` the package requests one coordinated sync in

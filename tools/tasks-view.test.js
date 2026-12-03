@@ -1162,7 +1162,9 @@ describe('the card age follows its column (S9)', () => {
   });
 
   test('a card that lacks its column\'s stamp paints no age cell, never another column\'s', () => {
-    // The session cell is still there, in the first cell the age would have taken.
+    // The session cell is still there, in the first cell the age would have taken. These
+    // assertions read the TRIMMED cell, so they end at the pin and cannot see the S2 margin;
+    // the untrimmed frame tests below are where the margin and the glyph are asserted.
     assert.match(ageCell(stamped({ startedAt: null }), 1, 1), new RegExp(`^ses: Odd dedupe +${PIN}$`),
       'the in-progress card paints its session and no age');
     assert.match(ageCell(stamped({ startedAt: null, createdAt: null }), 1, 1), new RegExp(`^ses: Odd dedupe +${PIN}$`));
@@ -1179,8 +1181,12 @@ describe('the card age follows its column (S9)', () => {
 // S1/S4/S14: the two marks a card can carry, ONE PER ROW — the live-status circle ends the
 // TITLE row and the pin of this session's own card ends the META row, so the two are never
 // adjacent and never share a line. The glyphs are spelled out here on purpose: what a reader
-// sees is the contract, not a constant name.
-const PIN = '\uf08d';
+// sees is the contract, not a constant name. tasks-panel-refine S1: the pin is U+25E6 WHITE
+// BULLET `◦`, ONE column of thin hollow ink — not a nerd-font icon that paints at icon size
+// (the thumbtack `\uf08d` it replaces did) and not another filled disc like the circle — and
+// S2: both marks keep ONE blank column between themselves and the card's right edge, so
+// neither stands against the focused card's border.
+const PIN = '\u25e6';
 const CIRCLE = '●';
 // A theme whose roles are visible in real escapes, so "painted with the warning role" and
 // "painted with the gray one" are observable without depending on a colour, and the width
@@ -1231,14 +1237,14 @@ describe('this session\'s cards come first, with a pin (S4)', () => {
     const lines = mount({ board: mixed() }).screen();
     for (const id of [2, 3]) {
       const [title, meta] = cardRows(lines, 1, id);
-      assert.match(title, new RegExp(`^#${id} · .* ●$`), `#${id} title row: ${title}`);
+      assert.match(title, new RegExp(`^#${id} · .* ● $`), `#${id} title row: ${title}`);
       assert.doesNotMatch(title, new RegExp(PIN), `#${id}: the pin never shares the title row`);
-      assert.match(meta, new RegExp(`${PIN}$`), `#${id} meta row: ${meta}`);
+      assert.match(meta, new RegExp(`${PIN} $`), `#${id} meta row: ${meta}`);
       assert.doesNotMatch(meta, new RegExp(CIRCLE), `#${id}: the circle never shares the meta row`);
     }
     for (const id of [1, 4]) {
       const [title, meta] = cardRows(lines, 1, id);
-      assert.match(title, new RegExp(`${CIRCLE}$`), `#${id} is another session\'s and keeps its circle`);
+      assert.match(title, new RegExp(`${CIRCLE} $`), `#${id} is another session\'s and keeps its circle`);
       assert.doesNotMatch(meta, new RegExp(PIN), `#${id} is not this session\'s and wears no pin`);
     }
   });
@@ -1254,7 +1260,7 @@ describe('this session\'s cards come first, with a pin (S4)', () => {
     // Neither of their two rows carries a mark: the circle and the pin are `In progress`'s.
     for (const line of lines) {
       const cells = rawCells(line);
-      for (const column of [0, 2]) assert.ok(!/[●\uf08d]/.test(cells[column] || ''), line);
+      for (const column of [0, 2]) assert.ok(!/[●\u25e6]/.test(cells[column] || ''), line);
     }
   });
 
@@ -1272,8 +1278,77 @@ describe('this session\'s cards come first, with a pin (S4)', () => {
     const at = lines.findIndex((line) => (rawCells(line)[1] || '').includes('Mine one'));
     const title = rawCells(lines[at])[1];
     const meta = rawCells(lines[at + 1])[1];
-    assert.match(title, /^«#\d+ · .*●»$/, `the band closes after the circle: ${title}`);
-    assert.match(meta, /^«.*\uf08d»$/, `and the meta row's band after the pin: ${meta}`);
+    assert.match(title, /^«#\d+ · .*● »$/, `the band closes after the circle: ${title}`);
+    assert.match(meta, /^«.*\u25e6 »$/, `and the meta row's band after the pin: ${meta}`);
+  });
+});
+
+// S1/S2 (tasks-panel-refine): the rendered frame of the focused `In progress` card of THIS
+// session — the one card that carries both marks. Its TITLE row still ends with the live
+// circle and its META row still ends with the pin (the meaning and the row are untouched),
+// the pin is ONE column of ink visibly smaller than that circle, and each mark is followed by
+// exactly ONE blank column before the card's right edge.
+describe('the two marks and the card\'s right edge (S1, S2)', () => {
+  // This session's card first (the ordering puts it there), another session's after it, so the
+  // focused card carries BOTH marks and a mark-less row sits right below it to compare.
+  const two = () => inProgressBoard([
+    { title: 'Mine one', sessionId: OWNER },
+    { title: 'Other one', sessionId: 'sess-other' },
+  ]);
+  // The two rows of the focused card, untrimmed, plus the whole frame.
+  const focusedCard = () => {
+    const m = mount({ board: two(), sessionLive: () => true });
+    m.press('right');
+    const lines = m.screen(110);
+    return { lines, rows: cardRows(lines, 1, 1) };
+  };
+  const cellOf = (lines, needle) => rawCells(lines.find((line) => line.includes(needle)))[1];
+
+  test('the pin is one column of small ink and not another filled circle (S1)', () => {
+    const [, meta] = focusedCard().rows;
+    assert.ok(meta.includes(PIN), `the pin still ends the meta row of this session's card: |${meta}|`);
+    assert.equal(helpers.visibleWidth(PIN), 1, 'the pin is ONE column, so the row never pays for two');
+    assert.notEqual(PIN, CIRCLE, 'the pin is not the status circle');
+    assert.doesNotMatch(PIN, /[●◉⏺⦿•⊙◍⬤]/u, `the pin is no filled disc of the status circle's family: ${PIN}`);
+  });
+
+  test('both marks keep one blank column from the card\'s right edge (S2)', () => {
+    const { lines, rows } = focusedCard();
+    const [title, meta] = rows;
+    assert.ok(title.endsWith(`${CIRCLE} `), `one blank column after the circle: |${title}|`);
+    assert.ok(!title.endsWith(`${CIRCLE}  `), `exactly one, never two: |${title}|`);
+    assert.ok(meta.endsWith(`${PIN} `), `one blank column after the pin: |${meta}|`);
+    assert.ok(!meta.endsWith(`${PIN}  `), `exactly one, never two: |${meta}|`);
+    // The margin comes out of the row's own text room, never out of the columns: both rows are
+    // still exactly the column's width and every frame row is still the width asked for.
+    const width = helpers.visibleWidth(cellOf(lines, 'Mine one'));
+    for (const row of rows) assert.equal(helpers.visibleWidth(row), width);
+    for (const line of lines) assert.equal(helpers.visibleWidth(line), 110);
+  });
+
+  test('the text room is the room the marks leave, on both rows (S2)', () => {
+    // A title that cannot fit is clipped to the room the circle AND its blank column leave, so
+    // the mark is painted in its own column and never over the text.
+    const long = inProgressBoard([{ title: 'z'.repeat(90), sessionId: OWNER }]);
+    const view = mount({ board: long, sessionLive: () => true }).view;
+    view.handleInput('right');
+    const [title, meta] = cardRows(view.render(40).map(strip), 0, 1);
+    assert.match(title, new RegExp(`^#1 · z+…${CIRCLE} $`), `|${title}|`);
+    assert.match(meta, new RegExp(`^2h · ses: Odd dedupe +${PIN} $`), `|${meta}|`);
+  });
+
+  test('a row with no mark keeps the wider text room, so only a marked row pays (S2)', () => {
+    // The same long session name on both cards of the column: this session's card spends one
+    // column on the pin and one on its margin, the other session's spends neither.
+    const m = mount({ board: two(), sessionOf: (id) => ({ id, name: 'n'.repeat(80) }) });
+    m.press('right');
+    const lines = m.screen(110);
+    const pinned = cardRows(lines, 1, 1)[1];
+    const plain = cardRows(lines, 1, 2)[1];
+    assert.doesNotMatch(plain, new RegExp(PIN), `another session's card wears no pin: |${plain}|`);
+    const runs = (row) => (/n+/.exec(row) || [''])[0].length;
+    assert.equal(runs(plain) - runs(pinned), 2,
+      `the pin costs its own column plus its margin: |${pinned}| vs |${plain}|`);
   });
 });
 
@@ -1332,8 +1407,8 @@ describe('the live-status circle (S14)', () => {
     const lines = view.render(40).map(strip);
     for (const line of lines) assert.equal(helpers.visibleWidth(line), 40);
     const [title, meta] = cardRows(lines, 0, 1);
-    assert.match(title, new RegExp(`^#1 · z+…${CIRCLE}$`), title);
-    assert.match(meta, new RegExp(`${PIN}$`), meta);
+    assert.match(title, new RegExp(`^#1 · z+…${CIRCLE} $`), title);
+    assert.match(meta, new RegExp(`${PIN} $`), meta);
     assert.match(meta, /2h · ses: /, 'the meta cells survive the pin');
   });
 });

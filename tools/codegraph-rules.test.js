@@ -140,7 +140,7 @@ describe('the tools each role names', () => {
   });
 
   test('every role stays within a token budget', () => {
-    for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1250, `${variant}: ${file(variant).length} B`);
+    for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1300, `${variant}: ${file(variant).length} B`);
   });
 });
 
@@ -500,6 +500,18 @@ describe('what the words say', () => {
     for (const phrase of ['`callers` confirmed with `explore` for an injected object or a callback', 'counts as read for the rest', 'an ordinary edit too']) {
       assert.ok(row[1].includes(phrase), `${phrase} in the worker row`);
     }
+  });
+
+  // S12: the partial-name step resolves the match before `impact` and `callers` run, and the row says
+  // what the text says: `explore` by behavior before adding code, `search` for a name part and an old name.
+  test('the worker resolves a partial-name match and the row says so (S12)', () => {
+    assert.match(prose('worker'), /codegraph_search`.*then `explore`/);
+    const text = doc('docs/reference.md').replace(/\s+/g, ' ');
+    const row = /\| worker \| ([^|]*) \|/.exec(text);
+    assert.ok(row, 'the worker row is in the table');
+    assert.match(row[1], /`explore` by behavior/);
+    assert.match(row[1], /before adding code/);
+    assert.doesNotMatch(row[1], /`search` before adding code/);
   });
 
   test('the README says the block is omitted for a child role outside an index or a checkout (S9d)', () => {

@@ -234,6 +234,37 @@ describe('linkPr', () => {
     assert.equal(linked.tasks[0].prNumber, 7);
   });
 
+  // S8: a done card that has NO PR takes one from ANY session — no owner and no
+  // lineage, because a card finished by hand is nobody's work in particular — and the
+  // close instant it already carries is kept: linking a PR does not re-close it (S7).
+  test('a done task with no PR takes one from any session, without being re-closed (S8)', () => {
+    const byHand = board.moveTask(started(), 1, 'done', { sessionId: 's1', now: T0 + 3 }).board;
+    assert.equal(byHand.tasks[0].prNumber, null, 'a done card with no PR');
+    const options = [{ sessionId: 'stranger' }, { sessionId: 'other', sessionIds: ['other'] }, {}, undefined];
+    for (const each of options) {
+      const linked = board.linkPr(byHand, 1, 9, T0 + 9, each);
+      assert.equal(linked.ok, true, JSON.stringify(each));
+      assert.deepEqual(linked.board.tasks[0], { ...byHand.tasks[0], prNumber: 9 });
+    }
+    assert.equal(byHand.tasks[0].doneAt, T0 + 3);
+    assert.equal(byHand.tasks[0].status, 'done');
+  });
+
+  // S8: the one thing a done card still refuses is a SECOND PR — relinking would
+  // rewrite what closed it — and a refusal leaves the board it was given untouched.
+  test('a done task that already has a PR is refused with a sentence and changes nothing (S8)', () => {
+    const linked = board.linkPr(started(), 1, 7, T0 + 4, { sessionId: 's1' }).board;
+    const before = JSON.parse(JSON.stringify(linked));
+    for (const [number, options] of [[8, { sessionId: 's1' }], [9, { sessionId: 'stranger' }], [null, undefined]]) {
+      const refused = board.linkPr(linked, 1, number, T0 + 5, options);
+      assert.equal(refused.ok, false, String(number));
+      assert.equal(refused.error, 'this task is done and already has a pull request, so no other one is linked');
+    }
+    assert.deepEqual(linked, before);
+    assert.equal(linked.tasks[0].prNumber, 7);
+    assert.equal(linked.tasks[0].doneAt, T0 + 4);
+  });
+
   test('a backlog task takes no PR: it is not the work of this session', () => {
     const refused = board.linkPr(withTasks('A'), 1, 7, T0, { sessionId: 's1' });
     assert.equal(refused.ok, false);

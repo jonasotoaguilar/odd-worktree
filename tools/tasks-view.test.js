@@ -283,6 +283,80 @@ describe('navigation and detail', () => {
   });
 });
 
+describe('a done card (S7, S8)', () => {
+  const MINUTE = 60 * 1000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  // One done card, closed at `doneAt`: #1, in the Done column alone.
+  const closedAt = (doneAt) => {
+    let current = board.createTask(board.emptyBoard(), { title: 'Closed by hand' }, T0).board;
+    current = board.moveTask(current, 1, 'in_progress', { sessionId: OWNER, now: T0 + 1 }).board;
+    return board.moveTask(current, 1, 'done', { sessionId: OWNER, now: doneAt }).board;
+  };
+  const footer = (m) => footerOf(m.screen(170));
+  const doneFocus = (m) => m.press('right', 'right');
+
+  test('its detail says how long ago it closed, in the meta row\'s own vocabulary (S7)', () => {
+    for (const [age, ago] of [['2w', 14 * DAY], ['5h', 5 * HOUR], ['now', 0]]) {
+      const m = mount({ board: closedAt(RENDER_NOW - ago) });
+      doneFocus(m);
+      m.press('enter');
+      // The absolute timestamp the field already printed stays, and the age follows it.
+      assert.match(m.text(), new RegExp(`Done\\s+\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d · ${age}`), age);
+    }
+  });
+
+  test('without a doneAt it invents no date and no age, and paints the fields it painted before (S7)', () => {
+    const current = {
+      version: 1,
+      rev: 1,
+      nextId: 2,
+      tasks: [{ id: 1, title: 'No close date', status: 'done', sessionId: null, prNumber: null, createdAt: T0, startedAt: null, doneAt: null }],
+    };
+    const m = mount({ board: current });
+    doneFocus(m);
+    m.press('enter');
+    assert.match(m.text(), /Status {3}Done/);
+    // No `Done` field row at all: the field is skipped, not filled with an invented age.
+    assert.doesNotMatch(m.text(), /│ Done /);
+    assert.doesNotMatch(m.text(), /· now/);
+  });
+
+  test('p is offered only while it has no PR, and opens the one picker that links it (S8)', () => {
+    const m = mount({ board: closedAt(RENDER_NOW - DAY) });
+    doneFocus(m);
+    assert.match(footer(m), /p pr/);
+    m.press('p');
+    assert.deepEqual(m.actions.map((a) => a.type), ['load-prs']);
+    assert.match(m.text(), /Link a PR to #1/);
+    m.press('9', 'enter');
+    assert.deepEqual(m.actions.map((a) => a.type), ['load-prs', 'link-pr']);
+    assert.equal(m.actions.at(-1).task.id, 1);
+    assert.equal(m.actions.at(-1).prNumber, 9);
+  });
+
+  test('any session may link a PR to it, because it belongs to none (S8)', () => {
+    const stranger = mount({ board: closedAt(RENDER_NOW - DAY), sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] });
+    doneFocus(stranger);
+    assert.match(footer(stranger), /p pr/);
+    stranger.press('p');
+    assert.deepEqual(stranger.actions.map((a) => a.type), ['load-prs']);
+  });
+
+  test('a done card that already has a PR offers no p and refuses it, while o still opens it (S8)', () => {
+    const m = mount();
+    doneFocus(m);
+    assert.doesNotMatch(footer(m), /p pr/);
+    assert.match(footer(m), /o open pr/);
+    m.press('p');
+    assert.deepEqual(m.actions, []);
+    assert.doesNotMatch(m.text(), /Link a PR to/);
+    m.press('o');
+    assert.deepEqual(m.actions.map((a) => a.type), ['open-pr']);
+    assert.equal(m.actions.at(-1).task.prNumber, 13);
+  });
+});
+
 describe('intents', () => {
   test('x on backlog asks to send it', () => {
     const m = mount();

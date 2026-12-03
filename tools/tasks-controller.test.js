@@ -447,6 +447,75 @@ describe('linkPr and parsePrNumber (S9)', () => {
     assert.equal(taskOf(1).prNumber, 31);
     assert.equal(taskOf(1).status, 'done');
   });
+
+  // S8: a done card that has NO PR takes one from ANY session — the owner, a stranger
+  // and a session with no lineage at all are the same — and the record replaces ONLY
+  // `prNumber`: the close instant and the session stay exactly as they were.
+  test('a done card with no PR takes one from another session, without re-closing it (S8)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-owner', now: 6 }));
+    const { env, calls } = envOf({ sessionId: 'sess-stranger', sessionIds: ['sess-stranger'] });
+    const answer = await controller.linkPr(1, 41, env);
+    assert.equal(answer.ok, true);
+    const task = taskOf(1);
+    assert.equal(task.status, 'done');
+    assert.equal(task.prNumber, 41);
+    assert.equal(task.doneAt, 6, 'the close instant is not rewritten');
+    assert.equal(task.sessionId, 'sess-owner', 'and no session is re-pointed');
+    assert.deepEqual(calls.notices, []);
+    const record = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1));
+    assert.equal(record.op, 'update');
+    assert.equal(record.id, 1);
+    assert.deepEqual(record.set, { prNumber: 41 });
+    // The record states what it replaced, so an overtaken link is a no-op.
+    assert.deepEqual(record.when, { status: 'done', sessionId: 'sess-owner', prNumber: null, startedAt: 5 });
+  });
+
+  test('a done card that already has a PR is refused with a sentence and appends nothing (S8)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.linkPr(current, 1, 31, 6, { sessionId: 'sess-owner' }));
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionId: 'sess-stranger', sessionIds: ['sess-stranger'] });
+    const answer = await controller.linkPr(1, 32, env);
+    assert.equal(answer.ok, false);
+    assert.deepEqual(calls.notices, [{ text: 'this task is done and already has a pull request, so no other one is linked', level: 'error' }]);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the stored board is unchanged');
+    assert.equal(taskOf(1).prNumber, 31);
+    assert.equal(taskOf(1).status, 'done');
+  });
+
+  // S8/D13: a link another session won the race with must refuse, never overwrite.
+  // The rival's record lands between this link's read of the journal and its append,
+  // which is exactly the interleaving the record's own `when` exists for.
+  test('a link overtaken by another session is refused instead of overwriting it (S8)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-owner', now: 6 }));
+    const rival = `${JSON.stringify({ v: 1, op: 'update', token: 'rival-1', id: 1, set: { prNumber: 99 }, when: { status: 'done', prNumber: null } })}\n`;
+    let landed = false;
+    const answer = await store.updateBoard(file, (current) => {
+      if (!landed) {
+        landed = true;
+        fs.appendFileSync(file, rival);
+      }
+      return board.linkPr(current, 1, 41, 1_700_000_000_000, { sessionIds: ['sess-stranger'] });
+    });
+    assert.equal(answer.ok, false);
+    assert.equal(answer.error, 'this task is done and already has a pull request, so no other one is linked');
+    const task = taskOf(1);
+    assert.equal(task.prNumber, 99, 'the link that landed first stands');
+    assert.equal(task.doneAt, 6);
+    // The journal is append-only, so the losing record is there — and it applied to
+    // nothing, because its own condition states the `prNumber: null` it wanted to replace.
+    const attempted = fs.readFileSync(file, 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.op === 'update' && record.id === 1 && record.set !== undefined && record.set.prNumber === 41);
+    assert.equal(attempted.length, 1);
+    assert.equal(attempted[0].when.prNumber, null);
+    assert.equal(attempted[0].when.status, 'done');
+  });
 });
 
 describe('a deleted session (S17, D14)', () => {

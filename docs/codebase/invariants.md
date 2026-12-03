@@ -1080,10 +1080,18 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     erases the current claim's record, so `[current, stale, current]` is allow, swallow, swallow). The footer offers a key
     only where it works: `<` to the exact owner of an in-progress card — unconditionally, because nothing holds a
     card for a busy agent any more — and the forward move and PR keys to its owner or lineage.
-    Done is TERMINAL: every move out of it is refused, `p` is not offered and never relinks it, and there is no
-    "remove the linked PR" — a detail or a fix is a new task (S16). `d` deletes a task from ANY of the three columns,
-    for any session (S15). The footer offers a key only where it works, so `<` is listed only to the exact owner of
-    an in-progress card and the forward move and PR keys to its owner or lineage.
+    Done is TERMINAL for MOVES: every move out of it is refused, and there is no "remove the linked PR" — a detail
+    or a fix is a new task (S16). The one thing a done card still takes is a PULL REQUEST, and only while it has none
+    (S8): `linkPr` accepts a done card whose `prNumber` is null from ANY session (no owner, no lineage — a card
+    finished by hand is nobody's work in particular), replacing `prNumber` ALONE so the close instant and the session
+    stay, and refuses one that already names a PR (`this task is done and already has a pull request, so no other one
+    is linked`) instead of relinking it; the record's own `when` states the `{ status: 'done', prNumber: null }` pair
+    it replaced, so a link another session won the race with is a no-op and never an overwrite. `d` deletes a task
+    from ANY of the three columns, for any session (S15). The footer offers a key only where it works, so `<` is listed
+    only to the exact owner of an in-progress card, the forward move and PR keys to its owner or lineage, and `p` to a
+    done card that has no PR yet; the done detail's `Done` field prints its close timestamp plus how long ago that was,
+    through the SAME age helper the meta row's creation age uses (S7), and a card with no close date prints no `Done`
+    row at all.
     A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
     in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
     `/warp` lineage; none or several move nothing (several says how to link by hand). Which card that is, is decided

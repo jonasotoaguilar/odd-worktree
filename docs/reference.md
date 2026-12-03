@@ -2491,7 +2491,7 @@ read-only roles. Each role names only the tools that fit its work and uses its o
 | --- | --- |
 | orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `node` for source files; batches lookups in `codemode`; sets `projectPath` |
 | explore | the same five, listing what a change reaches in the handoff |
-| worker | `explore` or `search` for the symbol first, `impact` on it before editing shared code, `search` before adding code and after a rename, `read` the files it will edit (an ordinary edit too), independent edits in one `codemode` turn |
+| worker | `explore` or `search` for the symbol first, `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `search` before adding code and after a rename, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest), independent edits in one `codemode` turn |
 | fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
 | verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers` |
 | judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; scoped re-judgment leaves it aside |

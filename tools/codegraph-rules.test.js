@@ -17,10 +17,12 @@ const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8
 const MCP = 'mcp__codegraph__codegraph_explore';
 const ALL_TOOLS = ['explore', 'search', 'callers', 'impact', 'node'].map((name) => `mcp__codegraph__codegraph_${name}`);
 
-// S10: what an index is belongs to `lib/codegraph-index.js`; the session's caller injects that answer.
+// S10 and S11b: what an index is belongs to `lib/codegraph-index.js`; both predicates are injected by the caller.
 function run(options, env, argv, cwd) {
   const event = { systemPromptOptions: options };
-  const returned = rules.appendCodegraphSection(event, { env, argv, cwd, indexed: (dir) => index.isIndexed(dir) });
+  const returned = rules.appendCodegraphSection(event, {
+    env, argv, cwd, indexed: (dir) => index.isIndexed(dir), exists: (candidate) => index.pathExists(candidate),
+  });
   assert.equal(returned, undefined, 'the mutation is the whole contract');
   return options.appendSystemPrompt;
 }
@@ -180,6 +182,16 @@ describe('selection', () => {
     assert.equal(rules.VARIANT_BY_AGENT['jd-judge-a'], rules.VARIANT_BY_AGENT['jd-judge-b']);
     for (const variant of Object.values(rules.VARIANT_BY_AGENT)) assert.ok(rules.VARIANTS.includes(variant));
   });
+
+  // S11a: `selectedTools` is what the session really holds; the environment's requested list only fills in when the
+  // selection names no CodeGraph tool at all. A child holding only `explore` is never told about the four it lacks,
+  // even when its host also requested the wildcard.
+  test('a selected tool beats a requested wildcard: a child is told only what it holds', () => {
+    const worker = child('gentle-ai-worker', ['mcp__codegraph__*']);
+    const text = run({ selectedTools: [MCP] }, worker.env, worker.argv);
+    assert.match(text, /`mcp__codegraph__codegraph_explore`/);
+    assert.doesNotMatch(text, /mcp__codegraph__codegraph_(?!explore`)/);
+  });
 });
 
 describe('gates', () => {
@@ -329,9 +341,11 @@ describe('index scope', () => {
   });
 
   // S10: the index question is the caller's to answer; an unanswered one keeps the section, like an unknown directory.
+  // S11b: neither predicate is optional — a missing `indexed` or a missing `exists` fails open.
   test('an unanswered index question keeps the section', () => {
     const outside = make();
     assert.equal(rules.inIndexScope(outside, { exists: () => false }), true);
+    assert.equal(rules.inIndexScope(outside, { indexed: () => false }), true, 'a missing `exists` keeps the section');
     assert.equal(rules.inIndexScope('/a/b/c', {}), true);
     const event = { systemPromptOptions: { selectedTools: [] } };
     const worker = child('gentle-ai-worker');
@@ -339,10 +353,11 @@ describe('index scope', () => {
     assert.ok(event.systemPromptOptions.appendSystemPrompt);
   });
 
-  // S10: the knowledge lives in `lib/codegraph-index.js`; this module only asks through the injected predicate.
-  test('the prompt module holds no index file name of its own', () => {
+  // S10 and S11b: the knowledge lives in `lib/codegraph-index.js`; this module only asks through the injected
+  // predicate, and holds no index file name and no `existsSync` of its own.
+  test('the prompt module holds no index file name and no `existsSync` of its own', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'codegraph-rules.js'), 'utf8');
-    assert.doesNotMatch(source, /codegraph\.db|\.codegraph/);
+    assert.doesNotMatch(source, /existsSync|codegraph\.db|\.codegraph/);
   });
 
   test('`isIndexed` answers for one directory, never an empty index directory', () => {
@@ -353,6 +368,16 @@ describe('index scope', () => {
     const seen = [];
     assert.equal(index.isIndexed('/elsewhere', (candidate) => (seen.push(candidate), false)), false);
     assert.ok(seen.includes(path.join('/elsewhere', '.codegraph', 'codegraph.db')));
+  });
+
+  // S11b: the index question is answered in one place, so `findIndexRoot` asks `isIndexed` rather than repeating the
+  // database-file test — the database file name stays in `isIndexed` alone.
+  test('`findIndexRoot` delegates the database test to `isIndexed`', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'codegraph-index.js'), 'utf8');
+    const body = /function findIndexRoot\([\s\S]*?\n}/.exec(source);
+    assert.ok(body, 'findIndexRoot is defined');
+    assert.match(body[0], /isIndexed\(dir, exists\)/);
+    assert.doesNotMatch(body[0], /codegraph\.db/, 'the database file name lives in `isIndexed` alone');
   });
   // S8d: the orchestrator may point `projectPath` at another checkout, which the real MCP supports, so the omission
   // is the child roles' business alone.
@@ -416,14 +441,15 @@ describe('the text follows the tools the session holds', () => {
     assert.deepEqual(numbers(primary), [1], 'the orchestrator keeps the one step it can take');
   });
 
-  test('the five tools, and the MCP wildcard, leave every text unchanged', () => {
+  test('the five tools, the MCP wildcard and the native tool leave every text unchanged', () => {
     assert.equal(run({ selectedTools: ALL_TOOLS }, {}, ['node']), file('orchestrator'));
     for (const agent of Object.keys(AGENTS)) {
       const variant = AGENTS[agent];
-      const full = child(agent, ALL_TOOLS);
-      assert.equal(run({ selectedTools: [] }, full.env, full.argv), file(variant), agent);
-      const wildcard = child(agent, ['mcp__codegraph__*']);
-      assert.equal(run({ selectedTools: [] }, wildcard.env, wildcard.argv), file(variant), `${agent} wildcard`);
+      for (const held of [ALL_TOOLS, ['mcp__codegraph__*'], ['mcp__codegraph'], ['codegraph']]) {
+        // S11a: the bare `mcp__codegraph` spelling is the wildcard too, and so is the native tool.
+        const full = child(agent, held);
+        assert.equal(run({ selectedTools: [] }, full.env, full.argv), file(variant), `${agent} ${held.join(',')}`);
+      }
     }
   });
 });
@@ -448,12 +474,32 @@ describe('what the words say', () => {
     assert.match(prose('worker'), /an ordinary edit reads the file it changes/);
   });
 
+  // S11c: the injected-call confirmation and the explicit read exception were lost in the rewrite; both are back.
+  test('the worker confirms `callers` with `explore` and states the read exception (S11c)', () => {
+    assert.match(
+      prose('worker'),
+      /confirm with `explore` when the call may go through an injected object or a callback/,
+    );
+    assert.match(prose('worker'), /the source `explore` showed counts as read for the rest/);
+    assert.match(prose('worker'), /Use `read` for the files you will edit/);
+  });
+
   test('the reference states the index-file rule, the renumbering, the orchestrator exemption and the blank list (S8, S9c)', () => {
     const text = doc('docs/reference.md').replace(/\s+/g, ' ');
     assert.match(text, /indexed project \(`.codegraph\/codegraph\.db` at or above it\)/);
     assert.match(text, /renumbered from 1/);
     assert.match(text, /orchestrator's rule is added everywhere/);
     assert.match(text, /blank or whitespace-only/);
+  });
+
+  // S11d: the worker row says what the worker text says.
+  test('the worker row of the reference matches the worker text (S11d)', () => {
+    const text = doc('docs/reference.md').replace(/\s+/g, ' ');
+    const row = /\| worker \| ([^|]*) \|/.exec(text);
+    assert.ok(row, 'the worker row is in the table');
+    for (const phrase of ['`callers` confirmed with `explore` for an injected object or a callback', 'counts as read for the rest', 'an ordinary edit too']) {
+      assert.ok(row[1].includes(phrase), `${phrase} in the worker row`);
+    }
   });
 
   test('the README says the block is omitted for a child role outside an index or a checkout (S9d)', () => {
@@ -465,12 +511,15 @@ describe('what the words say', () => {
 });
 
 describe('extension wiring', () => {
+  // Required here, before either test snapshots the environment: the fixture points the CodeGraph wiring at scratch Pi
+  // directories when it is first required, and the snapshot of a test that required it later would delete them.
+  const { loadExtension } = require('./fixtures/load-extension.js');
+
   test('before_agent_start injects the section for a session that holds the tool', async () => {
     const saved = { ...process.env };
     delete process.env.GENTLE_PI_AGENTS_CHILD;
     delete process.env.ODD_WORKTREE_PROMPT;
     try {
-      const { loadExtension } = require('./fixtures/load-extension.js');
       const { hooks } = await loadExtension({});
       const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
       assert.ok(handlers.length >= 1, 'the section has a before_agent_start handler');
@@ -486,6 +535,28 @@ describe('extension wiring', () => {
       assert.ok(options.appendSystemPrompt.includes(file('orchestrator')));
       assert.ok(options.appendSystemPrompt.includes('## ODD worktrees'), 'the worktrees block is still there');
     } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  });
+
+  // S11b: the extension answers both questions through `lib/codegraph-index.js`. A child outside an index and a
+  // checkout gets nothing, which only holds when the extension supplies `exists` too — the prompt module has no
+  // fallback of its own and fails open without it.
+  test('the extension answers the index question through `codegraph-index.js`', async () => {
+    const saved = { ...process.env };
+    process.env.GENTLE_PI_AGENTS_CHILD = '1';
+    process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS = MCP;
+    delete process.env.ODD_WORKTREE_PROMPT;
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-rules-wire-outside-'));
+    try {
+      const { hooks } = await loadExtension({});
+      const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
+      const options = { selectedTools: [] };
+      for (const handler of handlers) await handler({ systemPromptOptions: options }, { cwd: outside });
+      assert.doesNotMatch(String(options.appendSystemPrompt), /## CodeGraph/, 'a child gets no section outside an index');
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
       for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
       Object.assign(process.env, saved);
     }

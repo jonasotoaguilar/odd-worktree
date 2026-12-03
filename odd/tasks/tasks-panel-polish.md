@@ -120,6 +120,20 @@ L6 (human, verbatim):
 
 > [Image#16] igual ponle algo al titulo, para que se sepa que es session, como "ses: task panel corrections", una letra, o abreviacion
 
+L7 (decisions taken while implementing, all visible in the diff):
+- S5: the gap is gone entirely — cards are two rows with no blank row between them, told
+  apart by the title row against the dimmer meta row. If the human wants a lighter
+  separator, that is one constant.
+- S4/S14: the pin is the Nerd Font thumbtack U+F08D in the `accent` role, and the live
+  circle is one filled U+25CF — `warning` while the session is open, `dim` while it is
+  not. A card with no session carries no circle: the orphan state already has words.
+- S10/S11: the issue keys are ALT CHORDS (`alt+i`, `alt+u`) because the form is a text
+  area where a bare letter is text; the conversion titles the task `#<n> <issue title>`
+  and puts the issue body in the description; assigning and clearing are saved with the
+  form, so `esc` still writes nothing.
+- S15/S16: every manual move shares the delete's inline `y` confirmation; the automatic
+  paths are marked `manual` at the call site so their rules never moved.
+
 L4 (decision, S14): the host exposes no session-liveness seam, so "the session is open/working" is
 read from the presence store this repo already consumes in `lib/worktree-session-guard.js`:
 `<agentHome>/gentle-agents/presence/<sha256(sessionId)>.<incarnation>.header.json`, whose

@@ -2813,14 +2813,22 @@ package: the extension factory registers the auth-only `codex-images` provider t
 `model` is optional, and its values are the model `/image-model` stored — provider-qualified as
 `<provider>:<model>`, for `codex`, `openai`, `google` or `openrouter` — beside the always-available
 `chatgpt-subscription`; `saveDir` is optional and, when
-given, is the non-empty path of the directory to save the original in. Those three are the ONLY
-parameters:
+given, is the non-empty path of the directory to save the original in. `seed`, `size` and `steps` are
+optional and belong to the LOCAL route alone: `seed` is an integer from 0 to 4294967295, `size` one
+of the sizes the named local model states, and `steps` an integer in that model's own range. Those six
+are the ONLY parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
-so a request carrying `size`, `quality`, `count`/`n`, an aspect ratio or any other key is refused
+so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key is refused
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
-`prompt`, `model` and `saveDir`; it has no size, quality, count or aspect-ratio control.** The
+`prompt`, `model`, `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality,
+count or aspect-ratio control.** The
 rejected value is
-never echoed and never silently dropped. The enum and the description are fixed when the tool
+never echoed and never silently dropped. A generation option on a route that cannot take it is
+refused with its own sentence, **image_generate takes `seed`, `size` and `steps` only with a local
+model: the subscription and provider routes take `prompt`, `model` and `saveDir`, and the image is
+produced by the backend, which takes none of them. Nothing was sent.** — a backend that produces the
+image has no sampler, size or seed of ours to set, so the value is never quietly dropped. The enum
+and the description are fixed when the tool
 registers — no per-turn
 refresh, no model listing tool, no status command and no background probe. Registration makes
 exactly two reads: the settings block `/image-model` wrote, and one `require` in a `try` that asks
@@ -2834,17 +2842,32 @@ save under Pi's generated-images directory, or name the directory to save in.**
 
 **Local models are the last values in the enum, and only the ones this build can really run.**
 `lib/image-generation/local/runtime.js` owns ONE local generation through an INJECTED binding — the
-N-API bindings of stable-diffusion.cpp, the module named by `BINDING_MODULE`, which is NEVER a
-dependency of `package.json`. `probeBinding()` is one `require` in a `try`, so a build without it has
+N-API bindings of stable-diffusion.cpp, aligned to the npm package **`stable-diffusion-cpp-node-api`
+0.15.0**, whose name `BINDING_MODULE` holds and which is NEVER a dependency of `package.json`.
+`probeBinding()` is one `require` in a `try`, so a build without it has
 no local model at all: `local:<id>` enters the enum only when that binding resolves AND
 `local/store.js` lists the model as installed, in catalog order and after the external values. The
-binding's shape is `loadModel({ path })`, `generate(model, { prompt, negativePrompt, size, steps,
-seed }, callback)` resolving `{ bytes }` (or `{ image }`, or the bytes themselves) and `cancel(model)`.
-Nothing else of it is read, and no native error message ever reaches an answer.
+binding's real shape, read from its published types rather than guessed, is
+`StableDiffusionContext.create({ modelPath, signal })` resolving a context (an asynchronous load, on a
+background thread), `context.generateImage({ prompt, negativePrompt, width, height, sampleParams: {
+ sampleSteps }, seed, signal })` resolving an ARRAY of `{ width, height, channel, data }` with RAW
+interleaved RGB(A) pixels, `context.abort()` and `context.close()` — and `close()` is always called,
+so no loaded model outlives one call. Nothing else of it is read, and no native error message ever
+reaches an answer.
 
-**Determinism is the contract.** The seed is required: an integer the caller supplies is passed
-through exactly as given, and an omitted one is derived ONCE (`crypto.randomInt`, never a rounded or
-silently defaulted value) and echoed in the answer — the result carries `details.seed` and the line
+**Two things that binding cannot express are stated, not pretended.** It answers raw pixels and ships
+no encoder, so the PNG is encoded in `runtime.js` with Node's own `node:zlib` — eight-bit RGB or RGBA,
+filter 0 per scanline, default deflate level, no timestamp — which is what makes the file a function
+of the pixels alone. Its progress callback is PROCESS-GLOBAL (`setProgressCallback`), not a per-call
+argument, so a local generation reports no progress instead of taking over the host's callback. The
+seed, the size and the step count ARE per-call options of that API, so the three tool parameters reach
+the sampler exactly as given, and nothing is refused for want of them.
+
+**Determinism is the contract.** The runtime always runs with an explicit seed: an integer the
+caller supplies is passed
+through exactly as given — `0` included — and an omitted one is derived ONCE (`crypto.randomInt`,
+never a rounded or silently defaulted value) and echoed in the answer — the result carries
+`details.seed` and the line
 `seed: <n> — the same prompt, size, steps and seed reproduce this image.` The same prompt, size,
 steps and seed therefore produce identical bytes, and a different seed produces different ones. The
 size and the step count come from the catalog entry's own `sizes` and `steps` when a call names
@@ -2869,7 +2892,8 @@ generate locally: the local image runtime is not installed, so no generated imag
 **One attempt, one stop path, and the subscription route's own rules.** A binding that throws, or
 answers nothing usable, is ONE fixed sentence — `The local runtime did not return a usable image;
 nothing was saved and nothing is retried.` — and is never called a second time. A cancel calls the
-binding's `cancel(model)` once, stops waiting, and answers the tool's own cancellation sentence with
+context's own `abort()` once, stops waiting, releases the context, and answers the tool's own
+cancellation sentence with
 nothing left on disk. The destination, the exclusive reservation, the no-overwrite rule and the
 bounded PNG header check are the SAME code the subscription route runs, so `saveDir`, the session
 folder and the `no-session` fallback behave identically; the runtime returns PNG bytes and the tool
@@ -2925,7 +2949,7 @@ way, a full disk — and a failed reservation both answer
 `image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was
 used.` — with the ERRNO CODE the OS reported and never its message, and with no error text, stack or
 `TypeError` reaching the caller. A refused request never creates anything: the destination is
-composed only after validation and the login have passed, so a refused prompt, model, `saveDir` or
+composed only after validation and the login have passed, so a refused prompt, model, `saveDir`, a generation option the chosen route cannot take, or
 login leaves the file system untouched. The cleanup removes only the placeholder THIS call created
 and never the directory, so the session folder and a directory the caller named keep every image
 they already hold, and a name that is already taken is refused instead of overwritten. A write that

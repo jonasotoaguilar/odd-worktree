@@ -2,25 +2,27 @@
 // image-generation T14 (S12): the in-process local runtime and the tool's local route.
 //
 // Contract under test:
-// - `lib/image-generation/local/runtime.js` owns ONE generation through an INJECTED binding: an
-//   object shaped like the native module this build expects (`loadModel`, `generate` taking the
-//   prompt, the negative prompt, the size, the steps, the seed and a callback, and a `cancel` path).
-//   The module never requires the binding itself, so this suite proves the behaviour without a
-//   native build and without installing anything.
+// - `lib/image-generation/local/runtime.js` owns ONE generation through an INJECTED binding shaped
+//   like the package it is aligned to, `stable-diffusion-cpp-node-api` 0.15.0, whose surface was READ
+//   from the registry: `StableDiffusionContext.create({ modelPath })` resolving a context,
+//   `context.generateImage({ prompt, negativePrompt, width, height, sampleParams: { sampleSteps },
+//   seed })` resolving an array of `{ width, height, channel, data }` with RAW pixels,
+//   `context.abort()` and `context.close()`. The module never requires the binding itself, so this
+//   suite proves the behaviour without a native build and without installing anything.
 // - Determinism is the contract: the same prompt, size, steps and seed produce identical bytes from
 //   a deterministic binding, a different seed produces different bytes, and the seed the run used is
-//   echoed back — supplied as given, or derived once and never rounded or silently defaulted.
+//   echoed back — supplied as given, including 0, or derived once and never rounded or defaulted.
 // - Validation runs BEFORE the binding is touched: a size the entry cannot render, steps outside its
 //   range, a seed that is not an integer and a blank prompt are each one fixed sentence naming what
 //   that model accepts, and nothing is loaded.
-// - Cancel stops the run through the binding's cancel path and leaves no file; a binding that throws
-//   or returns nothing usable is ONE fixed failure and is never called twice.
+// - Cancel stops the run through the context's own abort path, closes the context, and leaves no
+//   file; a binding that throws or returns nothing usable is ONE fixed failure and is never retried.
 // - The tool's local route reuses the subscription route's destination and reservation rules: Pi's
 //   generated-images directory scoped by session, the per-call `saveDir`, the exclusive reservation
 //   and no overwrite, and the same bounded PNG check on the bytes the runtime returns.
-// - `local:<id>` enters the tool's enum only when the runtime binding resolves AND the model is
-//   installed, after the external values; a call naming a local model with no binding is refused
-//   with a sentence saying the runtime is not installed and no image was produced.
+// - `seed`, `size` and `steps` are OPTIONAL tool parameters that only a local model accepts: each is
+//   refused on the subscription and provider routes with one fixed sentence, and reaches the runtime
+//   exactly as given — `seed: 0` and `steps: 1` included.
 // - `package.json` gains no dependency, and nothing here reaches the network or loads a model.
 
 const { test, describe, afterEach } = require('node:test');
@@ -52,57 +54,82 @@ afterEach(() => {
   }
 });
 
-// The complete 1x1 PNG the fake runtime hands back: a real image, so the tool's own bounded header
-// check is exercised rather than bypassed. The seed is written into the IDAT payload, which is
-// where a pixel would be: the tool never reads that far, so the bytes stay a PNG it accepts.
+// A complete 1x1 PNG: what an "installed" weights file holds here. The runtime never reads it — the
+// injected binding decides what the pixels are — so its content only has to be a file.
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
 
-function pngForSeed(seed) {
-  const bytes = Buffer.from(PNG_1X1);
-  bytes.writeUInt32BE(seed >>> 0, 41);
-  return bytes;
+// The RAW pixels the real binding answers with (`{ width, height, channel, data }`), derived from the
+// seed so two runs of one seed are identical and two seeds are not. This is what the runtime has to
+// turn into a PNG, so the fixture is pixels and never an encoded image.
+function pixelsFor(seed, width, height, channel = 3) {
+  const data = Buffer.alloc(width * height * channel);
+  let state = (seed >>> 0) ^ 0x9e3779b9;
+  for (let index = 0; index < data.length; index += 1) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    data[index] = state >>> 24;
+  }
+  return { width, height, channel, data };
+}
+
+// What a PNG says about itself: the IHDR fields the tool's own bounded check reads, so a test can
+// assert the encoded image really is the size that was asked for.
+function pngHeader(bytes) {
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+    bitDepth: bytes[24],
+    colorType: bytes[25],
+  };
 }
 
 /**
- * The deterministic binding this build expects, with its calls counted. `overrides` replaces one
- * method, so a single case can throw, hang until cancelled, or answer nothing usable.
+ * The binding this build is aligned to — `stable-diffusion-cpp-node-api` 0.15.0 — with its calls
+ * counted. `overrides` replaces one handler, so a single case can throw, hang until aborted, or
+ * answer nothing usable.
  */
 function fakeBinding(overrides = {}) {
-  const seen = { loads: 0, generates: 0, cancels: 0, paths: [], requests: [], callbacks: [] };
-  // The handlers are what an override replaces; the counters wrap them, so a case that throws or
-  // hangs is still counted exactly like one that answers.
+  const seen = { creates: 0, generates: 0, aborts: 0, closes: 0, paths: [], requests: [] };
   const handlers = {
-    loadModel(options) {
-      const modelPath = options === null || options === undefined ? '' : options.path;
-      seen.paths.push(modelPath);
-      return { path: modelPath };
+    create(options) {
+      return options === null || options === undefined ? { modelPath: '' } : { modelPath: options.modelPath };
     },
-    generate(_model, request, callback) {
-      seen.requests.push(request);
-      seen.callbacks.push(typeof callback);
-      return Promise.resolve({ bytes: pngForSeed(request.seed) });
+    generate(request) {
+      return [pixelsFor(request.seed, request.width, request.height)];
     },
-    cancel() {},
+    abort() {},
+    close() {},
     ...overrides,
   };
-  const binding = {
-    loadModel(options) {
-      seen.loads += 1;
-      return handlers.loadModel(options);
-    },
-    generate(model, request, callback) {
-      seen.generates += 1;
-      return handlers.generate(model, request, callback);
-    },
-    cancel(model) {
-      seen.cancels += 1;
-      return handlers.cancel(model);
-    },
-  };
-  return { binding, seen };
+  const contexts = [];
+  class StableDiffusionContext {
+    static create(options) {
+      seen.creates += 1;
+      seen.paths.push(options === null || options === undefined ? '' : options.modelPath);
+      const described = handlers.create(options);
+      const context = {
+        modelPath: described === null || described === undefined ? '' : described.modelPath,
+        generateImage(request) {
+          seen.generates += 1;
+          seen.requests.push(request);
+          return Promise.resolve(handlers.generate(request));
+        },
+        abort() {
+          seen.aborts += 1;
+          return handlers.abort();
+        },
+        close() {
+          seen.closes += 1;
+          return handlers.close();
+        },
+      };
+      contexts.push(context);
+      return Promise.resolve(context);
+    }
+  }
+  return { binding: { StableDiffusionContext }, seen, contexts };
 }
 
 // The models root the shipped command uses: Pi's agent directory plus one name. The suite points
@@ -143,7 +170,7 @@ function makeTool(overrides = {}) {
       seen.request += 1;
       seen.prompts.push(request.prompt);
       seen.payloads.push(request);
-      return { bytes: pngForSeed(1) };
+      return { bytes: PNG_1X1 };
     },
   };
   const { agentRoot: _root, ...rest } = overrides;
@@ -172,6 +199,7 @@ const RUNTIME_MISSING = 'image_generate cannot generate locally: the local image
 const LOCAL_MODEL_MISSING = 'image_generate cannot use that local model: it is not installed, so no generated image was produced; install it with /image-model and retry.';
 const ABORTED = 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.';
 const RESERVE_REFUSED = 'image generation could not reserve space for the image (EEXIST). Nothing was sent, so no quota was used.';
+const LOCAL_ONLY = 'image_generate takes `seed`, `size` and `steps` only with a local model: the subscription and provider routes take `prompt`, `model` and `saveDir`, and the image is produced by the backend, which takes none of them. Nothing was sent.';
 const DEFAULT_SAVED_LINE = "The original is saved at that path and is never overwritten. It lives in Pi's generated-images directory, in this session's own folder; pass `saveDir` to save it somewhere else.";
 const CALL_DIR_SAVED_LINE = 'The original is saved at that path and is never overwritten. It lives in the directory this call named in `saveDir`.';
 
@@ -181,7 +209,7 @@ describe('the local runtime generates once through the injected binding (S12)', 
   test('the same prompt, size, steps and seed produce identical bytes', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
-    const { binding, seen } = fakeBinding();
+    const { binding } = fakeBinding();
     const input = { id: 'sd15', prompt: 'a red fox', size: '512x512', steps: 12, seed: 4242 };
 
     const first = await runtime.generateLocal({ binding, request: runtime.readLocalRequest(input).request, modelsRoot: modelsRootOf(agentRoot) });
@@ -192,7 +220,7 @@ describe('the local runtime generates once through the injected binding (S12)', 
     assert.equal(first.seed, 4242);
     assert.equal(second.seed, 4242);
     assert.equal(first.derived, false, 'a supplied seed is reported as supplied, never as derived');
-    assert.equal(seen.generates, 2, 'one generation per call, never a retry');
+    assert.deepEqual(pngHeader(first.bytes), { width: 512, height: 512, bitDepth: 8, colorType: 2 }, 'the encoded PNG is the size that was asked for');
   });
 
   test('a different seed produces different bytes', async () => {
@@ -216,7 +244,17 @@ describe('the local runtime generates once through the injected binding (S12)', 
     assert.notEqual(first.seed, second.seed, 'a derived seed is never one fixed default');
   });
 
-  test('the binding receives exactly the prompt, negative prompt, size, steps, seed and a callback', async () => {
+  test('a seed of 0 is generated as 0, never replaced by a derived one', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    const { binding, seen } = fakeBinding();
+    const answer = await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', seed: 0 }).request, modelsRoot: modelsRootOf(agentRoot) });
+    assert.equal(answer.seed, 0);
+    assert.equal(answer.derived, false);
+    assert.equal(seen.requests[0].seed, 0, 'the binding is given 0, not a derived seed');
+  });
+
+  test('the binding receives exactly the prompt, negative prompt, size, steps and seed', async () => {
     const agentRoot = scratchRoot();
     const weights = installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
@@ -225,12 +263,26 @@ describe('the local runtime generates once through the injected binding (S12)', 
       request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', negativePrompt: 'blurry', size: '512x768', steps: 7, seed: 9 }).request,
       modelsRoot: modelsRootOf(agentRoot),
     });
-    assert.deepEqual(seen.paths, [weights], 'loadModel is given the installed weights path');
-    assert.deepEqual(seen.requests, [{ prompt: 'a red fox', negativePrompt: 'blurry', size: '512x768', steps: 7, seed: 9 }]);
-    assert.deepEqual(seen.callbacks, ['function'], 'the generate call carries its callback');
+    assert.deepEqual(seen.paths, [weights], 'the installed weights path is what the context is opened with');
+    assert.deepEqual(seen.requests, [{
+      prompt: 'a red fox',
+      negativePrompt: 'blurry',
+      width: 512,
+      height: 768,
+      sampleParams: { sampleSteps: 7 },
+      seed: 9,
+    }], 'the request is the real surface\'s per-call options, with the size split into width and height');
     assert.equal(result.model, 'sd15');
     assert.equal(result.size, '512x768');
     assert.equal(result.steps, 7);
+  });
+
+  test('the steps a call names reach the sampler exactly, 1 included', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd-turbo', 'safetensors');
+    const { binding, seen } = fakeBinding();
+    await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd-turbo', prompt: 'a red fox', steps: 1, seed: 4 }).request, modelsRoot: modelsRootOf(agentRoot) });
+    assert.equal(seen.requests[0].sampleParams.sampleSteps, 1);
   });
 
   test('the catalog sizes and step ranges are the defaults the runtime uses', async () => {
@@ -238,9 +290,28 @@ describe('the local runtime generates once through the injected binding (S12)', 
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
     await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', seed: 3 }).request, modelsRoot: modelsRootOf(agentRoot) });
-    assert.equal(seen.requests[0].size, '512x512', 'SD 1.5 renders its own default size');
-    assert.equal(seen.requests[0].steps, 30, 'and its own default step count');
+
+    assert.equal(seen.requests[0].width, 512, 'SD 1.5 renders its own default size');
+    assert.equal(seen.requests[0].height, 512);
+    assert.equal(seen.requests[0].sampleParams.sampleSteps, 30, 'and its own default step count');
     assert.equal(seen.requests[0].negativePrompt, '', 'no negative prompt unless one is given');
+  });
+
+  test('a four-channel answer keeps its alpha as an RGBA PNG', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    const { binding } = fakeBinding({ generate: () => [pixelsFor(8, 512, 512, 4)] });
+    const answer = await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', seed: 8 }).request, modelsRoot: modelsRootOf(agentRoot) });
+    assert.deepEqual(pngHeader(answer.bytes), { width: 512, height: 512, bitDepth: 8, colorType: 6 }, 'alpha is preserved instead of being dropped or refused');
+  });
+
+  test('the context is closed once, so no native model is left loaded', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    const { binding, seen } = fakeBinding();
+    await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', seed: 6 }).request, modelsRoot: modelsRootOf(agentRoot) });
+    assert.equal(seen.creates, 1);
+    assert.equal(seen.closes, 1, 'the native context is released after the one run');
   });
 });
 
@@ -270,7 +341,7 @@ describe('the local runtime validates before it touches the binding (S12)', () =
     });
   }
 
-  test('a refused request never loads a model', async () => {
+  test('a refused request never opens a model or generates', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
@@ -289,7 +360,7 @@ describe('the local runtime validates before it touches the binding (S12)', () =
         'a request the runtime never validated is refused, not generated',
       );
     }
-    assert.equal(seen.loads, 0, 'nothing is loaded when validation fails');
+    assert.equal(seen.creates, 0, 'nothing is opened when validation fails');
     assert.equal(seen.generates, 0);
   });
 
@@ -301,29 +372,40 @@ describe('the local runtime validates before it touches the binding (S12)', () =
 });
 
 describe('the local runtime stops once and never retries (S12)', () => {
-  test('an abort signal stops the run through the cancel path', async () => {
+  test('an abort signal stops the run through the context\'s abort path and closes it', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const controller = new AbortController();
-    const { binding, seen } = fakeBinding({ generate: () => new Promise(() => {}) });
+    let started = () => {};
+    const began = new Promise((resolve) => { started = resolve; });
+    const { binding, seen } = fakeBinding({
+      generate: () => {
+        started();
+        return new Promise(() => {});
+      },
+    });
     const pending = runtime.generateLocal({
       binding,
       request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', seed: 5 }).request,
       modelsRoot: modelsRootOf(agentRoot),
       signal: controller.signal,
     });
-    assert.equal(seen.generates, 1, 'the generation started before the cancel');
+    // The context is opened on a background thread, so the generation starts after that promise
+    // settles: wait for it instead of assuming it is already running.
+    await began;
+    assert.equal(seen.generates, 1, 'the generation started before the abort');
     controller.abort();
     await assert.rejects(pending, (error) => {
       assert.equal(error.code, 'cancelled');
       assert.equal(error.message, CANCELLED);
       return true;
     });
-    assert.equal(seen.cancels, 1, 'the binding is told to stop, exactly once');
-    assert.equal(seen.generates, 1, 'a cancelled run is never retried');
+    assert.equal(seen.aborts, 1, 'the context is told to stop, exactly once');
+    assert.equal(seen.generates, 1, 'an aborted run is never retried');
+    assert.equal(seen.closes, 1, 'and the context is released');
   });
 
-  test('an already-aborted signal loads nothing and generates nothing', async () => {
+  test('an already-aborted signal opens nothing and generates nothing', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const controller = new AbortController();
@@ -338,11 +420,11 @@ describe('the local runtime stops once and never retries (S12)', () => {
       }),
       (error) => error.code === 'cancelled',
     );
-    assert.equal(seen.loads, 0);
+    assert.equal(seen.creates, 0);
     assert.equal(seen.generates, 0);
   });
 
-  test('a binding that throws is one fixed sentence, and the run is not repeated', async () => {
+  test('a context that throws is one fixed sentence, and the run is not repeated', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding({
@@ -359,12 +441,21 @@ describe('the local runtime stops once and never retries (S12)', () => {
       },
     );
     assert.equal(seen.generates, 1, 'one attempt, never a retry');
+    assert.equal(seen.closes, 1, 'a failed run still releases the context');
   });
 
-  test('a binding that loads nothing usable is the same one fixed sentence', async () => {
+  test('an answer that is not a usable image is the same one fixed sentence', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
-    for (const answer of [{}, null, { bytes: null }, { bytes: new Uint8Array(0) }, { image: 42 }]) {
+    const unusable = [
+      [],
+      null,
+      [{}],
+      [pixelsFor(1, 512, 512, 1)],
+      [{ width: 512, height: 512, channel: 3, data: Buffer.alloc(0) }],
+      [{ width: 512, height: 512, channel: 3, data: Buffer.alloc(512 * 512 * 3 - 1) }],
+    ];
+    for (const answer of unusable) {
       const { binding, seen } = fakeBinding({ generate: () => answer });
       await assert.rejects(
         runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox' }).request, modelsRoot: modelsRootOf(agentRoot) }),
@@ -374,11 +465,11 @@ describe('the local runtime stops once and never retries (S12)', () => {
     }
   });
 
-  test('a binding whose loadModel throws is the same one fixed sentence', async () => {
+  test('a context that cannot be opened is the same one fixed sentence', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding({
-      loadModel: () => {
+      create: () => {
         throw new Error('RAW-NATIVE-ERROR');
       },
     });
@@ -389,21 +480,23 @@ describe('the local runtime stops once and never retries (S12)', () => {
     assert.equal(seen.generates, 0, 'a load that fails runs no generation');
   });
 
-  test('a model that is not installed is refused before anything is loaded', async () => {
+  test('a model that is not installed is refused before anything is opened', async () => {
     const agentRoot = scratchRoot();
     const { binding, seen } = fakeBinding();
     await assert.rejects(
       runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox' }).request, modelsRoot: modelsRootOf(agentRoot) }),
       (error) => error.code === 'not_installed' && error.message === NOT_INSTALLED,
     );
-    assert.equal(seen.loads, 0);
+    assert.equal(seen.creates, 0);
     assert.equal(seen.generates, 0);
   });
 
   test('a binding that is not the shape this build expects is refused, not called', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
-    for (const binding of [null, {}, { loadModel() {} }, { loadModel() {}, generate() {} }]) {
+    const half = { StableDiffusionContext: {} };
+    const noCreate = { StableDiffusionContext: class {} };
+    for (const binding of [null, {}, half, noCreate, { loadModel() {}, generate() {}, cancel() {} }]) {
       await assert.rejects(
         runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox' }).request, modelsRoot: modelsRootOf(agentRoot) }),
         (error) => error.code === 'binding_missing' && error.message === 'The local image runtime is not installed, so no local model can generate and no generated image was produced.',
@@ -417,18 +510,26 @@ describe('the binding is optional and probed, never required (S12)', () => {
     assert.equal(runtime.probeBinding(), null, 'this build has no native binding installed');
     assert.equal(runtime.probeBinding({ require: () => { throw new Error('MODULE_NOT_FOUND'); } }), null);
     assert.equal(runtime.probeBinding({ require: () => ({}) }), null, 'a module that is not the expected shape is no binding');
-    assert.equal(runtime.probeBinding({ require: () => ({ loadModel() {}, generate() {} }) }), null, 'a module without the cancel path is no binding');
+    assert.equal(runtime.probeBinding({ require: () => ({ StableDiffusionContext: {} }) }), null, 'a module without the async context factory is no binding');
+    assert.equal(runtime.probeBinding({ require: () => ({ StableDiffusionContext: class {} }) }), null, 'a class without `create` is no binding');
   });
 
   test('a module of the expected shape is the binding', () => {
-    const module = { loadModel() {}, generate() {}, cancel() {} };
+    const module = { StableDiffusionContext: class { static create() {} } };
     assert.equal(runtime.probeBinding({ require: () => module }), module);
+  });
+
+  test('the probe names the package this build is aligned to, and not an invented one', () => {
+    assert.equal(runtime.BINDING_MODULE, 'stable-diffusion-cpp-node-api', 'the real registry name, aligned to 0.15.0');
+    const required = [];
+    runtime.probeBinding({ require: (name) => { required.push(name); throw new Error('MODULE_NOT_FOUND'); } });
+    assert.deepEqual(required, ['stable-diffusion-cpp-node-api'], 'the probe asks the registry for that one name');
   });
 
   test('the package gains no dependency and names no native module in its manifest', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
     assert.equal(manifest.dependencies, undefined, 'nothing is a hard dependency');
-    assert.equal(Object.keys(manifest.peerDependencies).includes('stable-diffusion-node'), false);
+    assert.equal(Object.keys(manifest.peerDependencies).includes('stable-diffusion-cpp-node-api'), false);
   });
 });
 
@@ -469,7 +570,7 @@ describe('the tool offers local models only when the runtime resolves and the mo
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
     makeTool({ agentRoot, localBinding: binding });
-    assert.equal(seen.loads, 0);
+    assert.equal(seen.creates, 0);
     assert.equal(seen.generates, 0);
   });
 
@@ -486,16 +587,117 @@ describe('the tool offers local models only when the runtime resolves and the mo
     assert.equal(seen.request, 0);
   });
 
-  test('a call naming a local model that is not installed is refused before anything is loaded', async () => {
+  test('a call naming a local model that is not installed is refused before anything is opened', async () => {
     const agentRoot = scratchRoot();
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
     const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), LOCAL_MODEL_MISSING);
-    assert.equal(seen.loads, 0);
+    assert.equal(seen.creates, 0);
     assert.equal(seen.generates, 0);
     assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), []);
+  });
+});
+
+describe('the three generation options are optional and only a local model takes them (S12)', () => {
+  const options = [
+    ['seed', 11],
+    ['size', '512x768'],
+    ['steps', 3],
+  ];
+  for (const [name, value] of options) {
+    test(`${name} is refused on the subscription route with the route's own sentence, and nothing is sent`, async () => {
+      const agentRoot = scratchRoot();
+      const { tool, seen } = makeTool({ agentRoot });
+      const result = await run(tool, { prompt: 'a red fox', [name]: value });
+      assert.equal(result.isError, true);
+      assert.equal(textOf(result), LOCAL_ONLY);
+      assert.equal(seen.auth, 0, 'the login is never read');
+      assert.equal(seen.request, 0, 'nothing is dispatched');
+      assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), [], 'no directory is opened');
+    });
+  }
+
+  test('a provider pick refuses them the same way, before its readiness is read', async () => {
+    const agentRoot = scratchRoot();
+    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { model: 'openai:gpt-image-1' } })}\n`);
+    const { tool, seen } = makeTool({ agentRoot });
+    for (const [name, value] of options) {
+      const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-1', [name]: value });
+      assert.equal(result.isError, true, name);
+      assert.equal(textOf(result), LOCAL_ONLY);
+      assert.equal(seen.auth, 0);
+      assert.equal(seen.request, 0);
+      assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), []);
+    }
+  });
+
+  test('the schema declares them optional and says which models accept them', () => {
+    const agentRoot = scratchRoot();
+    const { tool } = makeTool({ agentRoot });
+    const properties = tool.parameters.properties;
+    assert.deepEqual(Object.keys(properties).sort(), ['model', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
+    for (const name of ['seed', 'size', 'steps']) {
+      assert.equal(properties[name].optional, true, `${name} is optional`);
+      assert.match(properties[name].description, /local model/, `${name} says which models take it`);
+    }
+    assert.equal(properties.seed.type, 'integer');
+    assert.equal(properties.size.type, 'string');
+    assert.equal(properties.steps.type, 'integer');
+    assert.deepEqual(tool.parameters.required, ['prompt'], 'only the prompt is required');
+  });
+
+  test('the three options reach the runtime exactly as given, seed 0 and steps 1 included', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    const { binding, seen } = fakeBinding();
+    const { tool } = makeTool({ agentRoot, localBinding: binding });
+    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15', seed: 0, size: '512x768', steps: 1 });
+    assert.notEqual(result.isError, true, textOf(result));
+    const request = seen.requests[0];
+    assert.equal(request.prompt, 'a red fox');
+    assert.equal(request.negativePrompt, '');
+    assert.equal(request.width, 512);
+    assert.equal(request.height, 768);
+    assert.deepEqual(request.sampleParams, { sampleSteps: 1 }, 'a one-step run is passed through, never replaced by the default');
+    assert.equal(request.seed, 0, 'a falsy seed is passed through, never replaced by a derived one');
+    assert.equal(typeof request.signal, 'object', 'the call\'s own deadline signal reaches the binding');
+    assert.equal(result.details.seed, 0, 'seed 0 is reported as 0');
+    assert.match(textOf(result), /^seed: 0 — /m, 'and the echoed line says 0');
+  });
+
+  test('an omitted option keeps the catalog default and a derived seed that the answer names', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    const { binding, seen } = fakeBinding();
+    const { tool } = makeTool({ agentRoot, localBinding: binding });
+    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.requests[0].width, 512);
+    assert.equal(seen.requests[0].height, 512);
+    assert.equal(seen.requests[0].sampleParams.sampleSteps, 30);
+    assert.ok(Number.isInteger(result.details.seed), 'the derived seed is reported');
+    assert.equal(seen.requests[0].seed, result.details.seed);
+    assert.match(textOf(result), new RegExp(`seed: ${result.details.seed} — the same prompt, size, steps and seed reproduce this image`));
+  });
+
+  test('an option a local model cannot take keeps its own sentence, and nothing is generated', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    const { binding, seen } = fakeBinding();
+    const { tool } = makeTool({ agentRoot, localBinding: binding });
+    for (const [params, expected] of [
+      [{ size: '2048x2048' }, SD15_SIZES],
+      [{ steps: 51 }, SD15_STEPS],
+      [{ seed: -1 }, SEED_REFUSED],
+    ]) {
+      const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15', ...params });
+      assert.equal(result.isError, true, JSON.stringify(params));
+      assert.equal(textOf(result), expected);
+      assert.equal(seen.generates, 0);
+      assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), []);
+    }
   });
 });
 
@@ -513,27 +715,27 @@ describe('the tool generates locally through the runtime and the subscription ro
     assert.ok(textOf(result).includes(DEFAULT_SAVED_LINE), 'the destination sentence is the subscription route\'s own');
     const image = result.content.find((part) => part.type === 'image');
     assert.equal(image.mimeType, 'image/png');
-    assert.equal(image.data, pngForSeed(result.details.seed).toString('base64'), 'the inline image is the bytes the runtime returned');
-    assert.deepEqual(fs.readFileSync(result.details.path), pngForSeed(result.details.seed), 'and so is the saved original');
+    const saved = fs.readFileSync(result.details.path);
+    assert.equal(image.data, saved.toString('base64'), 'the inline image is the bytes that were saved');
+    assert.deepEqual(pngHeader(saved), { width: 512, height: 512, bitDepth: 8, colorType: 2 }, 'a real PNG of the requested size');
     assert.equal(result.details.seed, seen.requests[0].seed, 'the seed the binding used is the seed the answer reports');
     assert.match(textOf(result), new RegExp(`seed: ${result.details.seed}`), 'the seed is echoed so the image can be reproduced');
-    assert.equal(seen.loads, 1);
+    assert.equal(seen.creates, 1);
     assert.equal(seen.generates, 1);
+    assert.equal(seen.closes, 1);
   });
 
   test('the same seed run twice through the tool writes the same bytes', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
-    // A binding that accepts only the seed the caller supplies: the runtime's own request is what
-    // the two runs share, so a fixed seed is the only way the two images can be identical.
     const { binding } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const one = await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', seed: 77 }).request, modelsRoot: modelsRootOf(agentRoot) });
-    const two = await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', seed: 77 }).request, modelsRoot: modelsRootOf(agentRoot) });
-    assert.equal(Buffer.compare(one.bytes, two.bytes), 0);
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
-    assert.notEqual(result.isError, true, textOf(result));
-    assert.ok(fs.existsSync(result.details.path), 'the tool writes what the runtime returned');
+    const one = await run(tool, { prompt: 'a red fox', model: 'local:sd15', seed: 77 });
+    const two = await run(tool, { prompt: 'a red fox', model: 'local:sd15', seed: 77 });
+    assert.notEqual(one.isError, true, textOf(one));
+    assert.notEqual(two.isError, true, textOf(two));
+    assert.notEqual(one.details.path, two.details.path, 'a generated name is never reused');
+    assert.equal(Buffer.compare(fs.readFileSync(one.details.path), fs.readFileSync(two.details.path)), 0, 'the same seed reproduces the image');
   });
 
   test('saveDir wins on the local route, exactly as it does on the subscription route', async () => {
@@ -585,14 +787,17 @@ describe('the tool generates locally through the runtime and the subscription ro
     assert.equal(localResult.details.mimeType, subscriptionResult.details.mimeType);
   });
 
-  test('bytes the runtime returns that are not a PNG are refused by the tool\'s own check', async () => {
+  test('raw pixels that are not an image are one fixed sentence, and nothing is kept', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
-    const { binding } = fakeBinding({ generate: () => ({ bytes: Buffer.from('\xff\xd8\xff\xe0 not a png at all') }) });
+    // The runtime is now the only thing that encodes, so a binding cannot hand the tool an
+    // unencoded image: what it can hand over is pixels that are not an image at all, and the
+    // runtime's own fixed sentence is what the tool answers with.
+    const { binding } = fakeBinding({ generate: () => [{ width: 512, height: 512, channel: 5, data: Buffer.alloc(10) }] });
     const { tool } = makeTool({ agentRoot, localBinding: binding });
     const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
     assert.equal(result.isError, true);
-    assert.match(textOf(result), /^image generation could not confirm an image: the bytes are not a PNG this tool accepts/);
+    assert.equal(textOf(result), FAILED);
     assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the placeholder is cleaned up and no file is kept');
   });
 
@@ -600,16 +805,25 @@ describe('the tool generates locally through the runtime and the subscription ro
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const controller = new AbortController();
-    const { binding, seen } = fakeBinding({ generate: () => new Promise(() => {}) });
+    let started = () => {};
+    const began = new Promise((resolve) => { started = resolve; });
+    const { binding, seen } = fakeBinding({
+      generate: () => {
+        started();
+        return new Promise(() => {});
+      },
+    });
     const { tool } = makeTool({ agentRoot, localBinding: binding });
     const pending = run(tool, { prompt: 'a red fox', model: 'local:sd15' }, { signal: controller.signal });
+    await began;
     assert.equal(seen.generates, 1, 'the run started');
     controller.abort();
     const result = await pending;
     assert.equal(result.isError, true);
     assert.equal(textOf(result), ABORTED);
     assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'no file and no partial file are left behind');
-    assert.equal(seen.cancels, 1, 'the binding is told to stop');
+    assert.equal(seen.aborts, 1, 'the context is told to stop');
+    assert.equal(seen.closes, 1);
   });
 
   test('a throwing binding is one fixed sentence through the tool, never a retry', async () => {
@@ -648,6 +862,6 @@ describe('the tool generates locally through the runtime and the subscription ro
     const result = await run(tool, { prompt: 'a red fox', model: 'local:flux1-dev-q4' });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), LOCAL_MODEL_MISSING);
-    assert.equal(seen.loads, 0);
+    assert.equal(seen.creates, 0);
   });
 });

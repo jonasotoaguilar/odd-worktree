@@ -2049,7 +2049,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role, its one reminder and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — and the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown |
 
@@ -2448,53 +2448,6 @@ the stored name and the switch decide it, so `ODD_WORKTREE_PROMPT=0` does not to
 The name is normalized before it is stored and may not carry a markdown heading run (`## `),
 so it can never form the marker of this block or of the two above it; `C#` and `#designer`
 are names, and the refusal says what a name may be.
-
-## The CodeGraph reminder
-
-The primary session, when it already holds a CodeGraph tool, also gets one short reminder, appended as one extra
-text part to the result of a finished tool call. It is advice in the same words the prompt block
-uses: it never blocks a call, never replaces a result, never arrives as a separate message, and adds no
-tool or command. It is gated exactly like the prompt block — only with the `codegraph` CLI installed
-and only when the session already holds a CodeGraph tool. It cites the CodeGraph rule, so
-`ODD_WORKTREE_PROMPT=0` silences it together with that block.
-
-They cover `grep`, `find`, `ls`, `read` and `bash`, because those are the calls the rule asks the agent
-to replace with a `codegraph` `query` or an `explore`. `read` counts only for code: `.md`, `.json`,
-`.yml`, `.yaml`, `.toml` and `.txt` are the docs and configs the rule exempts. `bash` counts only when
-the command searches or reads (a `grep`, `rg`, `find`, `fd`, `ls`, `cat`, `sed`, `head`, `tail`, `awk`
-or `tree` segment); a command that merely mentions a checkout — `git -C`, `curl`, `echo` — is not a
-search. A verb right after a single pipe only filters the output of the command before it, so
-`curl … | head` and `ps aux | grep node` are not searches, while `cat src/a.ts | head` still is: the
-`cat` is the read.
-
-**What it fires on.** The primary session, once per other checkout per session, and never in a subagent child:
-
-```text
-This call went to <path>, another checkout. Follow the CodeGraph rule: call `mcp__codegraph__codegraph_explore` with `projectPath` set to <path> first.
-```
-
-`<path>` is the checkout's real git toplevel, so the reminder names the path the MCP call takes. It
-fires for the same project's other worktree and for another repository alike, and never in a subagent
-child. It stays silent, using up no slot, for a checkout this session already explored with
-`projectPath` since the last compaction.
-
-Reaching CodeGraph first inside the session's own checkout is the `## CodeGraph` section's job, not a
-reminder's: every role's text names the tool, what it returns and when to call it, so nothing repeats that
-rule after the fact. A compaction or a new session forgets the reminded and explored checkouts.
-
-**What is "another checkout".** A different git toplevel (`git -C <dir> rev-parse --show-toplevel`),
-read once per directory and cached for the session. It comes from a tool's own path, or from a `cd`
-target or an absolute path argument of a shell command. A path outside every git checkout (tmp, `/etc`,
-your home) triggers nothing.
-
-**A call that failed earns nothing.** A `grep` that errored or a `read` that found no such
-file returned nothing the model could read, so no reminder rides that error result, no once-per-key
-slot is spent, and a failed `codegraph` or `explore` call does not count as a use of the graph. The
-next call that does answer is still reminded.
-
-**What forgets a reminder.** A compaction forgets the reminded and the explored checkouts, and so
-does a new session in the same process (a new, resumed or forked session; a `/reload` keeps the current
-one). A reminder that does not fire uses up no slot.
 
 ## CodeGraph: index, daemon and MCP entry
 

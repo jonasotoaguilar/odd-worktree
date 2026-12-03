@@ -55,9 +55,9 @@ never added — every other surface keeps working.
 - Any deletion except the checkout: removal is `git worktree remove <absolute
   path>` and the branch is kept (invariant 5).
 - CodeGraph itself: no `/codegraph-*` command and no tool named `codegraph`; it
-  wires the index, the prompt text and the two reminders (invariants 19, 21).
+  wires the index and the prompt text (invariants 19, 21).
 - Tool execution, permissions and blocks: the two tool designs and the file cards only
-  draw, the reminders only advise, the guards read command text and paths (invariants 20, 21,
+  draw, the guards read command text and paths (invariants 20, 21,
   22, 23).
 - Every other customize surface, plugin-tools toggle and companion-app
   integration: the bash activity is a design on the shell API, the `color` design is the
@@ -117,7 +117,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | `/prs` | The pull-request `gh` client, the panel, its preview, the linked-issue click and the rail's pull-request count | `lib/gh-prs.js` |
 | Cards | The card substrate, the tool cards, the file cards and the two tool designs | `lib/shell-card.js` |
 | Prompt blocks | The `## ODD worktrees` text and the `## CodeGraph` role texts | `lib/codegraph-rules.js` |
-| CodeGraph wiring | Index, lock, daemon, MCP entry, compaction, edit sync, reminders | `lib/codegraph-session.js` |
+| CodeGraph wiring | Index, lock, daemon, MCP entry, compaction, edit sync | `lib/codegraph-session.js` |
 | Tests | The plain-JS suites and their fixtures (`tools/*.test.js`), plus the shell API's own TypeScript suite (`tools/shell-api/*.test.ts`, `.test.mjs`) | `tools/*.test.js` |
 
 ## Core Invariants
@@ -148,7 +148,7 @@ for each is in [`invariants.md`](invariants.md).
 | [18](invariants.md) | The `## CodeGraph` section is advice, selected by the session's own facts. |
 | [19](invariants.md) | CodeGraph runs only with its CLI, in the background, and writes one config entry. |
 | [20](invariants.md) | The tool designs only draw, and the `activity` one draws what the classifier names (the three read-only shell tools `grep`, `find`, `ls` are always `exploring`; `read`, `write` and `edit` are declared for the file card's question — `write` and `edit` through a scope limited to skill and ODD paths — and it draws nothing for any of the three). |
-| [21](invariants.md) | The two CodeGraph reminders advise, never block, add no surface, and belong to the primary session. |
+| [21](invariants.md) | CodeGraph adds no reminder: its prompt text is the only thing that asks for the tool. |
 | [22](invariants.md) | The tool guards (`bash`, `edit`/`write`) read text and paths, fail open and add no surface. |
 | [23](invariants.md) | The file card only draws, and it claims exactly three tools. |
 | [24](invariants.md) | No session path waits on `gh`, and every `gh` reach is deferred. |

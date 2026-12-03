@@ -1,7 +1,6 @@
 'use strict';
 // T5: the one place that wires CodeGraph into a session: session start (the global MCP entry, create-or-sync, the warm-up),
-// compaction, the observed native init, the edit/write sync, the two reminders appended to a search call's result, and
-// shutdown. Only with the CLI installed, and nothing here may throw into the host. Every collaborator is injected, so no
+// compaction, the observed native init, the edit/write sync and shutdown. Only with the CLI installed, and nothing here may throw into the host. Every collaborator is injected, so no
 // test runs codegraph, a daemon or touches a real agent directory.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -60,9 +59,6 @@ function setup(overrides = {}) {
   const result = registerCodegraph(pi, {
     metrics: overrides.metrics || (() => ({ metrics: true })),
     env: { PI_CODING_AGENT_DIR: '/agent', ...(overrides.env || {}) },
-    argv: overrides.argv || ['node', '/bin/pi'],
-    toplevel: overrides.toplevel,
-    isDirectory: overrides.isDirectory || (() => true),
     hasBinary: overrides.hasBinary || (() => true),
     enabled: overrides.enabled,
     joinIndexWork: overrides.joinIndexWork,
@@ -264,10 +260,9 @@ test('no lifecycle handler hands the host a promise, and only tool_result and to
   const events = {
     session_start: { reason: 'startup' },
     session_compact: {},
-    before_agent_start: { systemPromptOptions: { selectedTools: ['read'] } },
     session_shutdown: {},
   };
-  assert.deepEqual([...pi.handlers.keys()].sort(), ['before_agent_start', 'session_compact', 'session_shutdown', 'session_start', 'tool_call', 'tool_result'], 'the wiring registers these and nothing else');
+  assert.deepEqual([...pi.handlers.keys()].sort(), ['session_compact', 'session_shutdown', 'session_start', 'tool_call', 'tool_result'], 'the wiring registers these and nothing else');
   for (const [name, handlers] of pi.handlers) {
     for (const handler of handlers) {
       const returned = handler(events[name] || {}, ctx);
@@ -323,75 +318,29 @@ test('the work a synchronous handler starts still runs after it has answered the
   assert.equal(prepared[0].cwd, '/work/repo', 'and it is the session checkout that is prepared');
 });
 
-// ---- the two reminders (T3: S1, S2, S5, S6, S7) ----
+// ---- no reminder ----
 //
-// One extra text part on the result of a search call, never a separate message and never a block. The
-// session's tools come from `before_agent_start` (the only source), the checkouts from one cached fake
-// git toplevel, and the texts are the approved ones, written out here.
+// The CodeGraph reminder that used to ride the result of a search call is gone: every role's text names
+// the tool and `projectPath`, so a nudge after the fact only repeated a rule the model already had. What
+// a search in another checkout gets back is its own result, unchanged — no extra text part, no second
+// message. This test is the removal's pin: re-adding a reminder on a call into another checkout fails it.
 
-const NATIVE_REMINDER = 'Follow the CodeGraph rule: call `mcp__codegraph__codegraph_explore` first.';
-const MCP_REMINDER = 'Follow the CodeGraph rule: call `mcp__codegraph__codegraph_explore` first.';
-const anotherReminder = (root) => `This call went to ${root}, another checkout. Follow the CodeGraph rule: call \`mcp__codegraph__codegraph_explore\` with \`projectPath\` set to ${root} first.`;
-
-const SESSION_TOOLS = { systemPromptOptions: { selectedTools: ['read', 'grep', 'bash', 'codegraph'] } };
-
-// What git answers for a directory inside a checkout: its toplevel, at any depth, and nothing outside one.
-function checkoutMap(map = { '/work/repo': '/work/repo', '/work/other': '/work/other' }) {
-  return async (dir) => {
-    for (let at = dir; ;) {
-      if (Object.prototype.hasOwnProperty.call(map, at)) return map[at];
-      const parent = path.dirname(at);
-      if (parent === at) return undefined;
-      at = parent;
-    }
-  };
-}
-
-const readEvent = (path, extra = {}) => ({
+const readEvent = (target) => ({
   toolName: 'read',
-  input: { path },
+  input: { path: target },
   isError: false,
   content: [{ type: 'text', text: 'source' }],
-  ...extra,
 });
 
-test('a child is not reminded', async () => {
-  const { run } = setup({
-    toplevel: checkoutMap(),
-    env: { GENTLE_PI_AGENTS_CHILD: '1', GENTLE_PI_AGENTS_REQUESTED_TOOLS: 'read,grep,mcp__codegraph__codegraph_explore' },
-    argv: ['node', '/tmp/gentle-pi-subagent-gentle-ai-worker-ab12cd/instructions.md'],
-  });
-  await run('before_agent_start', { systemPromptOptions: { selectedTools: [] } });
-  assert.equal(await run('tool_result', readEvent('src/a.ts')), undefined);
-});
-
-test('a worker child and a review agent are told nothing', async () => {
-  const worker = setup({
-    env: { GENTLE_PI_AGENTS_CHILD: '1', GENTLE_PI_AGENTS_REQUESTED_TOOLS: 'read,bash,mcp__codegraph__codegraph_explore' },
-    argv: ['node', '/tmp/gentle-pi-subagent-gentle-ai-worker-a1b2c3/bin.js'],
-    toplevel: checkoutMap(),
-  });
-  const workerPatch = await worker.run('tool_result', readEvent('src/a.ts'));
-  assert.equal(workerPatch, undefined);
-
-  const reviewer = setup({
-    env: { GENTLE_PI_AGENTS_CHILD: '1', GENTLE_PI_AGENTS_REQUESTED_TOOLS: 'read,bash,mcp__codegraph__codegraph_explore' },
-    argv: ['node', '/tmp/gentle-pi-subagent-review-code-a1b2c3/bin.js'],
-    toplevel: checkoutMap(),
-  });
-  assert.equal(await reviewer.run('tool_result', readEvent('src/a.ts')), undefined);
-});
-
-test('a git read that throws never fails the tool result', async () => {
-  const { run } = setup({
-    toplevel: async () => {
-      throw new Error('git is gone');
-    },
-  });
-  await run('before_agent_start', SESSION_TOOLS);
-  await assert.doesNotReject(async () => {
-    assert.equal(await run('tool_result', readEvent('src/a.ts')), undefined);
-  });
+test('a search call that lands in another checkout gets no reminder text', async () => {
+  const { run, ctx } = setup();
+  const other = { ...ctx, cwd: '/work/other' };
+  assert.equal(await run('tool_result', readEvent('/work/other/src/a.ts'), other), undefined, 'no text part rides the result');
+  assert.equal(
+    await run('tool_result', { toolName: 'grep', input: { pattern: 'x', path: '/work/other' }, isError: false, content: [] }, other),
+    undefined,
+    'and a bash or grep search is not nudged either',
+  );
 });
 
 // ---- S2: the bounded join on the pre-execution hook (T6) ----

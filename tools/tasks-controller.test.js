@@ -846,6 +846,30 @@ describe('open-pr', () => {
   });
 });
 
+describe('open-issue', () => {
+  test('opens the task\'s issue through the seam, and tells a failure', async () => {
+    await seed({ title: 'T', issue: 44 });
+    const opened = [];
+    const { env, calls } = envOf({ openIssue: async (number) => { opened.push(number); return { ok: true }; } });
+    const answer = await controller.apply({ type: 'open-issue', task: taskOf(1) }, env);
+    assert.deepEqual(answer, {}, 'opening a browser changes the board not at all');
+    assert.deepEqual(opened, [44]);
+    const failing = envOf({ openIssue: async () => ({ ok: false, error: 'gh is not installed' }) });
+    await controller.apply({ type: 'open-issue', task: taskOf(1) }, failing.env);
+    assert.deepEqual(failing.calls.notices.at(-1), { text: 'gh is not installed', level: 'error' });
+    assert.deepEqual(calls.notices, []);
+    assert.equal(store.readBoard(file).board.tasks[0].issue, 44, 'and the card keeps its issue');
+  });
+
+  test('a host with no browser seam reports the refusal instead of throwing', async () => {
+    await seed({ title: 'T', issue: 44 });
+    const { env, calls } = envOf();
+    const answer = await controller.apply({ type: 'open-issue', task: taskOf(1) }, env);
+    assert.deepEqual(answer, {});
+    assert.deepEqual(calls.notices, [{ text: 'tasks: this host cannot open an issue', level: 'error' }]);
+  });
+});
+
 describe('intents and saved text', () => {  test('new, edit and link-pr hand back an intent and change nothing', async () => {
     await seed({ title: 'T' });
     const { env } = envOf();

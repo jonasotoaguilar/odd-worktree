@@ -56,7 +56,7 @@ afterEach(() => {
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
 function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv } = {}) {
-  const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
+  const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [], openedIssues: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
   const ctx = {
@@ -124,6 +124,10 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
     openPullRequest: async (_cwd, number) => {
       log.opened.push(number);
       return opened || { ok: true };
+    },
+    openIssue: async (_cwd, number) => {
+      log.openedIssues.push(number);
+      return { ok: true };
     },
   };
   return { ctx, pi, seams, log };
@@ -1100,5 +1104,47 @@ describe('the related issue (S10, S11)', () => {
     assert.match(log.form, /Pick an issue/);
     assert.deepEqual(tasks(), []);
     assert.equal(log.mounts, 1);
+  });
+
+  test('i opens the task\'s issue through the seam and keeps the card open', async () => {
+    await seed({ title: 'T', issue: 44 });
+    const { ctx, pi, seams, log } = harness({
+      scripts: [async (view, done) => {
+        view.handleInput('i');
+        await sleep(40);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.openedIssues, [44]);
+    assert.deepEqual(log.opened, [], 'no pull request is opened');
+    assert.equal(log.mounts, 1);
+  });
+
+  test('a task with no issue asks the seam for nothing and writes nothing', async () => {
+    await seed({ title: 'T' });
+    const before = fs.readFileSync(file, 'utf8');
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('i');
+      await sleep(20);
+      done(null);
+    }] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.openedIssues, []);
+    assert.deepEqual(log.notices, []);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the journal is byte-identical');
+  });
+
+  test('a host that cannot open a browser reports the refusal instead of throwing', async () => {
+    await seed({ title: 'T', issue: 44 });
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('i');
+      await sleep(40);
+      done(null);
+    }] });
+    delete seams.openIssue;
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.notices, [{ text: 'tasks: this host cannot open an issue', level: 'error' }]);
+    assert.equal(log.mounts, 1, 'and the board is still up');
   });
 });

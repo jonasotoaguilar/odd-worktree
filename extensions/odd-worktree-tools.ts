@@ -8316,6 +8316,9 @@ async function tasksSeams() {
         }
       }),
     openPullRequest: (cwd, number) => tasksGh(git, cwd, ['pr', 'view', String(number), '--web'], 30000),
+    // S10: the issue twin of `openPullRequest`, on the same seam: the one `gh` read `o`
+    // uses to raise the task's PR in the browser, here for the issue the card carries.
+    openIssue: (cwd, number) => tasksGh(git, cwd, ['issue', 'view', String(number), '--web'], 30000),
     // S10/S11: the issue picker's two reads, on the same terms as the PR list above — fixed
     // argv, bounded, and an absent CLI is an answer the board works without. The list is the
     // open issues, number and title, which is what the box shows; the body is only read when a

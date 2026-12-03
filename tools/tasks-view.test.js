@@ -62,6 +62,13 @@ function sample() {
   return current;
 }
 
+// S10: the same board with a related issue on `id`, so the issue key has a card to open.
+function issuedBoard(issue, id = 1) {
+  const current = sample();
+  const task = current.tasks.find((entry) => entry.id === id);
+  return board.editTask(current, id, { title: task.title, description: task.description, issue }).board;
+}
+
 const sessions = (id) => {
   if (id === 'sess-named-0001') return { id, name: 'Odd dedupe' };
   if (id === 'sess-gone-0002') return null;
@@ -268,6 +275,34 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     assert.match(footer(m), /o open pr/);
   });
 
+  test('open issue appears only when the focused task carries one, and i opens it there (S10)', () => {
+    const m = mount();
+    assert.doesNotMatch(footer(m), /i open issue/);
+    // The key is refused too, not merely hidden: no card, no `open-issue`.
+    m.press('i');
+    assert.deepEqual(m.actions, []);
+    assert.equal(m.closed(), 0);
+    const withIssue = mount({ board: issuedBoard(77) });
+    assert.match(footer(withIssue), /i open issue/);
+    withIssue.press('i');
+    assert.deepEqual(withIssue.actions.map((a) => [a.type, a.task.issue]), [['open-issue', 77]]);
+    assert.equal(withIssue.closed(), 0, 'opening a browser leaves the card open');
+  });
+
+  test('a card with a PR and an issue offers both, and o still opens the PR', () => {
+    let current = board.createTask(board.emptyBoard(), { title: 'Both', issue: 77 }, T0).board;
+    current = board.moveTask(current, 1, 'in_progress', { sessionId: OWNER, now: T0 + 1 }).board;
+    current = board.linkPr(current, 1, 21, T0 + 2, { sessionId: OWNER }).board;
+    const m = mount({ board: current });
+    m.press('right', 'right');
+    const line = footer(m);
+    assert.match(line, /o open pr/);
+    assert.match(line, /i open issue/);
+    assert.ok(line.indexOf('o open pr') < line.indexOf('i open issue'));
+    m.press('o');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.task.prNumber]), [['open-pr', 21]]);
+  });
+
   test('an empty column offers no task key at all', () => {
     let current = sample();
     for (const id of [1, 2]) current = board.deleteTask(current, id).board;
@@ -308,6 +343,25 @@ describe('navigation and detail', () => {
     m.press('right', 'right', 'down', 'enter');
     assert.match(m.text(), /PR\s+#12/);
     assert.match(m.text(), /Odd dedupe/);
+  });
+
+  test('the detail offers i open issue for a card that has one, and opens it there (S10)', () => {
+    const withIssue = mount({ board: issuedBoard(77) });
+    withIssue.press('enter');
+    assert.match(footerOf(withIssue.screen(170)), /i open issue/);
+    withIssue.press('i');
+    assert.deepEqual(withIssue.actions.map((a) => [a.type, a.task.issue]), [['open-issue', 77]]);
+    assert.equal(withIssue.closed(), 0, 'the detail stays up and the card with it');
+    assert.match(withIssue.text(), /Write docs/);
+    withIssue.press('escape');
+    assert.match(withIssue.text(), /Backlog \(2\)/, 'esc still returns to the board');
+    // A card with no issue offers neither the entry nor the key in its detail.
+    const plain = mount();
+    plain.press('enter');
+    assert.doesNotMatch(footerOf(plain.screen(170)), /i open issue/);
+    plain.press('i');
+    assert.deepEqual(plain.actions, []);
+    assert.match(plain.text(), /Write docs/, 'and i does not close the detail');
   });
 });
 

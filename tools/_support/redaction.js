@@ -78,6 +78,57 @@ function shape(value) {
   return { type: typeof value };
 }
 
+function labelOf(label, fallback) {
+  return typeof label === 'string' && label !== '' ? label : fallback;
+}
+
+// The one diagnostic a text comparison may print: how long each side is and where they part. It is
+// exactly enough to find a changed sentence and never enough to carry the sentence, a token, a
+// stack or a path.
+function textDifference(actual, expected) {
+  const actualIsText = typeof actual === 'string';
+  const expectedIsText = typeof expected === 'string';
+  const parts = [`expected ${expectedIsText ? expected.length : 'a non-string'} characters`, `got ${actualIsText ? actual.length : 'a non-string'}`];
+  if (actualIsText && expectedIsText) {
+    const limit = Math.min(actual.length, expected.length);
+    let at = 0;
+    while (at < limit && actual[at] === expected[at]) at += 1;
+    parts.push(`first difference at offset ${at}`);
+  }
+  return parts.join(', ');
+}
+
+/**
+ * Pin a text EXACTLY as `assert.equal` would — a changed sentence still fails — while never
+ * printing either side: the diagnostic reports the lengths and the first offset that differs.
+ */
+function assertSameText(actual, expected, label) {
+  if (typeof actual === 'string' && typeof expected === 'string' && actual === expected) return true;
+  throw new Error(`${labelOf(label, 'text')}: the text changed (${textDifference(actual, expected)})`);
+}
+
+/** Pin a text against a fixed pattern, without printing the text or the pattern. */
+function assertTextMatches(actual, pattern, label) {
+  let matched = false;
+  if (typeof actual === 'string' && pattern instanceof RegExp) {
+    pattern.lastIndex = 0;
+    matched = pattern.test(actual) === true;
+  }
+  if (matched) return true;
+  throw new Error(`${labelOf(label, 'text')}: the text does not match the expected pattern`);
+}
+
+/** Pin that a text does NOT match a pattern, without printing either. */
+function assertTextOmits(actual, pattern, label) {
+  let matched = false;
+  if (typeof actual === 'string' && pattern instanceof RegExp) {
+    pattern.lastIndex = 0;
+    matched = pattern.test(actual) === true;
+  }
+  if (typeof actual === 'string' && pattern instanceof RegExp && matched === false) return true;
+  throw new Error(`${labelOf(label, 'text')}: the text matches a pattern it must not`);
+}
+
 /**
  * Assertion validator for one refusal from this module: the module's own type and code, the fixed
  * sentence, and no field a native or stack-bearing error would carry. Returns `true`, so it can be
@@ -112,7 +163,10 @@ function assertSanitized(error, options = {}) {
 
 module.exports = {
   CREDENTIAL_MARKERS,
+  assertSameText,
   assertSanitized,
+  assertTextMatches,
+  assertTextOmits,
   hasNoSecret,
   leakReason,
   shape,

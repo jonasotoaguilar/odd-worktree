@@ -2083,10 +2083,11 @@ skill's own `SKILL.md`, inside a `hooks` folder:
 
 `bash` is a list of literal command fragments, matched case-insensitively anywhere in the whole `bash` command
 text — a command that ran and failed still matches, because the text decides, not the exit status; `prompt` is a
-list of regular-expression sources matched against the opening 2000 characters of the user's prompt, because a
-trigger is author-supplied and runs synchronously inside an awaited handler. Those are the only two
+list of literal fragments matched the same way against the user's prompt. Neither is a regular expression: a
+`prompt` pattern would run synchronously inside an awaited handler, where one catastrophic backtrack stalls the run
+and no length cap bounds the time, so the manifest stays data end to end. Those are the only two
 keys. A missing, unreadable, unparseable or invalid manifest is silent — the skill simply has no triggers — and
-an unknown key, a value that is not a list of non-empty strings, or a `prompt` that does not compile rejects the
+an unknown key or a value that is not a list of non-empty strings rejects the
 WHOLE file, so a typo never half-loads. Nothing under a skill directory is executed: a skill may arrive from an
 npm or git package, so the manifest is parsed and never run.
 

@@ -1141,10 +1141,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     repository or a project, so running discovered code at session start would run third-party code
     with the session's privileges on every start. The manifest is keyed by tool — `bash`, a list of
     literal command fragments matched case-insensitively against the whole `bash` command text, and
-    `prompt`, a list of regular-expression sources matched against the user's prompt — and those are
-    the only two keys. An unknown key, a value that is not a list of non-empty strings, or a `prompt`
-    that does not compile rejects the WHOLE file, and a missing, unreadable, malformed or invalid
-    manifest is SILENT: the skill simply has no triggers. A rejected file contributes no trigger at
+    `prompt`, a list of literal fragments matched the same way against the user's prompt — and those
+    are the only two keys. Neither is a regular expression: a `prompt` pattern would run synchronously
+    inside an awaited handler, where one catastrophic backtrack stalls the run and no length cap bounds
+    the time. An unknown key or a value that is not a list of non-empty strings rejects the WHOLE file,
+    and a missing, unreadable, malformed or invalid manifest is SILENT: the skill simply has no
+    triggers. A rejected file contributes no trigger at
     all, and the reminder is advisory — it never obstructs a tool call, blocks one, or throws.
 
     **The reminder is user-facing text, not a tool** (S4): one `pi.sendMessage({ customType, display:

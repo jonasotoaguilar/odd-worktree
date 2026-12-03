@@ -17,13 +17,17 @@ a skill directory can arrive from an npm or git package, another repository or a
 session start would run third-party code with the session's privileges on every start.
 
 S3. The manifest is keyed by tool, and the first supported kinds are `bash` (a list of literal command fragments, matched
-case-insensitively against the whole `bash` command text) and `prompt` (a list of regular-expression strings matched
-against the user's prompt). The user said: "crea esos hooks para revisar en las tools del .json, por ejemplo skill
-branch-pr se lanza recordatorio cuando hace tool bash, comando \"gh pr create\", \"git bracnh\"".
+case-insensitively against the whole `bash` command text) and `prompt` (a list of literal fragments matched the same way
+against the user's prompt). Neither is a regular expression: a `prompt` pattern would run synchronously inside an awaited
+handler, where one catastrophic backtrack stalls the run and no length cap bounds the time. The user said: "crea esos hooks
+para revisar en las tools del .json, por ejemplo skill branch-pr se lanza recordatorio cuando hace tool bash, comando \"gh
+pr create\", \"git bracnh\"".
 
-S4. The reminder is user-facing text, not a tool: one `pi.sendMessage` with a `customType`, `display: true` and
-`deliverAs: "steer"`, whose content names the skill and the exact `SKILL.md` path: "Leé la skill `<name>` si todavía no
-la leíste en esta sesión: `<path>`".
+S4. The reminder is user-facing text, not a tool: one message whose content names the skill and the exact `SKILL.md` path,
+"Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>`". A `bash` match leaves as
+`pi.sendMessage({ customType, display: true, content }, { deliverAs: "steer" })`; a `prompt` match is judged in
+`before_agent_start` — the only place the first prompt of a session can count — and leaves as that handler's own
+`message` for the run. Neither is a tool call.
 
 S5. The reminder fires AT MOST ONCE per skill per session, and is silenced for a skill the session already read. The user
 said: "el recordatorio seria 1 vez por sesion y solo en caso de que no haya leido esa skill en la sesion actual claro" and
@@ -65,12 +69,16 @@ as the pure ones and would be red without the extension half, so splitting would
 The reviewable unit is the whole feature.
 
 **Post-verification corrections** (the independent verifier's first pass was static-only and found these; all are in
-T1-T3 above): the manifest is read once per session rather than once per run; `prompt` triggers are judged in
-`before_agent_start`, because `input` fires before a turn exists and the first prompt of a session could never
-match; a `bash` command that ran and failed still matches, the text deciding rather than the exit status; the
-`input` observation is registered after every input guard; a `prompt` regular expression sees at most the opening
-2000 characters of the prompt; and the read-silences-the-skill case now uses a fresh session per assertion instead
-of one whose reminder was already spent.
+T1-T3 above): the manifest is read once per session rather than once per run, and a skill whose file is MISSING is marked
+judged too; `prompt` triggers are judged in `before_agent_start`, because `input` fires before a turn exists and the first
+prompt of a session could never match; a `bash` command that ran and failed still matches, the text deciding rather than
+the exit status; the `input` observation is registered after every input guard; and the read-silences-the-skill case now
+uses a fresh session per assertion instead of one whose reminder was already spent.
+
+**Second verifier pass, applied here:** `prompt` triggers are LITERAL fragments, not regular expressions — a 41-character
+nonmatch against `^(a+)+$` stalled the awaited `before_agent_start` handler past 200 ms, and capping the input does not
+bound a backtracking pattern, so the manifest stays data end to end. The `read` signal expands a leading `~` the host
+already expanded, so a home-relative read settles its skill.
 
 ## Log
 

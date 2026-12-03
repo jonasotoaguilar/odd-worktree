@@ -46,8 +46,8 @@ function sessionFor(skills) {
 describe('the manifest is data (S2, S8)', () => {
   test('accepts a manifest keyed by the two supported kinds', () => {
     assert.deepEqual(
-      triggers.parseTriggersManifest('{"bash":["gh pr create","git branch"],"prompt":["^release\\\\b"]}'),
-      { bash: ['gh pr create', 'git branch'], prompt: ['^release\\b'] },
+      triggers.parseTriggersManifest('{"bash":["gh pr create","git branch"],"prompt":["release"]}'),
+      { bash: ['gh pr create', 'git branch'], prompt: ['release'] },
     );
   });
 
@@ -62,7 +62,7 @@ describe('the manifest is data (S2, S8)', () => {
       '{"bash":"gh pr create"}',
       '{"bash":[42]}',
       '{"bash":[""]}',
-      '{"prompt":["*invalid("]}',
+      '{"prompt":[null]}',
     ]) {
       assert.equal(triggers.parseTriggersManifest(text), null, text);
     }
@@ -77,7 +77,7 @@ describe('the manifest is data (S2, S8)', () => {
   });
 
   test('a skill whose frontmatter disables model invocation contributes no reminder (S9)', () => {
-    const silent = writeSkill({ name: 'silent', manifest: { bash: ['gh pr create'], prompt: ['^pr\\b'] }, disableModelInvocation: true });
+    const silent = writeSkill({ name: 'silent', manifest: { bash: ['gh pr create'], prompt: ['pr'] }, disableModelInvocation: true });
     const session = sessionFor([silent]);
     assert.deepEqual(triggers.noteBashCommand(session, 'gh pr create'), []);
     assert.deepEqual(triggers.noteUserInput(session, 'pr please'), []);
@@ -100,8 +100,8 @@ describe('what matches (S3)', () => {
     assert.deepEqual(triggers.noteBashCommand(session, 'git status --short'), []);
   });
 
-  test('a prompt regex matches the user prompt', () => {
-    const skill = writeSkill({ name: 'release', manifest: { prompt: ['^(release|deploy)\\b'] } });
+  test('a prompt fragment matches the user prompt', () => {
+    const skill = writeSkill({ name: 'release', manifest: { prompt: ['deploy'] } });
     const session = sessionFor([skill]);
     assert.deepEqual(
       triggers.noteUserInput(session, 'deploy the release').map((hit) => hit.text),
@@ -109,16 +109,23 @@ describe('what matches (S3)', () => {
     );
   });
 
-  test('a prompt that does not match the regex matches nothing', () => {
-    const skill = writeSkill({ name: 'release', manifest: { prompt: ['^(release|deploy)\\b'] } });
+  test('a prompt that does not match the fragment matches nothing', () => {
+    const skill = writeSkill({ name: 'release', manifest: { prompt: ['deploy'] } });
     const session = sessionFor([skill]);
     assert.deepEqual(triggers.noteUserInput(session, 'fix the failing tests'), []);
+  });
+
+  test('a regular-expression-shaped fragment is matched as text, never compiled', () => {
+    const skill = writeSkill({ name: 'risky', manifest: { prompt: ['^(a+)+$'] } });
+    const session = sessionFor([skill]);
+    assert.deepEqual(triggers.notePrompt(session, `${'a'.repeat(60)}b`), [], 'no backtracking: the fragment is text');
+    assert.equal(triggers.notePrompt(session, 'try ^(a+)+$ on it').length, 1, 'and it matches its own text');
   });
 });
 
 describe('at most once per session, and never after the read (S5, S6)', () => {
   test('a reminder fires once and the skill is never matched again', () => {
-    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['^pr\\b'] } });
+    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['pr'] } });
     const session = sessionFor([skill]);
     assert.equal(triggers.noteBashCommand(session, 'gh pr create').length, 1);
     assert.deepEqual(triggers.noteBashCommand(session, 'gh pr create'), []);
@@ -126,7 +133,7 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
   });
 
   test('a session that read that SKILL.md gets no reminder for it', () => {
-    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['^pr\\b'] } });
+    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['pr'] } });
     const unrelated = sessionFor([skill]);
     triggers.noteSkillRead(unrelated, path.join(scratch, 'unrelated.md'), scratch);
     assert.equal(triggers.noteBashCommand(unrelated, 'gh pr create').length, 1, 'a read of another path silences nothing');
@@ -147,11 +154,42 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
     assert.equal(reads, 1);
   });
 
+  test('a skill with no manifest at all is judged once, not once per run', () => {
+    const skill = writeSkill({ name: 'no-hooks' });
+    fs.rmSync(path.join(skill.baseDir, 'hooks'), { recursive: true, force: true });
+    const session = triggers.createTriggerSession();
+    let attempts = 0;
+    const readFile = (file) => { attempts += 1; return fs.readFileSync(file, 'utf8'); };
+    triggers.setSkills(session, [skill], { readFile });
+    triggers.setSkills(session, [skill], { readFile });
+    assert.equal(attempts, 1, 'a missing manifest is not re-read on the next run');
+  });
+
   test('an input starting with /skill:<name> counts as read', () => {
-    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['^pr\\b'] } });
+    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['pr'] } });
     const session = sessionFor([skill]);
     assert.deepEqual(triggers.noteUserInput(session, '/skill:branch-pr open a pull request'), []);
     assert.deepEqual(triggers.noteBashCommand(session, 'gh pr create'), []);
+  });
+
+  test('a home-relative read of SKILL.md counts as read', () => {
+    // The host expands `~` before a tool sees a path, so this fixture lives under the real home
+    // directory for the length of the case and is removed in the same breath. Nothing is written
+    // inside the repository.
+    const home = fs.mkdtempSync(path.join(os.homedir(), '.odd-skill-triggers-'));
+    try {
+      const baseDir = path.join(home, 'branch');
+      fs.mkdirSync(path.join(baseDir, 'hooks'), { recursive: true });
+      fs.writeFileSync(path.join(baseDir, 'SKILL.md'), '# branch\n');
+      fs.writeFileSync(path.join(baseDir, 'hooks', 'triggers.json'), JSON.stringify({ bash: ['git branch'] }));
+      const skill = { name: 'branch', filePath: path.join(baseDir, 'SKILL.md'), baseDir };
+      const session = triggers.createTriggerSession();
+      triggers.setSkills(session, [skill]);
+      triggers.noteSkillRead(session, `~/${path.relative(os.homedir(), skill.filePath)}`, os.homedir());
+      assert.deepEqual(triggers.noteBashCommand(session, 'git branch'), []);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 
@@ -209,7 +247,7 @@ describe('the wiring (S4, S7)', () => {
   });
 
   test('a first prompt reminds through the run it starts, before any bash (S3, S4)', async () => {
-    const skill = writeSkill({ name: 'deploy', manifest: { prompt: ['^deploy\\b'] } });
+    const skill = writeSkill({ name: 'deploy', manifest: { prompt: ['deploy'] } });
     const steered = [];
     const loaded = await loadWithSkills(true, steered);
     const answers = await fireReturning(loaded, 'before_agent_start', {
@@ -244,7 +282,7 @@ describe('the wiring (S4, S7)', () => {
   });
 
   test('off (the default): nothing is registered, no manifest is read and no message is sent', async () => {
-    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['^pr\\b'] } });
+    const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['pr'] } });
     const on = countsByEvent(await loadWithSkills(true, []));
     const offSteered = [];
     const off = await loadWithSkills(false, offSteered);

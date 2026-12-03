@@ -553,13 +553,17 @@ test('7. the install confirmation states size, estimated RAM, format, family and
     selects: [(options) => options.find((line) => line.includes('SD-Turbo'))],
     confirms: [false],
   });
-  const transport = transportWriting(2570000000);
+  const transport = transportWriting(5214561328);
   await run(f, { ui, registry: registry(), catalog: catalog.LOCAL_MODELS, transport });
 
   assert.equal(ui.confirmCalls.length, 1);
   const message = ui.confirmCalls[0].message;
   assert.equal(ui.confirmCalls[0].title, 'Install SD-Turbo?');
-  assert.match(message, /^Download: 2\.57 GB$/m, 'the download size');
+  // The publisher's exact byte count, rendered. The old 2.57 GB was a rounded figure that would have
+  // refused the real 5,214,561,328-byte download before a single byte arrived.
+  assert.equal(catalog.confirmationData(catalog.localModel('sd-turbo')).downloadBytes, 5214561328,
+    'the confirmation is built from the file\'s own byte length');
+  assert.match(message, /^Download: 5\.21 GB$/m, 'the download size');
   assert.match(message, /^Memory: 4 GB of RAM \(estimated, not a measured minimum\)$/m, 'the memory figure, as an estimate');
   assert.match(message, /^Format: safetensors$/m);
   assert.match(message, /^Family: stable-diffusion$/m);

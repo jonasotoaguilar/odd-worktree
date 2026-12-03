@@ -14,11 +14,12 @@
 //   and fails closed, and removes an installed entry.
 // - Removal is confined to the root: a name the catalog does not state, a path that climbs out and a
 //   symlink whose target is outside are all refused, and no directory is ever removed.
-// - The catalog's sizes are published, rounded figures, so the store compares a download with a
-//   small relative tolerance — which is why an entry may also state the weights file's own SHA-256,
-//   and an entry that states one is verified against it. The install result reports which check
-//   actually decided (`check: 'hash'` or `check: 'size'`), so the command layer can be honest about
-//   it. The suites here inject a small catalog and never download a gigabyte.
+// - Every shipped entry states the weights file's EXACT byte count and its own SHA-256, both taken
+//   from the publisher's own metadata rather than measured here, so an install of a shipped model is
+//   decided by the digest. The store's size window survives only for an entry that states no digest
+//   (the synthetic fixtures below), and the install result reports which check decided
+//   (`check: 'hash'` or `check: 'size'`). The suites here inject a small catalog and never download a
+//   gigabyte.
 
 const { test, describe, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -121,12 +122,47 @@ describe('the local catalog (S9, S12)', () => {
         `${entry.id} answers CPU practicality, or says it is unknown`);
       assert.ok(entry.format === 'safetensors' || entry.format === 'gguf',
         `${entry.id} ships the weights format S12's runtime reads`);
-      if (entry.sha256 !== undefined) {
-        assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${entry.id} states a readable sha256 or none at all`);
-      }
+      assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${entry.id} states the weights file's own sha256`);
       const source = new URL(entry.source);
       assert.equal(source.protocol, 'https:', `${entry.id} downloads over https`);
       assert.ok(source.pathname.endsWith(`.${entry.format}`), `${entry.id} names a ${entry.format} file`);
+    }
+  });
+
+  // The publisher's own numbers, not a measurement of ours: the Hugging Face tree API reports each
+  // file's `size` (its byte length) and its `lfs.oid`, which IS that file's SHA-256. A rounded size
+  // is not a byte count: SD-Turbo's old 2,570,000,000 would have refused the real 5,214,561,328-byte
+  // download outright, so that entry was broken rather than imprecise.
+  const PUBLISHED = Object.freeze({
+    sd15: {
+      bytes: 4265146304,
+      sha256: '6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa',
+    },
+    'sd-turbo': {
+      bytes: 5214561328,
+      sha256: '3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549',
+    },
+    'sdxl-base-1.0': {
+      bytes: 6938078334,
+      sha256: '31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b',
+    },
+    'flux1-schnell-q4': {
+      bytes: 6783943712,
+      sha256: '4fd16477b3a5296d0cf722c4b92a9fd7f30d09ac7495826e4465d8de9c9fd973',
+    },
+    'flux1-dev-q4': {
+      bytes: 6805988640,
+      sha256: '75bb19459b5240c9f373b5af527584af15b675867fa142efadf7478d6abbf62b',
+    },
+  });
+
+  test('every entry states the publisher\'s exact byte count and its digest', () => {
+    assert.deepEqual(Object.keys(PUBLISHED).sort(), LOCAL_MODELS.map((entry) => entry.id).sort(),
+      'one published figure per shipped entry, and no entry without one');
+    for (const entry of LOCAL_MODELS) {
+      const published = PUBLISHED[entry.id];
+      assert.equal(entry.downloadBytes, published.bytes, `${entry.id} states the file's own byte length`);
+      assert.equal(entry.sha256, published.sha256, `${entry.id} states the file's own SHA-256`);
     }
   });
 
@@ -193,6 +229,7 @@ describe('the local catalog (S9, S12)', () => {
     assert.equal(data.id, 'sd15');
     assert.equal(data.license, entry.license);
     assert.equal(data.downloadBytes, entry.downloadBytes);
+    assert.equal(data.downloadBytes, 4265146304, 'the exact byte count, not a rounded figure');
     assert.equal(data.downloadSize, '4.27 GB', 'the size the person is asked to accept');
     assert.equal(data.minRamBytes, entry.minRamBytes);
     assert.equal(data.minRamSize, '4 GB');
@@ -201,12 +238,22 @@ describe('the local catalog (S9, S12)', () => {
     assert.equal(data.source, entry.source, 'the confirmation can name where it comes from');
     assert.equal(confirmationData(null), null);
 
-    assert.equal(formatBytes(4270000000), '4.27 GB');
+    assert.equal(formatBytes(localModel('sd15').downloadBytes), '4.27 GB');
     assert.equal(formatBytes(4000000000), '4 GB');
-    assert.equal(formatBytes(6810000000), '6.81 GB');
+    assert.equal(formatBytes(localModel('flux1-dev-q4').downloadBytes), '6.81 GB');
+    assert.equal(formatBytes(localModel('sdxl-base-1.0').downloadBytes), '6.94 GB');
     assert.equal(formatBytes(950000000), '950 MB');
     assert.equal(formatBytes(0), 'unknown');
     assert.equal(formatBytes(Number.NaN), 'unknown');
+  });
+
+  // S9's confirmation renders the exact byte count the publisher states, so the figure a person
+  // accepts is the figure the download is held to. SD-Turbo is the entry whose old rounded figure was
+  // less than half the file's real byte count.
+  test('renders the exact published byte count in a confirmation', () => {
+    const data = confirmationData(localModel('sd-turbo'));
+    assert.equal(data.downloadBytes, 5214561328, 'the publisher\'s own byte length');
+    assert.equal(data.downloadSize, '5.21 GB', 'rendered from those bytes, never from a rounded figure');
   });
 });
 
@@ -255,6 +302,23 @@ describe('the local store (S9)', () => {
     assert.equal(result.check, 'size', 'with no hash stated, the size is the check that decided');
     assert.deepEqual(store.listInstalled(root, TINY).map((entry) => [entry.id, entry.bytes]), [['tiny', TINY_BYTES]]);
     assert.deepEqual(fs.readdirSync(root), ['tiny.gguf'], 'no partial file is left behind');
+  });
+
+  // A shipped entry states a digest, so an install of it cannot be decided by the size window alone.
+  test('a shipped entry is decided by its digest, so the size window is never its only guard', async () => {
+    const root = makeRoot();
+    // A small file where the catalog states a 4.26 GB model: the digest is what refuses it, and it
+    // refuses it before the size window can be the only answer.
+    await assert.rejects(
+      () => store.installModel({ root, id: 'sd15', transport: writingTransport(TINY_WEIGHTS) }),
+      (error) => {
+        assert.ok(error instanceof store.LocalStoreError, 'a sanitized store error');
+        assert.equal(error.code, 'hash_mismatch', 'the shipped digest decided, not the size window');
+        return true;
+      },
+    );
+    assert.equal(fs.existsSync(path.join(root, 'sd15.safetensors')), false, 'no entry at the installed name');
+    assert.deepEqual(store.listInstalled(root), [], 'nothing is listed as installed');
   });
 
   test('fails closed when the download is not the size the catalog states, and installs nothing', async () => {

@@ -2742,9 +2742,14 @@ command cannot splice is refused instead of rewritten. Both choices are collecte
 write, so cancelling at any prompt writes nothing at all.
 
 **The second section is the local catalog.** Every entry of `lib/image-generation/local/catalog.js`
-is a row marked `local` with `installed` or `not installed` and its size — the published download
-size before an install, the bytes on disk after it. A not-installed row asks first, naming the
-download size, the memory requirement stated as `estimated, not a measured minimum`, the format, the
+is a row marked `local` with `installed` or `not installed` and its size — the exact byte count the
+publisher states before an install, the bytes on disk after it. Every entry states that file's own
+byte length AND its SHA-256, both read from the publisher's own metadata (`size` and `lfs.oid` of
+that one file) and not measured here, so a shipped model's install is decided by the digest
+(`check: 'hash'`) and the size window is never its only guard; a size that is merely rounded can be
+far enough off to refuse a real download, which is exactly what `/image-model` used to do. A
+not-installed row asks first, naming that byte count and digest, the memory requirement stated as
+`estimated, not a measured minimum`, the format, the
 family and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
 licence is one; only then does the transport run, offering ONE cancel path (`Escape`) that installs
 nothing. An installed row is removed after a confirmation naming the file and its

@@ -61,7 +61,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    image model picker (T12) and not a tool: one command whose picker lists, in this order, the
    external providers Pi knows plus the `codex` routing ids with their readiness (`ready`,
    `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
-   installed`, whose chosen model and `effort` are written one key at a time into Pi's own
+   installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
+   the publisher's own file metadata rather than measured here, so a shipped install is decided by
+   the digest — whose chosen model and `effort` are written one key at a time into Pi's own
    settings document through the byte-preserving splice of `lib/image-generation/settings.js`
    and never by reserializing it, and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,

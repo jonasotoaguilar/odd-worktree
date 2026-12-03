@@ -44,8 +44,9 @@ With `Skills+` off — its default — no manifest is read, no handler is regist
 surface changes either way.
 
 S8. A missing, unreadable, malformed or invalid manifest is silent: the skill simply has no triggers. A rejected file
-contributes no trigger at all, and only a regular file of at most 16 KiB is read, so a FIFO or a directory named
-`triggers.json` cannot block the awaited handler. The reminder is advisory and must never obstruct a tool call, block
+contributes no trigger at all, and only a regular file of at most 16 KiB is read — decided on ONE open descriptor (a
+non-blocking open, `fstat` on that descriptor, a read bounded at the cap), so a FIFO or a directory named
+`triggers.json` cannot block the awaited handler and a file cannot be swapped or grown between a check and the read. The reminder is advisory and must never obstruct a tool call, block
 one, or throw.
 
 S9. Skills whose frontmatter sets `disable-model-invocation: true` contribute no reminder: Pi already told the model not to
@@ -66,9 +67,10 @@ select them on its own.
 | T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
 | T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
 
-**Slice boundary.** One commit, 897 authored lines, not the usual ~400: the wiring tests live in the same file
-as the pure ones and would be red without the extension half, so splitting would create a failing bisect point.
-The reviewable unit is the whole feature.
+**Slice boundary.** 1038 authored lines over 5 commits, past the usual ~400: the wiring tests live in the same
+file as the pure ones and would be red without the extension half, so splitting the feature would create a failing
+bisect point. The four commits after the feature are the rounds an independent verifier forced, each one its own
+diagnosable step, which is the reviewable unit here.
 
 **Post-verification corrections** (the independent verifier's first pass was static-only and found these; all are in
 T1-T3 above): the manifest is read once per session rather than once per run, and a skill whose file is MISSING is marked

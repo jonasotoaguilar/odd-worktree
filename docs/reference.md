@@ -2091,7 +2091,9 @@ an unknown key or a value that is not a list of non-empty strings rejects the
 WHOLE file, so a typo never half-loads. Nothing under a skill directory is executed: a skill may arrive from an
 npm or git package, so the manifest is parsed and never run. A manifest is read only when it is a regular file of
 at most 16 KiB: a directory, a FIFO or an oversized document named `triggers.json` contributes nothing, because this
-read is synchronous inside an awaited handler and a blocking reminder is what the feature must never be.
+read is synchronous inside an awaited handler and a blocking reminder is what the feature must never be. The decision is
+made on ONE open descriptor — a non-blocking open, `fstat` on that descriptor, and a read that stops one byte past the
+cap — so the file cannot be swapped for a FIFO or grown past the limit between a check and the read.
 
 The reminder is user-facing text, not a tool, and it reaches the model by the seam that fits the moment. A `bash`
 or `input` match sends one `pi.sendMessage({ customType: "odd-worktree.skill-trigger", content, display: true },

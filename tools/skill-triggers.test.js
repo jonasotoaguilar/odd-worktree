@@ -147,10 +147,10 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
     const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'] } });
     const session = triggers.createTriggerSession();
     let reads = 0;
-    const readFile = (file) => { reads += 1; return fs.readFileSync(file, 'utf8'); };
-    triggers.setSkills(session, [skill], { readFile });
-    triggers.setSkills(session, [skill], { readFile });
-    triggers.setSkills(session, [skill], { readFile });
+    const readManifest = (file) => { reads += 1; return triggers.readManifestDefault(file); };
+    triggers.setSkills(session, [skill], { readManifest });
+    triggers.setSkills(session, [skill], { readManifest });
+    triggers.setSkills(session, [skill], { readManifest });
     assert.equal(reads, 1);
   });
 
@@ -159,9 +159,9 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
     fs.rmSync(path.join(skill.baseDir, 'hooks'), { recursive: true, force: true });
     const session = triggers.createTriggerSession();
     let attempts = 0;
-    const statFile = (file) => { attempts += 1; return fs.statSync(file); };
-    triggers.setSkills(session, [skill], { statFile });
-    triggers.setSkills(session, [skill], { statFile });
+    const readManifest = (file) => { attempts += 1; return triggers.readManifestDefault(file); };
+    triggers.setSkills(session, [skill], { readManifest });
+    triggers.setSkills(session, [skill], { readManifest });
     assert.equal(attempts, 1, 'a missing manifest is not looked for again on the next run');
   });
 
@@ -173,6 +173,30 @@ describe('at most once per session, and never after the read (S5, S6)', () => {
     const session = sessionFor([asDirectory, oversized, good]);
     assert.deepEqual(triggers.noteBashCommand(session, 'git branch').map((hit) => hit.name), ['branch']);
     assert.deepEqual(triggers.noteBashCommand(session, 'x'.repeat(20000)), [], 'the oversized manifest was never read');
+  });
+
+  test('the reader decides on ONE descriptor: a directory, a big document and one byte past the cap are refused', () => {
+    // The check and the read are the same open descriptor, so no pathname can be swapped or grown
+    // between them: `fstat` answers for the inode actually read, and the read stops one byte past
+    // the cap instead of trusting the size it saw.
+    const asDirectory = writeSkill({ name: 'dir-reader' });
+    const directory = path.join(asDirectory.baseDir, 'hooks', 'triggers.json');
+    fs.mkdirSync(directory);
+    assert.equal(triggers.readManifestDefault(directory), null, 'a directory is not a manifest');
+
+    const exact = writeSkill({ name: 'edge' });
+    const edge = path.join(exact.baseDir, 'hooks', 'triggers.json');
+    const body = '{"bash":["git branch"]}';
+    fs.writeFileSync(edge, body + ' '.repeat(16384 - body.length));
+    assert.match(triggers.readManifestDefault(edge) || '', /git branch/, 'exactly 16 KiB is read');
+
+    const over = writeSkill({ name: 'over' });
+    const overFile = path.join(over.baseDir, 'hooks', 'triggers.json');
+    fs.writeFileSync(overFile, body + ' '.repeat(16384 - body.length + 1));
+    assert.equal(triggers.readManifestDefault(overFile), null, 'one byte past the cap is refused');
+
+    const good = writeSkill({ name: 'ok-reader', manifest: { bash: ['git branch'] } });
+    assert.match(triggers.readManifestDefault(path.join(good.baseDir, 'hooks', 'triggers.json')) || '', /git branch/);
   });
 
   test('an input starting with /skill:<name> counts as read', () => {

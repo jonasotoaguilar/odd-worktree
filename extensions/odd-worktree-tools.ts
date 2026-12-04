@@ -12401,53 +12401,76 @@ let oddSurfaceRegistered = false;
 // image-generation (S1, S3, S4, S14): image generation is NOT a worktree surface, but it
 // is still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing
 // registers without a compatible published object) and outside the `Worktrees+` block,
-// which is what makes `Worktrees+` Off keep it. Its login is Pi's own `/login` entry
-// — the auth-only provider `codex-images`, registered HERE, in the same gate as the tool
-// — so the person signs in from Pi's menu and no command of this package exists.
+// which is what makes `Worktrees+` Off keep it. Its login is Pi’s own `/login` entry —
+// the auth-only provider `codex-images` — so the person signs in from Pi’s menu and no
+// command of this package exists. The TOOL reads that existing login; it never signs in.
 //
-// The pair is registered as a PAIR, and the tool is the half that yields, in both directions:
-// - the LOGIN ENTRY GOES FIRST. A tool without its login can only promise a sign-in Pi does not
-//   offer, while a login entry on its own is a real entry the person (or a later load, or the
-//   extension that already owns the id) can use; so when the provider cannot be registered AND
-//   nothing serves that id, the tool is not registered either.
-// - the TOOL GOES SECOND. If the host refuses the tool after the login landed, that login entry is
-//   taken back with `pi.unregisterProvider`, so the reverse can never leave a `/login` row without
-//   the surface it exists for.
-// - a host that already holds `codex-images` because another extension registered it keeps the
-//   tool: the resolver asks the REGISTRY for that id, so either registrant serves it. That is read
-//   from the host, never assumed, and an id that is merely refused for lack of permission is not
-//   such a host.
+// WHY THE TWO WRITES HAPPEN AT DIFFERENT MOMENTS (Pi 1.8, confirmed from its public source and
+// docs): `pi.registerProvider` called in the FACTORY is only QUEUED and applied blindly once the
+// runner initialises — a duplicate id silently merges/overwrites whichever extension registered it
+// first — `ExtensionAPI` exposes no registry to ask, a deferred flush failure is not observable from
+// the factory, and `pi.unregisterProvider` deletes another extension’s entry without any owner
+// check. So the factory must NOT write a provider, and must not try to undo one either. What Pi does
+// offer is `ctx.modelRegistry.getProvider(id)` in a session_start context, and a
+// `registerProvider` called after the initial load “ takes effect immediately”.
 //
-// Nothing here is per turn: the model enum and the description are fixed by the tool
-// module when it registers, and no hook, probe, listing or refresh is added. The login is
-// resolved only when the tool is invoked (invariant 3).
+// So:
+// - THE TOOL REGISTERS AT THE FACTORY, exactly once, and it is the half a host refusal removes.
+// - THE LOGIN ENTRY REGISTERS FROM ONE session_start EVENT, and only when the factory actually left
+//   a tool behind: an entry with no surface is the half-state worth avoiding. The handler asks the
+//   REAL registry first and writes only when that lookup positively shows the id is absent —
+//   synchronously, with no await between the check and the write. A composed provider or another
+//   extension’s registration is left exactly as it is, and a lookup that cannot establish absence
+//   (throwing, no `getProvider`, no registry) registers nothing rather than guess.
+// - NOTHING IS EVER REMOVED. If the host lacks the lifecycle or the provider API, if the tool was
+//   refused, or if the registration throws, the tool keeps serving from the ChatGPT/Codex account
+//   login Pi already stores (S14), which is the behaviour before this change.
+// - This is NOT a transaction: Pi 1.8 cannot offer one, so nothing here claims atomicity, and
+//   nothing here can protect the entry from a third-party write that lands later.
+//
+// Nothing here is per turn: the model enum and the description are fixed by the tool module when it
+// registers, the login is resolved only when the tool is invoked (invariant 3), and the one
+// lifecycle hook registers a provider and nothing else.
+const IMAGE_LOGIN_EVENT = "session_start";
 
-// Whether the host ALREADY serves this provider id — the one fact that makes a refused
-// registration harmless. Read through whichever accessor the host publishes; a host that exposes
-// none cannot say the id is served, and then it is not.
-function imageLoginServedByHost(pi, providerId) {
-  const id = typeof providerId === "string" && providerId !== "" ? providerId : "codex-images";
-  for (const source of [pi, pi && pi.modelRegistry, pi && pi.models, pi && pi.providers]) {
-    if (source === null || typeof source !== "object") continue;
-    try {
-      if (typeof source.getProvider === "function") {
-        const provider = source.getProvider(id);
-        if (provider !== undefined && provider !== null) return true;
-      }
-      if (typeof source.getProviders === "function") {
-        const providers = source.getProviders();
-        if (Array.isArray(providers) && providers.some((entry) => entry !== null && typeof entry === "object" && entry.id === id)) return true;
-      }
-    } catch {
-      // An accessor that refuses answers nothing: this host cannot show the id is served.
-    }
+// The one session-start registration. Synchronous from the lookup to the write: an `await` here
+// would open the window this whole design exists to keep shut, so there is none.
+function registerImageLoginOnce(pi, ctx) {
+  let providerId = "codex-images";
+  let provider = null;
+  try {
+    const authModule = libRequire("image-generation/auth.js");
+    if (authModule === null || typeof authModule !== "object") return;
+    if (typeof authModule.PROVIDER_ID === "string" && authModule.PROVIDER_ID !== "") providerId = authModule.PROVIDER_ID;
+    if (typeof authModule.createImageAuthProvider !== "function") return;
+    provider = authModule.createImageAuthProvider();
+  } catch {
+    // An unloadable auth module registers nothing; the stored account login still serves the tool.
+    return;
   }
-  return false;
+  if (provider === null || typeof provider !== "object") return;
+  const registry = ctx === null || typeof ctx !== "object" ? null : ctx.modelRegistry;
+  if (registry === null || typeof registry !== "object" || typeof registry.getProvider !== "function") return;
+  let existing;
+  try {
+    existing = registry.getProvider(providerId);
+  } catch {
+    // Fail closed: a lookup that cannot establish absence never overwrites what it cannot see.
+    return;
+  }
+  // A composed provider, or another extension’s registration, is served as it is. The resolver asks
+  // the REGISTRY for this id, so either registrant serves the tool.
+  if (existing !== undefined && existing !== null) return;
+  try {
+    pi.registerProvider(provider);
+  } catch {
+    // A refused write leaves the tool on the account login Pi already stores (S14); nothing is removed.
+  }
 }
 
 function registerImageGeneration(pi) {
   // T12 (S9, S10, S13): `/image-model` is its own surface beside the tool — the picker that
-  // writes the chosen model and its effort into Pi's own settings document, and the local model
+  // writes the chosen model and its effort into Pi’s own settings document, and the local model
   // catalog with its install and remove. It registers first and on its own, because it needs no
   // provider registration and no host tool: a host that refuses the tool still gets the picker.
   try {
@@ -12455,44 +12478,23 @@ function registerImageGeneration(pi) {
   } catch {
     // An unloadable command module leaves the tool and the login exactly as they were.
   }
-  // The id the login is registered under, read from the module so there is one source for it.
-  let providerId = "codex-images";
-  try {
-    const providerModule = libRequire("image-generation/auth.js");
-    if (providerModule !== null && typeof providerModule.PROVIDER_ID === "string") providerId = providerModule.PROVIDER_ID;
-  } catch {
-    // An unloadable auth module keeps the literal above, which is the same id.
-  }
-  let registeredByUs = false;
-  // A host that never had `registerProvider` (an older Pi) is not a refusal: there is no login
-  // surface to be half of, and the account login Pi already stores is all that exists there. The
-  // half-registered state this guards against is a host that HAS the capability and says no.
-  const canRegisterProvider = typeof pi?.registerProvider === "function";
-  if (canRegisterProvider) {
-    try {
-      registeredByUs = libRequire("image-generation/auth.js").registerImageAuth(pi) === true;
-    } catch {
-      registeredByUs = false;
-    }
-  }
-  // No login entry of ours, and no entry the host can show for that id: no tool either. A tool that
-  // could only answer with a login Pi does not offer is exactly the half-registered state to avoid.
-  if (canRegisterProvider && !registeredByUs && imageLoginServedByHost(pi, providerId) !== true) return;
+  // THE TOOL: the only registration that happens before a session exists, and the only one whose
+  // refusal makes the login entry pointless.
   let toolRegistered = false;
   try {
     toolRegistered = libRequire("image-generation/tool.js").registerImageGenerateTool(pi) === true;
   } catch {
     // An unloadable tool module leaves the package exactly as it was.
   }
-  if (toolRegistered) return;
-  // The tool was refused after our login landed: take the login entry back, so the pair is never
-  // half-registered in this direction either. An entry another extension owns is not ours to remove.
-  if (registeredByUs && typeof pi.unregisterProvider === "function") {
-    try {
-      pi.unregisterProvider(providerId);
-    } catch {
-      // A host that refuses the undo keeps the login entry, and nothing else is registered.
-    }
+  // A refused tool never attaches the login event: an entry nothing can use is exactly the
+  // half-state to avoid. A host without the lifecycle or the provider API keeps the tool, which then
+  // serves from the account login Pi already stores.
+  if (!toolRegistered) return;
+  if (typeof pi.on !== "function" || typeof pi.registerProvider !== "function") return;
+  try {
+    pi.on(IMAGE_LOGIN_EVENT, (_event, ctx) => registerImageLoginOnce(pi, ctx));
+  } catch {
+    // A host that refuses the hook keeps the tool on the stored account login; nothing is removed.
   }
 }
 

@@ -159,10 +159,18 @@ describe('manifest', () => {
     assert.ok(auth.includes(`'${ACCOUNT_LOGIN}'`), 'and names the account login it falls back to');
 
     const extension = read('extensions', 'odd-worktree-tools.ts');
-    assert.ok(extension.includes('libRequire("image-generation/auth.js").registerImageAuth(pi)'),
-      'the extension factory registers the login inside the same gate as the tool');
+    // Pi 1.8's confirmed contract: the factory has no registry and a queued factory provider write is
+    // applied blind, so the factory writes the TOOL only and one session_start event registers the
+    // native login after asking `ctx.modelRegistry.getProvider`. Nothing is ever removed.
     assert.ok(extension.includes('libRequire("image-generation/tool.js").registerImageGenerateTool(pi)'),
-      'and the tool beside it');
+      'the extension factory registers the tool inside the same gate');
+    assert.equal(extension.includes('libRequire("image-generation/auth.js").registerImageAuth(pi)'), false,
+      'and writes no provider from the factory: that write is queued and applied blind');
+    assert.ok(extension.includes('createImageAuthProvider'),
+      'the native auth-only provider is registered from the lifecycle event');
+    assert.ok(extension.includes('"session_start"'), 'which is the one session start event');
+    assert.doesNotMatch(extension, /\.unregisterProvider\s*\(/,
+      'and nothing is ever removed: Pi 1.8 deletes another extension\'s entry without an owner check');
 
     for (const doc of [['README.md'], ['docs', 'reference.md'], ['skills', 'image-generation', 'SKILL.md']]) {
       const text = read(...doc);

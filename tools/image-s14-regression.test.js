@@ -1,10 +1,14 @@
 'use strict';
-// S14 regression (T17 — image-generation): the three cases full verification found, pinned exactly
-// as the verifier supplied them.
+// S14 regression (T17 — image-generation): the cases full verification found, kept as the verifier
+// supplied them except where a case encoded a host contract Pi 1.8 does not have.
 //
-// A. A host that REFUSES the provider registration for a reason other than a duplicate must not be
-//    handed the tool: `image_generate` cannot promise a login Pi does not have, and the pair is never
-//    half-registered. (The reverse — a refused tool leaving no login entry — is pinned beside it.)
+// A. AMENDED (see the source evidence in the Log of `odd/tasks/image-generation.md`): the original
+//    case assumed a factory `registerProvider` whose refusal could be attributed (duplicate vs
+//    permission) and rolled back. Pi 1.8 has neither: the factory write is queued and applied blind,
+//    `ExtensionAPI` exposes no registry, and `unregisterProvider` removes another extension's entry
+//    without an owner check. What is pinned instead is the contract the host does offer — the factory
+//    writes the tool only, and ONE session_start event registers the native login after asking
+//    `ctx.modelRegistry.getProvider`, never overwriting and never removing anything.
 // B. A refresh must never switch accounts: a renewed token that claims another account is refused.
 // C. The description names a login id ONLY inside a `/login` remedy, preferred first, and every
 //    refusal names only the remedy the state it reports can actually reach: the preferred login when
@@ -26,15 +30,57 @@ const tool = require('../lib/image-generation/tool.js');
 const { loadExtension } = require('./fixtures/load-extension.js');
 const { assertSameText, assertTextOmits } = require('./_support/redaction.js');
 
-test('S14: generic provider refusal leaves no image tool without a login entry', async () => {
-  const names = [];
-  await loadExtension({
-    registerTool: (entry) => names.push(entry.name),
-    registerProvider() {
-      throw new Error('operation not permitted');
-    },
-  });
-  assert.equal(names.includes('image_generate'), false);
+// A. AMENDED for the CONFIRMED Pi 1.8 contract (source evidence in the Log of
+//    `odd/tasks/image-generation.md`): the factory has no registry, a factory `registerProvider` is
+//    queued and applied BLIND (a duplicate id silently merges/overwrites another extension's), a
+//    deferred flush failure is not observable, and `unregisterProvider` deletes entries without an
+//    owner check. The verifier's original case assumed a factory refusal could be attributed and
+//    undone; it is replaced by the contract the host actually offers — the factory writes the tool
+//    only, and ONE session_start event registers the native login when `ctx.modelRegistry` cannot
+//    show that id.
+test('S14: the factory writes no provider, and the login lands once at session start when absent', async () => {
+  const providers = [];
+  const { tools, hooks } = await loadExtension({ registerProvider: (provider) => providers.push(provider.id) });
+  assert.deepEqual(providers, [], 'a factory registration would be queued and applied blind');
+  assert.equal(tools.has('image_generate'), true, 'the tool is registered once, at the factory');
+  const started = hooks.filter(([event]) => event === 'session_start');
+  assert.ok(started.length > 0, 'and the login comes from one session start event');
+  for (const [, handler] of started) {
+    try {
+      handler({ reason: 'startup' }, { modelRegistry: { getProvider: () => undefined } });
+    } catch {
+      // Another unit's session handler needs a fuller ctx; only this package's writes are counted.
+    }
+  }
+  assert.deepEqual(providers, ['codex-images'], 'registered once, when the registry could not show it');
+});
+
+test('S14: an existing id or an unreadable registry is never overwritten, and nothing is removed', async () => {
+  const cases = [
+    ['another extension owns the id', { getProvider: (id) => ({ id }) }],
+    ['a composed provider serves it', { getProvider: () => ({ models: [] }) }],
+    ['the lookup throws', { getProvider: () => { throw new Error('registry-internal-detail'); } }],
+    ['the registry exposes no lookup', {}],
+    ['there is no registry', undefined],
+  ];
+  for (const [label, modelRegistry] of cases) {
+    const providers = [];
+    const removed = [];
+    const { hooks } = await loadExtension({
+      registerProvider: (provider) => providers.push(provider.id),
+      unregisterProvider: (id) => removed.push(id),
+    });
+    for (const [event, handler] of hooks) {
+      if (event !== 'session_start') continue;
+      try {
+        handler({ reason: 'startup' }, { modelRegistry });
+      } catch {
+        // Another unit's handler; only this package's writes are counted.
+      }
+    }
+    assert.deepEqual(providers, [], `${label}: nothing is written`);
+    assert.deepEqual(removed, [], `${label}: and nothing is removed`);
+  }
 });
 
 test('S14: refresh refuses a credential for a different account', async () => {

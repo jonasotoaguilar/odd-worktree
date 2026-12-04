@@ -2828,10 +2828,13 @@ is not offered, and the tool never swaps it for another.
 One tool, one skill. `image_generate` is a SURFACE, so it registers inside the shell
 API gate like every other one, and outside the module switches: it is there with `Worktrees+`,
 `Skills+` and `Codegraph+` off. Its login is Pi's OWN `/login` menu entry, never a command of this
-package: the extension factory registers the auth-only `codex-images` provider through
-`pi.registerProvider` inside that same gate, and the ChatGPT/Codex account login Pi already stores
-(`openai-codex`) serves as the fallback — so a host with no `registerProvider`, or one whose
-`codex-images` id another extension already owns, keeps the tool (invariant 3). No command, no
+package: the extension registers the auth-only `codex-images` provider from one `session_start`
+handler, and only when `ctx.modelRegistry.getProvider` shows that id is absent — a factory
+`registerProvider` is queued and applied blind in Pi 1.8, so the factory writes the tool only — and
+the ChatGPT/Codex account login Pi already stores
+(`openai-codex`) serves as the fallback — so a host with no lifecycle or provider API, a refused
+registration, or one whose `codex-images` id another extension or a composed provider already owns,
+keeps the tool (invariant 3). Nothing is ever unregistered. No command, no
 `/login` of our own and no second account.
 
 **The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
@@ -2927,13 +2930,21 @@ still refuses anything the header check rejects. A local generation is bound by 
 about 9.3 s per iteration at 512x512 — around 280 s for 30 steps on an i5-12400 — and a timeout saves
 nothing and retries nothing.
 
-**The login is Pi's, and it is resolved only on invocation.** `image_generate` signs in through Pi's
-own `/login` menu: this package registers ONE auth-only provider, `codex-images`, displayed as
+**The login is Pi's, and it is resolved only on invocation.** `image_generate` reads the login Pi's
+own `/login` menu holds: this package registers ONE auth-only provider, `codex-images`, displayed as
 `Codex Images (ChatGPT subscription)`, whose only useful surface is its OAuth login — it declares no
 chat model and its streaming entry points throw, so a chat request can never be served with these
-credentials. Registration is fail-closed and independent of the tool: a host that cannot register a
-provider, or that already holds that id because another extension registered it, still gets the
-tool, and the resolver asks the REGISTRY for that id, so either registrant serves it.
+credentials. Pi 1.8 queues a factory `registerProvider` and applies it blind, and `ExtensionAPI` has
+no registry to check, so the factory writes the TOOL only and ONE `session_start` handler registers
+the provider, synchronously, after `ctx.modelRegistry.getProvider("codex-images")` shows that id is
+absent. A composed provider or another extension's registration is left exactly as it is, and a
+lookup that cannot establish absence (throwing, no `getProvider`, no registry) registers nothing
+rather than guess. Nothing is ever unregistered: `pi.unregisterProvider` removes another extension's
+entry without an owner check, so this package never calls it. Registration is fail-closed and
+independent of the tool: a host with no lifecycle or provider API, a refused registration, or an id
+someone else already serves still gets the tool, and the resolver asks the REGISTRY for that id, so
+either registrant serves it. This is one registration per session and not a transaction — nothing
+here claims atomicity, and a third-party write that lands later is beyond this package's control.
 
 The resolution is closed and runs when the tool is invoked: `codex-images` first, and
 the ChatGPT/Codex account login Pi already stores (`openai-codex`) ONLY when the first holds no
@@ -3012,16 +3023,20 @@ off an adapter failure — never its message, name or body — and answers with 
 three classes the design requires stay distinguishable: a missing login
 (`image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use
 the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.`),
-a rejected login or backend (`… was rejected. Run /login codex-images again and retry, or renew the
-account login (/login openai-codex); no other billing is used.`, `… was refused by the backend.`), and
+a rejected login or backend (`… was rejected. Run /login codex-images again and retry; no other
+billing is used.`, `… Run /login openai-codex again and retry; no other billing is used.`, `… was
+refused by the backend.`), and
 a generation nobody can confirm (`image generation could not confirm an image. Nothing was saved and
 nothing is retried.`). A login that has to be renewed and a token that identifies no subscription
 account (`account_missing`) each get their own re-login line too — `image generation needs its image
-login renewed. …` and `image generation cannot use the stored token: it carries no subscription
+login renewed. …` for the image login, `image generation needs the account login renewed. …` for the
+stored account login, and `image generation cannot use the stored token: it carries no subscription
 account. …` — and the account case is refused **before dispatch**: never labelled a missing login,
-never attributed to a provider, and never routed to another account. Every login sentence names both
-remedies, the `codex-images` login first and the account login `openai-codex` second, and no other
-billing. No token, header, URL or raw body is ever printed.
+never attributed to a provider, and never routed to another account. Every login sentence names ONLY
+the remedy its state can reach: both logins when neither is stored (the `codex-images` login first,
+the account login second), the image login when it is present but unusable or was rejected, and the
+account login when the image login is absent and THAT one is the one that failed. No other billing.
+No token, header, URL or raw body is ever printed.
 
 **The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills`: when
 to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call

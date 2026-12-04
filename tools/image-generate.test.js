@@ -1539,67 +1539,116 @@ describe('the extension registers it inside the shell API gate, outside the swit
       'the tool needs no provider registration to load');
   });
 
-  test('registers codex-images as a Pi provider and the tool beside it, with no command', async () => {
-    delete globalThis[SHELL_SLOT];
+  // image-generation T17 (S14), amended for the CONFIRMED Pi 1.8 contract: the factory has no
+  // registry, a factory `registerProvider` is queued and applied blindly (a duplicate id silently
+  // merges/overwrites another extension’s provider), `unregisterProvider` deletes entries without an
+  // owner check, and a deferred flush failure is not observable from the factory. So the factory
+  // writes the TOOL only, and the login entry is registered by ONE session_start event, where
+  // `ctx.modelRegistry.getProvider(id)` can be asked synchronously before anything is written.
+  //
+  // The image handler is never identified by its source: every session_start handler is run, and the
+  // observation is what the host was asked to register.
+  async function loadAndStart(pi, modelRegistry) {
     const providers = [];
-    const { tools, commands } = await loadExtension({
+    const removed = [];
+    const loaded = await loadExtension({
       registerProvider: (provider) => providers.push(provider),
+      // Pi 1.8 removes any id without an owner check, so this package must never call it.
+      unregisterProvider: (id) => removed.push(id),
+      ...pi,
     });
-    assert.deepEqual(providers.map((provider) => provider.id), ['codex-images'],
-      'exactly one provider: the entry Pi lists in its own /login menu');
-    assert.equal(providers[0].name, 'Codex Images (ChatGPT subscription)');
-    assert.deepEqual(providers[0].getModels(), [], 'auth-only: it declares no chat model');
-    assert.equal(typeof providers[0].auth.oauth.login, 'function', 'and its OAuth login is Pi\'s');
-    assert.equal(tools.has('image_generate'), true, 'the tool is registered beside it');
-    assert.equal(commands.has('login'), false, 'and this package adds no login command');
-  });
+    for (const [event, handler] of loaded.hooks) {
+      if (event !== 'session_start') continue;
+      try {
+        handler({ reason: 'startup' }, { modelRegistry });
+      } catch {
+        // Another unit’s session handler may need a fuller ctx; only this package’s is measured.
+      }
+    }
+    return { ...loaded, providers, removed };
+  }
 
-  test('another extension that owns the id keeps it, and the tool still registers', async () => {
-    delete globalThis[SHELL_SLOT];
-    const refused = [];
-    const { tools, commands } = await loadExtension({
-      registerProvider: (provider) => {
-        refused.push(provider.id);
-        throw new Error('a provider with this id is already registered');
-      },
-      // The host SHOWS that the id is served — the one fact that makes the refusal harmless. It is
-      // read from the host, never assumed: the case without it is the next test.
-      modelRegistry: { getProvider: (id) => (id === 'codex-images' ? { id } : undefined) },
-    });
-    assert.deepEqual(refused, ['codex-images'], 'Pi refused the id, which another extension owns');
-    assert.equal(tools.has('image_generate'), true, 'the tool is still there: no half-registered surface');
-    assert.equal(commands.has('login'), false, 'and still no command of this package');
-  });
-
-  test('a refusal the host cannot show as served leaves neither half', async () => {
+  test('the factory writes the tool and never a provider, and attaches the login event', async () => {
     delete globalThis[SHELL_SLOT];
     const providers = [];
-    const { tools, commands } = await loadExtension({
-      registerProvider: (provider) => {
-        providers.push(provider.id);
-        throw new Error('operation not permitted');
-      },
+    const { tools, commands, hooks } = await loadExtension({
+      registerProvider: (provider) => providers.push(provider.id),
     });
-    assert.deepEqual(providers, ['codex-images'], 'the login entry was attempted first');
-    assert.equal(tools.has('image_generate'), false, 'and no tool promises a login this host refused');
-    assert.equal(commands.has('login'), false, 'no command of this package either');
+    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
+      'the tool is registered at the factory, exactly once');
+    assert.deepEqual(providers, [], 'and no provider is: a queued factory write would land blind');
+    assert.equal(commands.has('login'), false, 'this package adds no command');
+    assert.ok(hooks.some(([event]) => event === 'session_start'),
+      'the login is registered from a session start event instead');
   });
 
-  test('a host that refuses the tool gets no login entry either', async () => {
+  test('session start registers the native auth-only login once, when that id is absent', async () => {
+    delete globalThis[SHELL_SLOT];
+    const toolNames = [];
+    const first = await loadAndStart({ registerTool: (entry) => toolNames.push(entry.name) }, { getProvider: () => undefined });
+    assert.deepEqual(toolNames.filter((name) => name === 'image_generate'), ['image_generate'],
+      'the tool registers once at the factory, and the session event registers no second one');
+    const codex = first.providers.filter((provider) => provider !== null && typeof provider === 'object' && provider.id === 'codex-images');
+    assert.equal(codex.length, 1, 'exactly one native login entry, at the first session start');
+    assert.equal(codex[0].name, 'Codex Images (ChatGPT subscription)');
+    assert.deepEqual(codex[0].getModels(), [], 'auth-only: it declares no chat model');
+    assert.equal(typeof codex[0].auth.oauth.login, 'function', 'its OAuth login is Pi’s own');
+    assert.equal(typeof codex[0].stream, 'function', 'and its streaming entry points are its own');
+    assert.deepEqual(first.removed, [], 'nothing is removed');
+  });
+
+  test('a repeated session sees the entry it registered and writes nothing', async () => {
     delete globalThis[SHELL_SLOT];
     const providers = [];
-    const undone = [];
-    const { tools } = await loadExtension({
+    const { hooks } = await loadExtension({ registerProvider: (provider) => providers.push(provider) });
+    const absent = { getProvider: () => undefined };
+    const seeing = { getProvider: (id) => (id === 'codex-images' ? { id } : undefined) };
+    for (const registry of [absent, seeing, absent, seeing]) {
+      for (const [event, handler] of hooks) {
+        if (event !== 'session_start') continue;
+        try {
+          handler({ reason: 'startup' }, { modelRegistry: registry });
+        } catch {
+          // Another unit’s handler; only this package’s writes are counted.
+        }
+      }
+    }
+    assert.equal(providers.filter((provider) => provider.id === 'codex-images').length, 2,
+      'one registration per event that could not show the id, and none while it is there');
+  });
+
+  test('a known owner or an unreadable registry is left alone: nothing written, nothing removed', async () => {
+    delete globalThis[SHELL_SLOT];
+    const cases = [
+      ['another extension already registered it', { getProvider: (id) => ({ id }) }],
+      ['a composed provider serves it', { getProvider: () => ({ models: [] }) }],
+      ['the lookup throws', { getProvider: () => { throw new Error('registry-internal-detail'); } }],
+      ['the registry exposes no lookup', {}],
+      ['no registry at all', undefined],
+    ];
+    for (const [label, modelRegistry] of cases) {
+      const run = await loadAndStart({}, modelRegistry);
+      assert.deepEqual(run.providers, [], `${label}: nothing is registered`);
+      assert.deepEqual(run.removed, [], `${label}: and nothing is removed`);
+    }
+  });
+
+  test('a host with no lifecycle or provider API keeps the tool on the stored account login', async () => {
+    delete globalThis[SHELL_SLOT];
+    const { tools } = await loadExtension({ on: undefined, registerProvider: undefined });
+    assert.equal(tools.has('image_generate'), true, 'the fallback serves the tool here, per S14');
+  });
+
+  test('a refused tool attaches no login event', async () => {
+    delete globalThis[SHELL_SLOT];
+    const run = await loadAndStart({
       registerTool: () => {
         throw new Error('this host refuses the tool');
       },
-      registerProvider: (provider) => providers.push(provider.id),
-      // The login goes first now, so the refused tool has to take it back.
-      unregisterProvider: (id) => undone.push(id),
-    });
-    assert.deepEqual([...tools.keys()], [], 'the tool never registered');
-    assert.deepEqual(providers, ['codex-images'], 'the login entry was registered first');
-    assert.deepEqual(undone, ['codex-images'], 'and was taken back when the tool was refused');
+    }, { getProvider: () => undefined });
+    assert.equal(run.tools.has('image_generate'), false, 'the tool never registered');
+    assert.deepEqual(run.providers, [], 'and no login event was attached for it');
+    assert.deepEqual(run.removed, [], 'and nothing is removed');
   });
 
   test('the registered tool keeps the module declaration', async () => {

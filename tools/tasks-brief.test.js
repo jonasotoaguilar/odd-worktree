@@ -88,10 +88,11 @@ describe('the deep brief a send dispatches', () => {
     // Created only after the exploration AND once its questions are settled.
     assert.match(text, /wait until the exploration is back and the\s+questions it raises are settled/);
     assert.match(text, /`gh issue create`/);
-    // The number lives in the work, because `x` already moved the card to In progress and an
-    // issue is assigned only in a BACKLOG card's edit form: the board is never advertised.
+    // The number lives in the work. The reason is the BOARD's — `x` already moved the card to In
+    // progress and an issue is assigned only in a BACKLOG card's edit form — and the receiving
+    // agent knows none of it: it gets this text and nothing else, so no board state is named.
     assert.match(text, /cite its number in this\s+work's pull request and commits/);
-    assert.match(text, /The card takes no issue once it is in progress/);
+    assert.doesNotMatch(text, /board|kanban|popup|the card\b|in progress/i, 'the brief names no board state');
     assert.doesNotMatch(text, /alt\+i|in task #\d+'s form/, 'no form is offered for a card already in progress');
     assert.doesNotMatch(text, /gh issue view/, 'nothing is read from an issue that does not exist');
     // The creation point is stated inside the issue half, never as the first thing to do.

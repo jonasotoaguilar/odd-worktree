@@ -37,7 +37,9 @@ issues)" -- with an issue the brief names it and sends the exploration to read i
 says there is none and asks for it to be created only after the exploration and once the open
 questions it raises are settled, and for its number to be CITED in the work — the pull request and
 the commits — because the board cannot carry it: `x` moves the card to `In progress` before anything
-else and an issue is assigned only in a BACKLOG card's edit form (L4, L9).
+else and an issue is assigned only in a BACKLOG card's edit form (L4, L9). That reason is the
+panel's, and the dispatched text never carries it: the receiving session gets this prompt and
+nothing else and knows no board, card or column (L11).
 
 ## Tasks
 
@@ -145,3 +147,14 @@ again by a later `update` (caught by "exactly one record appended"), where the p
 passed the second one. Isolated-copy suites: `tools/tasks-*.test.js` 505/505, `npm test` 4,616 pass
 and 0 fail. The failures this clone shows belong to `GENTLE_PI_AGENTS_CHILD=1` (a child-session
 environment), not to this diff: setting that flag reproduces the same 12 failures on both revisions.
+
+L11. "eso no tiene sentido, lo pusiste asi? porque el agente no conoce el kanban, tareas ni estado.
+Solo resive la task pero para el es un prompt mas" — the issue half ended with `The card takes no
+issue once it is in progress, so the reference lives in the work and not in the board`, a
+justification of the panel addressed to nobody who can use it: the receiving session gets the
+prompt alone. The sentence is gone, the instruction it was propping up (`cite its number in this
+work's pull request and commits`) stands on its own, and the reason stays in the module comment and
+in `docs/reference.md`. The intro's `a seed I wrote in a popup` went with it: `a seed I typed`.
+The regression is a negative one — a dispatched brief names no `board`, `card`, `kanban`, `popup`,
+`backlog` or `in progress`, built from three different cards so the rule holds with and without an
+issue. Fixed in the commit that carries this entry.

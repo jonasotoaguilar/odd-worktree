@@ -246,12 +246,35 @@ describe('the session-start check', () => {
     const handlers = [];
     return { handlers, on: (name, fn) => { if (name === 'session_start') handlers.push(fn); } };
   };
-  const start = async (pi, notices = []) => {
+  // The host never awaits the check, so its only signal is the effect it has: poll for that effect under a bounded
+  // deadline instead of sleeping a fixed time, which a loaded runner can outlast.
+  const POLL_MS = 10;
+  const EFFECT_DEADLINE_MS = 5000;
+  const SETTLE_MS = 200;
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const waitUntil = async (held, deadlineMs) => {
+    const deadline = Date.now() + deadlineMs;
+    for (;;) {
+      if (held()) return true;
+      if (Date.now() >= deadline) return false;
+      await pause(POLL_MS);
+    }
+  };
+  const gone = (home) => () => {
+    try {
+      return Object.keys(read(home)).length === 0;
+    } catch {
+      return false;
+    }
+  };
+  const said = (notices) => () => notices.length > 0;
+  const start = async (pi, notices = [], effect) => {
     for (const handler of pi.handlers) {
       const returned = handler({ reason: 'startup' }, { ui: { notify: (text, level) => notices.push([text, level]) } });
       assert.equal(returned, undefined, 'a session_start handler never returns a promise');
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // A case that expects nothing to happen still gets a bounded chance to act before it is asserted.
+    await waitUntil(effect || (() => false), effect ? EFFECT_DEADLINE_MS : SETTLE_MS);
     return notices;
   };
   const env = (home, extra = {}) => ({ GENTLE_PI_CONFIG_HOME: home, ...extra });
@@ -260,7 +283,8 @@ describe('the session-start check', () => {
     const home = dir();
     const pi = fakePi();
     agentTools.registerAgentToolsSync(pi, { enabled: true, env: env(home), hasCli: () => true });
-    const notices = await start(pi);
+    const notices = [];
+    await start(pi, notices, said(notices));
     assert.deepEqual(read(home), allAdd());
     assert.equal(notices.length, 1);
     assert.match(notices[0][0], /tools\.json/);
@@ -274,9 +298,29 @@ describe('the session-start check', () => {
       put(home, allAdd());
       const pi = fakePi();
       agentTools.registerAgentToolsSync(pi, { enabled, env: env(home), hasCli: () => hasCli });
-      await start(pi);
+      await start(pi, [], gone(home));
       assert.deepEqual(read(home), {}, `enabled=${enabled} cli=${hasCli}`);
     }
+  });
+
+  // The check is started, never returned, so its only signal is the effect on the file: a wait on a fixed sleep races it.
+  test('a reconcile slower than a fixed sleep is still waited for', async () => {
+    const home = dir();
+    put(home, allAdd());
+    const pi = fakePi();
+    agentTools.registerAgentToolsSync(pi, {
+      enabled: true,
+      env: env(home),
+      hasCli: () => false,
+      impl: {
+        reconcileAgentTools: async (args) => {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          return agentTools.reconcileAgentTools(args);
+        },
+      },
+    });
+    await start(pi, [], gone(home));
+    assert.deepEqual(read(home), {}, 'a slow reconcile is still waited for');
   });
 
   test('an entry that is already right says nothing; an invalid file warns and stays', async () => {
@@ -289,7 +333,8 @@ describe('the session-start check', () => {
     put(broken, '{ nope');
     const pi2 = fakePi();
     agentTools.registerAgentToolsSync(pi2, { enabled: true, env: env(broken), hasCli: () => true });
-    const notices = await start(pi2);
+    const notices = [];
+    await start(pi2, notices, said(notices));
     assert.equal(notices.length, 1);
     assert.equal(notices[0][1], 'warning');
     assert.equal(fs.readFileSync(file(broken), 'utf8'), '{ nope');

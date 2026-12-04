@@ -1033,8 +1033,14 @@ async function executePortedWorktreeList(params, ctx) {
   } catch {
     // Git's own spelling is all it answered.
   }
+  // Git keeps the administrative record of a checkout deleted outside Pi and marks
+  // it prunable, so the record and the directory disagree and the row would name a
+  // checkout nothing sits at. Invariant 11 settles it: one that does not exist is
+  // simply not listed. The same `isLiveGitRecord` predicate the create and the close
+  // pre-check already trust decides it, so the listing keeps no second opinion.
+  const listed = [main, ...entries.slice(1).filter((entry) => isLiveGitRecord(entry, repo.root))];
   const view = list.worktreeListView({
-    entries,
+    entries: listed,
     mainRoot,
     project: path.basename(mainRoot),
     all: params && params.all === true,

@@ -211,8 +211,8 @@ async function loadExtension(pi, options = {}) {
 }
 
 // The scratch directories hold what a settled install leaves, for the PATH this load runs under, so a session start in a
-// suite that asserts silence has nothing to report: with the CodeGraph CLI on PATH the MCP entry and the agents' tools.json
-// are already right, without it there is nothing to add and nothing to take out.
+// suite that asserts silence has nothing to report: with the CodeGraph CLI on PATH the MCP configuration and the agents'
+// tools.json are already right, without it there is nothing to add and nothing to take out.
 function settleInstall() {
   const mcp = path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json');
   const tools = path.join(process.env.GENTLE_PI_CONFIG_HOME, 'tools.json');
@@ -221,11 +221,11 @@ function settleInstall() {
     fs.writeFileSync(tools, '{}');
     return;
   }
-  const { CODEGRAPH_SERVER } = require('../../lib/codegraph-mcp-config.js');
-  // S20: the settled state is what the package writes — the server in the six, `ls` where no paths are handed to the agent.
-  const { CODEGRAPH_AGENTS, CODEGRAPH_SERVER_TOOL, LS_AGENTS, NATIVE_LS_TOOL } = require('../../lib/codegraph-agent-tools.js');
-  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { codegraph: CODEGRAPH_SERVER } }));
-  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: LS_AGENTS.includes(name) ? [CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL] : [CODEGRAPH_SERVER_TOOL] }]))));
+  // T4: the settled state is what the package writes — no `codegraph` entry in `mcp.json`, because the native tools
+  // replace it, and per agent only the native names its role uses, read from the one table the package itself uses.
+  const { AGENT_NATIVE_TOOLS, CODEGRAPH_AGENTS } = require('../../lib/codegraph-agent-tools.js');
+  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: {} }));
+  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: [...AGENT_NATIVE_TOOLS[name]] }]))));
 }
 
 async function loadWithPath(pi) {

@@ -226,8 +226,10 @@ describe('both off', () => {
 // scratch directories, so these cases read and write only those; the CLI is a file named `codegraph` on a scratch PATH.
 describe('Codegraph+ wiring', () => {
   const AGENT_NAMES = ['gentle-ai-explore', 'gentle-ai-verify', 'gentle-ai-worker', 'jd-fix-agent', 'jd-judge-a', 'jd-judge-b'];
-  // S20: `ls` goes to `gentle-ai-explore` alone; the other five are handed the files they must read.
-  const settled = () => Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: name === 'gentle-ai-explore' ? ['mcp__codegraph', 'ls'] : ['mcp__codegraph'] }]));
+  // T4: the four native names, only the ones each role text uses; no `mcp__codegraph` and no `ls`.
+  const ALL_FOUR = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
+  const THREE = ['explore_code', 'callers_of', 'impact_of'];
+  const settled = () => Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: [...(['gentle-ai-explore', 'gentle-ai-worker'].includes(name) ? ALL_FOUR : THREE)] }]));
   const mcpFile = () => path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json');
   const toolsFile = () => path.join(process.env.GENTLE_PI_CONFIG_HOME, 'tools.json');
   const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -272,18 +274,18 @@ describe('Codegraph+ wiring', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   };
 
-  test('turning Codegraph+ On adds the server to the MCP configuration and both names to tools.json', async () => {
+  test('turning Codegraph+ On writes no MCP entry and gives each agent its native tools', async () => {
     clean();
     await withCli(true, async () => {
       const rows = await pageRows({});
       clean();
       await rows[1].action();
     });
-    assert.deepEqual(readJson(mcpFile()).mcpServers.codegraph.args, ['serve', '--mcp']);
+    assert.equal(fs.existsSync(mcpFile()), false, 'On writes no MCP entry: the native tools replace it');
     assert.deepEqual(Object.keys(readJson(toolsFile())).sort(), AGENT_NAMES);
-    // S17/S20: the native `ls` rides the overlay for `gentle-ai-explore` alone, beside the MCP server.
-    assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ['mcp__codegraph', 'ls'] });
-    assert.deepEqual(readJson(toolsFile())['gentle-ai-verify'], { add: ['mcp__codegraph'] }, 'the other five get the server only');
+    // T4: no `mcp__codegraph` and no `ls` any more — the native names, per role.
+    assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ALL_FOUR });
+    assert.deepEqual(readJson(toolsFile())['gentle-ai-verify'], { add: THREE }, 'the agents that never search get three');
   });
 
   test('turning it On without the CLI writes neither file', async () => {
@@ -331,6 +333,6 @@ describe('Codegraph+ wiring', () => {
       clean();
       await startSession(loaded);
     });
-    assert.deepEqual(readJson(toolsFile()), settled(), 'a missing file is created while On: `ls` for explore alone');
+    assert.deepEqual(readJson(toolsFile()), settled(), 'a missing file is created while On: each role gets its native tools');
   });
 });

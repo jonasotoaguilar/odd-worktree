@@ -58,7 +58,7 @@ test('the four tools declare their names, fields, exposure and prompt lines', ()
     assert.deepEqual(Object.keys(tool.parameters.properties).sort(), fields.properties, name);
     assert.deepEqual(tool.parameters.required, fields.required, name);
     assert.equal(tool.exposure, 'direct', name);
-    assert.equal(tool.defaultActive, false, `${name} is registered inactive`);
+    assert.equal(tool.defaultActive, true, `${name} is registered active: the primary session holds it`);
     assert.ok(tool.description.length > 0 && tool.description.length < 420, `${name}: one short description`);
     assert.equal(tool.promptSnippet.includes('\n'), false, `${name}: a one-line snippet`);
     assert.equal(tool.promptGuidelines.length, 1, `${name}: one guideline bullet`);

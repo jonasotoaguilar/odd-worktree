@@ -1,6 +1,6 @@
 'use strict';
-// T5: the one place that wires CodeGraph into a session: session start (the global MCP entry, create-or-sync, the warm-up),
-// compaction, the observed native init, the edit/write sync and shutdown. Only with the CLI installed, and nothing here may throw into the host. Every collaborator is injected, so no
+// T5: the one place that wires CodeGraph into a session: session start (taking this package's MCP entry out, create-or-sync,
+// the warm-up), compaction, the observed native init, the edit/write sync and shutdown. Only with the CLI installed, and nothing here may throw into the host. Every collaborator is injected, so no
 // test runs codegraph, a daemon or touches a real agent directory.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -23,9 +23,9 @@ function setup(overrides = {}) {
   const pi = fakePi();
   const calls = { agentTools: [], mcp: [], prepare: [], compaction: [], init: [], edit: [], card: [], native: [], nativeDispose: 0, dispose: 0, notices: [] };
   const impl = {
-    ensureCodegraphServer: async (input) => {
+    removeCodegraphServer: async (input) => {
       calls.mcp.push(input);
-      return { status: 'added', changes: ['command'] };
+      return { status: 'removed' };
     },
     prepareProject: async (input) => {
       calls.prepare.push(input);
@@ -117,7 +117,7 @@ test('with the module On and the CLI the agents\' tools.json check is registered
 });
 
 
-test('a primary session start ensures the MCP entry once, prepares the index and reports the change', async () => {
+test('a primary session start takes the MCP entry out once, prepares the index and reports the change', async () => {
   const { calls, run } = setup();
   await run('session_start', { reason: 'startup' });
   await run('session_start', { reason: 'new' });
@@ -126,7 +126,8 @@ test('a primary session start ensures the MCP entry once, prepares the index and
   assert.equal(calls.prepare.length, 2);
   assert.equal(calls.prepare[0].cwd, '/work/repo');
   assert.equal(calls.prepare[0].reason, 'startup');
-  assert.ok(calls.notices.some(([text]) => /mcp\.json/.test(text) && /reload/i.test(text)), 'one notice says Pi must reload');
+  const notice = calls.notices.find(([text]) => /mcp\.json/.test(text));
+  assert.deepEqual(notice, ['CodeGraph MCP entry removed from mcp.json: reload Pi so the native tools replace it', 'info']);
 });
 
 test('the agent directory falls back to ~/.pi/agent when the host names none', async () => {
@@ -142,13 +143,23 @@ test('a subagent child never touches the MCP entry', async () => {
 });
 
 test('an invalid MCP file is reported as a warning and left alone', async () => {
-  const { calls, run } = setup({ impl: { ensureCodegraphServer: async () => ({ status: 'invalid' }) } });
+  const { calls, run } = setup({ impl: { removeCodegraphServer: async () => ({ status: 'invalid' }) } });
   await run('session_start', { reason: 'startup' });
   assert.ok(calls.notices.some(([text, level]) => /mcp\.json/.test(text) && level === 'warning'));
 });
 
-test('an unchanged entry says nothing', async () => {
-  const { calls, run } = setup({ impl: { ensureCodegraphServer: async () => ({ status: 'unchanged' }) } });
+// An entry the user changed stays, so the same tools would appear twice: that is worth a warning, not silence.
+test('a kept entry warns that the same tools will appear twice', async () => {
+  const { calls, run } = setup({ impl: { removeCodegraphServer: async () => ({ status: 'kept' }) } });
+  await run('session_start', { reason: 'startup' });
+  const notices = calls.notices.filter(([text]) => /mcp\.json/.test(text));
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0][1], 'warning');
+  assert.match(notices[0][0], /twice/);
+});
+
+test('no entry at all says nothing', async () => {
+  const { calls, run } = setup({ impl: { removeCodegraphServer: async () => ({ status: 'absent' }) } });
   await run('session_start', { reason: 'startup' });
   assert.equal(calls.notices.filter(([text]) => /mcp\.json/.test(text)).length, 0);
 });
@@ -279,7 +290,7 @@ test('a throwing collaborator never reaches the host', async () => {
   const boom = async () => {
     throw new Error('boom');
   };
-  const { run } = setup({ impl: { ensureCodegraphServer: boom, prepareProject: boom, compactionSync: boom, syncAfterNativeInit: boom } });
+  const { run } = setup({ impl: { removeCodegraphServer: boom, prepareProject: boom, compactionSync: boom, syncAfterNativeInit: boom } });
   await assert.doesNotReject(async () => {
     await run('session_start', { reason: 'startup' });
     await run('session_compact', {});
@@ -632,7 +643,7 @@ test('S2: the join budget is five seconds, overridable, and 0 disables the join 
   assert.deepEqual(asked, []);
 });
 
-test('a kept Codegraph+ switch wires the MCP entry and the agents; any other switch is not CodeGraph\'s', async () => {
+test('a kept Codegraph+ switch takes the MCP entry out and wires the agents; any other switch is not CodeGraph\'s', async () => {
   const fs = require('node:fs');
   const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-switch-agent-'));
   const configHome = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-switch-home-'));
@@ -640,10 +651,12 @@ test('a kept Codegraph+ switch wires the MCP entry and the agents; any other swi
     const env = { PI_CODING_AGENT_DIR: agentDir, GENTLE_PI_CONFIG_HOME: configHome };
     assert.equal(await onCodegraphSwitch('worktrees', true, { env }), undefined);
     assert.deepEqual([fs.readdirSync(agentDir), fs.readdirSync(configHome)], [[], []], 'another switch writes nothing');
+    const { CODEGRAPH_SERVER } = require('../lib/codegraph-mcp-config.js');
+    fs.writeFileSync(path.join(agentDir, 'mcp.json'), JSON.stringify({ mcpServers: { codegraph: CODEGRAPH_SERVER } }));
     const on = await onCodegraphSwitch('codegraph', true, { env });
-    assert.equal(on.mcp.status, 'added');
+    assert.equal(on.mcp.status, 'removed');
     assert.equal(on.tools.status, 'created');
-    assert.ok(JSON.parse(fs.readFileSync(path.join(agentDir, 'mcp.json'), 'utf8')).mcpServers.codegraph);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agentDir, 'mcp.json'), 'utf8')).mcpServers, {}, 'the entry is out of mcp.json');
     const off = await onCodegraphSwitch('codegraph', false, { env });
     assert.equal(off.tools.status, 'updated');
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(configHome, 'tools.json'), 'utf8')), {});

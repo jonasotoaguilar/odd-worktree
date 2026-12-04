@@ -213,6 +213,21 @@ function leftOf(view, width, rows = 24) {
     .join('\n');
 }
 
+// The frame's ONE footer row (the line above the bottom border) and its top
+// border, so a test can prove a key hint is painted only down there.
+function frameLines(view, width) {
+  return view.render(width).map(strip);
+}
+
+function footerOf(view, width) {
+  const lines = frameLines(view, width);
+  return lines[lines.length - 2];
+}
+
+function topOf(view, width) {
+  return frameLines(view, width)[0];
+}
+
 // The frame coordinates of a painted token inside the pane, so a click test
 // names the cell the reader would hit instead of assuming a layout.
 function paneCell(view, width, needle, rows = 24) {
@@ -639,7 +654,8 @@ describe('prs view merge mode (S2)', () => {
     assert.match(pane, /pull request 87/, 'the description is prefilled too');
     assert.match(pane, /Confirm merge/);
     assert.match(pane, /Cancel/);
-    assert.match(bodyOf(view, 150), /ctrl\+s merge/);
+    assert.match(bodyOf(view, 150), /enter merge/);
+    assert.doesNotMatch(bodyOf(view, 150), /ctrl\+s merge/);
   });
 
   test('the message and the description are editable and the confirm sends them', async () => {
@@ -1968,5 +1984,215 @@ describe('prs view close reaches every bucket (S10a)', () => {
     assert.ok(!whileReading.includes('pull request 87'), 'the stale copy is gone before the read lands');
     await tick();
     assert.ok(!leftOf(view, 150).includes('pull request 87'), 'the fresh answer agrees with the local edit');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// S1, S2, S3 (panels-enter-confirm T2): `enter` is the printed SAVE key of every
+// `/prs` editor and both confirmation steps, `ctrl+s` keeps working as a silent
+// compatibility alternate, and every step paints its own keys on the ONE bottom
+// footer row — never in the pane and never on the top border.
+// ---------------------------------------------------------------------------
+describe('prs view enter saves and footer keys (S1, S2, S3)', () => {
+  const editableDetail = (number) => ({
+    ok: true,
+    pullRequest: pullRequest(number, { permissions: EDITABLE }),
+    comments: [],
+  });
+
+  test('S1/S3: the label editor prints enter apply and saves the delta on enter', async () => {
+    const applied = [];
+    const source = pageSource({ mine: [pullRequest(3)], review: [], involved: [] });
+    const { view } = makeView({
+      loadPullRequestPage: source.load,
+      loadPullRequest: editableDetail,
+      loadLabels: () => ({ ok: true, labels: [{ name: 'bug' }, { name: 'docs' }] }),
+      actions: { editLabels: (number, add, remove, created) => { applied.push({ number, add, remove, created }); return { ok: true }; } },
+    });
+    await tick();
+    view.handleInput('l');
+    await tick();
+    const footer = footerOf(view, 170);
+    assert.match(footer, /space toggle/);
+    assert.match(footer, /enter apply/);
+    assert.ok(!footer.includes('ctrl+s'), `ctrl+s is a silent alternate, never printed: ${footer}`);
+    const pane = rightOf(view, 170);
+    assert.ok(!pane.includes('enter apply') && !pane.includes('ctrl+s'), `no key hint in the pane: ${pane}`);
+    assert.doesNotMatch(topOf(view, 170), /enter|ctrl\+s|esc/, 'no key hint on the top border');
+
+    view.handleInput('space');
+    view.handleInput('down');
+    view.handleInput('space');
+    view.handleInput('enter');
+    await tick();
+    assert.deepEqual(applied, [{ number: 3, add: ['docs'], remove: ['bug'], created: [] }],
+      'enter applies the draft instead of toggling the focused row');
+    assert.equal(view.state.mode, 'list');
+  });
+
+  test('S1/S3: the assignee editor prints enter apply and saves the delta on enter', async () => {
+    const applied = [];
+    const source = pageSource({ mine: [pullRequest(4)], review: [], involved: [] });
+    const { view } = makeView({
+      loadPullRequestPage: source.load,
+      loadPullRequest: (number) => ({
+        ok: true,
+        pullRequest: pullRequest(number, { permissions: EDITABLE, assignees: [{ login: 'octo' }] }),
+        comments: [],
+      }),
+      loadAssignees: () => ({ ok: true, users: [{ login: 'octo', name: 'Octo' }] }),
+      actions: { editAssignees: (number, delta) => { applied.push({ number, delta }); return { ok: true }; } },
+    });
+    await tick();
+    view.handleInput('a');
+    await tick();
+    const footer = footerOf(view, 170);
+    assert.match(footer, /space toggle/);
+    assert.match(footer, /enter apply/);
+    assert.ok(!footer.includes('ctrl+s'), `ctrl+s is a silent alternate, never printed: ${footer}`);
+
+    view.handleInput('space');
+    view.handleInput('enter');
+    await tick();
+    assert.deepEqual(applied, [{ number: 4, delta: { add: [], remove: ['octo'] } }],
+      'enter applies the draft instead of toggling the focused row');
+    assert.equal(view.state.mode, 'list');
+  });
+
+  test('S1/S3: the comment editor prints enter post, adds a newline from alt+enter and ctrl+j, and posts on enter', async () => {
+    const posted = [];
+    const source = pageSource({ mine: [pullRequest(5)], review: [], involved: [] });
+    const { view } = makeView({
+      loadPullRequestPage: source.load,
+      actions: { postComment: (number, body) => { posted.push({ number, body }); return { ok: true }; } },
+    });
+    await tick();
+    view.handleInput('c');
+    const footer = footerOf(view, 170);
+    assert.match(footer, /alt\+enter newline/);
+    assert.match(footer, /enter post/);
+    assert.match(footer, /esc discard/);
+    assert.ok(!footer.includes('ctrl+s'), `ctrl+s is a silent alternate, never printed: ${footer}`);
+    assert.ok(!/enter newline/.test(footer.replace('alt+enter newline', '')),
+      `enter is the post key, alt+enter owns the newline: ${footer}`);
+    const pane = rightOf(view, 170);
+    assert.ok(!pane.includes('enter post') && !pane.includes('alt+enter'), `no key hint in the pane: ${pane}`);
+
+    view.handleInput('h');
+    view.handleInput('i');
+    view.handleInput('alt+enter');
+    view.handleInput('x');
+    assert.equal(view.state.commentText, 'hi\nx', 'alt+enter writes a newline and never posts');
+    view.handleInput('enter');
+    await tick();
+    assert.deepEqual(posted, [{ number: 5, body: 'hi\nx' }], 'enter posts the comment');
+    assert.equal(view.state.mode, 'list');
+
+    view.handleInput('c');
+    view.handleInput('a');
+    view.handleInput('ctrl+j');
+    view.handleInput('b');
+    assert.equal(view.state.commentText, 'a\nb', 'ctrl+j is the silent newline alternate');
+    view.handleInput('enter');
+    await tick();
+    assert.deepEqual(posted.at(-1), { number: 5, body: 'a\nb' });
+  });
+
+  test('S1/S3: the linked-issues editor prints enter apply and saves the delta on enter', async () => {
+    const applied = [];
+    const source = pageSource({ mine: [pullRequest(6)], review: [], involved: [] });
+    const { view } = makeView({
+      loadPullRequestPage: source.load,
+      loadPullRequest: editableDetail,
+      actions: { editLinkedIssues: (number, delta) => { applied.push({ number, delta }); return { ok: true }; } },
+    });
+    await tick();
+    view.handleInput('i');
+    await tick();
+    const footer = footerOf(view, 170);
+    assert.match(footer, /space toggle/);
+    assert.match(footer, /enter apply/);
+    assert.ok(!footer.includes('ctrl+s'), `ctrl+s is a silent alternate, never printed: ${footer}`);
+
+    view.handleInput('space');
+    view.handleInput('enter');
+    await tick();
+    assert.deepEqual(applied, [{ number: 6, delta: { add: [], remove: [12] } }],
+      'enter applies the draft instead of toggling the focused row');
+    assert.equal(view.state.mode, 'list');
+  });
+
+  test('S3: the linked candidate list keeps enter keep while the toggles apply on enter', async () => {
+    const source = pageSource({ mine: [pullRequest(6)], review: [], involved: [] });
+    const candidates = candidateSource([{
+      rows: [{ number: 20, title: 'Twenty', state: 'open' }],
+      hasMore: false,
+      cursor: null,
+    }]);
+    const { view } = makeView({
+      loadPullRequestPage: source.load,
+      loadPullRequest: editableDetail,
+      loadIssueCandidates: candidates.load,
+    });
+    await tick();
+    view.handleInput('i');
+    await tick();
+    view.handleInput('n');
+    await tick();
+    const footer = footerOf(view, 170);
+    assert.match(footer, /enter keep/, 'the candidate list keeps its own enter meaning');
+    assert.ok(!footer.includes('enter apply'), `the list never advertises the toggle editor's key: ${footer}`);
+    assert.ok(!footer.includes('ctrl+s'), `ctrl+s is a silent alternate, never printed: ${footer}`);
+  });
+
+  test('S1/S3: the merge step prints enter merge and merges on enter from its confirm row', async () => {
+    const merged = [];
+    const source = pageSource({ mine: [pullRequest(87)], review: [], involved: [] });
+    const { view } = makeView({
+      loadPullRequestPage: source.load,
+      loadPullRequest: editableDetail,
+      actions: { merge: (number, options) => { merged.push({ number, options }); return { ok: true }; } },
+    });
+    await tick();
+    view.handleInput('m');
+    const footer = footerOf(view, 170);
+    assert.match(footer, /enter merge/);
+    assert.match(footer, /esc cancel/);
+    assert.ok(!footer.includes('ctrl+s'), `ctrl+s merge is a silent alternate, never printed: ${footer}`);
+    const pane = rightOf(view, 170);
+    assert.ok(!pane.includes('ctrl+s') && !pane.includes('enter merge'), `no key hint in the pane: ${pane}`);
+
+    view.handleInput('enter');
+    view.handleInput('enter');
+    view.handleInput('enter');
+    assert.equal(view.state.mergeField, 3, 'the arrows and enter walk to the Confirm merge row');
+    view.handleInput('enter');
+    await tick();
+    assert.deepEqual(merged, [{ number: 87, options: { method: 'merge', subject: 'Merge pull request #87 from octo/branch', body: 'pull request 87' } }]);
+    assert.equal(view.state.mode, 'list');
+  });
+
+  test('S2/S3: the close confirmation loses its pane parenthetical and prints enter confirm / esc cancel on the footer', async () => {
+    const source = pageSource({ mine: [pullRequest(7)], review: [], involved: [] });
+    const { view } = makeView({
+      loadPullRequestPage: source.load,
+      loadPullRequest: editableDetail,
+      actions: { close: () => ({ ok: true }) },
+    });
+    await tick();
+    view.handleInput('x');
+    const pane = rightOf(view, 170);
+    assert.match(pane, /Confirm close #7/);
+    assert.doesNotMatch(pane, /enter confirm|esc cancel/, 'the step never spells its keys in the pane');
+    const footer = footerOf(view, 170);
+    assert.match(footer, /enter confirm/);
+    assert.match(footer, /esc cancel/);
+    assert.ok(!footer.includes('enter insert'), `the step's keys replace the reading legend: ${footer}`);
+    assert.ok(!footer.includes('esc close'), `the step's keys replace the reading legend: ${footer}`);
+    assert.doesNotMatch(topOf(view, 170), /enter|esc/, 'no key hint on the top border');
+
+    view.handleInput('enter');
+    await tick();
+    assert.equal(view.state.mode, 'list', 'enter still confirms');
   });
 });

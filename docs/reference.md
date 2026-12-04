@@ -219,9 +219,10 @@ guards, so a hint that has left the row can never fire an action.
 **A sub-mode's keys replace the legend.** While the labels, assignees or comment
 editor holds the keyboard, the same footer row — same place, same left-to-right
 shape — carries that editor's keys instead of the reading legend: `space toggle ·
-n new · ctrl+s apply · esc back` for labels (`n new` only with `write`), `space
-toggle · ctrl+s apply · esc back` for assignees, and `enter newline · ctrl+s post
-· esc discard` for a comment. The editor's title is its name alone (`Labels`,
+n new · enter apply · esc back` for labels (`n new` only with `write`), `space
+toggle · enter apply · esc back` for assignees, and `alt+enter newline · enter
+post · esc discard` for a comment. `ctrl+s` saves and posts too, silently: no
+row names it. The editor's title is its name alone (`Labels`,
 `Assignees`, `Leave a comment…`), so the keys are never in two places. Leaving
 the sub-mode — apply, `esc back` or `esc discard` — restores the reading legend.
 The search box keeps its own footer row, unchanged.
@@ -270,13 +271,14 @@ focused AND loaded, and each one carries its capability on top, so `l labels`, `
 assign`, `i linked`, `x close` and `m merge` leave the row for a viewer whose
 role does not confirm them while movement, the bucket switch, `t search`, `g all
 prs` and `esc close` stay. A sub-mode replaces that row with its own keys:
-`space toggle · n new · ctrl+s apply · esc back` for labels, `space toggle ·
-ctrl+s apply · esc back` for assignees, `enter newline · ctrl+s post · esc
-discard` for a comment, `space toggle · n add · ctrl+s apply · esc back` for the
+`space toggle · n new · enter apply · esc back` for labels, `space toggle ·
+enter apply · esc back` for assignees, `alt+enter newline · enter post · esc
+discard` for a comment, `space toggle · n add · enter apply · esc back` for the
 linked issues (and `space toggle · ctrl+j/k scroll · enter keep · esc discard`
 inside the candidate list `n` opens), `enter add · esc cancel` while naming a new
-label, and `↑↓ field · ←→ method · enter select · ctrl+s merge · esc cancel` for
-the merge step.
+label, `↑↓ field · ←→ method · enter merge · esc cancel` for the merge step, and
+`enter confirm · esc cancel` for a confirmation. `ctrl+s` saves and merges too,
+silently; no row names it.
 
 The wheel answers the pane under the pointer, exactly as it does in `/issues`:
 a notch over the list walks the selection, a notch over the pane scrolls that
@@ -642,7 +644,7 @@ again`.
   message:`, `Description:`, `Confirm merge #69` and `Cancel`. `↑`/`↓` (also `j`/`k`
   and `tab`) walk the rows, `←`/`→` (also `space`, `h`/`l`) cycle the type while
   the type row has the focus, typing edits whichever text row does, `enter`
-  confirms from `Confirm merge #69` and cancels from `Cancel`, `ctrl+s merge` sends
+  confirms from `Confirm merge #69` and cancels from `Cancel`, `enter merge` sends
   from anywhere and `esc` cancels. The message and the description open
   prefilled with GitHub's own proposals: a merge proposes
   `Merge pull request #69 from owner/branch` with the pull request's title as the
@@ -654,14 +656,14 @@ again`.
   `the repository allows no merge method for pull request #69`. On success the
   notice reads `merged` and the row leaves the open list.
 - **Close asks once.** `x` (and `X`) paints
-  `Confirm close #69 (enter confirm · esc cancel)` and
-  `This will close the pull request on GitHub.`; `enter` (or `y`) closes, `esc`
+  `Confirm close #69` and `This will close the pull request on GitHub.`, and the
+  footer row becomes `enter confirm · esc cancel`; `enter` (or `y`) closes, `esc`
   (or `n`, `q`) backs out, and the outcome reads `pull request closed`.
 - **Comment names its pull request.** `c` opens the composer titled
-  `Comment on #69`, over the row it will post to, and `ctrl+s post` sends it to
+  `Comment on #69`, over the row it will post to, and `enter post` sends it to
   that number; the composer works in every pull request state.
 - **Assign is a toggle.** `a` opens the assignees editor over the assignable
-  users plus every current assignee, `space` toggles one and `ctrl+s` sends the
+  users plus every current assignee, `space` toggles one and `enter` sends the
   add/remove delta — so the same editor assigns and unassigns you.
 - **The linked issues are the Development relation, and GitHub has no mutation
   for it.** `i` opens `Linked issues` over the pull request's current numbers,
@@ -669,7 +671,7 @@ again`.
   TITLE, never by a bare number. The titles come from the same candidate read
   described next, fetched once when the editor opens; a title that read cannot
   answer leaves the row as `#63` instead of blocking the editor. `space` toggles
-  one, `n` opens the candidate list, `esc back` leaves and `ctrl+s apply` sends
+  one, `n` opens the candidate list, `esc back` leaves and `enter apply` sends
   the add/remove delta. `n` lists the repository's OPEN issues instead of asking
   for a number: the links the draft already holds come FIRST, checked, with
   their real titles, then every other open issue in the seam's own
@@ -680,7 +682,7 @@ again`.
   picks it made. A failed read paints its own `issues unreadable: …` line and
   keeps the toggles. A candidate the pull request already links is toggled, never
   added a second time, and the toggles keep working exactly as before, so a link
-  unchecked there is still removed on `ctrl+s apply`. The pane says what the
+  unchecked there is still removed on `enter apply`. The pane says what the
   write really is: `closes #N lines in the body`. GitHub exposes no mutation for
   that panel, so the client writes a `Closes #N` line in the pull request body
   through `gh pr edit --body` and preserves every other byte of it — line

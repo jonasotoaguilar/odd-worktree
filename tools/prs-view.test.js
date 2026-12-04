@@ -432,6 +432,35 @@ describe('prs view buckets, list and search (S1, S3)', () => {
     assert.ok(source.calls.some((request) => request.query === '7'));
   });
 
+  // S4 (T8): each row names ONE key per action, so `esc` (search) and `esc`
+  // (discard ask) still act while neither is printed.
+  test('S4: the rows name one key while esc still keeps the filter and the draft', async () => {
+    const source = pageSource({ mine: [pullRequest(1)], review: [], involved: [] });
+    const { view } = makeView({ loadPullRequestPage: source.load });
+    await tick();
+    view.handleInput('t');
+    view.handleInput('7');
+    const searchRow = view.render(150).map(strip).find((line) => line.includes('keep'));
+    assert.ok(searchRow, 'the search keys own a footer row');
+    assert.match(searchRow, /enter keep/, 'the row names the base key');
+    assert.ok(!searchRow.includes('esc'), `and never the alternate: ${searchRow}`);
+    view.handleInput('escape');
+    assert.equal(view.state.searching, false, 'esc still leaves the box');
+    assert.equal(view.state.query, '7', 'and keeps the filter');
+    await tick();
+
+    view.handleInput('c');
+    for (const ch of 'keep me') view.handleInput(ch);
+    view.handleInput('escape');
+    assert.equal(view.state.discardAsk, true, 'a non-empty draft asks first');
+    const askRow = view.render(150).map(strip).find((line) => line.includes('keep editing'));
+    assert.ok(askRow, 'the discard keys own a footer row');
+    assert.ok(!askRow.includes('esc'), `and never the alternate: ${askRow}`);
+    view.handleInput('escape');
+    assert.equal(view.state.discardAsk, false, 'esc still returns to editing');
+    assert.equal(view.state.commentText, 'keep me', 'with the draft intact');
+  });
+
   test('S3: the pane scrolls with the shared preview bindings', async () => {
     const body = Array.from({ length: 60 }, (_value, at) => `paragraph ${at}`).join('\n');
     const source = pageSource({ mine: [pullRequest(1)], review: [], involved: [] });

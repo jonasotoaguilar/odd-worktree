@@ -173,6 +173,23 @@ describe('the create wizard asks for the branch and the odd', { concurrency: fal
     assert.equal(view.state.focus, 'odd', 'and right moves forward');
   });
 
+  // S4 (T8): the legend names ONE key per action, so the alternates still walk
+  // the fields while they are never printed.
+  test('S4: the legend names tab alone while shift+tab and the arrows still walk', () => {
+    const { view } = openPanel();
+    const text = allText(renderedLines(view));
+    assert.match(text, /tab fields/, 'the legend names the base key');
+    assert.ok(!text.includes('tab/'), `and never the alternates: ${text}`);
+    view.handleInput('\x1b[Z');
+    assert.equal(view.state.focus, 'odd', 'shift+tab still moves back');
+    view.handleInput('\x1b[D');
+    assert.equal(view.state.focus, 'branch', 'left still moves back');
+    view.handleInput('\x1b[C');
+    assert.equal(view.state.focus, 'odd', 'right still moves forward');
+    view.handleInput('\t');
+    assert.equal(view.state.focus, 'branch', 'tab still moves forward');
+  });
+
   test('enter on the branch reaches the ODD instead of creating', () => {
     const { view, finished } = openPanel();
     view.handleInput('enter');

@@ -866,11 +866,11 @@ describe('S13: the odd frame repeats nothing', () => {
     assert.ok(!lines[1].includes('enter'), 'the input row repeats no key hint');
     assert.ok(!lines[1].includes('esc'), 'the input row names no escape key');
     const footer = footerOf(lines);
-    assert.match(footer, /enter\/esc keep/, 'the footer names the search keys of this interaction');
+    assert.match(footer, /enter keep/, 'the footer names the search keys of this interaction');
     assert.ok(!footer.includes('esc close'), 'the close hint belongs to the reading interaction only');
     assert.ok(!footer.includes('ctrl+j/k'), 'the removed binding is never printed');
     assert.ok(!footer.includes('shift+j/k') && !footer.includes('ctrl+shift'), 'the scroll hints leave the footer while typing');
-    assert.equal((body.match(/esc/g) || []).length, 1, `one escape hint for the current interaction: ${body}`);
+    assert.equal((body.match(/esc/g) || []).length, 0, `the esc alternate is never printed: ${body}`);
     assert.equal((body.match(/enter/g) || []).length, 1, 'one enter hint for the current interaction');
   });
 
@@ -883,8 +883,23 @@ describe('S13: the odd frame repeats nothing', () => {
     const lines = strip(view.render(80).join('\n')).split('\n');
     const footer = footerOf(lines);
     assert.match(footer, /esc close/, 'the reading legend returns');
-    assert.ok(!footer.includes('enter/esc keep'), 'the search keys leave with the box');
+    assert.ok(!footer.includes('enter keep'), 'the search keys leave with the box');
     assert.equal((lines.join('\n').match(/esc/g) || []).length, 1, 'still one escape hint');
+  });
+
+  // S4 (T8): the row names ONE key per action, so the alternate still works
+  // while it is never printed.
+  test('S4: esc still keeps the filter while it is never printed', async () => {
+    const view = quietView();
+    await tick();
+    view.handleInput('T');
+    view.handleInput('a');
+    const footer = footerOf(strip(view.render(80).join('\n')).split('\n'));
+    assert.match(footer, /enter keep/, 'the row names the base key');
+    assert.ok(!footer.includes('esc'), `and never the alternate: ${footer}`);
+    view.handleInput('escape');
+    assert.equal(view.state.searching, false, 'esc still leaves the box');
+    assert.equal(view.state.query, 'a', 'and keeps the filter');
   });
 
   test('the scroll position shares the search row instead of owning a second chrome row', async () => {
@@ -1454,7 +1469,7 @@ describe('createOddView preview scroll bindings (S1)', () => {
     assert.equal(view.state.scroll, 0, 'no preview scroll while the box holds the keyboard');
     const lines = view.render(120);
     assert.match(searchRowOf(lines), /› J█/, 'the query row carries the typed letter');
-    assert.match(footerOf(lines), /enter\/esc keep/, 'the footer names the search keys of this interaction');
+    assert.match(footerOf(lines), /enter keep/, 'the footer names the search keys of this interaction');
     assert.ok(!footerOf(lines).includes('ctrl+shift'), 'the scroll hint leaves the footer while typing');
     view.handleInput('enter');
     assert.equal(view.state.query, 'J', 'leaving the box keeps the query');

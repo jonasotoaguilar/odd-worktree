@@ -1115,7 +1115,10 @@ that. The heading only reads the snapshot: it starts no read, so a collapsed
 section still costs nothing.
 - **Four rows, then `N more`.** The body holds at most four ODDs; with more, the
 fifth line reads `<N> more`, in the dim tone, and is inert — there is no panel
-behind "the rest". Exactly four ODDs paint four rows and no elision line.
+behind "the rest", so it carries no `onClick` at all. A section row's click is a
+function or an absent field, and a `null` there makes the shell API reject the
+whole body: the card then paints its heading and its count and not one row, until
+someone fixes the row. Exactly four ODDs paint four rows and no elision line.
 - **Attribution is the filter AND the order.** A `write` or an `edit` whose target is
 an `odd/tasks/*.md` document is recorded against the session, and that record is part
 of what the rail lists and what puts a name first, and it asks for an immediate

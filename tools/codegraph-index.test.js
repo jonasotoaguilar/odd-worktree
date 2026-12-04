@@ -192,6 +192,35 @@ test('S2: a subagent child never syncs or inits in the parent project', async ()
   assert.deepEqual(result, { action: 'none', ok: true });
 });
 
+test('S2: a delegated child inits the git checkout it was given, worktree or not', async () => {
+  // Another project: `.git` is a directory, there is no worktree pointer and no index yet. The child was sent there
+  // to explore it, so the index is what makes that exploration work at all.
+  const calls = [];
+  const repo = await autoIndex(bare({ env: { GENTLE_PI_AGENTS_CHILD: '1' }, exists: has('.git'), run: fakeRun(calls) }));
+  assert.deepEqual(repo, { action: 'init', ok: true });
+  assert.deepEqual(calls.map((call) => call.args), [['init', '-y']]);
+
+  // A directory outside git is still left alone, child or not (S4).
+  const outside = [];
+  const nothing = await autoIndex(bare({ env: { GENTLE_PI_AGENTS_CHILD: '1' }, exists: has(), run: fakeRun(outside) }));
+  assert.deepEqual(nothing, { action: 'none', ok: true });
+  assert.deepEqual(outside, []);
+});
+
+test('S1: a delegated child whose path already has an index leaves the index alone', async () => {
+  const calls = [];
+  const result = await autoIndex(bare({ env: { GENTLE_PI_AGENTS_CHILD: '1' }, exists: has('.git', '.codegraph'), run: fakeRun(calls) }));
+  assert.deepEqual(calls, [], 'the parent, or an earlier session, already prepared this checkout');
+  assert.deepEqual(result, { action: 'none', ok: true });
+});
+
+test('S4: a read-only child never inits, even with no index in its path', async () => {
+  const calls = [];
+  const result = await autoIndex(bare({ env: { GENTLE_PI_AGENTS_CHILD: '1' }, role: 'read-only', exists: has('.git'), run: fakeRun(calls) }));
+  assert.deepEqual(result, { action: 'none', ok: true, skipped: 'read-only' });
+  assert.deepEqual(calls, []);
+});
+
 test('S2: a /reload does nothing; startup, new, resume and fork do', async () => {
   const calls = [];
   await autoIndex(bare({ reason: 'reload', exists: has('.codegraph'), run: fakeRun(calls) }));
@@ -2111,8 +2140,9 @@ test('S8: a delegated child that skips the index work still warms the checkout i
   assert.deepEqual(result, { index: { action: 'none', ok: true }, warm: 'ok' });
 });
 
-test('S8: a child with no index in its route still warms nothing', async () => {
-  const { log, input } = prepareSetup({ present: ['.git'], env: { GENTLE_PI_AGENTS_CHILD: '1' } });
+test('S8: a child whose route has no index still warms nothing', async () => {
+  // Outside git there is nothing to index, so the child skips the work and has no index of its own to warm.
+  const { log, input } = prepareSetup({ present: [], env: { GENTLE_PI_AGENTS_CHILD: '1' } });
   const result = await prepareProject(input);
   assert.deepEqual(log, []);
   assert.equal(result.warm, 'skipped');

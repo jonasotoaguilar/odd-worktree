@@ -146,7 +146,8 @@ describe('finding 4: sending', () => {
     const { e, calls } = mkEnv();
     await controller.apply({ type: 'send', task: stale }, e);
     assert.equal(calls.sent.length, 1);
-    assert.equal(body(calls.sent[0]), 'new text');
+    // S6/L1: the fresh title AND the fresh description, so the agent gets both fields.
+    assert.equal(body(calls.sent[0]), 'T\n\nnew text');
     assert.equal(claims.parseClaimTag(calls.sent[0]).startedAt, taskOf(1).startedAt);
   });
 
@@ -313,7 +314,7 @@ describe('re-verification round 2', () => {
     const { e, calls } = mkEnv();
     await controller.apply({ type: 'send', task: taskOf(1) }, e);
     assert.equal(calls.sent.length, 1);
-    assert.equal(body(calls.sent[0]), 'do it');
+    assert.equal(body(calls.sent[0]), 'T\n\ndo it');
     assert.match(tagOf(calls.sent[0]), /^\[tasks #1 - claim \d+-sess-cur\]$/);
     assert.equal(claims.parseClaimTag(calls.sent[0]).startedAt, taskOf(1).startedAt);
   });

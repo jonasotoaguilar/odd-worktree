@@ -121,7 +121,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | `/issues` | The `gh` client, the view, the repository pin, the linked-PR click and the rail section with its two cache halves | `lib/gh-issues.js` |
 | `/prs` | The pull-request `gh` client, the panel, its preview, the linked-issue click and the rail's pull-request count | `lib/gh-prs.js` |
 | Cards | The card substrate, the tool cards, the file cards and the two tool designs | `lib/shell-card.js` |
-| Prompt blocks | The `## ODD worktrees` text and the `## CodeGraph` role texts | `lib/codegraph-rules.js` |
+| Prompt blocks | The `## ODD worktrees` text and the `## Code exploration` role texts | `lib/codegraph-rules.js` |
 | CodeGraph wiring | Index, lock, daemon, MCP entry, compaction, edit sync | `lib/codegraph-session.js` |
 | Tests | The plain-JS suites and their fixtures (`tools/*.test.js`), plus the shell API's own TypeScript suite (`tools/shell-api/*.test.ts`, `.test.mjs`) | `tools/*.test.js` |
 
@@ -150,7 +150,7 @@ for each is in [`invariants.md`](invariants.md).
 | [15](invariants.md) | A warp waits for this session's tools, agent tasks and background jobs, and it is queued, never thrown away. |
 | [16](invariants.md) | The card substrate's role tables are the reference's, not a local invention. |
 | [17](invariants.md) | This repo paints last; the only painted inputs it measures are the host's key hint and Pi's own Markdown rows. |
-| [18](invariants.md) | The `## CodeGraph` section is advice, selected by the session's own facts. |
+| [18](invariants.md) | The `## Code exploration` section is advice, selected by the session's own facts. |
 | [19](invariants.md) | CodeGraph runs only with its CLI, in the background, and writes one config entry. |
 | [20](invariants.md) | The tool designs only draw, and the `activity` one draws what the classifier names (the three read-only shell tools `grep`, `find`, `ls` are always `exploring`; `read`, `write` and `edit` are declared for the file card's question — `write` and `edit` through a scope limited to skill and ODD paths — and it draws nothing for any of the three). |
 | [21](invariants.md) | CodeGraph adds no reminder: its prompt text is the only thing that asks for the tool. |
@@ -165,7 +165,7 @@ for each is in [`invariants.md`](invariants.md).
 | [30](invariants.md) | ODD activity seeds the session name once, only where there is none. |
 | [31](invariants.md) | The ODD panel is one flat listing, a checkout cell on every row and a count of the rows. |
 | [32](invariants.md) | The shell API is native: `lib/shell-api/` is this package's own code at the same slot and store, loaded first by the entry, with no external dependency, no import by package name and no copy rule. |
-| [33](invariants.md) | The tasks board is one append-only journal read back after every write; an in-progress task goes back to backlog only with its EXACT owner, forward to done with the owner or its `/warp` lineage, done is terminal, anyone deletes, and a deleted session returns an in-progress task to backlog; a busy agent is intentionally unsupported (`x` only says to retry, and no queue, marker or grace exists), and every idle prompt carries a claim tag the host's `input` event verifies before the turn starts — only on a text that STARTS with the tag, decided whole, so a restored or resumed text is swallowed instead of arriving twice and nothing the person wrote is ever rewritten. |
+| [33](invariants.md) | The tasks board is one append-only journal read back after every write; an in-progress task goes back to backlog only with its EXACT owner, forward to done with the owner or its `/warp` lineage, done is terminal, anyone deletes, and a deleted session returns an in-progress task to backlog, while a session with no id yet sends nothing and reaches no `In progress`; a busy agent is intentionally unsupported (`x` only says to retry, and no queue, marker or grace exists), and every idle prompt carries a claim tag the host's `input` event verifies before the turn starts — only on a text that STARTS with the tag, decided whole, so a restored or resumed text is swallowed instead of arriving twice and nothing the person wrote is ever rewritten. |
 
 ## Common Change Paths
 

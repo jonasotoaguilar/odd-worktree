@@ -1737,9 +1737,10 @@ substrate (`lib/shell-card.js`) through the host's `registerToolRenderer` hook, 
 
 ## The message cards
 
-Two Pi custom messages Gentle Shell sends carry no renderer anywhere: `gentle-pi.exploration-budget` and
-`gentle-pi.verifier-settle-reminder`. Pi draws both in its default box, and the shell's card-style pass is
-positional, so neither ever reaches `float` or `neon`. This package paints them through
+Three custom messages carry no renderer anywhere: `gentle-pi.exploration-budget` and
+`gentle-pi.verifier-settle-reminder`, which Gentle Shell sends, and `odd-worktree.skill-trigger`, which this
+package sends. Pi draws all three in its default box — the custom type as the title — and the shell's
+card-style pass is positional, so none ever reaches `float` or `neon`. This package paints them through
 the shell API's message-design surface (`lib/message-card.js`), its one registration point
 for a custom message's rows — the same kind of design as the `activity` and `color` tool designs, for a
 message instead of a tool.
@@ -1748,16 +1749,17 @@ message instead of a tool.
 | --- | --- |
 | `gentle-pi.exploration-budget` | `⌕ Exploration budget` in the `info` tone, with the numbers the message states — `1,234 tracked lookups · 56,789 text bytes` — as the heading's detail |
 | `gentle-pi.verifier-settle-reminder` | `⚑ Verifier reminder` in the `info` tone, with the risk item the message states — `Risk: item 3` — as the detail. A reminder is not an alert: nothing failed and nothing is running, so it wears the same accent as the budget card rather than the amber a `warning` tone owns its whole box with |
+| `odd-worktree.skill-trigger` | `✦ Skill trigger` in the `info` tone, with no detail at all: the reminder states no number of its own, and the skills it names are in the body |
 
-The two registrations are ungrouped (`customType` each) and both FOLLOW the switch this package already
+The three registrations are ungrouped (`customType` each) and all FOLLOW the switch this package already
 owns: `follows: { line: tags, id: odd-worktree.bash-activity }` — the `tags` line `lib/bash-design.js`
 registers its tool design on, and the design id that line answers with (the value a user reads as
-`activity`). There is therefore **no second switch**: `activity` on `Card tool` paints both alerts, and
+`activity`). There is therefore **no second switch**: `activity` on `Card tool` paints all three, and
 nothing new appears in `/gentle:customize` → `Cards`, because a following design contributes no value of its
 own and a line made only of following designs has no row. A message that states none of those numbers is
 headed by its name alone — no invented detail, no empty separator.
 
-- **The body is never clipped.** Both alerts are instructions the agent must read, so **every** row of the
+- **The body is never clipped.** These messages are instructions the agent must read, so **every** row of the
   message is drawn at any card content level: no three-row preview, no `minimal` withholding, no expand
   hint — nothing is hidden, so a hint would lie. That is the exact opposite of the jobs card's result body,
   and it is this card's decision: the shell API clips nothing, re-wraps nothing and reads no content level. A
@@ -1772,7 +1774,7 @@ headed by its name alone — no invented detail, no empty separator.
   choice once per paint (`lib/card-style.js`) and measures with the injected helpers. `ctx.cardStyle` is not
   read for the palette: it is the shell API's own Card style selection, not the host's chrome. A mid-session
   flip repaints a message already on screen, because the design is asked again on every pass.
-- **The whole closed box wears one role.** Both cards are informational, and both name `accent` for the
+- **The whole closed box wears one role.** All three cards are informational, and each names `accent` for the
   frame AND the name, so `floatRows` is given that role and paints every frame cell in it — the top rule,
   each body row's two sides and the closing rule, in `neon` and in `float` alike. Handing the role to the
   heading alone would leave the sides and the closing rule the theme's plain `border`, a frame that changes
@@ -1832,7 +1834,7 @@ It gates the [user prompt card](#the-user-prompt-card) and the
 [`## User identity` block](#the--user-identity-block-in-the-system-prompt). **The assistant's
 answer is never a card**: a frame around output puts its gutter and its rails in the way of copying
 a command, so this package does not patch `AssistantMessageComponent` at all. `Card tool`, the
-file cards, the jobs card, the CodeGraph card and the two advisory message cards are untouched by it.
+file cards, the jobs card, the CodeGraph card and the advisory message cards are untouched by it.
 
 - **Read live, never cached.** The cards ask `cardMessageOn()` inside their own paint, on every
   frame: one `api.resolveToolDesignSelection` call with the coverage tool, `true` only for a `design`
@@ -1885,7 +1887,7 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   ([above](#the-card-message-switch)), asked INSIDE the patched `render` on every paint and never
   cached — that is what repaints a prompt already on screen when the line changes. The shell API's
   `Card tool` line no longer decides it: that line keeps the file cards, the jobs card, the
-  CodeGraph card and the two advisory message cards.
+  CodeGraph card and the advisory message cards.
 - **The heading is the name you stored.** `/identity <name>` keeps it in the shell API's own store and
   the card reads that document on every paint, never cached, so a name set or cleared while the
   transcript is on screen heads the prompts already on it too; after a write or a clear that
@@ -2050,7 +2052,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
 
@@ -2089,8 +2091,12 @@ skill's own `SKILL.md`, inside a `hooks` folder, and it is the only file read:
 ```
 
 The five keys are the tools a rule can ride, and there are no others: `bash` matches the whole command text,
-`read`/`write`/`edit` match the PATH the call names, and `prompt` matches the user's prompt. A `bash` or `prompt`
-entry is literal and case-insensitive; neither is a regular expression, because an author-supplied pattern runs
+`read`/`write`/`edit` match the PATH the call names, and `prompt` matches a PHRASE of the user's prompt. A `bash`
+entry is a literal substring of the command, and a `prompt` entry is a literal phrase whose two edges must fall on a
+word boundary — `pr` is never read inside `chained-pr`, while `chained pr` is, so a fragment that names nothing but an
+abbreviation cannot fire on the name of a skill. Fragment and text are compared **case- and accent-insensitively** on
+both sides — `armá la cadena` finds `arma la cadena` and the reverse — because an accent a person skipped must never
+cost them the reminder. Neither is a regular expression, because an author-supplied pattern runs
 synchronously inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
 time. A path entry is a GLOB this package compiles: `**` spans any depth, `*` and `?` stay inside one segment, and
 everything else is literal — so `**/auth/**` is that folder wherever it is, and `login.*` is a file called that with
@@ -2114,11 +2120,16 @@ never be. The decision is made on ONE open descriptor — a non-blocking open, `
 that stops one byte past the cap — so the file cannot be swapped for a FIFO or grown past the limit between a check
 and the read.
 
-The reminder is user-facing text, not a tool, and it reaches the model by the seam the moment needs. A `before`
-match rides the refusal itself, since a `tool_call` preflight is the one seam the host lets refuse: the reason is
-exactly ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``. An `after` match sends one
+The reminder is user-facing text, not a tool, and it says one thing: read the skill and follow it. For one skill it
+is ``Read and follow the skill `<name>`: `<path>` ``; for several, ``Read and follow the skills `<name>`, `<name>`:
+`<path>`, `<path>` ``. It is English, it names the exact `SKILL.md` path, and it carries no condition to weigh,
+because it only fires for a skill this session never read. Skills matched by the SAME moment are ONE reminder
+naming all of them — one instruction, never one message each. It reaches the model by the seam the moment needs. A
+`before` match rides the refusal itself, since a `tool_call` preflight is the one seam the host lets refuse: the
+reason is exactly that sentence. An `after` match sends ONE
 `pi.sendMessage({ customType: "odd-worktree.skill-trigger", content, display: true }, { deliverAs: "steer" })`
-with the same text. A `prompt` match is judged ONLY in `before_agent_start`, once the run's skill list is known —
+with it, drawn in the transcript as a `✦ Skill trigger` card in whichever style the shell has chosen
+([the message cards](#the-message-cards)). A `prompt` match is judged ONLY in `before_agent_start`, once the run's skill list is known —
 which is what lets the first prompt of a session count, since `input` fires before a turn exists, and what keeps a
 later prompt on the same seam — and it rides as that handler's own `message` for the run it starts. An `input` never
 consumes a prompt match, because a steered message from there can land after the model's first step.
@@ -2448,24 +2459,28 @@ sentence that is a reminder and not a copy of the rule:
 ## The `## ODD worktrees` block in the system prompt
 
 The primary session's system prompt gains a short section that opens with the rule the
-rest hangs from: every write goes in a worktree, whatever the size of the task, and never
-in the primary checkout or on the default branch (reading anywhere is fine, and a
-request that stays read-only needs no worktree). It then tells the agent where a worktree
-lives and that the directory is the ODD it serves, to call `worktree_list` before its
-first `edit` or `write` (work in the ODD's worktree when it has one, `worktree_create` it
-when it has none), to carry the current checkout's pending changes that belong to that work with
-`copy_changes`, that an ODD is one request and its follow-ups, big or small, with one
-worktree (an unrelated request is another ODD), to delegate the ODD's independent units of
-behavior to agents in parallel, each with the `workspace_root` of that ODD's worktree and
-never two on the same file, and that after the merge the default branch is always updated,
-then the checkout is removed with its branch kept, unless its tree is dirty or a live
-session stands in it. Moving the session stays the human's.
+rest hangs from: every write goes in a worktree, whatever the size of the task, a one-line
+fix included, and never in the primary checkout or on the default branch (reading anywhere
+is fine; a request that stays read-only needs no worktree). It then applies it before the
+first write, the session's or an agent's: `worktree_list` and work in the ODD's worktree
+when it has one, `worktree_create` it when it has none (`copy_changes: true` when the
+current checkout's pending changes belong to that work), and pass that worktree as
+`workspace_root` to every delegated agent, reading or writing. One ODD is one worktree —
+a request and its follow-ups share it, an unrelated request gets its own — and independent
+units run in parallel agents, never two on the same file. After the merge the default
+branch is updated, then the checkout is removed with its branch kept, unless its tree is
+dirty or a live session stands in it. Moving the session stays the human's.
+
+The block names neither the worktree path nor the rule that the directory is the ODD:
+`worktree_list` and `worktree_create` describe both, so the prompt spends no token on
+them. `copy_changes` keeps only the rule for when to use it; what it does is the tool's
+own description.
 
 It is **appended**, never substituted: the block rides
 `systemPromptOptions.appendSystemPrompt`, so whatever Gentle Shell (or any other
-extension) put there is preserved as it was and our text lands after it. There is
-one text for the primary session, read from `lib/odd-prompt/odd-worktrees.md` at load.
-A child gets nothing, and neither does a named agent: they work where the primary
+extension) put there is preserved as it was and our text lands after it. It is injected
+only into the primary session, from one text read from `lib/odd-prompt/odd-worktrees.md` at
+load. A child gets nothing, and neither does a named agent: they work where the primary
 session's handoff put them (its `workspace_root`), so the rule is the primary session's to
 apply. `ODD_WORKTREE_PROMPT=0` suppresses it.
 
@@ -2473,23 +2488,42 @@ One limit, stated plainly: a string has no "must be last" flag, so the block's
 position follows extension load order. It can sit before a later extension's
 short hint; it can never land inside or in place of another extension's text.
 
-## The `## CodeGraph` block in the system prompt
+## The `## Code exploration` block in the system prompt
 
 A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role, read from
-`lib/codegraph-prompt/<role>.md`. Every rule says what one call returns — the source verbatim with
-line numbers, the call paths between those symbols, what a change reaches and the tests that already
-touch it — that the source shown already counts as read with the files it names read directly, and
-that the query takes known symbols or files, or a plain question. None of them explains how CodeGraph
-works: indexing, sync and init belong to the package and never to the agent.
+`lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project
+(`.codegraph/codegraph.db` at or above it) or a git checkout (looking upward; anywhere else the text
+would only cost context). A text never names a tool its session does not hold: a numbered step naming
+an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered from 1, `explore` being
+the gate so its step always stays; a step or line whose action is the native `ls` is dropped the same
+way when the session does not hold `ls` (named explicitly, no wildcard standing in), and `ls` follows the
+session's own selection: a non-empty `selectedTools` decides it, only an empty one lets the requested
+list add it. The orchestrator's rule is added everywhere,
+because it may point `projectPath` at another checkout; the omission is the child roles' alone. The MCP
+server already
+declares what each tool does, so a rule says when to use which one, never what it does: `explore`
+first, with known symbols or a focused question; `search` when only part of a name is known;
+`callers`, confirmed with `explore` when the call may go through an injected object or a callback;
+`impact` before sizing, handing off or editing shared code; `read` for the file text the graph
+omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
+are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text and in
+`explore`'s, the two roles handed no paths — the other children receive the files they must read — and the real tool
+name `bash` appears in no text at all. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
+work and uses its own terms:
 
-The tool is support, never authority. The orchestrator names the situations it meets — changing code
-it has not read, tracing a bug or a flow across files, what an edit would reach, sizing or handing
-off — reads an exact path or searches an exact string directly, and points `projectPath` at another checkout. Explore uses it in place of
-the chain of greps for callers and reads what it points at, because the answer says where code lives,
-not what it does. Verify chooses probes with it, and the probe is what proves. Worker uses it for what
-the edit must keep working. Fix stays inside the finding's reach, in the checkout it is authorized to
-fix. The judges sweep with it in initial discovery and leave it aside in scoped re-judgment. None of
-them lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
+| Role | Workflow |
+| --- | --- |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
+| explore | the same four plus `read`, `ls` for a directory's entries, listing what a change reaches in the handoff |
+| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest); batching independent edits is its own base rule |
+| fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
+| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for text the graph omitted |
+| judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |
+
+The source `explore` shows counts as read. None of the rules explains how CodeGraph works: indexing,
+sync and init belong to the package and never to the agent. The tool is support, never authority: no
+rule lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
 `review-*` agents and sessions without the tool get no section.
 
 It is appended the same way as the worktrees block, after whatever the host put
@@ -2530,7 +2564,7 @@ children, and none of it can fail or wait for the host.
 | When | What happens |
 | --- | --- |
 | Session start (new, resume, fork; not `/reload`, not a subagent child) | The global MCP entry is ensured once per process. Then the checkout's index is created (`init`) or synced, and its daemon is warmed. A linked worktree without an index is seeded from the main checkout's index and synced once; it never shares it. |
-| A subagent child in its own linked worktree | The same seed or init for that worktree; any other child leaves the parent's index alone. |
+| A subagent child on a checkout of its own | The same decision for the checkout it was given, never a wider one: a linked worktree with no index is seeded from the main checkout's, any other git checkout with no `.codegraph` is initialised, and a path that already has an index is left alone. |
 | After a compaction | One background sync of an existing index, never an `init`. |
 | After a successful native `codegraph init` | One coordinated sync, in the background. A completed sync appends nothing to the tool result; a sync that did not complete appends one short line naming that failure. A failed init keeps its error and starts no sync. |
 | After a successful `edit` or `write` | A debounced sync of the checkout of the edited file (its git toplevel), unless a live daemon already watches that checkout. |
@@ -2550,15 +2584,24 @@ names another) has these fields:
 {
   "command": "codegraph",
   "args": ["serve", "--mcp"],
-  "toolExposure": { "codegraph_explore": "direct" }
+  "exposure": "direct",
+  "env": { "CODEGRAPH_MCP_TOOLS": "explore,search,callers,impact" }
 }
 ```
+
+`CODEGRAPH_MCP_TOOLS` is the server's own allowlist: it lists exactly those four tools, and
+`exposure: "direct"` declares each of them to the model like a built-in tool. Other CodeGraph
+tools (`callees`, `files`, `status`) stay unlisted. The values yield to the user: a server
+set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there and not blank
+is kept — a blank or whitespace-only one is replaced with the four, because it would list nothing.
+An entry an earlier version wrote (with `toolExposure.codegraph_explore`) gains the two fields
+and keeps its per-tool entry.
 
 It adds the entry when it is missing, fixes only the fields that differ, and keeps every
 other server and field. The file is rewritten only when something changed, atomically and
 with its permission bits; the formatting is not preserved beyond its indentation. An
 invalid file is left untouched and reported. After a change Pi must be reloaded for the MCP
-tool to appear. A project-level MCP file is never edited.
+tools to appear. A project-level MCP file is never edited.
 
 **Creating, rebuilding or syncing it.** A session's first `session_start` (not `/reload`) prepares
 one index for its checkout, off the host's path, and a search that arrives while it runs joins it for
@@ -2597,6 +2640,20 @@ A search never waits longer than the join budget, and a queued, coalesced or fai
 reported as synced: the notice says which of those happened. `ODD_WORKTREE_CODEGRAPH_INDEX=0` turns
 the automatic preparation off for the process — the guards, the prompt block and the rest stay on —
 which is what the suite uses so a scratch checkout never spawns the CLI.
+
+### The agents' `tools.json`
+
+Gentle Shell's `tools.json` overlays an agent's own tools: the union by name of its `add` list with the
+agent's tools, minus its `remove` list, and a child reaches an MCP tool only through the server name.
+While `Codegraph+` is On and the CLI is installed, `lib/codegraph-agent-tools.js` puts `mcp__codegraph` in the
+`add` list of the same six agents (`gentle-ai-explore`, `gentle-ai-verify`, `gentle-ai-worker`,
+`jd-fix-agent`, `jd-judge-a`, `jd-judge-b`), and the native `ls` in `gentle-ai-explore` alone, which is the one agent
+handed no paths; a run also takes back a `ls` an earlier version added to the other five. No `review-*` agent is ever
+touched. Each direction touches nothing else — another agent, another tool name, an unknown key, the indentation and the
+permission bits stay — a file already right is not rewritten, and an invalid one is left alone. A
+`remove` naming a name this package owns keeps the user's decision for that name only, and the other one is still
+added. Choosing Off takes both out, and with them a `ls` the user had put there themselves: the file
+carries no marker saying who wrote it.
 
 ## The CodeGraph card
 
@@ -2654,13 +2711,13 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 ## `/tasks`: a shared kanban board
 
-`/tasks` (and `alt+t`, which `GENTLE_PI_TASKS_KEY` overrides; a blank override keeps `alt+t`) opens a popup like `/files`: three columns, `Backlog (n)`, `In progress (n)` and `Done (n)`. The board is ONE append-only journal per git clone, `<git-common-dir>/pi-tasks-board.jsonl`, so every worktree and every session of the project reads and edits the same tasks: each change appends one record and nothing is ever rewritten, so two sessions can never overwrite each other and there is no lock to wait on. While the card is open the file is re-read every 1.5 s, so a task another session creates or moves appears without reopening. It needs only git: `gh` serves the PR picker, the issue picker and `o`, and without it the PR number is typed and the pickers say why they have no list.
+`/tasks` (and `alt+t`, which `GENTLE_PI_TASKS_KEY` overrides; a blank override keeps `alt+t`) opens a popup like `/files`: three columns, `Backlog (n)`, `In progress (n)` and `Done (n)`. The board is ONE append-only journal per git clone, `<git-common-dir>/pi-tasks-board.jsonl`, so every worktree and every session of the project reads and edits the same tasks: each change appends one record and nothing is ever rewritten, so two sessions can never overwrite each other and there is no lock to wait on. While the card is open the file is re-read every 1.5 s, so a task another session creates or moves appears without reopening. It needs only git: `gh` serves the PR view, the issue view and `o`, and without it the PR number is typed and the two views say why they have no list.
 
-**A task** has a title and a description, and it takes exactly TWO rows (S5, S9): the title row `#<id> · <title>`, and in muted text under it the meta row — how long ago it was created, in the same vocabulary the closed age uses (`now`, `3m`, `5h`, `1d`, `2w`), then the related issue (`#<n>`, when the task has one), then its session as `ses: <name>`, then `PR #N`. Each cell is skipped when the task has nothing to put there, in that order, and the whole row is clipped to the column. No blank row sits between cards: the brighter title row against the dimmer meta row is what tells them apart, and the focused card is highlighted on both. One blank row always separates the rule that carries the title from the column headers (S9), so the title and the list are never stuck together. The session cell always reads as a session (S18); its label is the session's name when it has one and otherwise the first 8 characters of its id, clamped to the room the rest of the row leaves, while the full id is what is stored, so a rename shows up at once. `enter` opens the whole task (every field and the description, `↑/↓` scroll, `esc` back). On a narrow terminal only the focused column is drawn. In a done task the `Done` field prints the close timestamp the field always printed and, right after it in the same ` · ` separator the meta row uses, how long ago that was (`2026-01-02 10:30 · 2w`) — the creation age's own vocabulary and its own helper, never a second formatter (S7). A card the board has no close date for prints no `Done` row rather than an invented one.
+**A task** has a title and a description, and it takes exactly TWO rows (S5, S9): the title row `#<id> · <title>`, and in muted text under it the meta row — how long ago the stamp its own column means was recorded, in the same vocabulary the closed age uses (`now`, `3m`, `5h`, `1d`, `2w`): `createdAt` in `Backlog`, `startedAt` in `In progress` and `doneAt` in `Done`, with no age cell at all when the card does not carry that stamp — then the related issue (`#<n>`, when the task has one), then its session as `ses: <name>`, then `PR #N`. Each cell is skipped when the task has nothing to put there, in that order, and the whole row is clipped to the column. No blank row sits between cards: the brighter title row against the dimmer meta row is what tells them apart, and the focused card is highlighted on both. One blank row always separates the rule that carries the title from the column headers (S9), so the title and the list are never stuck together. The session cell always reads as a session (S18); its label is the session's name when it has one and otherwise the first 8 characters of its id, clamped to the room the rest of the row leaves, while the full id is what is stored, so a rename shows up at once. `enter` opens the whole task (every field and the description, `↑/↓` scroll, `esc` back). On a narrow terminal only the focused column is drawn. The detail prints exact dates only (S5): `Created`, `Started`, `Done` and `Reopened`, each exactly as `2026-01-02 10:30`, with no relative age and no elapsed duration appended to any of them. A card the board has no close date for prints no `Done` row rather than an invented one.
 
 **The frame title names the project (S13).** The rule at the top reads `Tasks · <project>`, the project half in the theme's `muted` role. The name is the one the panel's own repository identity already resolved (`repoName`, else the directory the repository root ends in); a repository that names neither shows `Tasks` alone, and no name is ever invented. The card itself never reads git.
 
-**`In progress` puts this session's cards first, with two marks (S4, S14).** The cards related to the session you have open — those whose stored session is this session or one it was forked from by `/warp` — lead the column, and after them come the rest in the board's own order, kept inside each group. Each related card ends its title row with the pin `\uf08d` (the nerd-font thumbtack U+F08D, the same private-use block the pull request mark `\ue726` already uses); another session's card draws no pin. Every in-progress card that HAS a session then ends the row with ONE filled circle `●`, right after the pin: in the theme's `warning` role while that session is OPEN (working) and in the gray role while it is not (idle). There are exactly those two states — a finished task is in `Done` — and a card with no session draws no circle, because its meta row already says `⚠ no session`. A theme that does not name the `warning` role paints that circle with the gray role instead, so the pair stays one warm and one gray and never an unpainted glyph. The marks are measured BEFORE the title is clipped and a too-narrow column gives the room to the title, so the row still ends at the column's edge; `Backlog` and `Done` keep their order and carry no mark at all.
+**`In progress` puts this session's cards first, with two marks (S4, S14).** The cards related to the session you have open — those whose stored session is this session or one it was forked from by `/warp` — lead the column, and after them come the rest in the board's own order, kept inside each group. Every in-progress card that HAS a session ends its TITLE row with ONE filled circle `●`, at the far right: in the theme's `warning` role while that session is OPEN (working) and in the gray role while it is not (idle). A related card — this session's own, or one a `/warp` ancestor opened — ends its META row with the pin `\uf08d` (the nerd-font thumbtack U+F08D, the same private-use block the pull request mark `\ue726` already uses), also at the far right; another session's card draws no pin, and the two marks never share a row and are never adjacent (S1). There are exactly those two states — a finished task is in `Done` — and a card with no session draws no circle, because its meta row already says `⚠ no session`. A theme that does not name the `warning` role paints that circle with the gray role instead, so the pair stays one warm and one gray and never an unpainted glyph. The marks are measured BEFORE each row's text is clipped and a too-narrow column gives the room to the text, so the row still ends at the column's edge; `Backlog` and `Done` keep their order and carry no mark at all.
 
 **How the circle knows a session is open.** The panel reads Gentle Shell's published presence store — the same one the worktree deletion guard consumes, `<agent home>/gentle-agents/presence/<sha256(session id)>.<incarnation>.header.json` — and counts a session open while its `heartbeat` is at most 15 s old (the store's own freshness window; nothing here invents a second path, a second hash or a second TTL). The read belongs to the panel, at most once every 5 s and never per frame, and the freshness is judged at the instant the card is painted. A session with no record, a store that is missing or unreadable, and a malformed record all draw the idle circle: a liveness signal this cheap is best effort, and "nobody is working" is the honest answer when nothing proves otherwise.
 
@@ -2670,32 +2727,32 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 | --- | --- | --- |
 | `←/→`, `↑/↓` | always | change column / card; the wheel and a click work too. `ctrl+j`/`ctrl+k` and `ctrl+shift+j`/`ctrl+shift+k` (and the raw CSI-u / modifyOtherKeys bytes of a modern terminal) are the same move on the list and in the detail — compatibility only, so no footer ever names them (S3), and they scroll rather than open the detail even where `ctrl+j` arrives as the same LF Enter sends |
 | `enter` | a task | open the detail |
-| `n` | backlog | new task, in a popup inside the board: the first line is the title and the rest the description |
-| `e` | backlog | edit that task in the same popup, prefilled with its title and description |
-| `alt+i` | the create form, and the edit popup of a backlog card with NO issue | open the issue picker in the same popup: list the open issues (`#<n> <title>`), `enter` relates the highlighted one and `c` turns it into a task (S10) |
-| `alt+u` | the edit popup of a backlog card that HAS an issue | clear the related issue, saved as `null` with the rest of the form (S11) |
-| `x` | backlog | send the description to the agent (the title when there is none) |
-| `>` | backlog | move to `In progress` under the current session, after one `y` (S15) |
+| `n` | backlog | new task, in the create view of the panel body: a single-line `Title` and a multi-line `Description` |
+| `e` | backlog | edit that task in the same view, prefilled with its title and description |
+| `alt+i` | the create view, and the edit view of a backlog card with NO issue | open the issue view in the same body: list the open issues (`#<n> <title>`), `enter` assigns the highlighted one and `c` assigns it and copies its title and body into the two fields (S7) |
+| `alt+u` | the edit view of a backlog card that HAS an issue | clear the related issue, saved as `null` with the rest of the form (S11) |
+| `x` | backlog, while this session has an id | send the task's title and description to the agent |
+| `>` | backlog, while this session has an id | move to `In progress` under the current session, after one `y` (S15) |
 | `>` | in progress, from ANY session | move to `Done`, after one `y` (S15) |
 | `<` | in progress, from ANY session | send it back to `Backlog`, after one `y` (S15) |
 | `r` | done | `reopen`: back to `Backlog`, after one `y` (S16) |
-| `p` | in progress, owned by this session or its `/warp` lineage | link a pull request in a popup inside the board: pick one from the list (`gh pr list`, open or closed) with `↑/↓`, or type `n`, `#n` or a URL; linking closes the task |
-| `p` | done, and only while it has NO PR | link a pull request in the SAME popup, from ANY session: the done card keeps its close instant and its session and only gains the PR (S8). A done task that already names one offers no `p` and refuses it |
+| `p` | in progress, owned by this session or its `/warp` lineage | link a pull request in the PR view of the panel body: pick one from the list (`gh pr list`, open or closed) with `↑/↓`, or type `n`, `#n` or a URL; linking closes the task |
+| `p` | done, and only while it has NO PR | link a pull request in the SAME view, from ANY session: the done card keeps its close instant and its session and only gains the PR (S8). A done task that already names one offers no `p` and refuses it |
 | `o` | a task with a PR | open it in the browser (`gh pr view --web`) |
 | `d` | a task, in any column | delete, after one `y` — the same inline confirmation every manual move uses |
 | `esc` | always | close |
 
-**Creating and editing happen in a popup inside the board (S1, S12).** `n` on backlog focus and `e` on a backlog card open a centered box drawn INSIDE the panel — titled `New task`, or `Edit task #<id>` with the task's text — framed with the same card helpers as the board, holding one multi-line text area and its own footer of exactly `↑/↓ scroll`, `enter save` and `esc cancel`. The text is the one format the board reads and writes: the first line is the title, and everything after it the description. `enter` saves it and the board repaints from the saved document; `esc` returns to the board and writes nothing; empty or whitespace-only text writes nothing and is refused with `a task needs a title`. While the popup is open NO board key acts on the board — it consumes every key, typing goes into the text area and `↑/↓` scroll it — and the host's editor is never used, so nothing is ever drawn below the board. `n` is offered on backlog focus alone: in `In progress` or `Done` it does nothing.
+**Creating and editing are a VIEW of the panel (S1, S3, S12).** `n` on backlog focus and `e` on a backlog card replace the panel's BODY — every row between the frame's title rule and the frame's own footer row, at the panel's inner width — with the create/edit view, titled `New task`, or `Edit task #<id>` with the task's text: the frame `Tasks · <project>`, its footer row and its bottom rule stay the panel's, the rows fill the same body region the three columns fill, and there is no second frame, no centered box and no gap row. The view holds TWO fields, a single-line `Title` and a multi-line `Description`, each named by its label column, the focused one marked `›` and ending in the caret `▏`. Its footer is exactly `tab/shift+tab field`, `enter save` — or `enter newline` while the description is focused — `ctrl+s save`, `alt+i issue`, `alt+u unassign` where the card has an issue to clear, `esc cancel`, and `↑/↓ scroll` only while the description scrolls. The text it writes is the one format the board reads and writes: the title, a blank line and the description. `enter` on the title and `ctrl+s` from either field save it and the board repaints from the saved document; `esc` returns to the board and writes nothing; empty or whitespace-only text writes nothing and is refused with `a task needs a title`. While the view is open NO board key acts on the board — it consumes every key, typing goes into the focused field and `↑/↓` scroll the description — and the host's editor is never used, so nothing is ever drawn below the board. `n` is offered on backlog focus alone: in `In progress` or `Done` it does nothing.
 
-**The related issue (S10, S11).** A task may name ONE GitHub issue it is related to; the card then shows `#<n>` in its meta row. The field is `issue` — a positive issue number, `null` once it is cleared, and absent on every task written before it existed, so an older journal still reads — and it is NEVER part of the title-and-description text: that one format keeps exactly the shape it had, and the issue travels beside it, written by the same save. **The issue picker** is a third popup of the same family, opened with `alt+i` from the create form or from the edit popup of a backlog card that has no issue yet; it lists the project's open issues, one per line as `#<n> <title>`, so a related issue is visible where the choice is made, with `↑/↓` (and the silent `ctrl+j`/`ctrl+k`) moving the highlight. `enter` relates the highlighted issue, whose number then shows in the form (`issue: #12`) and is saved with the task; `c`, in the create flow, CONVERTS the picked issue into a task — the form fills with `#<n> <issue title>` as the title and the issue's body as the description, so the card still says where it came from, and the new task records the issue — and that is the one read that needs the issue's own body, so the box says `reading the issue…` while it arrives and, if it fails, keeps its error line and leaves the form exactly as it was. `esc` returns to the form and writes nothing; while the box is open no board key reaches the board and a click does nothing. The list is read once per open, on demand and bounded, on the PR picker's own pattern (`{ loading, rows, error }`), by the panel — the view is synchronous and never touches `gh` — so without `gh` the box shows the error line, the form still closes with `esc`, and the board keeps working. **A card that already has an issue is never re-assigned from the card**: `alt+i` is offered only where it would do something, and the model refuses a second, different issue rather than rewriting what the card is related to. **Clearing is the edit popup's** (`alt+u`), backlog only, and it writes `issue: null` with the rest of the form; a card in progress or done never offers it. Both keys are ALT CHORDS because the popup is a text area: a bare `i` or `u` is a letter the person is typing and stays one.
+**The related issue (S10, S11).** A task may name ONE GitHub issue it is related to; the card then shows `#<n>` in its meta row. The field is `issue` — a positive issue number, `null` once it is cleared, and absent on every task written before it existed, so an older journal still reads — and it is NEVER part of the title-and-description text: that one format keeps exactly the shape it had, and the issue travels beside it, written by the same save. **The issue view** is the third VIEW of the same panel, opened with `alt+i` from the create view or from the edit view of a backlog card that has no issue yet; it lists the project's open issues, one per line as `#<n> <title>`, so a related issue is visible where the choice is made, with `↑/↓` (and the silent `ctrl+j`/`ctrl+k`) moving the highlight and the panel's own footer reading exactly `↑/↓ scroll`, `enter assign`, `c from issue` and `esc back`. `enter` ASSIGNS the highlighted issue and leaves the two fields exactly as they were, the number then showing in the form (`issue: #12`) and saved with the task. `c`, in the create flow, assigns the issue AND copies the issue's own title and body, verbatim, into the two fields, replacing what they held, then returns to the create view so the person confirms or discards it; the issue's number is related separately and is never composed into the title, so the title is the issue's own title. That copy is the one read that needs the issue's own body, so the view says `reading the issue…` while it arrives and, if it fails, keeps its error line and leaves the form exactly as it was. `esc` returns to the form and writes nothing; while the view is open no board key reaches the board and a click does nothing. The list is read once per open, on demand and bounded, on the PR view's own pattern (`{ loading, rows, error }`), by the panel — the view is synchronous and never touches `gh` — so without `gh` the view shows the error line, the form still closes with `esc`, and the board keeps working. **A card that already has an issue is never re-assigned from the card**: `alt+i` is offered only where it would do something, and the model refuses a second, different issue rather than rewriting what the card is related to. **Clearing is the edit view's** (`alt+u`), backlog only, and it writes `issue: null` with the rest of the form; a card in progress or done never offers it. Both keys are ALT CHORDS because the fields take every letter: a bare `i` or `u` is a letter the person is typing and stays one.
 
-**The PR selector is a popup inside the board too (S1).** `p` opens a centered box titled `Link a PR to #<id>` — on an in-progress card this session works, and on a done card that has no PR yet, from any session (S8) — drawn with the same frame as the form popup, listing the project's pull requests — open and closed — one row each with its state, the selection on a band that `↑/↓` move (`ctrl+j`/`ctrl+k` are the same move, compatibility only and never printed). `enter` links the highlighted row, and a number typed into the box wins over it: digits, `#n` or a pull-request URL, all read by the one parser the board already had, with `backspace` to edit them. `esc` closes it and writes nothing. The list is read once, when the box opens: while the answer is on its way the box says `loading…`, and a failed read (no `gh`, an unreadable list) shows its error in the box, which still closes with `esc` and still links a typed number, so no `gh` is required. While the box is open NO board key reaches the board and a click does nothing, the host's `select`/`input` are never used, and the overlay is never settled for it: nothing is drawn below the board.
+**The PR selection is a VIEW of the same panel (S1).** `p` replaces the panel's body with the PR view, titled `Link a PR to #<id>` — on an in-progress card this session works, and on a done card that has no PR yet, from any session (S8) — listing the project's pull requests — open and closed — one row each with its state, the selection on a band that `↑/↓` move (`ctrl+j`/`ctrl+k` are the same move, compatibility only and never printed). Its footer reads exactly `↑/↓ scroll`, `enter link` and `esc back`. `enter` links the highlighted row, and a number typed into the view wins over it: digits, `#n` or a pull-request URL, all read by the one parser the board already had, with `backspace` to edit them. `esc` goes back to the board and writes nothing. The list is read once, when the view opens: while the answer is on its way the view says `loading…`, and a failed read (no `gh`, an unreadable list) shows its error in the view, which still leaves with `esc` and still links a typed number, so no `gh` is required. While the view is open NO board key reaches the board and a click does nothing, the host's `select`/`input` are never used, and the overlay is never settled for it: nothing is drawn below the board.
 
-**Ownership: the session that works a task owns it, and every session may move one by hand (S15).** Sending a backlog task moves it to `In progress` under this session. Since S15/L2 — a deliberate product rule from the person, not an incident fix — the three MANUAL moves (`in progress` to `Backlog`, `in progress` to `Done`, and `Backlog` to `In progress`) are offered to EVERY session, and each one asks for confirmation before it is applied: an inline `y` in the footer, the same confirmation the delete already used, never a silent write. What ownership still decides is everything that is not a manual move: linking a PR to an in-progress card belongs to that card's owner session or to a session forked from it by `/warp`, the automatic PR capture closes only the lineage's card, the claim and its rollback are the exact owner's, and the `In progress` pin and ordering read that same lineage (S4, D12). There is no claim key. The dispatch is checked again at consumption, so a frozen sender is not a hole: a delete, a return or a re-own that lands while the sender is paused, a forward move to `Done` by a fork, and the orphan release of a card whose sender never wrote its session file are all caught by the `input` hook, which reads the journal at that moment. Three limits remain, all accepted and all stated exactly. First, the IDLE path's window is inside the host only: from the journal snapshot the `input` hook reads to the instant the host starts the turn, one turn-start away, where another session's delete, return or re-own could still land and an already-allowed prompt would start — a delivered prompt cannot be withdrawn, and nothing on the board's side is left to close it. Second, two processes under the SAME session id are one session to the board: every rule and the consumption check included is stated per session id, so both act on the card as the same owner. Third, the orphan release itself: an idle sender frozen for longer than the five minute grace has its card returned to `Backlog`, where another session may send it, before that sender resumes — its stale text is then swallowed by the `input` hook, so only the first agent receives the task, but the frozen sender's turn does not happen. **The busy case is intentionally unsupported (D22)**: a busy agent is never held a message, because every mechanism that tried to hold one either lost the person's own text or delivered one card to two agents.
+**Ownership: the session that works a task owns it, and every session may move one by hand (S15).** Sending a backlog task moves it to `In progress` under this session. A session with no id yet — Pi opened on an empty chat, before any session exists — can neither send a card nor move one there: the panel offers neither `x` nor `>`, and the move itself is refused before any journal write with the same one line the send path uses, `tasks: this session has no id yet, so the task cannot be assigned to it`. A move to `Backlog` or `Done` needs no session. Since S15/L2 — a deliberate product rule from the person, not an incident fix — the three MANUAL moves (`in progress` to `Backlog`, `in progress` to `Done`, and `Backlog` to `In progress`) are offered to EVERY session, and each one asks for confirmation before it is applied: an inline `y` in the footer, the same confirmation the delete already used, never a silent write. What ownership still decides is everything that is not a manual move: linking a PR to an in-progress card belongs to that card's owner session or to a session forked from it by `/warp`, the automatic PR capture closes only the lineage's card, the claim and its rollback are the exact owner's, and the `In progress` pin and ordering read that same lineage (S4, D12). There is no claim key. The dispatch is checked again at consumption, so a frozen sender is not a hole: a delete, a return or a re-own that lands while the sender is paused, a forward move to `Done` by a fork, and the orphan release of a card whose sender never wrote its session file are all caught by the `input` hook, which reads the journal at that moment. Three limits remain, all accepted and all stated exactly. First, the IDLE path's window is inside the host only: from the journal snapshot the `input` hook reads to the instant the host starts the turn, one turn-start away, where another session's delete, return or re-own could still land and an already-allowed prompt would start — a delivered prompt cannot be withdrawn, and nothing on the board's side is left to close it. Second, two processes under the SAME session id are one session to the board: every rule and the consumption check included is stated per session id, so both act on the card as the same owner. Third, the orphan release itself: an idle sender frozen for longer than the five minute grace has its card returned to `Backlog`, where another session may send it, before that sender resumes — its stale text is then swallowed by the `input` hook, so only the first agent receives the task, but the frozen sender's turn does not happen. **The busy case is intentionally unsupported (D22)**: a busy agent is never held a message, because every mechanism that tried to hold one either lost the person's own text or delivered one card to two agents.
 
-**Done has exactly one move: `reopen` (S16).** Nothing else moves a done task — no `<`, and no "remove the linked PR", that entry is gone — so a detail or a fix is a NEW task. `r` on a done card asks for confirmation and reopens it under the person's own word for the move: the card goes back to `Backlog` with its session, its start and its associated PR (`prNumber`) cleared, so it links nothing and belongs to nobody again. It KEEPS the original date record — `createdAt` and `doneAt` are never erased, and the detail keeps printing both — and adds ONE field of its own, `reopenedAt` (epoch ms, nullable like the other optional instants), replaced by the newest instant if a card is reopened twice; the detail shows a `Reopened` row with its age, through the same `createdAge` helper, and nothing at all while the field is absent. The journal record a reopen appends states its own `when` — the `done` card, its session, its PR and the `reopenedAt` it read — so two sessions reopening the same card end with one reopen: the second is refused instead of overwriting the first. A done card that has no PR yet can still be given one (S8): `p` on such a card opens the same picker from ANY session — no owner and no `/warp` lineage, because a card finished by hand is nobody's work in particular — and linking it replaces `prNumber` alone, so the close instant the card already carries (S7) and the session that did the work stay as they were. `reopen` and those keys coexist on the same card. A done card that ALREADY names a PR is refused with `this task is done and already has a pull request, so no other one is linked` and appends nothing, because a relink would rewrite what closed it; the record it appends on the allowed path names the `{ status: 'done', prNumber: null }` it replaced in its own `when`, so a link another session won the race with is a no-op instead of an overwrite. A card gets there by `p` or by the automatic capture: a SUCCESSFUL `gh pr create` that is the last command of a bash call closes the one card this session — or a session forked from it by `/warp` — has in progress, and the card then shows `PR #N`. The capture takes its SNAPSHOT the instant the command's RESULT arrives: it reads the journal synchronously, before its repository lookup awaits, and keeps the lineage's in-progress cards as `{ id, startedAt }`. None is silent; exactly one is the target, and it closes only while it is still that same claim (same card, still in progress, still this session's lineage, same `startedAt`) — a card returned and sent again during the lookup is a different claim and is refused with the same guidance; two or more are ambiguous and close NOTHING, whatever the board looks like when the lookup answers. If no single card was in progress then, the PR closes nothing and one line tells you so (`PR #N opened, but …: open /tasks and press p on the right one`); only a session with nothing in progress gets no line at all, and a board the capture cannot read is never guessed — the capture is skipped with `PR #N opened, but this session could not read the tasks board: open /tasks and press p on the right one`. The snapshot only decides WHAT the target is: the repository itself must be CONFIRMED by git before anything is written, so a directory git rejects (a real checkout whose `.git/HEAD` was moved aside, which a pure `fs` read of the leftover `.git` directory still accepts) and a confirmed checkout whose common dir resolves to a different directory are both that same skip, with no fallback to the snapshot's path and nothing written. A create the capture cannot prove ran last (piped, behind `||`, in the background, with `--help`, followed by another command, or in a command the shell reads as more than one uncommented line — an unquoted shell comment hides the rest of it, a heredoc or a newline outside quotes leaves a second command) closes nothing silently. Accepted: a swap you make DURING the `gh pr create` run itself, before its result arrives, cannot be detected — the capture decides from the board as read when the result arrives — so `p` stays the way to correct a card before it is closed, and `reopen` is what takes a closed card back.
+**Done has exactly one move: `reopen` (S16).** Nothing else moves a done task — no `<`, and no "remove the linked PR", that entry is gone — so a detail or a fix is a NEW task. `r` on a done card asks for confirmation and reopens it under the person's own word for the move: the card goes back to `Backlog` with its session, its start and its associated PR (`prNumber`) cleared, so it links nothing and belongs to nobody again. It KEEPS the original date record — `createdAt` and `doneAt` are never erased, and the detail keeps printing both — and adds ONE field of its own, `reopenedAt` (epoch ms, nullable like the other optional instants), replaced by the newest instant if a card is reopened twice; the detail shows a `Reopened` row with its exact date, and nothing at all while the field is absent. The journal record a reopen appends states its own `when` — the `done` card, its session, its PR and the `reopenedAt` it read — so two sessions reopening the same card end with one reopen: the second is refused instead of overwriting the first. A done card that has no PR yet can still be given one (S8): `p` on such a card opens the same PR view from ANY session — no owner and no `/warp` lineage, because a card finished by hand is nobody's work in particular — and linking it replaces `prNumber` alone, so the close instant the card already carries (S7) and the session that did the work stay as they were. `reopen` and those keys coexist on the same card. A done card that ALREADY names a PR is refused with `this task is done and already has a pull request, so no other one is linked` and appends nothing, because a relink would rewrite what closed it; the record it appends on the allowed path names the `{ status: 'done', prNumber: null }` it replaced in its own `when`, so a link another session won the race with is a no-op instead of an overwrite. A card gets there by `p` or by the automatic capture: a SUCCESSFUL `gh pr create` that is the last command of a bash call closes the one card this session — or a session forked from it by `/warp` — has in progress, and the card then shows `PR #N`. The capture takes its SNAPSHOT the instant the command's RESULT arrives: it reads the journal synchronously, before its repository lookup awaits, and keeps the lineage's in-progress cards as `{ id, startedAt }`. None is silent; exactly one is the target, and it closes only while it is still that same claim (same card, still in progress, still this session's lineage, same `startedAt`) — a card returned and sent again during the lookup is a different claim and is refused with the same guidance; two or more are ambiguous and close NOTHING, whatever the board looks like when the lookup answers. If no single card was in progress then, the PR closes nothing and one line tells you so (`PR #N opened, but …: open /tasks and press p on the right one`); only a session with nothing in progress gets no line at all, and a board the capture cannot read is never guessed — the capture is skipped with `PR #N opened, but this session could not read the tasks board: open /tasks and press p on the right one`. The snapshot only decides WHAT the target is: the repository itself must be CONFIRMED by git before anything is written, so a directory git rejects (a real checkout whose `.git/HEAD` was moved aside, which a pure `fs` read of the leftover `.git` directory still accepts) and a confirmed checkout whose common dir resolves to a different directory are both that same skip, with no fallback to the snapshot's path and nothing written. A create the capture cannot prove ran last (piped, behind `||`, in the background, with `--help`, followed by another command, or in a command the shell reads as more than one uncommented line — an unquoted shell comment hides the rest of it, a heredoc or a newline outside quotes leaves a second command) closes nothing silently. Accepted: a swap you make DURING the `gh pr create` run itself, before its result arrives, cannot be detected — the capture decides from the board as read when the result arrives — so `p` stays the way to correct a card before it is closed, and `reopen` is what takes a closed card back.
 
-**Sending.** `x` moves the task to `In progress` under the current session and sends its description with `sendUserMessage`, in one step; if the agent refuses it the task goes back to backlog. A task another session already took is never sent twice, because the write reads the fresh journal first. A BUSY agent is not supported (D22): `x` on a `Backlog` card while the agent is not idle does NOTHING to the board — no claim, no journal record, no queued follow-up, no editor access — and says one line, `tasks: the agent is busy; press x again when it finishes`. The card stays in `Backlog` with no owner, and the same key works once the agent finishes. **Nothing is ever written to your input**, so nothing has to be compared or cleared: no draft, no whitespace or tab normalization, no paste counting, and your editor is yours alone.
+**Sending.** `x` moves the task to `In progress` under the current session and sends the task's title and its description with `sendUserMessage`, in one step; if the agent refuses it the task goes back to backlog. What it dispatches is the title, a blank line and the description, or the title alone when there is no description (S6). A task another session already took is never sent twice, because the write reads the fresh journal first. A BUSY agent is not supported (D22): `x` on a `Backlog` card while the agent is not idle does NOTHING to the board — no claim, no journal record, no queued follow-up, no editor access — and says one line, `tasks: the agent is busy; press x again when it finishes`. The card stays in `Backlog` with no owner, and the same key works once the agent finishes. **Nothing is ever written to your input**, so nothing has to be compared or cleared: no draft, no whitespace or tab normalization, no paste counting, and your editor is yours alone.
 
 **Every prompt the board sends carries its claim, and the claim is checked when the text is CONSUMED.** The first line is one ASCII tag — `[tasks #<id> - claim <startedAt>-<first 8 characters of the owner session>]` — then a blank line and the fresh text. That text can come back to you as ordinary editor text (a restored draft, a resumed sender), so the board decides nothing on the way OUT: it decides at the host's `input` event, which fires before a turn starts and which the host awaits, so a handler's `{ action: "handled" }` really stops the turn. There the journal is read again, and the text starts a turn only while that card exists, is in progress, is owned by this EXACT session and its `startedAt` is the tag's. The hook is minimal: it acts ONLY on a text whose first characters are a claim tag, and it decides that text WHOLE — let through once, or swallowed with ONE warning naming the card (`#3 is no longer in progress under this session, so the text was not sent`, `#3 was already sent to the agent, so it was not sent again`). It never rewrites a message, never splits it into blocks, never drops a line and never returns a transformed text, so a tag quoted inside prose, in a Markdown code fence, after an instruction or in the middle of a line is your text and passes byte for byte. One claim reaches this session's agent at most once, that memory leaves only when the card leaves `In progress` or is deleted, and a stale older tag never erases the current claim's record. That memory is a process global keyed by the PARSED claim (numeric id, numeric `startedAt`, owner prefix), never by the tag text: it survives a `/reload` of the extension because it lives outside the reloaded modules and is lost only when the whole process ends, and another spelling of one claim (`#01` for `#1`, a padded `startedAt`) is not a second delivery. A journal that cannot be read fails CLOSED for a tag-prefixed text with its cause, while every other text always passes: the hook writes nothing to the journal.
 

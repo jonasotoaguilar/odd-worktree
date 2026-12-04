@@ -64,8 +64,12 @@ async function seed(...fields) {
   return store.readBoard(file).board;
 }
 const taskOf = (id) => store.readBoard(file).board.tasks.find((task) => task.id === id);
-// D19: what the board dispatches is the claim tag, a blank line, then the fresh text.
-const tagged = (id, body, sessionId = 'sess-current', startedAt = 1_700_000_000_000) => claims.taggedPrompt({ id, startedAt, sessionId, title: body, description: body });
+// D19/S6: what the board dispatches is the claim tag, a blank line, then the task's title
+// and — when it has one — a blank line and its description.
+function tagged(id, title, description, sessionId = 'sess-current', startedAt = 1_700_000_000_000) {
+  const body = description === '' ? title : `${title}\n\n${description}`;
+  return `[tasks #${id} - claim ${startedAt}-${sessionId.slice(0, 8)}]\n\n${body}`;
+}
 
 describe('parseTaskText and taskText', () => {
   test('the first non-empty line is the title and the rest the description', () => {
@@ -84,13 +88,14 @@ describe('parseTaskText and taskText', () => {
 });
 
 describe('send', () => {
-  test('an idle agent gets the tagged description and the task moves to in progress with this session', async () => {
+  test('an idle agent gets the tagged title and description and the task moves to in progress with this session', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { env, calls } = envOf();
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, env);
     // D19: the text carries the claim it was produced for, so the board can verify it
     // again wherever the host lets it end up (a restored queue, a draft, a resumed send).
-    assert.deepEqual(calls.sent, [tagged(1, 'do the thing')]);
+    // S6/L1: and it carries both fields of the task, never the description alone.
+    assert.deepEqual(calls.sent, [tagged(1, 'T', 'do the thing')]);
     assert.match(calls.sent[0].split('\n')[0], /^\[tasks #1 - claim 1700000000000-sess-cur\]$/);
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
@@ -101,7 +106,7 @@ describe('send', () => {
     await seed({ title: 'Only title' });
     const { env, calls } = envOf();
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
-    assert.deepEqual(calls.sent, [tagged(1, 'Only title')]);
+    assert.deepEqual(calls.sent, [tagged(1, 'Only title', '')]);
   });
 
   test('when the agent refuses the message the task goes back to backlog', async () => {
@@ -148,7 +153,7 @@ describe('send', () => {
     await controller.apply({ type: 'send', task: taskOf(1) }, busy.env);
     const idle = envOf();
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, idle.env);
-    assert.deepEqual(idle.calls.sent, [tagged(1, 'do the thing')]);
+    assert.deepEqual(idle.calls.sent, [tagged(1, 'T', 'do the thing')]);
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');
@@ -253,6 +258,30 @@ describe('moves and delete (S14, S15, S16)', () => {
     await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
     assert.equal(taskOf(1).status, 'backlog');
     assert.equal(calls.notices.at(-1).level, 'error');
+  });
+
+  // S2/L2: in progress NAMES its owner, so a session that has no id yet cannot move a card
+  // there: the refusal is the send path's own line, told once, and not one byte is written.
+  test('a move to in progress without a session id writes nothing and tells one line', async () => {
+    await seed({ title: 'T' });
+    const before = fs.readFileSync(file, 'utf8');
+    const { env, calls } = envOf({ sessionId: '' });
+    const answer = await controller.apply({ type: 'move', to: 'in_progress', task: taskOf(1) }, env);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the journal is byte-identical');
+    assert.deepEqual(calls.notices, [{ text: 'tasks: this session has no id yet, so the task cannot be assigned to it', level: 'error' }]);
+    assert.deepEqual(answer.board.tasks.map((task) => [task.id, task.status, task.sessionId, task.startedAt]), [[1, 'backlog', null, null]], 'the board comes back unchanged and nobody owns the card');
+  });
+
+  test('a move to backlog or to done needs no session and still applies', async () => {
+    await seed({ title: 'A' }, { title: 'B' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'sess-owner', now: 5 }));
+    const { env, calls } = envOf({ sessionId: '' });
+    assert.equal((await controller.apply({ type: 'move', to: 'done', task: taskOf(1) }, env)).ok, true);
+    assert.equal(taskOf(1).status, 'done');
+    assert.equal((await controller.apply({ type: 'move', to: 'backlog', task: taskOf(2) }, env)).ok, true);
+    assert.equal(taskOf(2).status, 'backlog');
+    assert.equal(taskOf(2).sessionId, null);
+    assert.deepEqual(calls.notices, []);
   });
 });
 

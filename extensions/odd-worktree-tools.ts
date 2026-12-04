@@ -3062,7 +3062,7 @@ function noteSkillTriggerSkills(event) {
     return {
       message: {
         customType: "odd-worktree.skill-trigger",
-        content: reminders.map((reminder) => reminder.text).join("\n"),
+        content: skillTriggers().reminderText(reminders),
         display: true,
       },
     };
@@ -3102,7 +3102,7 @@ function noteSkillTriggerCall(event, ctx) {
       ? skillTriggers().noteBashCall(session, typeof input.command === "string" ? input.command : "")
       : skillTriggers().noteToolCall(session, event.toolName, typeof input.path === "string" ? input.path : "", cwd);
     if (reminders.length === 0) return undefined;
-    return { block: true, reason: reminders[0].text };
+    return { block: true, reason: skillTriggers().reminderText(reminders) };
   } catch {
     // S8: a refused call is never failed twice by a reminder rule.
   }
@@ -3145,22 +3145,21 @@ function noteSkillTriggerInput(event) {
   return undefined;
 }
 
-// S4 (skill-triggers): the reminder is USER-FACING text, never a tool — one `pi.sendMessage` per
-// matched skill, with a `customType`, `display: true` and `deliverAs: "steer"`. A host without the
-// seam, or one that throws, costs the notice and never the tool call or the input.
+// S4 (skill-triggers): the reminder is USER-FACING text, never a tool — ONE `pi.sendMessage` for
+// every skill the same moment matched, because together they are one instruction to read, with a
+// `customType`, `display: true` and `deliverAs: "steer"`. A host without the seam, or one that
+// throws, costs the notice and never the tool call or the input.
 function sendSkillTriggerReminders(pi, reminders) {
   if (Array.isArray(reminders) === false || reminders.length === 0) return;
   if (!pi || typeof pi !== "object" || typeof pi.sendMessage !== "function") return;
-  for (const reminder of reminders) {
-    try {
-      pi.sendMessage({
-        customType: "odd-worktree.skill-trigger",
-        content: reminder.text,
-        display: true,
-      }, { deliverAs: "steer" });
-    } catch {
-      // S8: the reminder is advisory; a host that cannot show it still runs the call.
-    }
+  try {
+    pi.sendMessage({
+      customType: "odd-worktree.skill-trigger",
+      content: skillTriggers().reminderText(reminders),
+      display: true,
+    }, { deliverAs: "steer" });
+  } catch {
+    // S8: the reminder is advisory; a host that cannot show it still runs the call.
   }
 }
 
@@ -12942,7 +12941,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // advises a session that already holds a CodeGraph tool.
     if (oddModules.codegraph) {
       try {
-        libRequire("codegraph-rules.js").appendCodegraphSection(event);
+        libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });
       } catch {
         // The prompt block is best effort.
       }

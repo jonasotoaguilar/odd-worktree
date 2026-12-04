@@ -545,20 +545,39 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     painted string, and none that a painted string is never painted twice: both
     would be false.
 
-18. **The `## CodeGraph` section is advice, selected by the session's own facts.**
+18. **The `## Code exploration` section is advice, selected by the session's own facts.**
     It rides `systemPromptOptions.appendSystemPrompt` like invariant 14: appended,
     idempotent by heading, never a returned `systemPrompt`, suppressed by
     `ODD_WORKTREE_PROMPT=0`. It is added only when the session already holds the
-    `mcp__codegraph__codegraph_explore`, the only CodeGraph tool (in a child, the
-    requested-tools list counts). The text is chosen by role: a primary session gets
+    `mcp__codegraph__codegraph_explore`, the entry point of the four the MCP entry lists
+    (in a child, the requested-tools list counts). The text is chosen by role: a primary session gets
     `orchestrator.md`; a child's agent name, read from its own argv
     (`gentle-pi-subagent-<agent>-<random>/`), picks `explore`, `verify`, `worker`,
     `fix` or `judge` (both judges share one); any other child, or a name that cannot
     be read, gets `generic.md`; a `review-*` agent gets nothing. A missing or
     heading-less file falls back to `generic.md`, and a missing generic means no
-    section. Every text names the MCP tool only, says what one call returns, that the source shown
-    counts as read with the files it names read directly, and that the query takes known names or a
-    plain question. No text explains how CodeGraph works: indexing, sync and init belong to the
+    section. Every text states when to use which tool, not a tool glossary: the MCP server already declares what
+    each tool does, so a text says only *when* (`explore` first, `search` for a name
+    fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
+    handing off or editing shared code, `read` for the file text the graph omitted (a skill or an ODD
+    too, in the orchestrator's text); `grep` for literal text
+    and `find` for file names or patterns, and `ls` for a directory's entries,
+    are steps of that workflow — `ls` for a directory's entries only in the orchestrator's and `explore`'s texts, the two
+    roles handed no paths, while the other children receive the files they must read — and no text
+    bans any shell command) — the three exploration menus (orchestrator, explore, generic) match each need to
+    its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
+    terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and leaves batching
+    independent calls to the agent's own base rule. A text names no tool its session does not hold: a numbered step
+    naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
+    `explore` being the gate so its step always stays, and a step or a standalone line whose action is the
+    native `ls` goes the same way when the session does not hold `ls` (it is named explicitly; no wildcard
+    stands in for it). `ls` follows the session's own
+    selection: a non-empty `selectedTools` decides it, an empty one lets the requested list add it. The
+    section is omitted, for a child role, when the
+    session's directory is neither inside an indexed project (`.codegraph/codegraph.db`, the index file
+    upstream's `indexExists` reads — an empty `.codegraph/` is not an index) nor a git checkout (`.git`),
+    looking upward; an unknown directory keeps it, and the orchestrator's text is never scoped, since it may
+    point `projectPath` at another checkout. No text explains how CodeGraph works: indexing, sync and init belong to the
     package (invariant 19) and never to the agent. The tool is support, not authority: it never
     widens a scope, an edit surface or an authorized batch, and scoped re-judgment leaves it aside.
     Only the orchestrator points `projectPath` at another checkout.
@@ -569,13 +588,18 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     but the `tools.json` check when the `codegraph` CLI is not installed or `Codegraph+`
     is Off; the probe runs once per process, so installing it needs a restart. With the CLI: (a) a primary session ensures, once per process,
     `mcpServers.codegraph` of `<agent dir>/mcp.json` (`command: "codegraph"`,
-    `args: ["serve", "--mcp"]`, `toolExposure.codegraph_explore: "direct"`) — it adds
-    the entry or fixes only the fields that differ, keeps every other server and
+    `args: ["serve", "--mcp"]`, `exposure: "direct"`, `env.CODEGRAPH_MCP_TOOLS`, the four
+    tools the roles name) — it adds the entry or fixes only the fields that differ, keeps
+    what the user chose (a `hidden` server, a tool list of their own, a per-tool
+    `toolExposure`) and every other server and
     field, rewrites only when something changed, atomically and with the file's
     permission bits, and leaves an invalid file untouched. It is the only writer of
     the user's MCP configuration; the only writer of the agents' `tools.json` is
-    `lib/codegraph-agent-tools.js`, which adds or removes the one name `mcp__codegraph` in the six
-    CodeGraph agents through the same atomic writer. `tools/` never touches a real agent
+    `lib/codegraph-agent-tools.js`, which adds or removes one overlay name — `mcp__codegraph` — in the same six CodeGraph
+    agents (never a `review-*` one) and the native `ls`, matched exactly, in `gentle-ai-explore` alone, taking back a `ls`
+    an earlier version added to the other five, all through the same atomic writer. A `remove` naming one of them keeps
+    the user's decision for that name alone, and
+    Off also takes out a `ls` the user had put there themselves, since the file carries no owner marker. `tools/` never touches a real agent
     directory or config home: the shared fixture points both at scratch directories.
     (b) Session start (not `/reload`) creates, rebuilds, syncs or joins the session's
     index and warms its daemon; a
@@ -593,7 +617,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     that fails leaves the previous index in place and is never called ready. The one
     notice names the action taken (`CodeGraph ready: init` | `: index` | `: sync` |
     `: seed`), never a generic `ready`; a warm-up that worked adds no second line.
-    The daemon is warmed per route, so a delegated child warms the checkout it was
+    A delegated child runs this same decision on the checkout it was given and
+    never a wider one: a linked worktree of its own is seeded from the main
+    checkout's index, any other git checkout with no `.codegraph` is initialised,
+    and a path that already has an index is left alone — which is every child that
+    shares a project someone already prepared. The daemon is warmed per route, so a
+    delegated child warms the checkout it was
     given when that checkout already has an index, and several sessions on one route
     share the one daemon. (c) A compaction requests one sync, never an init. (d) After a
     successful native `codegraph init` the package requests one coordinated sync in
@@ -655,7 +684,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     checkout was removed — every role text already names
     `mcp__codegraph__codegraph_explore` and its `projectPath`, so it repeated a rule the model
     had — and nothing replaced it. What the index does speaks to the USER through
-    `ctx.ui.notify`; the model learns CodeGraph from the `## CodeGraph` section alone
+    `ctx.ui.notify`; the model learns CodeGraph from the `## Code exploration` section alone
     (invariant 18), and no test may assert a reminder.
 
 22. **The tool guards read text and paths, fail open and add no surface.** The
@@ -1073,8 +1102,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 
 33. **The tasks board is ONE append-only journal: its MANUAL moves are any session's and ask first, while its automatic paths stay the owner's.**
     `/tasks` (`alt+t`, moved by `GENTLE_PI_TASKS_KEY`) is transversal like `/files`: git is its only
-    requirement, it takes no module switch, and `gh` serves only the PR picker and `o`, as fixed argv with a
-    bounded timeout — an absent CLI is an answer (the number is typed instead), never a throw. The board is
+    requirement, it takes no module switch, and `gh` serves only the PR view, the issue view and `o`, as fixed argv with a
+    bounded timeout — an absent CLI is an answer (the number is typed instead, and each view says it has no list), never a throw. The board is
     `<git-common-dir>/pi-tasks-board.jsonl`, one per clone, so every worktree and session shares it; this is not
     a worktree record, which invariant 10 keeps document-free. It is an APPEND-ONLY journal: one JSON record per
     line, one `appendFileSync` per change, and the file is never rewritten, so no session can overwrite another's
@@ -1092,18 +1121,40 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
     `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
+    **The panel's views (S1, S3, S4, S7, S8, S9).** Creating, editing, the PR selection and the issue selection are VIEWS
+    of the one panel: the body is replaced — every row between the frame's title rule and the frame's own footer row, at
+    the panel's inner width — while the frame `Tasks · <project>`, its footer row and its bottom rule stay, and no view is
+    a second box, a centered placement or a gap row. The create/edit view holds TWO fields, a single-line `Title` and a
+    multi-line `Description`, under a focus marker and a caret, and its footer is exactly `tab/shift+tab field`,
+    `enter save` (`enter newline` while the description is focused), `ctrl+s save`, `alt+i issue`, `alt+u unassign` where an
+    issue can be cleared, `esc cancel`, plus `↑/↓ scroll` only while the description scrolls; what a save writes is the one
+    text format, the title, a blank line and the description. The issue view is a STEP of that form: `enter` assigns the
+    highlighted issue and leaves both fields untouched, `c` (create flow only) assigns it and copies the issue's own title
+    and body verbatim into them before returning to the form, and an already-related issue is never re-assigned; each
+    selector lists only its own keys in the panel's footer and hands `esc back`, never a cancel. A card's two marks never
+    share a row: the live-status circle (gray while its session is not live, warm while it is) ends the FIRST row and this
+    session's pin ends the SECOND, and `Backlog` and `Done` carry neither. A card's age cell measures the stamp its OWN
+    column means — `createdAt` in Backlog, `startedAt` in In progress, `doneAt` in Done — and a card without that stamp
+    paints no age cell, while the detail prints exact dates only, with no relative age and no elapsed duration (S5).
     **The related issue (S10, S11).** A task may name one GitHub issue as `issue`, a positive issue number, `null`
     once it is cleared and ABSENT on every task written before the field existed, so an older journal still reads; it
     is a field the model holds (`TASK_FIELDS`), so a record may set it and a `when` may name it. It is NOT carried by
-    the one title-and-description text the popup round-trips (`parseTaskText`/`taskText` are unchanged): it travels
-    beside it, through `createTask`/`editTask`, and the create form, the edit popup, the journal and the card all keep
+    the one title-and-description text the create/edit view round-trips (`parseTaskText`/`taskText` are unchanged): it travels
+    beside it, through `createTask`/`editTask`, and the create view, the edit view, the journal and the card all keep
     the one format. Only a BACKLOG task takes, keeps or clears one — the edit transition is already backlog-only — a
     card with NO issue may be given one, and one that already has one is never RE-ASSIGNED (an edit naming a second
     one is refused, never a silent rewrite); clearing writes `issue: null`. The issue LIST is the panel's read, once per picker open and
-    bounded, and the issue's own body is read only when a picked issue BECOMES a task (title `#<n> <issue title>`, the
-    body as the description), so no `gh` at all leaves every other surface exactly as it was.
+    bounded, and the issue's own body is read only when a picked issue BECOMES a task (its title and its body copied
+    verbatim into the two fields, then back to the form for a confirm or a discard), so no `gh` at all leaves every
+    other surface exactly as it was.
     **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
-    from then on the card belongs to it. S15/L2 is a deliberate product rule from the human, not a fix: the three
+    from then on the card belongs to it; the text `agentPrompt` dispatches is the task's TITLE, a blank line and its
+    description, or the title alone when there is no description (S6), behind the claim tag. A session with no id yet
+    (Pi opened on an empty chat, before any session exists) can neither send a card nor move one to In progress: the
+    panel offers neither `x` nor `>`, and the move is refused before any journal write with the same one line the send
+    path uses, `tasks: this session has no id yet, so the task cannot be assigned to it` (S2); a move to Backlog or
+    Done needs no session.
+    S15/L2 is a deliberate product rule from the human, not a fix: the three
     MANUAL moves — in progress to Backlog, in progress to Done and Backlog to In progress — are ANY session's
     (`moveTask` with `manual: true`) and every one of them is confirmed first in the view (one `y` in the footer, the
     same inline confirmation the delete uses), so no key writes silently and a cancelled confirmation writes nothing.
@@ -1157,9 +1208,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     from ANY of the three columns, for any session (S15), and every manual move and the reopen ask for the same
     inline `y` first. The footer offers a key only where it works: the three manual moves to every session, the PR
     key of an in-progress card to its owner or lineage, `r` on a done card, and `p` on a done card that has no PR yet;
-    the done detail's `Done` field prints its close timestamp plus how long ago that was, through the SAME age helper
-    the meta row's creation age uses (S7), a `Reopened` row does the same only while `reopenedAt` is there (S16), and a
-    card with no close date prints no `Done` row at all.
+    the detail prints exact dates only — no relative age and no elapsed duration on `Created`, `Started`, `Done` or
+    `Reopened` (S5) — and a card with no close date prints no `Done` row at all.
     A task moves to Done by exactly one machine path: a SUCCESSFUL `bash` result whose command runs `gh pr create`
     in command position and prints a pull request URL closes the ONE in-progress task owned by that session or its
     `/warp` lineage; none or several move nothing (several says how to link by hand). Which card that is, is decided
@@ -1217,8 +1267,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     repository or a project, so running discovered code at session start would run third-party code
     with the session's privileges on every start. The manifest is keyed by TOOL and there are five keys,
     no more: `bash` matches the whole command text, `read`/`write`/`edit` match the PATTERN of the path
-    the call names, and `prompt` matches the user's prompt. A `bash` or `prompt` fragment is literal and
-    case-insensitive — never a regular expression, because an author-supplied pattern runs synchronously
+    the call names, and `prompt` matches a PHRASE of the user's prompt. A `bash` fragment is a literal
+    substring of the command and a `prompt` fragment is a literal phrase whose two edges must fall on a word
+    boundary, so `pr` is never read inside `chained-pr` and `chained pr` is. Both sides are compared case- and
+    accent-insensitively: `armá la cadena` finds `arma la cadena` and the reverse. Neither is a
+    regular expression, because an author-supplied pattern runs synchronously
     inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
     time. A path entry is a GLOB compiled here from a grammar this package owns (`**` any depth, `*` and
     `?` inside one segment, everything else literal), matched against the absolute path, the session
@@ -1234,9 +1287,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     pathname read lets the file be replaced or grown in between. A rejected file contributes no trigger at
     all, and the reminder is advisory — it never obstructs a tool call, blocks one, or throws.
 
-    **The reminder is user-facing text, not a tool** (S4): it always names the skill and its
-    exact `SKILL.md` path, ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``, and
-    it reaches the model by the seam its moment needs. An `after` match sends one `pi.sendMessage({
+    **The reminder is user-facing text, not a tool** (S4): it says one thing — read the skill and follow
+    it — and it is English: ``Read and follow the skill `<name>`: `<path>` `` for one skill, ``Read and
+    follow the skills `<name>`, `<name>`: `<path>`, `<path>` `` for several. It always names the exact
+    `SKILL.md` path and carries no condition to weigh, because it only fires for a skill this session never
+    read, and every skill the SAME moment matched rides ONE reminder naming all of them, never one message
+    each. It reaches the model by the seam its moment needs, and in the transcript it is a `✦ Skill
+    trigger` card in whichever style the shell has chosen. An `after` match sends one `pi.sendMessage({
     customType, display: true, content }, { deliverAs: "steer" })`. A `before` match rides as a
     `tool_call` refusal — `{ block: true, reason }` with the reminder as the reason — because 'read it
     before you create the PR' cannot be true of a message delivered after the call; one skill per attempt,

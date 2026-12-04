@@ -64,12 +64,11 @@ async function seed(...fields) {
   return store.readBoard(file).board;
 }
 const taskOf = (id) => store.readBoard(file).board.tasks.find((task) => task.id === id);
-// D19/S6: what the board dispatches is the claim tag, a blank line, then the task's title
-// and — when it has one — a blank line and its description.
-function tagged(id, title, description, sessionId = 'sess-current', startedAt = 1_700_000_000_000) {
-  const body = description === '' ? title : `${title}\n\n${description}`;
-  return `[tasks #${id} - claim ${startedAt}-${sessionId.slice(0, 8)}]\n\n${body}`;
-}
+// D19/S6: what the board dispatches is the claim tag, a blank line, then the deep brief
+// (tasks-brief S3), whose seed is the task's title and -- when it has one -- a blank line and
+// its description. The tag is what this file pins; the brief's own words are pinned in
+// `tools/tasks-brief.test.js`.
+const claimOf = (id, sessionId = 'sess-current', startedAt = 1_700_000_000_000) => `[tasks #${id} - claim ${startedAt}-${sessionId.slice(0, 8)}]`;
 
 describe('parseTaskText and taskText', () => {
   test('the first non-empty line is the title and the rest the description', () => {
@@ -88,15 +87,20 @@ describe('parseTaskText and taskText', () => {
 });
 
 describe('send', () => {
-  test('an idle agent gets the tagged title and description and the task moves to in progress with this session', async () => {
+  test('an idle agent gets the tagged deep brief and the task moves to in progress with this session', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { env, calls } = envOf();
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, env);
     // D19: the text carries the claim it was produced for, so the board can verify it
     // again wherever the host lets it end up (a restored queue, a draft, a resumed send).
-    // S6/L1: and it carries both fields of the task, never the description alone.
-    assert.deepEqual(calls.sent, [tagged(1, 'T', 'do the thing')]);
-    assert.match(calls.sent[0].split('\n')[0], /^\[tasks #1 - claim 1700000000000-sess-cur\]$/);
+    // S3/S6: and its body is the deep brief, which carries both fields of the task — never
+    // the description alone, and never the bare seed without the brief.
+    assert.equal(calls.sent.length, 1);
+    const [tag, blank] = calls.sent[0].split('\n');
+    assert.equal(tag, claimOf(1));
+    assert.equal(blank, '');
+    assert.match(calls.sent[0], /# Task #1 · T\n\ndo the thing/, 'the card\'s own text rides in the brief');
+    assert.match(calls.sent[0], /## Delegate the exploration first/);
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');
@@ -106,7 +110,37 @@ describe('send', () => {
     await seed({ title: 'Only title' });
     const { env, calls } = envOf();
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
-    assert.deepEqual(calls.sent, [tagged(1, 'Only title', '')]);
+    assert.equal(calls.sent[0].split('\n')[0], claimOf(1));
+    assert.match(calls.sent[0], /# Task #1 · Only title\n\n---\n/, 'the heading, then the brief and no description');
+  });
+
+  test('a sent card refuses an issue assignment and leaves the journal untouched (S6)', async () => {
+    // Why the brief cites the issue in the work instead of pointing at the board: once `x` took
+    // the card, the transition that assigns an issue refuses it, and nothing is written.
+    await seed({ title: 'Unlinked' });
+    const { env, calls } = envOf();
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).status, 'in_progress');
+    const before = fs.readFileSync(file);
+    const result = await controller.saveText(1, 'Unlinked', env, 38);
+    assert.equal(result.ok, false);
+    assert.deepEqual(calls.notices, [{ text: 'only a task in backlog can be edited', level: 'error' }]);
+    assert.deepEqual(fs.readFileSync(file), before);
+  });
+
+  test('a linked card hands the issue read to the exploration, and an unlinked one never advertises the form', async () => {
+    // S6: the issue the card carries is part of the EXPLORER's payload, and a card with none is
+    // never sent to the board's issue picker — `x` already moved it to In progress, where an
+    // issue can no longer be assigned.
+    await seed({ title: 'Linked', issue: 77 }, { title: 'Unlinked' });
+    const { env, calls } = envOf();
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    await controller.apply({ type: 'send', task: taskOf(2) }, env);
+    const [linked, unlinked] = calls.sent;
+    assert.match(linked, /hand it to the exploration with the task and the\s+four questions/);
+    assert.match(linked, /`gh issue view 77` is part of what it reads/);
+    assert.doesNotMatch(unlinked, /alt\+i/, 'no form is offered for a card that is already in progress');
+    assert.match(unlinked, /cite its number in this\s+work's pull request and commits/);
   });
 
   test('when the agent refuses the message the task goes back to backlog', async () => {
@@ -153,7 +187,8 @@ describe('send', () => {
     await controller.apply({ type: 'send', task: taskOf(1) }, busy.env);
     const idle = envOf();
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, idle.env);
-    assert.deepEqual(idle.calls.sent, [tagged(1, 'T', 'do the thing')]);
+    assert.equal(idle.calls.sent.length, 1, 'the retry dispatches the card exactly once');
+    assert.equal(idle.calls.sent[0].split('\n')[0], claimOf(1), 'the same tag, now delivered');
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');

@@ -1,0 +1,147 @@
+# Tasks panel: the detail's header, the new-task guide and one deep brief on send
+
+Three changes to the `/tasks` popup: the detail spends one row on the task's identity instead of two,
+a new task's Description shows the skeleton of a proposal in the dim role, and `x` dispatches a
+deep brief -- the task's own words wrapped in pi-better's "Depth" instruction, whose exploration is
+DELEGATED to the read-only explorer -- instead of the task text alone.
+The theory behind the third is `pi-better` (`/home/jona/dev/upstream/pi-better`): Felix Rieseberg's
+"How to be more ambitious" prompt, rewritten around this package's own journal and subagents.
+
+## Specs
+
+S1. "en task se ve mal el numero en detalle, me referia que se viera sobre status" -- the detail's
+header is ONE row, `#<id> · <title>`: the `#<id>` in the panel's dim/label role, the ` · ` dim, the
+title in the title role, exactly as the card's own title row reads. It replaces today's two rows
+(`#<id>` alone, then the title). Chosen layout: A (`#1 · testf` on one row).
+S2. "en new task, venga como con una template, la descripcion no venga vacia sino con seccion como
+base para guia, que se puede borrar claro, algo como `# Propose` `# Specs`" -- a new task's
+Description shows a guide while the field is empty: FOUR BARE headings, `# Problem Statement`,
+`# Specs`, `# Alternatives Considered`, `# Additional Context`, in the dim role, with nothing after
+them (L6: a heading is a title). The four come from the ci-cd skill's `feature_request.yml`, with
+`Specs` in place of `Proposed Solution` (L8) and neither `Checks` nor `Out of scope`, which are the
+details the person writes (L7). The first keystroke replaces the guide, so it is never typed over
+and never saved; an existing task's empty description shows nothing.
+S3. "Con send task en vez de mandar solo copy/paste de la task manda un prompt optimizado" -- `x`
+dispatches the deep brief: the task's own text stays VERBATIM inside it (title, blank line,
+description), so the person's words are never rewritten by the board.
+S4. "que exiga en el prompt delega esta exploracion/investigacion a explore para que no la haga
+directo orchestrator sino que lo delegue de inmediato" -- the brief orders the exploration to be
+delegated, first, to the read-only explorer subagent, and rules out exploring inline.
+S5. "Usamos la idea y prompt que se basa para mejorar el nuestro" -- the brief carries the four
+questions of Felix Rieseberg's "Depth" prompt: what a top professional would do that the task does
+not ask for; the rawest material instead of the digest; the specific methods and tools; and what,
+other than the agent or the person, would show the result is right.
+S6. "si tiene issue asociada el prompt lo incluiye ... Si no lo tiene dice task no tiene issue ...
+tras definifr bien task crear su issue (luego de exploracion ... cuando este todo claro ahi crea la
+issues)" -- with an issue the brief names it and sends the exploration to read it; without one it
+says there is none and asks for it to be created only after the exploration and once the open
+questions it raises are settled, and for its number to be CITED in the work — the pull request and
+the commits — because the board cannot carry it: `x` moves the card to `In progress` before anything
+else and an issue is assigned only in a BACKLOG card's edit form (L4, L9).
+
+## Tasks
+
+| ID | Specs | Route | Commit |
+| --- | --- | --- | --- |
+| T1 | S1 | Detail header: one row, id and title, roles, wrap and clip; view tests | `84a2bf2` |
+| T2 | S2 | New-task Description guide, its role and its disappearance on the first keystroke; view tests | `84a2bf2` |
+| T3 | S3-S6 | `lib/tasks-brief.js`, wired into the claim tag; brief, claim-tag and controller tests | `c9985c1` |
+| T4 | S1-S6 | `docs/reference.md`, the three codebase docs, the README and this document | the commit that adds this file |
+
+## Delivery slices
+
+Three commits, ~590 authored lines: the panel's rendering (`84a2bf2`: the detail's identity row and
+the new-task guide, S1-S2), the send path (`c9985c1`: `lib/tasks-brief.js` and the claim tag, S3-S6),
+then this record and the docs (the commit that adds this file, since a commit cannot name itself),
+and a fourth slice carrying the verification round's fixes (below). Every `tools/tasks-*.test.js`
+case passes (501), and the suites this change never touches keep the failures they already had on
+`main`, none of them new.
+
+## Log
+
+L1. "en task se ve mal el numero en detalle, me referia que se viera sobre status, aunque no estoy seguro, ayudame a disenarla, es una tui, ve diseno tui skill.
+
+Tambien agregemos que las task a crear, en new task, venga como con una template, la descripcion no venga vacia sino con seccion como base para guia, que se puede borrar claro, algo como
+
+"
+# Propose
+
+# Specs
+
+"
+
+Igual es un ejemplo, investiga como seria una correcta task/propuesta de cambios, algo como un ticket de jira o como seria un buen .md de propuesta para un agente, similar a odd pero mas simple y algo que hace el humano pero lee la ia.
+
+Tambien revisa este repo /home/jona/dev/upstream/pi-better , que lo que hace es como lanzar una exploracion para optimizar el prompt de mi pedido. Usamos la idea y prompt que se basa para mejorar el nuestro.
+
+Con send task en vez de mandar solo copy/paste de la task manda un prompt optimizado, que pida lo que revisa pi-better, investigar los otros puntos. Y que exiga en el prompt delega esta exploracion/investigacion a "explore" para que no la haga directo orchestrator sino que lo delegue de inmediato. Hay que  revisar ese plugin para ver en eque se base, la teoria, que dice y como combinar con el nuestro, aqui nuestra "task" seria como el prompt base que se manda a mejorar, pero que en vez de un fork se pide ahi mismo a una delegacion de explore.
+
+Igual en el prompt si tiene issue asociada el prompt lo incluiye, algo como la task se asocia a esta issue. Si no lo tiene dice task no tiene issue, tras exploracion o mas bien algo como tras definifr bien task crear su issue (luego de exploracion normalmente hace preguntas de algunos puntos encontrados para decidir, seria tras esto pero nose como llamar a este punto, cuando este todo claro ahi crea la issues)."
+
+L2. Layout answer: "A · `#1 · testf` en una fila" -- the id and the title on one row, the id muted, the
+separator dim, the title in the title role.
+
+L3. Evidence for the brief's theory, from `/home/jona/dev/upstream/pi-better`: `README.md` names the
+"Depth" prompt and the four questions; `helper.md` is the read-only helper's instruction (gather the
+raw material, keep every command under 30s, answer the four questions from what it found, rewrite the
+prompt, never carry it out). The board keeps the four questions and the "never carry it out" rule
+becomes "delegate the exploration, then implement".
+
+L4. Independent verification round (`gentle-ai-verify`, launched for `Risk: item 3`). Verdict: S1,
+S4 and S5 met; S2, S3 and S6 called out; no regression in the shared paths. Three real defects, all
+fixed here:
+    (a) S6 — the brief sent a card with no issue to `alt+i` in the card's form, which cannot work:
+    `x` moves the card to `In progress` first and an issue is assigned only in a BACKLOG card's edit
+    form. The issue half now says the number is CITED in the work's pull request and commits, and that
+    the board takes no issue once the card is in progress. A card WITH an issue now hands that read to
+    the explorer explicitly (with the task and the four questions), instead of leaving it as a source.
+    (b) S2 — on a short card the form opened with `follow` and a window at the guide's END, hiding
+    `# Problem` and the caret. A guide now pins `offset` to 0, never follows the caret and never
+    offers `↑/↓ scroll`; pinned by the compact-height test and by `footerOf` not naming the key.
+    (c) S3 — "verbatim" overstated it: `agentPrompt` has always trimmed the description's edges and
+    the journal keeps hand-edited whitespace. The claim is now scoped to `agentPrompt`'s own bytes,
+    in the module comment, `docs/reference.md` and invariant 33.
+    Also fixed: the busy-to-idle retry test had stopped asserting "exactly once", and the edit-view
+    guide test opened card #1, which HAS a description, instead of the empty one. Both restored.
+    Left open and stated: the verifier's independent runtime probe was blocked by a sensitive-path
+    guard, so the compact-form surface rests on the view tests alone, not on a second harness.
+
+L5. Second independent round (`gentle-ai-verify`) on the fix commit: S1-S6 met, item 3 met at
+runtime, no new result in any shared path, and its own runtime probes reproduced the three defects
+on the previous commit and their absence on this one. Two doc wordings it found are fixed: the
+reference's `x` key row still described the old payload, and the README said "a card without one
+gets created" where the ISSUE is what gets created. Its three durable regression additions were
+kept and adapted in `tools/tasks-view.test.js` (exact compact frame, arrows move no guide, the
+guide returns when the field empties), `tools/tasks-brief.test.js` (the seed's trim scoping) and
+`tools/tasks-controller.test.js` (a sent card refuses an issue assignment and writes nothing).
+
+L6. "Problem - what is wrong today, and the evidence / pusiste liteal eso o me explicaste? porqeu no
+tiene sentido ponerlo en titulo seccion considero" -- the guide had been written literally as
+`# Problem - what is wrong today, and the evidence`, an explanation riding on a heading. From here
+a section heading carries nothing after it.
+L7. "checks diria que esta demas, como dije esa task la hace el humano, eso son detalels especifcos.
+Diria que seria las seccion Problem Statement, Proposed Solution, Proposed Solution, Additional
+Context. me base en /home/jona/.agents/skills/ci-cd-and-automation/assets/github/ISSUE_TEMPLATE/feature_request.yml.
+Aunque Specs diria que si va, nose si seria un 5 seccion o cambiar algna" -- `Checks` and
+`Out of scope` are out; the guide follows that template's four sections.
+L8. "en ves de proposed solution serian specs quizas" -- the second section is `# Specs`, which is
+also the board's own vocabulary (S1, S2 numbered specs).
+
+L9. Third round (`gentle-ai-verify`) on `d886544`: S1-S5 met, item 3 met, the guide's four headings
+right and never persisted (independent mounted probes at 110x24, 60x10, 40x10, 24x9 and 23x8, plus
+`ctrl+s` with and without the confirmation). It called out ONE blocker and it was a spec/code
+disagreement, not a behaviour: this document's S6 still said "then linked to the task" while the
+brief sends the number into the work, because the board cannot take an issue on an in-progress card
+(`only a task in backlog can be edited`, verified again with the journal byte-identical). S6 is
+rewritten to what ships, which is also the only thing that can work. Two cleanups it named are in:
+a view comment still called the first heading `# Problem`, and the compact create now has a
+panel-level case proving the guide is never persisted (the panel harness takes `rows`).
+
+L10. Closing round on `8581ac5`: both findings closed and the set pronounced ready to publish. The
+README's bullet now carries the whole issue contract, no live doc or comment sends the agent to link
+the new issue, and the compact-create case fails on BOTH injections it was written for — the guide
+written into the create record (JSON-escaped: caught by the record's own text) and the guide cleared
+again by a later `update` (caught by "exactly one record appended"), where the previous version
+passed the second one. Isolated-copy suites: `tools/tasks-*.test.js` 505/505, `npm test` 4,616 pass
+and 0 fail. The failures this clone shows belong to `GENTLE_PI_AGENTS_CHILD=1` (a child-session
+environment), not to this diff: setting that flag reproduces the same 12 failures on both revisions.

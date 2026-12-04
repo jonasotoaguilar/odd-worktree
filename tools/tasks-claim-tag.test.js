@@ -3,7 +3,7 @@
 // board prompt carries, and the verdict taken when that text is CONSUMED.
 //
 // Contract under test: the tag is ONE ASCII first line naming the claim, followed by a
-// blank line and the fresh text; the parser reads it only at the very start of the
+// blank line and the deep brief; the parser reads it only at the very start of the
 // message, so a tag quoted in prose, in a code fence, after another line or in the middle
 // of a line is somebody's text and is never the board's business; and the verdict allows
 // a tagged text only while the card is in progress under THIS session with the tag's own
@@ -46,21 +46,29 @@ function freshModule() {
   }
 }
 
-// S6/L1: the tag stays the very FIRST line and the prompt below it carries both fields of
-// the task — its title, a blank line, then its description — so a send never drops the name
-// of a card that has a description. The tag still parses back to the claim it was made for.
-test('one ASCII tag line names the claim, then a blank line, then the title and the description', () => {
+// S6/L1 and tasks-brief S3: the tag stays the very FIRST line, and the text below it is the
+// deep brief — which carries both fields of the task, its title and its description, so a send
+// never drops the name of a card that has a description and never sends the bare seed alone.
+// The tag still parses back to the claim it was made for.
+test('one ASCII tag line names the claim, then a blank line, then the deep brief that carries the task', () => {
   const tagged = claims.taggedPrompt(task);
   const [tag, blank, ...body] = tagged.split('\n');
   assert.equal(tag, TAG);
   assert.equal(blank, '');
-  assert.equal(body.join('\n'), 'Fix login\n\nIt fails on Safari.');
+  const text = body.join('\n');
+  assert.ok(text.startsWith('# Task #3 · Fix login\n\nIt fails on Safari.'), text.slice(0, 120));
+  assert.match(text, /## Delegate the exploration first/, 'the brief is what is dispatched');
   assert.match(tag, /^[\x20-\x7e]+$/, 'the tag is plain ASCII');
   assert.deepEqual(claims.parseClaimTag(tagged), { tag: TAG, id: 3, startedAt: T0, ownerPrefix: 'abcdef12' }, "the tag the prompt carries is still the board's own");
 });
 
-test('a task without a description is tagged too, and sends its title', () => {
-  assert.equal(claims.taggedPrompt({ ...task, description: '' }), `${TAG}\n\nFix login`);
+test('a task without a description is tagged too, and its brief carries the title alone', () => {
+  const [tag, blank, ...body] = claims.taggedPrompt({ ...task, description: '' }).split('\n');
+  assert.equal(tag, TAG);
+  assert.equal(blank, '');
+  const text = body.join('\n');
+  assert.ok(text.startsWith('# Task #3 · Fix login\n\n---\n'), text.slice(0, 120));
+  assert.doesNotMatch(text, /It fails on Safari\./);
 });
 
 test('the tag round-trips and every edit below it is tolerated', () => {

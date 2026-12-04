@@ -55,7 +55,7 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv } = {}) {
+function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv, rows = 24 } = {}) {
   const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [], openedIssues: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
@@ -82,7 +82,7 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
       },
       custom: (factory) => new Promise((resolve) => {
         log.mounts += 1;
-        const tui = { terminal: { rows: 24 }, requestRender: () => {} };
+        const tui = { terminal: { rows }, requestRender: () => {} };
         const view = factory(tui, theme || { fg: (_r, t) => String(t), bold: (t) => String(t) }, null, resolve);
         const script = queue.shift();
         if (script) {
@@ -109,7 +109,7 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
       return { root: dir, commonDir: dir, repoName: identity || path.basename(dir) };
     },
     notGitLine: (cwd) => `not a git repository: ${cwd}`,
-    terminalRows: () => 24,
+    terminalRows: () => rows,
     repaint: () => {},
     closeOverlay: (_tui, done) => (value) => done(value),
     listPullRequests: async () => {
@@ -174,6 +174,57 @@ describe('the create/edit view (S3, S4, S8)', () => {
   // The view takes what the person types, character by character, the way a paste and a
   // keyboard both land: any printable text goes into the focused field.
   const type = (view, text) => { for (const char of text) view.handleInput(char); };
+
+  // tasks-brief S2: the guide is a PLACEHOLDER, so no save may ever pick it up — not even on the
+  // compact card, where the whole guide does not fit and only its first rows are drawn. The guide
+  // is painted from the view's own state; the saved text is the person's, and a form whose
+  // description was never typed into writes no `description` at all.
+  test('a compact create never persists the description guide (tasks-brief S2)', async () => {
+    // Judged on the JOURNAL, not only on the folded board: a guide that reached the journal and
+    // was cleared again by a later record would still leave the board looking right, so the case
+    // reads every appended record, decodes it, and requires exactly ONE of them — the create.
+    const records = () => (fs.existsSync(file)
+      ? fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line))
+      : []);
+    const guideIsAbsent = (lines) => {
+      for (const record of lines) {
+        const text = JSON.stringify(record);
+        for (const heading of ['Problem Statement', 'Alternatives Considered', 'Additional Context', '# Specs']) {
+          assert.equal(text.includes(heading), false, `the guide reached the journal: ${text}`);
+        }
+      }
+    };
+    const { ctx, pi, seams } = harness({
+      rows: 10,
+      scripts: [async (view, done) => {
+        for (const key of ['n', 'T', 'tab']) view.handleInput(key);
+        const painted = view.render(60).map(strip).join('\n');
+        assert.match(painted, /▏# Problem Statement/, 'the head of the guide, on the compact card');
+        assert.doesNotMatch(painted, /↑\/↓ scroll/, 'a pinned guide offers no scroll key');
+        // Asking for the confirmation writes nothing, and cancelling it writes nothing.
+        view.handleInput('ctrl+s');
+        assert.equal(records().length, 0, 'asking is not writing');
+        view.handleInput('escape');
+        assert.equal(records().length, 0, 'cancelling writes nothing');
+        // Confirmed: ONE record, the create, carrying the typed title and no description.
+        view.handleInput('ctrl+s');
+        view.handleInput('enter');
+        await sleep(40);
+        const appended = records();
+        assert.equal(appended.length, 1, `exactly the create, nothing appended after it: ${JSON.stringify(appended)}`);
+        assert.equal(appended[0].op, 'create');
+        assert.equal(appended[0].task.title, 'T');
+        assert.equal(Object.hasOwn(appended[0].task, 'description'), false, 'the guide is never a description');
+        guideIsAbsent(appended);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks().length, 1);
+    assert.equal(tasks()[0].title, 'T');
+    assert.equal(Object.hasOwn(tasks()[0], 'description'), false, 'the guide is never a description');
+    guideIsAbsent(records());
+  });
 
   test('n opens the view in the panel body, and typing plus ctrl+s saves the task', async () => {
     const { ctx, pi, seams, log } = harness({
@@ -732,8 +783,10 @@ describe('sending and live changes', () => {
     assert.equal(log.mounts, 1);
     // D19: the claim travels with the text, first line, then a blank line and the text.
     assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
-    // S6: the prompt carries the title AND the description, the title first.
-    assert.deepEqual(log.sent[0].split('\n').slice(2), ['T', '', 'do the thing']);
+    // S3/S6: the body is the deep brief, and it carries the title AND the description, the
+    // title first — the seed is never dropped in favour of the brief's own words.
+    assert.match(log.sent[0], /\n# Task #1 · T\n\ndo the thing\n/, 'the seed rides in the brief');
+    assert.match(log.sent[0], /## Delegate the exploration first/, 'and the brief is really there');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.equal(tasks()[0].sessionId, 'sess-current');
     assert.equal(tasks()[0].startedAt, Number(/claim (\d+)-/.exec(log.sent[0])[1]), 'the tag names the claim it landed');

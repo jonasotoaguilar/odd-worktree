@@ -27,7 +27,7 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const T0 = 1_700_000_000_000;
 const add = (title, description) => (current) => board.createTask(current, { title, description }, T0);
-// D19: the board's text is the claim tag, a blank line, then the fresh text.
+// D19: the board's text is the claim tag, a blank line, then the deep brief.
 const body = (text) => String(text).split('\n').slice(2).join('\n');
 const tagOf = (text) => String(text).split('\n')[0];
 const taskOf = (id, from = file) => store.readBoard(from).board.tasks.find((task) => task.id === id);
@@ -146,8 +146,10 @@ describe('finding 4: sending', () => {
     const { e, calls } = mkEnv();
     await controller.apply({ type: 'send', task: stale }, e);
     assert.equal(calls.sent.length, 1);
-    // S6/L1: the fresh title AND the fresh description, so the agent gets both fields.
-    assert.equal(body(calls.sent[0]), 'T\n\nnew text');
+    // S6/L1: the fresh title AND the fresh description, so the agent gets both fields, and
+    // tasks-brief S3 keeps them inside the deep brief the send dispatches.
+    assert.match(body(calls.sent[0]), /^# Task #1 · T\n\nnew text\n/);
+    assert.doesNotMatch(body(calls.sent[0]), /old text/, 'never the card\'s stale copy');
     assert.equal(claims.parseClaimTag(calls.sent[0]).startedAt, taskOf(1).startedAt);
   });
 
@@ -316,7 +318,10 @@ describe('re-verification round 2', () => {
     const { e, calls } = mkEnv();
     await controller.apply({ type: 'send', task: taskOf(1) }, e);
     assert.equal(calls.sent.length, 1);
-    assert.equal(body(calls.sent[0]), 'T\n\ndo it');
+    // tasks-brief S3: the body below the tag is the deep brief, whose seed is the card's own
+    // text — the title, a blank line, the description — followed by the brief itself.
+    assert.match(body(calls.sent[0]), /^# Task #1 · T\n\ndo it\n/);
+    assert.match(body(calls.sent[0]), /## Delegate the exploration first/);
     assert.match(tagOf(calls.sent[0]), /^\[tasks #1 - claim \d+-sess-cur\]$/);
     assert.equal(claims.parseClaimTag(calls.sent[0]).startedAt, taskOf(1).startedAt);
   });

@@ -940,6 +940,75 @@ describe('maxScroll counts the comment rows (S8)', () => {
   });
 });
 
+// S5: the confirmation that asks before a stored fragment goes. It paints in the
+// same chrome a comment row uses — indented to the code column, behind the
+// fragment's `▏` — states which fragment it is, and carries no caret because
+// nothing about it is typed.
+describe('a confirmation row states which fragment goes (S5)', () => {
+  const PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
+
+  test('it paints after the fragment it names, in the error role and with no caret', () => {
+    const out = render(PREVIEW, {
+      width: 24,
+      height: 8,
+      fragments: [{ start: 1, end: 2, comment: 'check this' }],
+      confirmComment: { after: 2, text: 'delete lines 1-2' },
+    });
+
+    assert.deepEqual(plainRows(out), [
+      '╭────────────────── 1/3╮',
+      '│▏1 alpha              │',
+      '│▏2 beta               │',
+      '│   ▏ check this       │',
+      '│   ▏ delete lines 1-2 │',
+      '│ 3 gamma              │',
+      '│                      │',
+      '╰──────────────────────╯',
+    ]);
+    assert.deepEqual(out.rows[4].cells, [
+      { text: '│', role: 'border' },
+      { text: '   ', role: 'text' },
+      { text: MARK, role: FRAGMENT_MARK_ROLE },
+      { text: ' delete lines 1-2 ', role: 'error' },
+      { text: '│', role: 'border' },
+    ]);
+    assert.equal(out.rows.some((row) => plainOf(row).includes('^')), false, 'a confirmation is never typed');
+  });
+
+  test('its row is a row of the preview, so a scroll reaches it and maxScroll counts it', () => {
+    const lines = Array.from({ length: 8 }, (_, index) => `line${index + 1}`);
+    const out = render({ kind: 'text', lines }, {
+      width: 24,
+      height: 5,
+      scroll: 999,
+      confirmComment: { after: 8, text: 'delete line 8' },
+    });
+
+    assert.equal(out.maxScroll, 6, 'eight lines and the confirmation are nine rows by three');
+    assert.deepEqual(plainRows(out), [
+      '╭────────────────── 7/8╮',
+      '│ 7 line7              │',
+      '│ 8 line8              │',
+      '│   ▏ delete line 8    │',
+      '╰──────────────────────╯',
+    ], 'the last page reaches the confirmation under the last line');
+  });
+
+  test('PRESERVE: without a confirmation the pane paints exactly as before', () => {
+    const withNone = render(PREVIEW, { width: 16, height: 6, confirmComment: undefined });
+
+    assert.deepEqual(withNone, render(PREVIEW, { width: 16, height: 6 }));
+    assert.deepEqual(plainRows(withNone), [
+      '╭────────── 1/3╮',
+      '│ 1 alpha      │',
+      '│ 2 beta       │',
+      '│ 3 gamma      │',
+      '│              │',
+      '╰──────────────╯',
+    ]);
+  });
+});
+
 describe('every row keeps the pane width and the painted cell shape (S1, S8, S10)', () => {
   const LINES = Array.from({ length: 12 }, (_, index) => `const value${index + 1} = compute(${index + 1});`);
 

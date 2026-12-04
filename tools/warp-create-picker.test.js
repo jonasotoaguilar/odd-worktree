@@ -524,6 +524,22 @@ describe('freeze/cancel/key regression (S52: real matcher + raw fallback)', { co
     assert.deepEqual(finished, [null], 'Esc in list still cancels');
   });
 
+  // S4 (T8): the row names ONE key per action, so esc still leaves the field
+  // with the filter kept while it is never printed.
+  test('S4: the search row names Enter while esc still returns to the list', () => {
+    const { view } = open();
+    view.handleInput('t');
+    view.handleInput('1');
+    const lines = view.render(120).map((line) => String(line).replace(/\x1b\[[0-9;]*m/g, ''));
+    const legend = lines.filter((line) => /back to list|filter kept|keep/.test(line));
+    assert.equal(legend.length, 1, `exactly one search row, got ${legend.length}`);
+    assert.match(legend[0], /Enter back to list/, 'the row names the base key');
+    assert.ok(!legend[0].includes('Esc'), `and never the alternate: ${legend[0]}`);
+    view.handleInput('escape');
+    assert.equal(view.state.mode, 'list', 'esc still leaves the field');
+    assert.equal(view.state.query, '1', 'and keeps the filter');
+  });
+
   test('T and Space in search are text; arrows never page there', () => {
     const rows = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, label: `row ${i + 1}` }));
     const view = picker.createMultiSelect({
@@ -1099,7 +1115,7 @@ describe('S2: one-row key legends', { concurrency: false }, () => {
       assert.match(listLegend[0], /esc cancel/i, `width ${width}: the cancel key survives`);
       view.handleInput('t');
       const searchLines = view.render(width);
-      const searchLegend = legendRows(searchLines, /filter kept|back to list|Enter\/Esc keep|Tab back|tab/);
+      const searchLegend = legendRows(searchLines, /filter kept|back to list|Enter keep|Tab back/);
       assert.equal(searchLegend.length, 1, `width ${width}: exactly one search legend row, got ${searchLegend.length}`);
       assert.ok(!searchLegend[0].includes('…'), `width ${width}: compacted, never ellipsis-clipped: ${searchLegend[0]}`);
     }
@@ -1237,7 +1253,7 @@ describe('S11: the shared palette', { concurrency: false }, () => {
     const { view } = openMulti({ theme });
     view.handleInput('t');
     const legend = findRaw(view.render(100), 'back to list');
-    assert.match(legend, /\x1b\[1m\x1b\[96mEnter\/Esc\x1b\[0m\x1b\[22m\x1b\[90m back to list \(filter kept\)/,
+    assert.match(legend, /\x1b\[1m\x1b\[96mEnter\x1b\[0m\x1b\[22m\x1b\[90m back to list \(filter kept\)/,
       'the leave-search key is accent+bold with a muted description');
     assert.match(legend, /\x1b\[1m\x1b\[96mdelete\x1b\[0m\x1b\[22m\x1b\[90m clear/, 'so is the clear key');
     assert.match(legend, /\x1b\[1m\x1b\[96mTab\x1b\[0m\x1b\[22m\x1b\[90m back/, 'and the back key');
@@ -1336,8 +1352,8 @@ describe('S11: the shared palette', { concurrency: false }, () => {
       assert.ok([...stripAnsi(listLegend)].length <= width,
         `width ${width}: the painted legend still fits the panel`);
       view.handleInput('t');
-      const searchLegend = findRaw(view.render(width), 'Enter/Esc');
-      assert.match(searchLegend, /\x1b\[1m\x1b\[96mEnter\/Esc\x1b\[0m\x1b\[22m\x1b\[90m (keep|back to list)/,
+      const searchLegend = findRaw(view.render(width), 'Enter');
+      assert.match(searchLegend, /\x1b\[1m\x1b\[96mEnter\x1b\[0m\x1b\[22m\x1b\[90m (keep|back to list)/,
         `width ${width}: the compact spelling keeps its key role`);
       assert.ok([...stripAnsi(searchLegend)].length <= width,
         `width ${width}: the painted search legend still fits the panel`);

@@ -1176,13 +1176,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     of the one panel: the body is replaced — every row between the frame's title rule and the frame's own footer row, at
     the panel's inner width — while the frame `Tasks · <project>`, its footer row and its bottom rule stay, and no view is
     a second box, a centered placement or a gap row. The create/edit view holds TWO fields, a single-line `Title` and a
-    multi-line `Description`, under a focus marker and a caret, and a NEW task's empty description shows the
-    proposal guide instead — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, four bare
-    headings in the dim role —
-    which the first keystroke replaces and no save ever picks up (tasks-brief S2); its footer is exactly
-    `tab/shift+tab field`,
+    multi-line `Description`, under a focus marker and a caret, and a NEW task's description comes PREFILLED with the
+    shape of a proposal — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`,
+    one bare heading per line plus a last empty line — as real text that is typed over, deleted and saved like any other
+    text, so a save nobody edited keeps the four headings (tasks-form-corrections S1); its footer is
+    `tab field`,
     `enter newline` while the description is focused (on the Title `enter` does nothing and is not offered, S5),
-    `ctrl+s save`, `alt+i issue`, `alt+u unassign` where an issue can be cleared, `esc cancel`, plus `↑/↓ scroll` only
+    `ctrl+s save`, `alt+c clear` both fields while there is something to clear, `alt+i issue`, `alt+u unassign` where an
+    issue can be cleared (the create flow included), `esc cancel`, plus `↑/↓ scroll` only
     while the description scrolls; what a save writes is the one text format, the title, a blank line and the
     description. `ctrl+s` is the ONE save key from either field and it ASKS first (S6): the footer then prints
     `enter create` or `enter save #<id>` beside `esc cancel`, the confirmed save hands
@@ -1223,7 +1224,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the `# Proposal #<id> · <title>` heading, never an issue to read or create, because the board's own reason for it
     (an issue is assignable only in a backlog card) never reaches the prompt. A session with no id yet
     (Pi opened on an empty chat, before any session exists) can neither send a card nor move one to In progress: the
-    panel offers neither `x` nor `>`, and the move is refused before any journal write with the same one line the send
+    panel offers neither `x` nor `s`, and the move is refused before any journal write with the same one line the send
     path uses, `tasks: this session has no id yet, so the task cannot be assigned to it` (S2); a move to Backlog or
     Done needs no session.
     S15/L2 is a deliberate product rule from the human, not a fix: the three

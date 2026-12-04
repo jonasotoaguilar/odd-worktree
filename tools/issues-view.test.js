@@ -1842,10 +1842,10 @@ describe('issues view dedicated search row (S26)', () => {
     for (const width of [80, 160]) {
       const lines = chrome(view, width);
       assert.match(lines[1], /› beta█/, 'the query renders in the search widget');
-      assert.ok(!lines[1].includes('enter/esc keep'), 'the input row repeats no key hint');
+      assert.ok(!lines[1].includes('enter keep'), 'the input row repeats no key hint');
       assert.match(lines[2], /My issues/, 'the tabs stay below the search row');
       const footer = lines[lines.length - 2];
-      assert.match(footer, /enter\/esc keep/, 'the footer names the search keys of this interaction once');
+      assert.match(footer, /enter keep/, 'the footer names the search keys of this interaction once');
       assert.ok(!footer.includes('esc close'), 'the close hint belongs to the reading interaction only');
     }
     view.handleInput('enter');
@@ -2031,9 +2031,9 @@ describe('S13: the issues frame repeats nothing', () => {
     assert.ok(!lines[1].includes('enter'), 'the input row repeats no key hint');
     assert.ok(!lines[1].includes('esc'), 'the input row names no escape key');
     const footer = footerOf(lines);
-    assert.match(footer, /enter\/esc keep/, 'the footer names the search keys of this interaction');
+    assert.match(footer, /enter keep/, 'the footer names the search keys of this interaction');
     assert.ok(!footer.includes('esc close'), 'the close hint belongs to the reading interaction only');
-    assert.equal((body.match(/esc/g) || []).length, 1, `one escape hint for the current interaction: ${body}`);
+    assert.equal((body.match(/esc/g) || []).length, 0, `the esc alternate is never printed: ${body}`);
     assert.equal((body.match(/enter/g) || []).length, 1, 'one enter hint for the current interaction');
   });
 
@@ -2045,8 +2045,34 @@ describe('S13: the issues frame repeats nothing', () => {
     const lines = view.render(80).map(strip);
     const footer = footerOf(lines);
     assert.match(footer, /esc close/, 'the reading legend returns');
-    assert.ok(!footer.includes('enter/esc keep'), 'the search keys leave with the box');
+    assert.ok(!footer.includes('enter keep'), 'the search keys leave with the box');
     assert.equal((lines.join('\n').match(/esc/g) || []).length, 1, 'still one escape hint');
+  });
+
+  // S4 (T8): the row names ONE key per action, so each alternate still acts
+  // while it is never printed.
+  test('S4: esc still keeps the filter and the draft while it is never printed', async () => {
+    const view = await opened();
+    view.handleInput('T');
+    view.handleInput('t');
+    const searching = footerOf(view.render(80).map(strip));
+    assert.match(searching, /enter keep/, 'the row names the base key');
+    assert.ok(!searching.includes('esc'), `and never the alternate: ${searching}`);
+    view.handleInput('escape');
+    assert.equal(view.state.searching, false, 'esc still leaves the search box');
+    assert.equal(view.state.query, 't', 'and keeps the filter');
+    await tick();
+
+    view.handleInput('c');
+    for (const ch of 'keep me') view.handleInput(ch);
+    view.handleInput('escape');
+    assert.equal(view.state.discardAsk, true, 'a non-empty draft asks first');
+    const asking = view.render(200).map(strip).at(-2);
+    assert.match(asking, /n keep editing/, 'the ask names the base key');
+    assert.ok(!asking.includes('esc'), `and never the alternate: ${asking}`);
+    view.handleInput('escape');
+    assert.equal(view.state.discardAsk, false, 'esc still returns to editing');
+    assert.equal(view.state.commentText, 'keep me', 'with the draft intact');
   });
 
   test('the issue total lives in the tab, never a second time under the list', async () => {
@@ -5546,7 +5572,7 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     const view = await opened();
     view.handleInput('t');
     const footer = footerOf(view, 200);
-    assert.match(footer, /enter\/esc keep/, 'the search keys own the row in the box');
+    assert.match(footer, /enter keep/, 'the search keys own the row in the box');
     assert.ok(!footer.includes('↑↓ move'), 'and the reading legend is not on it');
     view.handleInput('escape');
     assert.match(footerOf(view, 200), /↑↓ move/, 'leaving the box restores the reading legend');
@@ -5588,7 +5614,7 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     assert.ok(!ask.includes('keep editing'), `and no keep key either: ${ask}`);
 
     const footer = footerOf(view, 200);
-    for (const token of ['y discard', 'n/esc keep editing']) {
+    for (const token of ['y discard', 'n keep editing']) {
       assert.ok(footer.includes(token), `the discard keys are on the footer row: ${token} in ${footer}`);
     }
     for (const token of ['enter newline', 'ctrl+s post', 'esc discard']) {
@@ -6039,7 +6065,7 @@ describe('S7: enter inserts the selected issue', () => {
     assert.match(footerOf(view), /enter insert/, 'the reading legend names the insert key');
 
     view.handleInput('t');
-    assert.match(footerOf(view), /enter\/esc keep/, 'the search box names its own enter');
+    assert.match(footerOf(view), /enter keep/, 'the search box names its own enter');
     assert.ok(!footerOf(view).includes('enter insert'), 'and not the insert key');
     view.handleInput('escape');
 

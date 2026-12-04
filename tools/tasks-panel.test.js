@@ -22,6 +22,8 @@ const guard = require('../lib/worktree-session-guard.js');
 const { openTasksPanel, NO_UI_LINE, PRESENCE_REFRESH_MS, createSessionLiveness } = require('../lib/tasks-panel.js');
 
 const strip = (value) => String(value).replace(/\x1b\[[0-9;]*m/g, '');
+// tasks-form-corrections S1: the description a NEW task's field opens with, as REAL text.
+const GUIDE = ['# Problem Statement', '# Proposed Solution', '# Alternatives Considered', '# Additional Context'].join('\n');
 // S14: the circle's two states, and a theme that makes them observable in real escapes
 // (`warning` for an open session, the gray `dim` role for a closed one).
 const CIRCLE = '●';
@@ -175,55 +177,43 @@ describe('the create/edit view (S3, S4, S8)', () => {
   // keyboard both land: any printable text goes into the focused field.
   const type = (view, text) => { for (const char of text) view.handleInput(char); };
 
-  // tasks-brief S2: the guide is a PLACEHOLDER, so no save may ever pick it up — not even on the
-  // compact card, where the whole guide does not fit and only its first rows are drawn. The guide
-  // is painted from the view's own state; the saved text is the person's, and a form whose
-  // description was never typed into writes no `description` at all.
-  test('a compact create never persists the description guide (tasks-brief S2)', async () => {
-    // Judged on the JOURNAL, not only on the folded board: a guide that reached the journal and
-    // was cleared again by a later record would still leave the board looking right, so the case
-    // reads every appended record, decodes it, and requires exactly ONE of them — the create.
+  // tasks-form-corrections S1: the four headings are REAL text the field HOLDS, so a create the
+  // person confirms writes them verbatim — the template reaches the journal and the board as the
+  // task's description, and nothing is painted "instead of" a field.
+  test('a compact create persists the prefilled headings verbatim (S1)', async () => {
+    // Judged on the JOURNAL, not only on the folded board: what the record carries is what the
+    // next reader of this board sees, and there must be exactly ONE of them — the create.
     const records = () => (fs.existsSync(file)
       ? fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line))
       : []);
-    const guideIsAbsent = (lines) => {
-      for (const record of lines) {
-        const text = JSON.stringify(record);
-        for (const heading of ['Problem Statement', 'Alternatives Considered', 'Additional Context', '# Proposed Solution']) {
-          assert.equal(text.includes(heading), false, `the guide reached the journal: ${text}`);
-        }
-      }
-    };
     const { ctx, pi, seams } = harness({
       rows: 10,
       scripts: [async (view, done) => {
         for (const key of ['n', 'T', 'tab']) view.handleInput(key);
         const painted = view.render(60).map(strip).join('\n');
-        assert.match(painted, /▏# Problem Statement/, 'the head of the guide, on the compact card');
-        assert.doesNotMatch(painted, /↑\/↓ scroll/, 'a pinned guide offers no scroll key');
-        // Asking for the confirmation writes nothing, and cancelling it writes nothing.
+        // The compact card cannot show all of the prefill, and there is no placeholder window to
+        // pin: the field follows its caret to the END of the text it holds, which is the blank
+        // line the prefill ends with.
+        assert.match(painted, /^│ {3}▏ +│$/m, 'the caret alone, on the blank line under the last heading');
+        assert.doesNotMatch(painted, /# Problem Statement/, 'the first heading is behind the scroll');
+        assert.match(painted, /↑\/↓ scroll/, 'the description really scrolls, so the key is offered');
+        // Asking for the confirmation writes nothing; confirming it writes the create once.
         view.handleInput('ctrl+s');
         assert.equal(records().length, 0, 'asking is not writing');
-        view.handleInput('escape');
-        assert.equal(records().length, 0, 'cancelling writes nothing');
-        // Confirmed: ONE record, the create, carrying the typed title and no description.
-        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         const appended = records();
         assert.equal(appended.length, 1, `exactly the create, nothing appended after it: ${JSON.stringify(appended)}`);
         assert.equal(appended[0].op, 'create');
         assert.equal(appended[0].task.title, 'T');
-        assert.equal(Object.hasOwn(appended[0].task, 'description'), false, 'the guide is never a description');
-        guideIsAbsent(appended);
+        assert.equal(appended[0].task.description, GUIDE, 'the headings are saved verbatim');
         done(null);
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
     assert.equal(tasks().length, 1);
     assert.equal(tasks()[0].title, 'T');
-    assert.equal(Object.hasOwn(tasks()[0], 'description'), false, 'the guide is never a description');
-    guideIsAbsent(records());
+    assert.equal(tasks()[0].description, GUIDE);
   });
 
   test('n opens the view in the panel body, and typing plus ctrl+s saves the task', async () => {
@@ -245,11 +235,13 @@ describe('the create/edit view (S3, S4, S8)', () => {
     });
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.popup, /New task/);
-    assert.match(log.popup, /tab\/shift\+tab field/);
+    assert.match(log.popup, /tab field/);
     assert.doesNotMatch(log.popup, /╭─ ✿ New task/, 'a view of the panel, never a second box (S3)');
     assert.deepEqual(log.editors, [], 'the host editor is never asked');
     assert.equal(tasks()[0].title, 'Fix login');
-    assert.equal(tasks()[0].description, 'It fails on Safari.');
+    // S1: the prefill ends on a blank line, so the typed text starts a line of its own instead of
+    // a placeholder disappearing.
+    assert.equal(tasks()[0].description, `${GUIDE}\nIt fails on Safari.`);
     assert.doesNotMatch(log.after, /New task/, 'the view closed');
     assert.match(log.after, /Backlog \(1\)/);
     assert.match(log.after, /Fix login/);
@@ -492,8 +484,9 @@ describe('sessions (S17, D14)', () => {
       view.handleInput('right');
       log.screen = view.render(110).map(strip).join('\n');
       // S15: the return is offered to every session, and it asks first: the key alone
-      // writes nothing, and the confirmation is what applies it.
-      view.handleInput('<');
+      // writes nothing, and the confirmation is what applies it. tasks-form-corrections S6/S7:
+      // the key is `s`, and the move is named `stop`.
+      view.handleInput('s');
       await sleep(40);
       log.asked = tasks()[0];
       view.handleInput('y');
@@ -507,8 +500,8 @@ describe('sessions (S17, D14)', () => {
       getHeader: () => ({ type: 'session', id: 'sess-child', parentSession: parentFile }),
     };
     await openTasksPanel({ ctx, pi, seams });
-    assert.match(log.screen, /> done/);
-    assert.match(log.screen, /< backlog/, 'the return is offered to the fork too');
+    assert.match(log.screen, /f done/);
+    assert.match(log.screen, /s stop/, 'the return is offered to the fork too');
     assert.equal(log.asked.status, 'in_progress', 'nothing is written before the confirmation');
     assert.equal(log.asked.sessionId, 'sess-parent');
     assert.equal(log.afterReturn.status, 'backlog');
@@ -840,7 +833,7 @@ describe('sending and live changes', () => {
     await seed({ title: 'T' });
     const { ctx, pi, seams, log } = harness({
       scripts: [async (view, done) => {
-        view.handleInput('>');
+        view.handleInput('s');
         await sleep(40);
         log.asked = view.render(110).map(strip).join('\n');
         view.handleInput('enter');
@@ -850,7 +843,7 @@ describe('sending and live changes', () => {
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.match(log.asked, /enter in progress #1/, 'the move asks before it is applied, under the key the footer offers (S15, S3)');
+    assert.match(log.asked, /enter started #1/, 'the move asks before it is applied, under the key the footer offers (S15, S3)');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.match(log.after, /In progress \(1\)/);
   });

@@ -21,7 +21,7 @@ function fakePi() {
 
 function setup(overrides = {}) {
   const pi = fakePi();
-  const calls = { agentTools: [], mcp: [], prepare: [], compaction: [], init: [], edit: [], card: [], dispose: 0, notices: [] };
+  const calls = { agentTools: [], mcp: [], prepare: [], compaction: [], init: [], edit: [], card: [], native: [], nativeDispose: 0, dispose: 0, notices: [] };
   const impl = {
     ensureCodegraphServer: async (input) => {
       calls.mcp.push(input);
@@ -54,6 +54,15 @@ function setup(overrides = {}) {
       calls.agentTools.push(options);
       return { registered: true };
     },
+    // T3: the four native tools have their own suite (tools/codegraph-native-tools.test.js); here they only record.
+    registerNativeTools: (target, options) => {
+      calls.native.push([target, options]);
+      return {
+        dispose: () => {
+          calls.nativeDispose += 1;
+        },
+      };
+    },
     ...(overrides.impl || {}),
   };
   const result = registerCodegraph(pi, {
@@ -63,6 +72,8 @@ function setup(overrides = {}) {
     enabled: overrides.enabled,
     joinIndexWork: overrides.joinIndexWork,
     delay: overrides.delay,
+    spawn: overrides.spawn,
+    clock: overrides.clock,
     impl,
   });
   const ctx = {
@@ -229,6 +240,39 @@ test('shutdown clears the edit sync windows', async () => {
   const { calls, run } = setup();
   await run('session_shutdown', {});
   assert.equal(calls.dispose, 1);
+});
+
+// T3: the four native tools are registered inside the one registration, after the module's own gate, and closed at
+// shutdown beside the edit sync. The tools themselves are the other suite's.
+test('T3: the native tools are registered with the module On and the CLI, and closed at shutdown', async () => {
+  const spawn = () => ({ on: () => {}, stdin: { write: () => true, end: () => {}, on: () => {} }, stdout: { on: () => {} } });
+  const { pi, calls, run } = setup({ spawn });
+  assert.equal(calls.native.length, 1, 'one registration per session');
+  assert.equal(calls.native[0][0], pi);
+  assert.equal(calls.native[0][1].spawn, spawn, 'the spawner seam reaches the proxy');
+  assert.equal(calls.native[0][1].env.PI_CODING_AGENT_DIR, '/agent');
+  await run('session_shutdown', {});
+  assert.equal(calls.nativeDispose, 1, 'shutdown closes every proxy');
+});
+
+for (const [label, overrides] of [['with the module Off', { enabled: false }], ['without the CLI', { hasBinary: () => false }]]) {
+  test(`T3: ${label} no native tool is registered`, () => {
+    const { calls } = setup(overrides);
+    assert.deepEqual(calls.native, []);
+  });
+}
+
+test('T3: the four native names join the index work in flight, like the MCP search tools', async () => {
+  const gate = gateOf();
+  const { pi, ctx } = setup({ impl: { prepareProject: () => gate.gate } });
+  pi.handlers.get('session_start')[0]({ reason: 'startup' }, ctx);
+  await new Promise((resolve) => setImmediate(resolve));
+  const waiting = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'].map((toolName) =>
+    pi.handlers.get('tool_call')[0](searchCall(toolName, { query: 'a', symbol: 'a' }), ctx),
+  );
+  for (const returned of waiting) assert.equal(typeof returned?.then, 'function', 'each native call waits for the index in flight');
+  gate.release({ index: { action: 'sync', ok: true }, warm: 'skipped' });
+  for (const returned of waiting) assert.equal(await returned, undefined, 'and never a block');
 });
 
 test('a throwing collaborator never reaches the host', async () => {

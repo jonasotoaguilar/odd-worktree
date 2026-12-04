@@ -30,6 +30,12 @@ const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, 
 
 const ROOT = path.resolve(__dirname, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+// T3: the one CodeGraph registration also registers the four native tools, and only where the CLI is installed (its own
+// gate). The fixture settles the scratch install from the same fact, so the expected tool list follows it here.
+const NATIVE_TOOLS = require('../lib/which-command.js').whichCommand('codegraph', { env: process.env }) === null
+  ? []
+  : ['callers_of', 'explore_code', 'impact_of', 'symbol_search'];
+const AGENT_TOOLS = [...NATIVE_TOOLS, 'image_generate', 'worktree_create', 'worktree_list'].sort();
 
 const savedEnv = { ...process.env };
 after(() => {
@@ -240,7 +246,7 @@ describe('registration', () => {
     const registered = [...commands.keys()].sort();
     assert.deepEqual(registered, ['files', 'identity', 'image-model', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'exactly three agent tools: the two worktree tools and the one image tool');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s three tools, plus the four native ones wherever the CLI is installed');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
   });
 
@@ -406,7 +412,7 @@ describe('registration', () => {
   // host without `registerProvider` keeps every worktree tool AND gets the image tool.
   test('a host without a provider registry keeps both worktree tools and still gets the image tool', async () => {
     const { tools } = await loadExtension({});
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS,
       'the image tool no longer needs a provider registration');
   });
 
@@ -503,7 +509,7 @@ describe('removed surface', () => {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
       assert.equal(tools.has(gone), false, `no ${gone} tool`);
     }
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'the model-facing tools are still exactly the two worktree tools and the image tool');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'the package\u2019s own tools are still the two worktree tools and the image tool, beside the four native ones where the CLI is installed');
   });
 
   test('both worktree tools frame their own card, so the host draws no filled box under it', async () => {
@@ -532,7 +538,8 @@ describe('removed surface', () => {
     const allowed = [
       'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-compaction.js', 'codegraph-daemon.js',
       'codegraph-edit-sync.js', 'codegraph-index.js',
-      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-paths.js', 'codegraph-prompt', 'codegraph-proxy.js',
+      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-native-tools.js',
+      'codegraph-paths.js', 'codegraph-prompt', 'codegraph-proxy.js',
       'codegraph-role.js', 'codegraph-rules.js', 'codegraph-session.js', 'codegraph-status.js', 'codegraph-warmup.js',
       'codegraph-worktree.js',
     ];

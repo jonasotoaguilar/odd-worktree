@@ -56,7 +56,7 @@ afterEach(() => {
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
 function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv } = {}) {
-  const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [] };
+  const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [], openedIssues: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
   const ctx = {
@@ -125,6 +125,10 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
       log.opened.push(number);
       return opened || { ok: true };
     },
+    openIssue: async (_cwd, number) => {
+      log.openedIssues.push(number);
+      return { ok: true };
+    },
   };
   return { ctx, pi, seams, log };
 }
@@ -177,10 +181,12 @@ describe('the create/edit view (S3, S4, S8)', () => {
         view.handleInput('n');
         log.popup = view.render(110).map(strip).join('\n');
         type(view, 'Fix login');
-        // S8: `enter` on the title saves, so the description is reached with `tab`.
+        // S5: `enter` on the title does nothing, so the description is reached with `tab`.
         view.handleInput('tab');
         type(view, 'It fails on Safari.');
+        // S6/S3: `ctrl+s` asks first, and `enter` is what confirms it.
         view.handleInput('ctrl+s');
+        view.handleInput('enter');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
         done(null);
@@ -199,12 +205,14 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.equal(log.mounts, 1, 'the board is repainted, not remounted');
   });
 
-  test('e opens the same view prefilled with the two fields and enter saves them back', async () => {
+  test('e opens the same view prefilled with the two fields and a confirmed save writes them back', async () => {
     await seed({ title: 'Old', description: 'body' });
     const { ctx, pi, seams, log } = harness({
       scripts: [async (view, done) => {
         view.handleInput('e');
         log.popup = view.render(110).map(strip).join('\n');
+        // S6: an edit asks exactly like creating.
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
@@ -277,6 +285,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
       scripts: [async (view, done) => {
         view.handleInput('n');
         view.handleInput('   ');
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         done(null);
@@ -485,11 +494,14 @@ describe('sessions (S17, D14)', () => {
   });
 });
 
-describe('the PR picker (S1)', () => {
+describe('the PR picker (S1, S8)', () => {
+  // S8: the read answers open pull requests and nothing else, and even a snapshot that
+  // carried more is never listed that way: the merged row is the one that must not paint.
   const PRS = [
     { number: 12, title: 'Add the board', state: 'MERGED' },
     { number: 14, title: 'Fix the card', state: 'OPEN' },
   ];
+  const MORE = { number: 21, title: 'Somebody else\'s fix', state: 'OPEN' };
   // `p` is offered on an in-progress task this session owns, so every case below
   // starts from one, with the focus already on it.
   const seedOwned = async () => {
@@ -500,7 +512,7 @@ describe('the PR picker (S1)', () => {
   const type = (view, text) => { for (const char of text) view.handleInput(char); };
   const screenOf = (view) => view.render(110).map(strip).join('\n');
 
-  test('p opens the picker inside the board with the project pull requests, never a host prompt', async () => {
+  test('p opens the picker inside the board with MY open pull requests, never a closed one and never a host prompt', async () => {
     await seedOwned();
     const { ctx, pi, seams, log } = harness({
       prs: PRS,
@@ -512,13 +524,49 @@ describe('the PR picker (S1)', () => {
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.match(log.picker, /Link a PR to #1/);
-    assert.match(log.picker, /#12 \[merged\] Add the board/);
+    assert.match(log.picker, /Link a PR to #1 · my open prs/);
     assert.match(log.picker, /#14 \[open\] Fix the card/);
+    assert.doesNotMatch(log.picker, /#12/, 'a merged pull request is never listed');
     assert.doesNotMatch(log.picker, /ctrl\+/);
     assert.deepEqual(log.selects, [], 'the host select is never asked');
     assert.deepEqual(log.inputs, [], 'and neither is its input');
     assert.equal(log.mounts, 1, 'the board is repainted, never settled');
+  });
+
+  test('the picker asks the seam for my open PRs first, and g asks it for every open one (S8)', async () => {
+    await seedOwned();
+    const made = harness({
+      prs: PRS,
+      scripts: [async (view, done) => {
+        openPicker(view);
+        await sleep(20);
+        log.mine = screenOf(view);
+        view.handleInput('g');
+        await sleep(20);
+        log.all = screenOf(view);
+        view.handleInput('g');
+        await sleep(20);
+        log.back = screenOf(view);
+        done(null);
+      }],
+    });
+    const { ctx, pi, seams, log } = made;
+    log.prScopes = [];
+    seams.listPullRequests = async (cwd, scope) => {
+      log.prScopes.push(scope);
+      return { ok: true, rows: scope === 'all' ? [...PRS, MORE] : PRS };
+    };
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.prScopes, ['mine', 'all', 'mine'], 'the seam is asked for the list the box shows');
+    assert.match(log.mine, /my open prs/, 'the mine list names itself');
+    assert.match(log.mine, /#14 \[open\] Fix the card/);
+    assert.doesNotMatch(log.mine, /#21/, 'the narrower list is exactly what the first read answered');
+    assert.match(log.all, /all open prs/);
+    assert.match(log.all, /#21 \[open\] Somebody else's fix/);
+    assert.doesNotMatch(log.all, /#12/, 'and even the wider list never carries a closed one');
+    assert.match(log.back, /my open prs/);
+    assert.doesNotMatch(log.back, /#21/);
+    assert.equal(log.mounts, 1);
   });
 
   test('enter links the highlighted pull request and closes the task with it', async () => {
@@ -528,7 +576,6 @@ describe('the PR picker (S1)', () => {
       scripts: [async (view, done) => {
         openPicker(view);
         await sleep(20);
-        view.handleInput('down');
         view.handleInput('enter');
         await sleep(20);
         log.after = screenOf(view);
@@ -568,7 +615,7 @@ describe('the PR picker (S1)', () => {
 
   test('without gh the picker shows the error and a typed number still links', async () => {
     await seedOwned();
-    const { ctx, pi, seams, log } = harness({
+    const made = harness({
       prs: 'unavailable',
       scripts: [async (view, done) => {
         openPicker(view);
@@ -580,6 +627,7 @@ describe('the PR picker (S1)', () => {
         done(null);
       }],
     });
+    const { ctx, pi, seams, log } = made;
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.picker, /gh CLI not installed/);
     assert.match(log.picker, /Link a PR to #1/);
@@ -630,6 +678,31 @@ describe('the PR picker (S1)', () => {
     assert.equal(tasks()[0].status, 'done');
     assert.deepEqual(log.selects, []);
     assert.deepEqual(log.inputs, []);
+  });
+
+  test('a closed task never asks for a PR read: p on a done card with no PR requests nothing (S9)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-current', now: 6 }));
+    const before = fs.readFileSync(file, 'utf8');
+    const made = harness({ prs: PRS, scripts: [async (view, done) => {
+      view.handleInput('right');
+      view.handleInput('right');
+      view.handleInput('p');
+      await sleep(20);
+      made.log.picker = screenOf(view);
+      done(null);
+    }] });
+    made.log.prReads = 0;
+    made.seams.listPullRequests = async () => {
+      made.log.prReads += 1;
+      return { ok: true, rows: PRS };
+    };
+    await openTasksPanel({ ctx: made.ctx, pi: made.pi, seams: made.seams });
+    assert.equal(made.log.prReads, 0, 'the PR list is never read for a closed task');
+    assert.doesNotMatch(made.log.picker, /Link a PR to/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'and nothing was written');
+    assert.equal(made.log.mounts, 1);
   });
 
   test('o opens the task\'s PR through the seam and keeps the card open', async () => {
@@ -717,14 +790,14 @@ describe('sending and live changes', () => {
         view.handleInput('>');
         await sleep(40);
         log.asked = view.render(110).map(strip).join('\n');
-        view.handleInput('y');
+        view.handleInput('enter');
         await sleep(40);
         log.after = view.render(110).map(strip).join('\n');
         done(null);
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.match(log.asked, /y in progress #1/, 'the move asks before it is applied (S15)');
+    assert.match(log.asked, /enter in progress #1/, 'the move asks before it is applied, under the key the footer offers (S15, S3)');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.match(log.after, /In progress \(1\)/);
   });
@@ -924,12 +997,15 @@ describe('the related issue (S10, S11)', () => {
     const made = harness(options);
     made.log.issueReads = 0;
     made.log.issueReadsArgs = [];
+    made.log.issueScopes = [];
     made.log.details = [];
-    made.seams.listIssues = async (cwd) => {
+    made.seams.listIssues = async (cwd, scope) => {
       made.log.issueReads += 1;
       made.log.issueReadsArgs.push(cwd);
+      made.log.issueScopes.push(scope);
       if (options.issues === 'unavailable') return { ok: false, error: 'gh CLI not installed' };
-      return { ok: true, rows: Array.isArray(options.issues) ? options.issues : [] };
+      const rows = scope === 'all' && Array.isArray(options.allIssues) ? options.allIssues : options.issues;
+      return { ok: true, rows: Array.isArray(rows) ? rows : [] };
     };
     made.seams.issueDetail = async (cwd, number) => {
       made.log.details.push({ cwd, number });
@@ -950,6 +1026,7 @@ describe('the related issue (S10, S11)', () => {
         log.picker = screenOf(view);
         view.handleInput('enter');
         log.form = screenOf(view);
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         log.after = screenOf(view);
@@ -979,6 +1056,7 @@ describe('the related issue (S10, S11)', () => {
         view.handleInput('c');
         await sleep(40);
         log.form = screenOf(view);
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
         done(null);
@@ -995,14 +1073,14 @@ describe('the related issue (S10, S11)', () => {
     assert.deepEqual(log.inputs, []);
   });
 
-  test('unassigning inside the edit view writes `issue: null`', async () => {
-    await seed({ title: 'T', issue: 12 });
+  test('unassigning inside the edit view writes `issue: null`', async () => {    await seed({ title: 'T', issue: 12 });
     const { ctx, pi, seams, log } = harnessWithIssues({
       issues: ISSUES,
       scripts: [async (view, done) => {
         view.handleInput('e');
         log.before = screenOf(view);
         view.handleInput('alt+u');
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(60);
         done(null);
@@ -1025,6 +1103,7 @@ describe('the related issue (S10, S11)', () => {
         view.handleInput('alt+i');
         await sleep(40);
         view.handleInput('enter');
+        view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(60);
         log.after = screenOf(view);
@@ -1038,8 +1117,7 @@ describe('the related issue (S10, S11)', () => {
     assert.equal(journal().at(-1).set.issue, 12);
   });
 
-  test('without gh the picker shows the error, writes nothing, and the board still works', async () => {
-    await seed({ title: 'T' });
+  test('without gh the picker shows the error, writes nothing, and the board still works', async () => {    await seed({ title: 'T' });
     const before = fs.readFileSync(file, 'utf8');
     const { ctx, pi, seams, log } = harnessWithIssues({
       issues: 'unavailable',
@@ -1091,5 +1169,178 @@ describe('the related issue (S10, S11)', () => {
     assert.match(log.form, /Pick an issue/);
     assert.deepEqual(tasks(), []);
     assert.equal(log.mounts, 1);
+  });
+
+  test('i opens the task\'s issue through the seam and keeps the card open', async () => {
+    await seed({ title: 'T', issue: 44 });
+    const { ctx, pi, seams, log } = harness({
+      scripts: [async (view, done) => {
+        view.handleInput('i');
+        await sleep(40);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.openedIssues, [44]);
+    assert.deepEqual(log.opened, [], 'no pull request is opened');
+    assert.equal(log.mounts, 1);
+  });
+
+  test('a task with no issue asks the seam for nothing and writes nothing', async () => {
+    await seed({ title: 'T' });
+    const before = fs.readFileSync(file, 'utf8');
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('i');
+      await sleep(20);
+      done(null);
+    }] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.openedIssues, []);
+    assert.deepEqual(log.notices, []);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'the journal is byte-identical');
+  });
+
+  test('a host that cannot open a browser reports the refusal instead of throwing', async () => {
+    await seed({ title: 'T', issue: 44 });
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('i');
+      await sleep(40);
+      done(null);
+    }] });
+    delete seams.openIssue;
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.notices, [{ text: 'tasks: this host cannot open an issue', level: 'error' }]);
+    assert.equal(log.mounts, 1, 'and the board is still up');
+  });
+
+  // S7: the panel answers the selector's two lists — the open issues of this person first,
+  // and every open issue when the same key asks for them.
+  test('the picker asks for my issues first, and g asks the seam for every open issue (S7)', async () => {
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      allIssues: [...ISSUES, { number: 99, title: 'Everything' }],
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.mine = screenOf(view);
+        view.handleInput('g');
+        await sleep(40);
+        log.all = screenOf(view);
+        view.handleInput('g');
+        await sleep(40);
+        log.back = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.issueScopes, ['mine', 'all', 'mine'], 'the panel is asked for the list the box shows');
+    assert.match(log.mine, /my issues/);
+    assert.match(log.mine, /#12 Broken pane/);
+    assert.doesNotMatch(log.mine, /#99/, 'the narrower list is exactly what the first read answered');
+    assert.match(log.all, /all issues/);
+    assert.match(log.all, /#99 Everything/);
+    assert.match(log.back, /my issues/);
+    assert.doesNotMatch(log.back, /#99/);
+    assert.deepEqual(tasks(), [], 'looking at either list writes nothing');
+  });
+
+  // S11: the board knows every card, so an issue another task already holds is not offered —
+  // the create view lists the free one and only that one.
+  test('an issue another task of this board holds is not offered (S11)', async () => {
+    await seed({ title: 'Holder', issue: 12 });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: ISSUES,
+      scripts: [async (view, done) => {
+        view.handleInput('n');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        view.handleInput('enter');
+        await sleep(20);
+        log.form = screenOf(view);
+        view.handleInput('escape');
+        await sleep(20);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.match(log.picker, /#7 Slow board/);
+    assert.doesNotMatch(log.picker, /#12 Broken pane/, 'the issue another task holds is absent');
+    assert.match(log.form, /issue: #7/, 'and the pick assigns the first issue nobody holds');
+  });
+
+  // S12: in the EDIT view's selector the issue the card already holds leads the list, marked as
+  // its current one, and `enter` on that row unassigns it — the save then writes `issue: null`
+  // through the same journal record as any other edit.
+  test('the edit view pins the issue the card holds, and enter on it writes `issue: null` (S12)', async () => {
+    await seed({ title: 'T', issue: 12 });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: [{ number: 7, title: 'Slow board' }, { number: 12, title: 'Broken pane' }],
+      scripts: [async (view, done) => {
+        view.handleInput('e');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        view.handleInput('enter');
+        log.form = screenOf(view);
+        view.handleInput('ctrl+s');
+        view.handleInput('enter');
+        await sleep(60);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    const rows = log.picker.split('\n')
+      .filter((line) => /^│ #/.test(line))
+      .map((line) => line.slice(2, -1).trim());
+    assert.match(log.picker, /Pick an issue for #1.*my issues/);
+    assert.equal(rows[0], '#12 Broken pane · current', 'the issue it holds leads the list, marked');
+    assert.equal(rows[1], '#7 Slow board');
+    assert.match(log.picker, /alt\+u unassign/);
+    assert.doesNotMatch(log.form, /issue: #12/, 'enter on the current row clears it, back in the edit view');
+    assert.equal(tasks()[0].issue, null);
+    const record = journal().at(-1);
+    assert.equal(record.op, 'update');
+    assert.equal(record.set.issue, null);
+    assert.doesNotMatch(log.after, /#12/, 'the card no longer carries the issue');
+  });
+
+  // S12: choosing any other row replaces the issue the card holds, and the number the journal
+  // records is the picked one — the form's behaviour and the stored record agree.
+  test('choosing another issue in the edit view writes the replacement (S12)', async () => {
+    await seed({ title: 'T', issue: 12 });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: [{ number: 7, title: 'Slow board' }, { number: 12, title: 'Broken pane' }],
+      scripts: [async (view, done) => {
+        view.handleInput('e');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        // The issue it holds leads the list, so the other one is the row right below it.
+        view.handleInput('down');
+        view.handleInput('enter');
+        log.form = screenOf(view);
+        view.handleInput('ctrl+s');
+        view.handleInput('enter');
+        await sleep(60);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    const rows = log.picker.split('\n')
+      .filter((line) => /^│ #/.test(line))
+      .map((line) => line.slice(2, -1).trim());
+    assert.equal(rows[0], '#12 Broken pane · current', 'the held issue leads the list');
+    assert.match(log.form, /issue: #7/, 'the picked row replaced the one it held');
+    assert.doesNotMatch(log.form, /issue: #12/, 'and the old one is gone from the form');
+    assert.equal(tasks()[0].issue, 7);
+    const record = journal().at(-1);
+    assert.equal(record.op, 'update');
+    assert.equal(record.set.issue, 7, 'the replacement is what the journal records');
+    assert.match(log.after, /#7/, 'the card carries the new issue');
+    assert.doesNotMatch(log.after, /#12/, 'and no longer the old one');
   });
 });

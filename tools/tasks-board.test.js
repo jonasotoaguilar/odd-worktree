@@ -811,16 +811,25 @@ describe('a task\'s related issue (S10, S11)', () => {
     assert.equal(edited.board.tasks[0].title, 'A2');
   });
 
-  test('an edit clears it to null, and a card that already has one is never re-assigned', () => {
+  // S12: an edit REPLACES the issue the card holds, CLEARS it to null, or KEEPS it when it says
+  // nothing about it — the three cases the edit view's selector can hand over.
+  test('an edit replaces the issue it holds, clears it to null, or keeps it (S12)', () => {
     const withIssue = board.createTask(board.emptyBoard(), { title: 'A', issue: 7 }, T0).board;
+    // REPLACE: choosing another issue in the selector writes the new number.
+    const replaced = board.editTask(withIssue, 1, { title: 'A', issue: 8 });
+    assert.equal(replaced.ok, true, replaced.error);
+    assert.equal(replaced.board.tasks[0].issue, 8);
+    assert.equal(withIssue.tasks[0].issue, 7, 'the board it was given is never mutated');
+    // CLEAR: `null` takes the number away.
     const cleared = board.editTask(withIssue, 1, { title: 'A', issue: null });
     assert.equal(cleared.ok, true, cleared.error);
     assert.equal(cleared.board.tasks[0].issue, null);
-    assert.equal(withIssue.tasks[0].issue, 7, 'the board it was given is never mutated');
-    const reassigned = board.editTask(withIssue, 1, { title: 'A', issue: 8 });
-    assert.equal(reassigned.ok, false);
-    assert.match(reassigned.error, /issue/);
-    // Naming the one it already has is not a rewrite: the card keeps it.
+    assert.equal(withIssue.tasks[0].issue, 7, 'still never mutated');
+    // KEEP: naming nothing leaves it alone, and naming the very same issue is not a rewrite.
+    const kept = board.editTask(withIssue, 1, { title: 'A2' });
+    assert.equal(kept.ok, true, kept.error);
+    assert.equal(kept.board.tasks[0].issue, 7);
+    assert.equal(kept.board.tasks[0].title, 'A2');
     assert.equal(board.editTask(withIssue, 1, { title: 'A', issue: 7 }).board.tasks[0].issue, 7);
   });
 

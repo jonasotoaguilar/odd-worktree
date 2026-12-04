@@ -237,22 +237,24 @@ describe('findings 2 and 8: the card', () => {
     return b;
   };
 
-  test('a delete confirmation dies with its task: the next card is never deleted by the same y', () => {
+  test('a delete confirmation dies with its task: the next card is never deleted by the same enter', () => {
     const actions = [];
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: sample(), onAction: (a) => actions.push(a) });
     view.handleInput('d');
     view.setBoard(board.deleteTask(sample(), 1).board);
-    view.handleInput('y');
+    view.handleInput('enter');
     assert.deepEqual(actions, []);
   });
 
-  test('a delete confirmation still deletes its own task after a refresh that keeps it', () => {
-    const actions = [];
-    const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: sample(), onAction: (a) => actions.push(a) });
-    view.handleInput('d');
-    view.setBoard(board.createTask(sample(), { title: 'Three' }, 3).board);
-    view.handleInput('y');
-    assert.equal(actions[0].task.id, 1);
+  test('a delete confirmation still deletes its own task after a refresh that keeps it, by enter or y', () => {
+    for (const confirmKey of ['enter', 'y']) {
+      const actions = [];
+      const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: sample(), onAction: (a) => actions.push(a) });
+      view.handleInput('d');
+      view.setBoard(board.createTask(sample(), { title: 'Three' }, 3).board);
+      view.handleInput(confirmKey);
+      assert.equal(actions[0].task.id, 1, confirmKey);
+    }
   });
 
   test('without a session id the footer does not offer send or a move to in progress', () => {

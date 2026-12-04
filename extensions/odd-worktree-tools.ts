@@ -8304,33 +8304,55 @@ async function tasksSeams() {
     closeOverlay: filesCloseOverlay,
     // The two `gh` reads of the board (the PR picker and `o`): fixed argv, bounded,
     // and an absent CLI is an answer, never a throw — the board works without gh.
-    listPullRequests: (cwd) => tasksGh(git, cwd, ['pr', 'list', '--state', 'all', '--limit', '30', '--json', 'number,title,state'], 20000)
-      .then((res) => {
-        if (!res.ok) return res;
-        try {
-          const rows = JSON.parse(res.stdout);
-          return Array.isArray(rows) ? { ok: true, rows } : { ok: false, error: 'gh answered an unexpected list' };
-        } catch {
-          return { ok: false, error: 'gh answered an unreadable list' };
-        }
-      }),
+    // S8: `scope` says WHICH list the selector is showing, on the issue seam's own terms.
+    // Every read is `--state open` — a closed or merged pull request is never listed — and
+    // `mine` is the two bounded reads the `/prs` rail already names, authored by me and with my
+    // review requested, merged and deduplicated by number with the authored read first;
+    // `all` is every open pull request. The qualifiers come from `lib/gh-prs.js`, so the board
+    // asks the same search vocabulary the rail does.
+    listPullRequests: async (cwd, scope) => {
+      if (scope === 'all') return tasksPullRequestList(git, cwd, null);
+      const qualifiers = libRequire('gh-prs.js').BUCKET_QUALIFIERS;
+      const authored = await tasksPullRequestList(git, cwd, qualifiers.mine);
+      if (!authored.ok) return authored;
+      const review = await tasksPullRequestList(git, cwd, qualifiers.review);
+      if (!review.ok) return review;
+      const seen = new Set();
+      const rows = [];
+      for (const row of [...authored.rows, ...review.rows]) {
+        if (seen.has(row.number)) continue;
+        seen.add(row.number);
+        rows.push(row);
+      }
+      return { ok: true, rows };
+    },
     openPullRequest: (cwd, number) => tasksGh(git, cwd, ['pr', 'view', String(number), '--web'], 30000),
-    // S10/S11: the issue picker's two reads, on the same terms as the PR list above — fixed
-    // argv, bounded, and an absent CLI is an answer the board works without. The list is the
-    // open issues, number and title, which is what the box shows; the body is only read when a
-    // picked issue BECOMES a task, because `gh issue list` never carries it.
-    listIssues: (cwd) => tasksGh(git, cwd, ['issue', 'list', '--state', 'open', '--limit', '50', '--json', 'number,title'], 20000)
-      .then((res) => {
-        if (!res.ok) return res;
-        try {
-          const rows = JSON.parse(res.stdout);
-          return Array.isArray(rows)
-            ? { ok: true, rows: rows.filter((row) => row && typeof row === 'object').map((row) => ({ number: row.number, title: row.title })) }
-            : { ok: false, error: 'gh answered an unexpected list' };
-        } catch {
-          return { ok: false, error: 'gh answered an unreadable list' };
-        }
-      }),
+    // S10: the issue twin of `openPullRequest`, on the same seam: the one `gh` read `o`
+    // uses to raise the task's PR in the browser, here for the issue the card carries.
+    openIssue: (cwd, number) => tasksGh(git, cwd, ['issue', 'view', String(number), '--web'], 30000),
+    // S10/S7: the issue picker's read, on the same terms as the PR list above — fixed argv,
+    // bounded, and an absent CLI is an answer the board works without. `scope` says WHICH list
+    // the selector is showing: `mine` is the two open reads the `/issues` panel already names,
+    // authored by me and assigned to me, merged and deduplicated by number with the authored
+    // read first; `all` is every open issue. The rows are number and title, which is what the box
+    // shows; the body is only read when a picked issue BECOMES a task, because `gh issue list`
+    // never carries it.
+    listIssues: async (cwd, scope) => {
+      if (scope === 'all') return tasksIssueList(git, cwd, null);
+      const qualifiers = libRequire('gh-issues.js').RELATED_ISSUE_QUALIFIERS;
+      const authored = await tasksIssueList(git, cwd, qualifiers.mine);
+      if (!authored.ok) return authored;
+      const assigned = await tasksIssueList(git, cwd, qualifiers.assigned);
+      if (!assigned.ok) return assigned;
+      const seen = new Set();
+      const rows = [];
+      for (const row of [...authored.rows, ...assigned.rows]) {
+        if (seen.has(row.number)) continue;
+        seen.add(row.number);
+        rows.push(row);
+      }
+      return { ok: true, rows };
+    },
     issueDetail: (cwd, number) => tasksGh(git, cwd, ['issue', 'view', String(number), '--json', 'number,title,body'], 20000)
       .then((res) => {
         if (!res.ok) return res;
@@ -8366,6 +8388,45 @@ async function tasksSeams() {
       }
     },
   };
+}
+
+// S7: ONE bounded issue read of the picker's list — fixed argv, number and title, and a search
+// qualifier the caller supplies from the vocabulary `lib/gh-issues.js` already speaks for the
+// `/issues` panel's own buckets, so no second query language is invented here. `--state open`
+// shapes the search too (gh keeps the two together), so neither list can carry a closed issue. A
+// body that is not a list of rows is an answer the box shows, never a throw.
+async function tasksIssueList(git, cwd, qualifier) {
+  const argv = ['issue', 'list', '--state', 'open', '--limit', '50', '--json', 'number,title'];
+  if (typeof qualifier === 'string' && qualifier !== '') argv.push('--search', qualifier);
+  const res = await tasksGh(git, cwd, argv, 20000);
+  if (!res.ok) return res;
+  try {
+    const rows = JSON.parse(res.stdout);
+    return Array.isArray(rows)
+      ? { ok: true, rows: rows.filter((row) => row && typeof row === 'object').map((row) => ({ number: row.number, title: row.title })) }
+      : { ok: false, error: 'gh answered an unexpected list' };
+  } catch {
+    return { ok: false, error: 'gh answered an unreadable list' };
+  }
+}
+
+// S8: one bounded read of OPEN pull requests. `--state open` is the WHOLE open-only rule — a
+// closed or merged pull request is never in these rows — and `qualifier` is the one search
+// qualifier a scope adds (none for every open pull request). The rows are the three fields the
+// selector draws, so a broader `gh` answer can never widen what reaches the board.
+async function tasksPullRequestList(git, cwd, qualifier) {
+  const argv = ['pr', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,state'];
+  if (typeof qualifier === 'string' && qualifier !== '') argv.push('--search', qualifier);
+  const res = await tasksGh(git, cwd, argv, 20000);
+  if (!res.ok) return res;
+  try {
+    const rows = JSON.parse(res.stdout);
+    return Array.isArray(rows)
+      ? { ok: true, rows: rows.filter((row) => row && typeof row === 'object').map((row) => ({ number: row.number, title: row.title, state: row.state })) }
+      : { ok: false, error: 'gh answered an unexpected list' };
+  } catch {
+    return { ok: false, error: 'gh answered an unreadable list' };
+  }
 }
 
 async function tasksGh(git, cwd, argv, timeoutMs) {

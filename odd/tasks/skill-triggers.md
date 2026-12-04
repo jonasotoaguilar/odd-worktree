@@ -24,9 +24,10 @@ run synchronously inside an awaited handler, where one catastrophic backtrack st
 the time. The user said: "crea esos hooks para revisar en las tools del .json, por ejemplo skill branch-pr se lanza
 recordatorio cuando hace tool bash, comando \"gh pr create\", \"git bracnh\"". A phrase, not a substring, is
 what the user asked for later: `"pr"` must not fire on `chained-pr`, which names the skill. The two text kinds are
-compared case- AND accent-insensitively, on the fragment's side and on the text's: `armá la cadena` finds
-`arma la cadena` and the reverse, because a skipped accent must never cost the reminder. A path entry is never
-folded: a path matches as the file system spells it.
+compared case- AND accent-insensitively, on the fragment's side and on the text's, with every run of whitespace
+collapsed to one space: `armá la cadena` finds `arma    la cadena` and the reverse, because a skipped accent or a
+second space must never cost the reminder. A path entry is never folded: a path matches as the file system spells
+it.
 
 S4. The reminder is user-facing text, not a tool: ONE message per moment, in English, whose content names every skill
 that moment matched and each exact `SKILL.md` path — "Read and follow the skill `<name>`: `<path>`" for one, "Read
@@ -135,8 +136,9 @@ sentence naming every skill the same moment matched, one `pi.sendMessage` for al
 it is drawn as a `✦ Skill trigger` card (`lib/message-card.js`, S12) instead of Pi's default box titled with the
 custom type, and a `prompt` fragment is a PHRASE: both edges fall on a word boundary, so a manifest's `pr` no longer
 fires on `chained-pr` (L6's own case) and `chained pr` still does; both text kinds fold to lowercase without
-accents (L7, L8). `bash` fragments keep their substring rule: a
-command line is a command and its arguments, not prose.
+accents (L7, L8), and whitespace runs are one space on both sides (L9): `saca release` in a manifest matches
+`saca    release`, a tab or a line break, so a phrase is its words and nothing about the gaps between them.
+`bash` fragments keep their substring rule: a command line is a command and its arguments, not prose.
 
 **Slice boundary.** 439 authored lines in one commit (`b426515`), past the usual ~400: the reminder sentence, the
 card design and the matcher rule share `tools/skill-triggers.test.js`, `tools/message-card.test.js` and the same two
@@ -170,3 +172,12 @@ L7 (verbatim): "igual no debe distinguir entre minuscula, mayuscula o tildes, es
 
 L8 (verbatim): "o sea, revision con o sin tilde en el hook lo comprueba para ambos en el prompt, son lo mismo, con
 y sin tilde"
+
+L9 (verbatim): "ahi igual me salto pr, nose porque, revisa mi hook de la skill, no debio saltar ahi, haber si esta mal
+el hook o el comprobador, y si ya esta parchado. ahi pienso que es por \"pr\" y \"prueba\". o sea, el bug es que
+comprobador, que matchea sub string dentro de palabra, o eso creo, como \"pr\" que lo matecha con \"prueba\" que
+tiene pr adentro cuando deberia ser la palabra suelta \"pr\". Otra como \"saca release\" ahi deberia comproba la
+seuencia exacta de esa 2 palabras con el espacio que diferencia como 2 palabra \"saca release\" aunque el espacio es
+generico y puede ser varios o sea si ponog ahi \"saca    release\" con vario espacio salta igual el trigger, pues son
+esas 2 palabras/frase seguida, da igual la cantidad de espacion. El detector o sea es por palabra/frases, da igual y
+no distngue/diferencia cantidad de esapcion, tildes, minusculas/mayusculas. nose si ya esta parchado"

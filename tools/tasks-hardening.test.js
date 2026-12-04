@@ -321,7 +321,7 @@ describe('re-verification round 2', () => {
     // tasks-brief S3: the body below the tag is the deep brief, whose seed is the card's own
     // text — the title, a blank line, the description — followed by the brief itself.
     assert.match(body(calls.sent[0]), /^# Proposal #1 · T\n\ndo it\n/);
-    assert.match(body(calls.sent[0]), /## Delegate the exploration first/);
+    assert.match(body(calls.sent[0]), /Your first action is to delegate the exploration/);
     assert.match(tagOf(calls.sent[0]), /^\[tasks #1 - claim \d+-sess-cur\]$/);
     assert.equal(claims.parseClaimTag(calls.sent[0]).startedAt, taskOf(1).startedAt);
   });

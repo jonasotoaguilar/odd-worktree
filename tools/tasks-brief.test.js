@@ -2,13 +2,12 @@
 // tasks-brief T3 (S3-S6): `lib/tasks-brief.js` — what the board DISPATCHES when a task is sent.
 //
 // Contract under test, as the text itself: the task's own words travel VERBATIM under a heading
-// that names the card, the brief orders the exploration to be DELEGATED to the read-only
-// explorer as the first action instead of done inline, it carries Felix Rieseberg's four
-// "Depth" questions, and it closes by settling the open questions with the person and writing the
-// deeper version as an ODD document to implement — never as a rewritten task. The card's issue is
-// ONE marker in the heading, ` (ISSUE #<n>)`, and nothing else: the prompt names no board, no card
-// and no column, because the session that receives it knows none. Nothing here renders: the brief
-// is read by a model.
+// that names the PROPOSAL, the instruction after them orders the exploration to be DELEGATED to
+// the read-only explorer as the first action, carries Felix Rieseberg's four "Depth" questions,
+// and closes by settling the open questions with the person and starting the ODD. It says only
+// what the receiving orchestrator does not already know: no agent name, no tool, no path, no ODD
+// format, no reason, no board. The card's issue is ONE marker in the heading, ` (ISSUE #<n>)`.
+// Nothing here renders: the brief is read by a model.
 //
 // The theory this pins lives in `pi-better` (`/home/jona/dev/upstream/pi-better`): its `helper.md`
 // is the read-only helper's instruction and its README names the "Depth" prompt.
@@ -41,32 +40,27 @@ describe('the deep brief a send dispatches', () => {
     assert.doesNotMatch(bare, /It fails on Safari/);
   });
 
-  test('the exploration is DELEGATED to the read-only explorer, first, and never done inline (S4)', () => {
+  test('the exploration is DELEGATED to the read-only explorer, as the first action (S4)', () => {
     const text = brief.briefPrompt(task());
-    const delegate = text.slice(text.indexOf('## Delegate the exploration first'));
-    assert.ok(delegate.length > 0, 'the brief has no delegation section');
-    assert.match(delegate, /Your FIRST action is\s+one `subagent_run` in background mode/);
-    assert.match(delegate, /read-only explorer subagent/);
-    assert.match(delegate, /`gentle-ai-explore`/);
-    assert.match(delegate, /`explore` agent/, 'the name the receiving session may use for it');
-    // The instruction rules inline exploration out in so many words: the person asked for an
-    // order, not a suggestion.
-    assert.match(delegate, /Do not explore this yourself: not one read, not one grep, not one search\./);
-    // The delegation comes BEFORE the questions and before the work is rewritten.
-    assert.ok(text.indexOf('## Delegate the exploration first') < text.indexOf('## What the exploration must answer'));
-    assert.ok(text.indexOf('## Delegate the exploration first') < text.indexOf('## Then'));
+    const after = text.split('\n\n---\n\n')[1];
+    assert.ok(after, 'the instruction follows the seed, after one separator');
+    // The order is the FIRST sentence after the seed: the person asked for it delegated at once.
+    assert.match(after, /^Your first action is to delegate the exploration of this proposal to the read-only explorer\s+subagent/);
+    // It names no agent, no tool and no reason: the orchestrator knows how to delegate, and which
+    // of its subagents is read-only.
+    assert.doesNotMatch(text, /subagent_run|gentle-ai|background|cheaper|not one read/i);
   });
 
   test('it carries the four Depth questions, answered from the repository (S5)', () => {
     const text = brief.briefPrompt(task());
-    assert.match(text, /## What the exploration must answer, from the repository itself/);
-    // (1) the deeper version, never a bigger one; (2) the rawest material; (3) the methods and
-    // tools; (4) a check that does not come from the agent or the person.
-    assert.match(text, /1\. What a top professional in this field would do here that this proposal does not ask for\./);
-    assert.match(text, /2\. The rawest material they would start from/);
-    assert.match(text, /`path:line` evidence/);
-    assert.match(text, /3\. The specific methods and tools they would use, named as this repository names them\./);
-    assert.match(text, /4\. What, other than you or me, would show the result is right/);
+    assert.match(text, /and have it answer from the repository:/);
+    // (1) what the task does not ask for; (2) the rawest material; (3) the methods and tools;
+    // (4) a check that does not come from the agent or the person.
+    assert.match(text, /^1\. What a top professional would do here that this proposal does not ask for\.$/m);
+    assert.match(text, /^2\. The rawest material they would start from/m);
+    assert.match(text, /`path:line` — instead of the summary\./);
+    assert.match(text, /^3\. The specific methods and tools they would use\.$/m);
+    assert.match(text, /^4\. What, other than you or me, would show the result is right\.$/m);
   });
 
   test('the card\'s issue is ONE marker in the heading, and nothing more (S6)', () => {
@@ -90,21 +84,23 @@ describe('the deep brief a send dispatches', () => {
     }
   });
 
-  test('it closes at the ODD document, after the questions are settled, never at a rewrite (S6)', () => {
+  test('it closes by settling the questions and starting the ODD, and says nothing about its shape (S6)', () => {
     const text = brief.briefPrompt(task({ issue: 77 }));
-    assert.match(text, /## Then/);
-    assert.match(text, /Settle the open questions the exploration raised with me\./);
-    assert.match(text, /write the ODD\s+document of this proposal/);
-    assert.match(text, /`odd\/tasks\/<name>\.md`/);
-    assert.match(text, /start working on it/);
-    // Nothing asks for an issue, nothing rewrites the seed and no plan is spelled out: a session
-    // that reads ODD knows how one is worked, and the text never calls the proposal a task.
-    assert.doesNotMatch(text, /gh issue create|Rewrite this task as the deeper version/);
-    assert.doesNotMatch(text, /task by task/, 'how an ODD is worked is not this prompt\'s business');
-    assert.doesNotMatch(text, /\btask\b/i, 'the text never calls the proposal a task');
-    // The closing half is LAST, and the exploration is still ordered before it.
-    assert.ok(text.indexOf('## What the exploration must answer') < text.indexOf('## Then'));
+    assert.match(text, /Once it is back, settle the open questions with me, write the ODD of this proposal from what it\s+found, and start working on it\.$/);
     assert.ok(text.trimEnd().endsWith('and start working on it.'), 'the brief ends on the ODD');
+    // The orchestrator already knows what an ODD is, where it lives and how one is worked: not a
+    // path, not a format, not a plan, and never a rewrite of the seed or an issue to create.
+    assert.doesNotMatch(text, /odd\/tasks|<name>|shape|format|task by task|rewrite|gh issue/i);
+    assert.doesNotMatch(text, /\btask\b/i, 'the text never calls the proposal a task');
+    // The four questions come BEFORE the closing sentence.
+    assert.ok(text.indexOf('4. What, other than') < text.indexOf('Once it is back'));
+  });
+
+  test('the whole instruction stays short, so nothing in it is padding (S4-S6)', () => {
+    const instruction = brief.briefPrompt(task()).split('\n\n---\n\n')[1];
+    assert.ok(instruction.split('\n').length <= 12, 'the instruction is twelve lines or fewer');
+    assert.ok(instruction.length < 800, 'and under 800 characters: ' + instruction.length);
+    assert.doesNotMatch(instruction, /^## /m, 'no headings: it is one paragraph, one list, one sentence');
   });
 
   test('the seed trims a description\'s edges but preserves its interior bytes (S3)', () => {

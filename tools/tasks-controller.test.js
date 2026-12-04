@@ -100,7 +100,7 @@ describe('send', () => {
     assert.equal(tag, claimOf(1));
     assert.equal(blank, '');
     assert.match(calls.sent[0], /# Proposal #1 · T\n\ndo the thing/, 'the card\'s own text rides in the brief');
-    assert.match(calls.sent[0], /## Delegate the exploration first/);
+    assert.match(calls.sent[0], /Your first action is to delegate the exploration/);
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');
@@ -142,7 +142,7 @@ describe('send', () => {
     assert.doesNotMatch(linked, /gh issue (view|create)/);
     assert.doesNotMatch(unlinked, /ISSUE #|## The issue/, 'no marker and no issue half on an unlinked card');
     assert.doesNotMatch(unlinked, /alt\+i/, 'no form is offered for a card that is already in progress');
-    assert.match(unlinked, /write the ODD\s+document of this proposal/);
+    assert.match(unlinked, /write the ODD of this proposal from what it\s+found/);
   });
 
   test('when the agent refuses the message the task goes back to backlog', async () => {

@@ -46,10 +46,10 @@ profunda, pero esta reescritura no seria una reescritura como tal sino en base a
 archivo ODD correspondiente y comenzar su implementacion" -- the card's issue is ONE marker in the
 heading, ` (ISSUE #<n>)`, and only when the card carries one; there is no issue section, the prompt
 never reads an issue and never asks for one to be created, and nothing about the board appears in
-the text (L11). The brief's LAST half is `## Then`: settle the open questions the exploration raised
-with the person before any code, and then — instead of rewriting the task — write the deeper version
-as the ODD document (`odd/tasks/<name>.md`, in this repository's shape) and start working on it
-(L12), with no plan spelled out and the proposal never called a task (L15).
+the text (L11). The brief's LAST sentence settles the open questions the exploration raised with
+the person, writes the ODD of the proposal and starts working on it (L12, L15) — and says nothing
+about how: no path, no format, no plan, and the proposal never called a task. The same holds for
+the whole instruction: it carries only what the receiving orchestrator does not already know (L16).
 
 ## Tasks
 
@@ -204,3 +204,19 @@ start working on it. The "do not rewrite this task" warning is gone (there is no
 about once the closing half never mentions a rewrite), `task by task` is gone (a session that reads
 ODD knows how one is worked), and the word `task` left the whole prompt — intro, delegation,
 questions and closing — because the proposal is not a task; `odd/tasks/` stays as the path it is.
+
+L16. "arregla el prompt, que deepseek lo sigue haciendo mal, poniendo obviedades o repitiendo reglas
+base de orchestrator, como que siga formato de ODD o cual es el formato, eso ya lo sabe, es
+repetirlo. Revisa si algo mas lo hace" — the instruction after the seed is cut from about thirty
+lines to twelve, and every sentence that restated a rule the orchestrator already has is gone: the
+intro (`Deepen this before you do any of it…`), the `## ` headings, the justification of the
+delegation (`The explorer is cheaper than you are here…`), the agent and tool names
+(`subagent_run`, `gentle-ai-explore`, `background mode`), `not one read, not one grep, not one
+search`, the qualifiers on the questions (`from the repository itself`, `named as this repository
+names them`), and — the case reported — `odd/tasks/<name>.md, in the shape this repository gives its
+ODD documents`: a path and a format the orchestrator knows better than this prompt does. What stays
+is what only the board knows: WHAT to deepen (the seed), THAT the exploration goes to the read-only
+explorer first, the four questions, and one closing sentence. The review of the rest: this is the
+only text the board dispatches (`taggedPrompt` is the sole `sendUserMessage` of the tasks code), the
+claim tag above it is a machine line, and a test now bounds the instruction to twelve lines and
+800 characters with no heading, so padding has to be argued for in a diff.

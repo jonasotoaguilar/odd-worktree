@@ -696,7 +696,19 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     add` in any cwd is refused, and, only when the command
     runs in the principal checkout (its root is the parent of the git common dir) AND
     that checkout is on the repository's default branch, so is a switch that leaves
-    that branch. Detection is text only: no script, alias or file is read. Seams:
+    that branch. **And so is a command that would write a commit onto that branch**
+    (`commit`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, and `pull` unless
+    `--ff-only`, because a fast-forward writes none; a verb's own no-commit form —
+    `commit --dry-run`, `merge --ff-only`, `rebase --abort`/`--quit`, `pull --ff-only`
+    — passes, while `commit -n` does not: git spells `-n` `--no-verify`, and it writes
+    the commit), refused only in the SESSION's own
+    primary checkout while it is on the repository's default branch: a linked worktree
+    is never a primary checkout, a commit in another repository is not the session's
+    own, a cwd outside version control places no primary checkout, and a primary
+    checkout on any other branch commits freely — a feature branch checked out there is
+    legitimate work, not a violation. Its one sentence names the checkout root and the
+    branch it read, and nothing it did not. Detection is text only: no script, alias or
+    file is read. Seams:
     `repoIdentity`, `defaultBranch`, `currentBranch`, `pathExists`.
 
     **`edit` and `write`** (`decideWriteGuard`): a call whose `path` lies inside the

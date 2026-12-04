@@ -1,5 +1,5 @@
 'use strict';
-// T1, T2, T5 and T6 (S1–S11): the two `bash` guards and the reason each prints.
+// T1, T2, T5 and T6 (S1–S11): the three `bash` refusals and the reason each prints.
 //
 // The guarded forms are one table: every allowed and refused spelling from the
 // spec, through the module's one entry point and, for the extension half, through
@@ -31,6 +31,9 @@ const { loadExtension } = require('./fixtures/load-extension.js');
 // The two refusals of S10, written out: a reworded sentence fails here.
 const WORKTREE_ADD_REFUSAL = '`git worktree add` did not run: create the ODD\'s checkout with `worktree_create`.';
 const BRANCH_SWITCH_REFUSAL = 'The branch switch did not run: the principal checkout stays on its default branch. Create the ODD\'s checkout with `worktree_create`.';
+// S1 (T1): a command that would write a commit onto the principal checkout's default
+// branch. It names the checkout root and the branch the guard READ, and the way out.
+const COMMIT_REFUSAL = (root, branch) => `The commit did not run: ${root} is the primary checkout on \`${branch}\`. Work in a worktree (\`worktree_list\` / \`worktree_create\`).`;
 
 const REFUSALS = [WORKTREE_ADD_REFUSAL, BRANCH_SWITCH_REFUSAL];
 
@@ -38,6 +41,8 @@ const REFUSALS = [WORKTREE_ADD_REFUSAL, BRANCH_SWITCH_REFUSAL];
 // parent) and a linked worktree (it shares the principal's common dir).
 const PRINCIPAL = { root: '/repo', commonDir: '/repo/.git' };
 const LINKED = { root: '/elsewhere/repo-worktrees/odd-a', commonDir: '/repo/.git' };
+// ANOTHER repository's own principal checkout: not the one the session stands in (S1).
+const OTHER_REPO = { root: '/other', commonDir: '/other/.git' };
 
 // A SHA-looking ref, for the detached-checkout rows. Nothing runs it: the guard only
 // reads it as text, so it is spelled through one constant.
@@ -54,6 +59,7 @@ function identityByCwd(cwd) {
   if (typeof cwd !== 'string') return undefined;
   if (cwd === PRINCIPAL.root) return PRINCIPAL;
   if (cwd === LINKED.root) return LINKED;
+  if (cwd === OTHER_REPO.root) return OTHER_REPO;
   return undefined;
 }
 
@@ -338,6 +344,289 @@ describe('S5: the default branch is the repository\'s own', () => {
   });
 });
 
+// ---- S1, S2 and S4 (T1): a command that writes a commit onto the default branch ----
+
+// S2: every `git` invocation that writes a commit onto the branch it runs on, in the cwd
+// in force for its segment — including the hole this rule closes (L2 of the task).
+const COMMIT_COMMANDS = [
+  'git commit -m "x"',
+  'git commit -am "chore(release): 5.7.0"',
+  'git commit --amend --no-edit',
+  'git commit --allow-empty -m x',
+  'git add package.json && git commit -m "chore(release): 5.7.0"',
+  'git status; git commit -m x',
+  'git -C /repo commit -m x',
+  'git -c user.name=x commit -m x',
+  'git --no-pager commit -m x',
+  '/usr/bin/git commit -m x',
+  'git merge feat/x',
+  'git merge --no-ff feat/x',
+  'git rebase main',
+  'git rebase --continue',
+  'git cherry-pick abc1234',
+  'git revert HEAD',
+  'git am < 0001-fix.patch',
+  'git pull',
+  'git pull origin main',
+  'git pull --no-ff origin main',
+  'git pull --rebase origin main',
+  // The refused sibling of each allowance below, so an allowance cannot widen its
+  // family: `-n` is git's `--no-verify`, not a dry run, `--no-edit` is not
+  // `--ff-only`, and `--skip`/`-i`/`--autosquash` are not the abort forms.
+  'git commit -n',
+  'git commit -n -m x',
+  'git commit -n -am x',
+  'git commit -nm x',
+  'git commit --no-verify -m x',
+  'git commit --amend --no-verify',
+  // A VALUE is not a flag: `-m "--dry-run"` spells the allowance as the commit message,
+  // and the command still writes the commit, so the allowance cannot widen into
+  // argument text. `git commit -- --dry-run` is refused too: after `--` it is a path.
+  'git commit -m "--dry-run"',
+  'git commit -m --dry-run',
+  'git commit -m "--dry-run" --amend',
+  'git commit -- --dry-run',
+  'git merge -m "--ff-only" feat/x',
+  'git rebase -x "--abort" main',
+  'git merge --no-edit feat/x',
+  'git rebase --skip',
+  'git rebase -i main',
+  'git rebase --autosquash main',
+];
+
+// The commit-creating verbs' OWN flags that write no commit at all: a dry run, a merge
+// that can only fast-forward, and the two rebase forms that stop instead of rewriting.
+// `git commit -n` is NOT one of them: in git `-n` is `--no-verify`, which writes the
+// commit, so it is refused with the long spelling. These pass in the primary checkout
+// on the default branch and everywhere else, and they are settled without reading any
+// branch state.
+const NO_COMMIT_ALLOWANCES = [
+  'git commit --dry-run',
+  'git commit --dry-run --amend',
+  'git commit -m wip --dry-run',
+  'git merge --ff-only',
+  'git merge --ff-only origin/main',
+  'git merge --ff-only -m "merged" origin/main',
+  'git rebase --abort',
+  'git rebase --quit',
+  'git rebase -X ours --abort',
+];
+
+// S2: the commands that write no commit — the index, the stash, the tags, the remote,
+// every branch form and a fast-forward pull — so they pass and read nothing at all.
+const NO_COMMIT_COMMANDS = [
+  'git add package.json',
+  'git add -A',
+  'git reset',
+  'git reset --hard HEAD~1',
+  'git restore .',
+  'git stash',
+  'git stash pop',
+  'git fetch origin',
+  'git push',
+  'git push origin feat/x',
+  'git tag v5.7.0',
+  'git tag -a v5.7.0 -m x',
+  'git branch -f odd-a',
+  'git log --oneline -5',
+  'git status',
+  'git diff HEAD~1',
+  'git commit-graph write --reachable',
+  'git worktree remove ../odd-a',
+  'git pull --ff-only',
+  'git pull --ff-only origin main',
+  ...NO_COMMIT_ALLOWANCES,
+];
+
+describe('S1: a commit onto the principal checkout\'s default branch is refused', () => {
+  test('case 1: the primary checkout on the default branch is refused, naming the checkout and the branch', () => {
+    for (const command of COMMIT_COMMANDS) {
+      const { run, reads } = harness();
+      assert.deepEqual(run(command), { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main') }, command);
+      assert.equal(reads.defaultBranch, 1, `${command} reads the default branch lazily, once`);
+      assert.equal(reads.currentBranch, 1, `${command} reads the current branch lazily, once`);
+    }
+  });
+
+  test('the sentence is the one fixed sentence, and names only what was read', () => {
+    const sentence = COMMIT_REFUSAL(PRINCIPAL.root, 'main');
+    assert.equal(
+      sentence,
+      'The commit did not run: /repo is the primary checkout on `main`. Work in a worktree (`worktree_list` / `worktree_create`).',
+    );
+    assert.equal(sentence.includes('!'), false, `no exclamation: ${sentence}`);
+    assert.match(sentence, /did not run:/, `says the commit did not run: ${sentence}`);
+    assert.ok(sentence.endsWith('.'), `ends with a period: ${sentence}`);
+    assert.equal((sentence.match(/`worktree_(?:list|create)`/g) || []).length, 2, `names the way out once: ${sentence}`);
+    // The checkout root and the branch are the two facts the guard read, and nothing else.
+    assert.ok(sentence.includes(PRINCIPAL.root), `names the checkout root: ${sentence}`);
+    assert.ok(sentence.includes('`main`'), `names the branch: ${sentence}`);
+  });
+
+  test('case 3: any linked worktree is allowed, on the default branch or on any other', () => {
+    for (const currentBranch of ['main', 'feat/x']) {
+      const { run, reads } = harness({ identity: LINKED, currentBranch });
+      for (const command of COMMIT_COMMANDS) {
+        assert.deepEqual(
+          run(command, { cwd: LINKED.root }),
+          { block: false },
+          `${command} in a linked worktree on ${currentBranch}`,
+        );
+      }
+      assert.equal(reads.defaultBranch, 0, `${currentBranch}: a linked worktree reads no default branch`);
+      assert.equal(reads.currentBranch, 0, `${currentBranch}: a linked worktree reads no branch`);
+    }
+  });
+
+  test('case 4: outside version control and another repository are allowed', () => {
+    // Outside version control nothing places the session's own principal, so nothing is
+    // judged — for an identity that throws, one that is absent and one that is partial.
+    for (const identity of [new Error('not a git repository'), undefined, null, {}, { root: '/repo' }]) {
+      const { run } = harness({ identity });
+      for (const command of COMMIT_COMMANDS) {
+        assert.deepEqual(run(command, { cwd: '/anywhere' }), { block: false }, `${command} with ${String(identity)}`);
+      }
+    }
+    // Another repository's principal checkout, and a linked worktree of another
+    // repository: neither is the checkout this session owns.
+    const { run, reads } = harness({ identity: identityByCwd });
+    for (const command of [
+      `cd ${OTHER_REPO.root} && git commit -m x`,
+      `git -C ${OTHER_REPO.root} commit -m x`,
+      `git -C ${OTHER_REPO.root} merge feat/x`,
+      `git -C ${OTHER_REPO.root} pull origin main`,
+    ]) {
+      assert.deepEqual(run(command), { block: false }, command);
+    }
+    assert.equal(reads.defaultBranch, 0, 'another repository reads no default branch');
+    assert.equal(reads.currentBranch, 0, 'another repository reads no current branch');
+    const otherLinked = { root: '/other-worktrees/odd-a', commonDir: '/other/.git' };
+    for (const command of COMMIT_COMMANDS) {
+      const linkedRun = harness({ identity: otherLinked });
+      assert.deepEqual(linkedRun.run(command, { cwd: otherLinked.root }), { block: false }, `${command} in a linked worktree of another repository`);
+    }
+  });
+
+  test('case 2: the primary checkout on any other branch commits freely', () => {
+    for (const currentBranch of ['feat/x', 'dev', 'release/1.2']) {
+      for (const command of COMMIT_COMMANDS) {
+        const { run, reads } = harness({ currentBranch });
+        assert.deepEqual(run(command), { block: false }, `${command} on ${currentBranch}`);
+        assert.equal(reads.defaultBranch, 1, `${command} on ${currentBranch} resolves the default branch`);
+        assert.equal(reads.currentBranch, 1, `${command} on ${currentBranch} reads the current branch`);
+      }
+    }
+  });
+
+  test('a detached HEAD and an unreadable default branch block nothing', () => {
+    for (const currentBranch of [undefined, '', new Error('detached HEAD')]) {
+      const { run } = harness({ currentBranch });
+      assert.deepEqual(run('git commit -m x'), { block: false }, String(currentBranch));
+      assert.deepEqual(run('git merge feat/x'), { block: false }, String(currentBranch));
+    }
+    for (const defaultBranch of [undefined, '', new Error('git config failed')]) {
+      const { run, reads } = harness({ defaultBranch });
+      assert.deepEqual(run('git commit -m x'), { block: false }, String(defaultBranch));
+      assert.deepEqual(run('git pull'), { block: false }, String(defaultBranch));
+      assert.equal(reads.currentBranch, 0, `${String(defaultBranch)}: with no default branch nothing is read further`);
+    }
+  });
+
+  test('the default branch is the repository\'s own, never an allowlist', () => {
+    const { run } = harness({ defaultBranch: 'trunk', currentBranch: 'trunk' });
+    assert.deepEqual(run('git commit -m x'), { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'trunk') });
+    const other = harness({ defaultBranch: 'trunk', currentBranch: 'main' });
+    assert.deepEqual(other.run('git commit -m x'), { block: false });
+  });
+
+  test('a cd moves the checkout the commit is judged in (S11)', () => {
+    const { run } = harness({ identity: identityByCwd });
+    assert.deepEqual(run(`cd ${PRINCIPAL.root} && git commit -m x`), { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main') });
+    assert.deepEqual(
+      run(`cd ${PRINCIPAL.root} && git commit -m x`, { cwd: LINKED.root }),
+      { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main') },
+    );
+    assert.deepEqual(run(`cd ${LINKED.root} && git commit -m x`), { block: false });
+    assert.deepEqual(run(`cd ${LINKED.root} && cd ${PRINCIPAL.root} && git merge feat/x`, { cwd: LINKED.root }), {
+      block: true,
+      reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main'),
+    });
+    // An unknown or foreign cd target names no principal to judge (S4).
+    for (const command of ['cd $HOME && git commit -m x', 'cd ~ && git pull', 'cd /tmp && git commit -m x', 'cd ./* && git commit -m x']) {
+      assert.deepEqual(run(command), { block: false }, command);
+    }
+  });
+
+  test('git -C names the checkout the commit is judged in', () => {
+    const { run } = harness({ identity: identityByCwd });
+    assert.deepEqual(run(`git -C ${LINKED.root} commit -m x`), { block: false });
+    assert.deepEqual(run(`git -C ${PRINCIPAL.root} commit -m x`, { cwd: LINKED.root }), {
+      block: true,
+      reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main'),
+    });
+    assert.deepEqual(run('git -C $WORKTREE commit -m x'), { block: false });
+  });
+
+  test('a switch that lands on the default branch is the branch the commit lands on', () => {
+    const { run } = harness({ currentBranch: 'dev' });
+    assert.deepEqual(run('git switch main && git commit -m x'), { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main') });
+    assert.deepEqual(run('git switch dev && git commit -m x'), { block: false });
+    // The commit is what would run first, and it would land on the default branch this
+    // checkout is already on (case 1), so it is the refusal that is read.
+    const onMain = harness();
+    assert.deepEqual(onMain.run('git commit -m x && git switch develop'), {
+      block: true,
+      reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main'),
+    });
+  });
+
+  test('each allowance stays inside its own family', () => {
+    for (const [allowed, refused] of [
+      ['git commit --dry-run', 'git commit -n -m x'],
+      ['git commit --dry-run --amend', 'git commit --no-verify -m x'],
+      ['git merge --ff-only', 'git merge --no-edit feat/x'],
+      ['git rebase --abort', 'git rebase --skip'],
+      ['git rebase --quit', 'git rebase --continue'],
+      ['git rebase --abort', 'git rebase -i main'],
+    ]) {
+      const allowance = harness();
+      assert.deepEqual(allowance.run(allowed), { block: false }, allowed);
+      assert.deepEqual(allowance.reads, { identity: 0, defaultBranch: 0, currentBranch: 0 }, `${allowed} reads nothing`);
+      const commitCall = harness();
+      assert.deepEqual(commitCall.run(refused), { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main') }, refused);
+    }
+    // `-n` and `--no-verify` are one git flag, so the two spellings cannot disagree:
+    // `git commit -n -m x` writes a commit on `main` just as `--no-verify` does.
+    for (const spelling of ['git commit -n', 'git commit --no-verify']) {
+      const { run } = harness();
+      assert.deepEqual(run(spelling), { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main') }, spelling);
+    }
+  });
+
+  test('the forms that write no commit pass in every checkout and on every branch', () => {
+    const contexts = [
+      ['the primary checkout on the default branch', {}, {}],
+      ['the primary checkout on a feature branch', { currentBranch: 'feat/x' }, {}],
+      ['a linked worktree', { identity: LINKED }, { cwd: LINKED.root }],
+      ['outside version control', { identity: new Error('not a git repository') }, { cwd: '/anywhere' }],
+    ];
+    for (const [label, options, callOptions] of contexts) {
+      const { run } = harness(options);
+      for (const command of NO_COMMIT_ALLOWANCES) {
+        assert.deepEqual(run(command, callOptions), { block: false }, `${command} in ${label}`);
+      }
+    }
+  });
+
+  test('the commands that write no commit pass, reading nothing at all', () => {
+    for (const command of NO_COMMIT_COMMANDS) {
+      const { run, reads } = harness();
+      assert.deepEqual(run(command), { block: false }, command);
+      assert.deepEqual(reads, { identity: 0, defaultBranch: 0, currentBranch: 0 }, `${command} reads nothing`);
+    }
+  });
+});
+
 // ---- S11: the command's own `cd` decides which checkout is judged ----
 
 describe('S11: a cd moves the checkout the switch is judged in', () => {
@@ -392,7 +681,9 @@ describe('S11: a cd moves the checkout the switch is judged in', () => {
     const { run } = harness({ identity: identityByCwd });
     // This shell never runs a quoted argument, so its `cd` moves nothing (S11).
     assert.deepEqual(run(`echo 'cd ${LINKED.root}'; git switch develop`), { block: true, reason: BRANCH_SWITCH_REFUSAL });
-    assert.deepEqual(run(`git commit -m "cd ${LINKED.root}"; git switch develop`), { block: true, reason: BRANCH_SWITCH_REFUSAL });
+    // The commit is what would run first, so the quoted `cd` moving nothing is proved by
+    // the commit refusal: a scanner that moved the cwd would let the whole command pass.
+    assert.deepEqual(run(`git commit -m "cd ${LINKED.root}"; git switch develop`), { block: true, reason: COMMIT_REFUSAL(PRINCIPAL.root, 'main') });
     assert.deepEqual(run(`echo "cd ${PRINCIPAL.root}"; git switch develop`, { cwd: LINKED.root }), { block: false });
     // A shell script argument, a substitution and a backtick span ARE run, so they move it.
     for (const command of [
@@ -538,7 +829,6 @@ describe('S6: everything else passes', () => {
       'git log --oneline -5',
       'git diff',
       'git add .',
-      'git commit -m "x"',
       'git worktree remove ../odd-a',
       'git worktree prune',
       'git worktree move ../odd-a ../odd-b',
@@ -734,6 +1024,52 @@ describe('the tool_call handler the extension registers', () => {
     ];
     for (const [command, reason] of expected) {
       assert.deepEqual(await callTool(loaded.hooks, bash(command), principal), { block: true, reason }, command);
+    }
+  });
+
+  test('refuses a commit in the primary checkout and lets every other checkout commit (S1, S2)', async () => {
+    const commitCommands = [
+      'git commit -m "chore(release): 5.7.0"',
+      'git add package.json && git commit -m "chore(release): 5.7.0"',
+      // `-n` is `--no-verify`, not a dry run, so it writes a commit like any other.
+      'git commit -n -m "chore(release): 5.7.0"',
+      'git merge feat/odd-b',
+      'git rebase main',
+      'git cherry-pick abc1234',
+      'git revert HEAD',
+      'git am < 0001-fix.patch',
+      'git pull origin main',
+    ];
+    for (const command of commitCommands) {
+      assert.deepEqual(
+        await callTool(loaded.hooks, bash(command), principal),
+        { block: true, reason: COMMIT_REFUSAL(principal, 'main') },
+        `${command} in the primary checkout on main`,
+      );
+      // Case 3: a linked worktree commits whatever branch it is on.
+      assert.equal(await callTool(loaded.hooks, bash(command), linked), undefined, `${command} in a linked worktree`);
+      // Case 4: outside version control nothing is judged.
+      assert.equal(await callTool(loaded.hooks, bash(command), outside), undefined, `${command} outside a repository`);
+    }
+    // Case 2: the primary checkout on a feature branch is legitimate work.
+    const feature = makeRepo();
+    git(feature, ['checkout', '-b', 'feat/work']);
+    for (const command of commitCommands) {
+      assert.equal(await callTool(loaded.hooks, bash(command), feature), undefined, `${command} on a feature branch`);
+    }
+    for (const command of [
+      'git add package.json',
+      'git reset',
+      'git stash',
+      'git tag v5.7.0',
+      'git push',
+      'git log --oneline -5',
+      'git pull --ff-only',
+      'git commit --dry-run',
+      'git merge --ff-only origin/main',
+      'git rebase --abort',
+    ]) {
+      assert.equal(await callTool(loaded.hooks, bash(command), principal), undefined, `${command} writes no commit`);
     }
   });
 

@@ -35,7 +35,9 @@ S6. "si tiene issue asociada el prompt lo incluiye ... Si no lo tiene dice task 
 tras definifr bien task crear su issue (luego de exploracion ... cuando este todo claro ahi crea la
 issues)" -- with an issue the brief names it and sends the exploration to read it; without one it
 says there is none and asks for it to be created only after the exploration and once the open
-questions it raises are settled, then linked to the task.
+questions it raises are settled, and for its number to be CITED in the work — the pull request and
+the commits — because the board cannot carry it: `x` moves the card to `In progress` before anything
+else and an issue is assigned only in a BACKLOG card's edit form (L4, L9).
 
 ## Tasks
 
@@ -124,3 +126,13 @@ Aunque Specs diria que si va, nose si seria un 5 seccion o cambiar algna" -- `Ch
 `Out of scope` are out; the guide follows that template's four sections.
 L8. "en ves de proposed solution serian specs quizas" -- the second section is `# Specs`, which is
 also the board's own vocabulary (S1, S2 numbered specs).
+
+L9. Third round (`gentle-ai-verify`) on `d886544`: S1-S5 met, item 3 met, the guide's four headings
+right and never persisted (independent mounted probes at 110x24, 60x10, 40x10, 24x9 and 23x8, plus
+`ctrl+s` with and without the confirmation). It called out ONE blocker and it was a spec/code
+disagreement, not a behaviour: this document's S6 still said "then linked to the task" while the
+brief sends the number into the work, because the board cannot take an issue on an in-progress card
+(`only a task in backlog can be edited`, verified again with the journal byte-identical). S6 is
+rewritten to what ships, which is also the only thing that can work. Two cleanups it named are in:
+a view comment still called the first heading `# Problem`, and the compact create now has a
+panel-level case proving the guide is never persisted (the panel harness takes `rows`).

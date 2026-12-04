@@ -55,7 +55,7 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv } = {}) {
+function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv, rows = 24 } = {}) {
   const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [], openedIssues: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
@@ -82,7 +82,7 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
       },
       custom: (factory) => new Promise((resolve) => {
         log.mounts += 1;
-        const tui = { terminal: { rows: 24 }, requestRender: () => {} };
+        const tui = { terminal: { rows }, requestRender: () => {} };
         const view = factory(tui, theme || { fg: (_r, t) => String(t), bold: (t) => String(t) }, null, resolve);
         const script = queue.shift();
         if (script) {
@@ -109,7 +109,7 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
       return { root: dir, commonDir: dir, repoName: identity || path.basename(dir) };
     },
     notGitLine: (cwd) => `not a git repository: ${cwd}`,
-    terminalRows: () => 24,
+    terminalRows: () => rows,
     repaint: () => {},
     closeOverlay: (_tui, done) => (value) => done(value),
     listPullRequests: async () => {
@@ -174,6 +174,39 @@ describe('the create/edit view (S3, S4, S8)', () => {
   // The view takes what the person types, character by character, the way a paste and a
   // keyboard both land: any printable text goes into the focused field.
   const type = (view, text) => { for (const char of text) view.handleInput(char); };
+
+  // tasks-brief S2: the guide is a PLACEHOLDER, so no save may ever pick it up — not even on the
+  // compact card, where the whole guide does not fit and only its first rows are drawn. The guide
+  // is painted from the view's own state; the saved text is the person's, and a form whose
+  // description was never typed into writes no `description` at all.
+  test('a compact create never persists the description guide (tasks-brief S2)', async () => {
+    const journal = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+    const { ctx, pi, seams } = harness({
+      rows: 10,
+      scripts: [async (view, done) => {
+        for (const key of ['n', 'T', 'tab']) view.handleInput(key);
+        const painted = view.render(60).map(strip).join('\n');
+        assert.match(painted, /▏# Problem Statement/, 'the head of the guide, on the compact card');
+        assert.doesNotMatch(painted, /↑\/↓ scroll/, 'a pinned guide offers no scroll key');
+        const before = journal();
+        // The save confirmation alone writes nothing, and cancelling it writes nothing.
+        view.handleInput('ctrl+s');
+        assert.equal(journal(), before, 'asking is not writing');
+        view.handleInput('escape');
+        assert.equal(journal(), before, 'cancelling writes nothing');
+        // Confirmed: the task is created with the typed title and NO description at all.
+        view.handleInput('ctrl+s');
+        view.handleInput('enter');
+        await sleep(40);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.equal(tasks().length, 1);
+    assert.equal(tasks()[0].title, 'T');
+    assert.equal(Object.hasOwn(tasks()[0], 'description'), false, 'the guide is never a description');
+    assert.doesNotMatch(journal(), /# Problem Statement/);
+  });
 
   test('n opens the view in the panel body, and typing plus ctrl+s saves the task', async () => {
     const { ctx, pi, seams, log } = harness({

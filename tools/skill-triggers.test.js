@@ -207,6 +207,23 @@ describe('what matches (S3)', () => {
     assert.deepEqual(triggers.noteBashCommand(session, 'GIT CONFIGURACION --list').map((hit) => hit.name), ['config']);
   });
 
+  test('a phrase matches however many spaces or tabs sit between its words (S3)', () => {
+    const skill = writeSkill({ name: 'chain', manifest: { prompt: ['saca release', 'armá la cadena'] } });
+    const matched = (text) => triggers.notePrompt(sessionFor([skill]), text).length;
+    assert.equal(matched('saca    release'), 1, 'a run of spaces is one space');
+    assert.equal(matched('saca\trelease'), 1, 'a tab is one space too');
+    assert.equal(matched('saca\nrelease'), 1, 'and a line break');
+    assert.equal(matched('SACA   RELÉASE'), 1, 'case and accents fold with it');
+    assert.equal(matched('armá   la   cadena'), 1);
+    assert.equal(matched('sacarelease'), 0, 'the words are still two');
+    assert.equal(matched('saca los releases'), 0, 'and still the phrase the author wrote');
+  });
+
+  test('a bash fragment tolerates the extra spaces of a command line as well (S3)', () => {
+    const skill = writeSkill({ name: 'branch', manifest: { bash: ['gh pr create'] } });
+    assert.deepEqual(triggers.noteBashCommand(sessionFor([skill]), 'gh   pr    create --draft').map((hit) => hit.name), ['branch']);
+  });
+
   test('a regular-expression-shaped fragment is matched as text, never compiled', () => {
     const skill = writeSkill({ name: 'risky', manifest: { prompt: ['^(a+)+$'] } });
     const session = sessionFor([skill]);

@@ -68,11 +68,14 @@ describe('the deep brief a send dispatches', () => {
     assert.match(text, /Rewrite this task as the deeper version, not a bigger one/);
   });
 
-  test('a card with an issue reads it, and the issue is the record (S6)', () => {
+  test('a card with an issue hands the issue read to the exploration (S6)', () => {
     const text = brief.briefPrompt(task({ issue: 77 }));
     assert.match(text, /## The issue/);
     assert.match(text, /associated with issue #77/);
-    assert.match(text, /`gh issue view 77`/);
+    // The read belongs to the explorer, with the task and the four questions, and never to a
+    // source the orchestrator opens for itself.
+    assert.match(text, /hand it to the exploration with the task and the\s+four questions/);
+    assert.match(text, /`gh issue view 77` is part of what it reads/);
     assert.match(text, /The issue is the record; this task is\s+the work\./);
     // An associated card is never told to create anything.
     assert.doesNotMatch(text, /gh issue create/);
@@ -82,10 +85,14 @@ describe('the deep brief a send dispatches', () => {
     const text = brief.briefPrompt(task());
     assert.match(text, /## The issue/);
     assert.match(text, /This task has no issue yet\./);
-    // Created only after the exploration AND once its questions are settled, then linked.
+    // Created only after the exploration AND once its questions are settled.
     assert.match(text, /wait until the exploration is back and the\s+questions it raises are settled/);
     assert.match(text, /`gh issue create`/);
-    assert.match(text, /`alt\+i` in task #12's form/);
+    // The number lives in the work, because `x` already moved the card to In progress and an
+    // issue is assigned only in a BACKLOG card's edit form: the board is never advertised.
+    assert.match(text, /cite its number in this\s+work's pull request and commits/);
+    assert.match(text, /The card takes no issue once it is in progress/);
+    assert.doesNotMatch(text, /alt\+i|in task #\d+'s form/, 'no form is offered for a card already in progress');
     assert.doesNotMatch(text, /gh issue view/, 'nothing is read from an issue that does not exist');
     // The creation point is stated inside the issue half, never as the first thing to do.
     assert.ok(text.indexOf('## Delegate the exploration first') < text.indexOf('`gh issue create`'));

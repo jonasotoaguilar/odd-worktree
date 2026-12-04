@@ -47,8 +47,10 @@ questions it raises are settled, then linked to the task.
 
 Three commits, ~590 authored lines: the panel's rendering (`84a2bf2`: the detail's identity row and
 the new-task guide, S1-S2), the send path (`c9985c1`: `lib/tasks-brief.js` and the claim tag, S3-S6),
-then this record and the docs (the commit that adds this file, since a commit cannot name itself). Every `tools/tasks-*.test.js` case passes (499), and the
-suites this change never touches keep the failures they already had on `main` (67), none of them new.
+then this record and the docs (the commit that adds this file, since a commit cannot name itself),
+and a fourth slice carrying the verification round's fixes (below). Every `tools/tasks-*.test.js`
+case passes (501), and the suites this change never touches keep the failures they already had on
+`main`, none of them new.
 
 ## Log
 
@@ -79,3 +81,22 @@ L3. Evidence for the brief's theory, from `/home/jona/dev/upstream/pi-better`: `
 raw material, keep every command under 30s, answer the four questions from what it found, rewrite the
 prompt, never carry it out). The board keeps the four questions and the "never carry it out" rule
 becomes "delegate the exploration, then implement".
+
+L4. Independent verification round (`gentle-ai-verify`, launched for `Risk: item 3`). Verdict: S1,
+S4 and S5 met; S2, S3 and S6 called out; no regression in the shared paths. Three real defects, all
+fixed here:
+    (a) S6 — the brief sent a card with no issue to `alt+i` in the card's form, which cannot work:
+    `x` moves the card to `In progress` first and an issue is assigned only in a BACKLOG card's edit
+    form. The issue half now says the number is CITED in the work's pull request and commits, and that
+    the board takes no issue once the card is in progress. A card WITH an issue now hands that read to
+    the explorer explicitly (with the task and the four questions), instead of leaving it as a source.
+    (b) S2 — on a short card the form opened with `follow` and a window at the guide's END, hiding
+    `# Problem` and the caret. A guide now pins `offset` to 0, never follows the caret and never
+    offers `↑/↓ scroll`; pinned by the compact-height test and by `footerOf` not naming the key.
+    (c) S3 — "verbatim" overstated it: `agentPrompt` has always trimmed the description's edges and
+    the journal keeps hand-edited whitespace. The claim is now scoped to `agentPrompt`'s own bytes,
+    in the module comment, `docs/reference.md` and invariant 33.
+    Also fixed: the busy-to-idle retry test had stopped asserting "exactly once", and the edit-view
+    guide test opened card #1, which HAS a description, instead of the empty one. Both restored.
+    Left open and stated: the verifier's independent runtime probe was blocked by a sensitive-path
+    guard, so the compact-form surface rests on the view tests alone, not on a second harness.

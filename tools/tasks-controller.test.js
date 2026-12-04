@@ -114,6 +114,21 @@ describe('send', () => {
     assert.match(calls.sent[0], /# Task #1 · Only title\n\n---\n/, 'the heading, then the brief and no description');
   });
 
+  test('a linked card hands the issue read to the exploration, and an unlinked one never advertises the form', async () => {
+    // S6: the issue the card carries is part of the EXPLORER's payload, and a card with none is
+    // never sent to the board's issue picker — `x` already moved it to In progress, where an
+    // issue can no longer be assigned.
+    await seed({ title: 'Linked', issue: 77 }, { title: 'Unlinked' });
+    const { env, calls } = envOf();
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    await controller.apply({ type: 'send', task: taskOf(2) }, env);
+    const [linked, unlinked] = calls.sent;
+    assert.match(linked, /hand it to the exploration with the task and the\s+four questions/);
+    assert.match(linked, /`gh issue view 77` is part of what it reads/);
+    assert.doesNotMatch(unlinked, /alt\+i/, 'no form is offered for a card that is already in progress');
+    assert.match(unlinked, /cite its number in this\s+work's pull request and commits/);
+  });
+
   test('when the agent refuses the message the task goes back to backlog', async () => {
     await seed({ title: 'T' });
     const { env, calls } = envOf({ send: () => { throw new Error('boom'); } });
@@ -158,6 +173,7 @@ describe('send', () => {
     await controller.apply({ type: 'send', task: taskOf(1) }, busy.env);
     const idle = envOf();
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, idle.env);
+    assert.equal(idle.calls.sent.length, 1, 'the retry dispatches the card exactly once');
     assert.equal(idle.calls.sent[0].split('\n')[0], claimOf(1), 'the same tag, now delivered');
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');

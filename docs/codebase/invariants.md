@@ -1202,9 +1202,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
     from then on the card belongs to it; the text `agentPrompt` dispatches is the task's TITLE, a blank line and its
     description, or the title alone when there is no description (S6), behind the claim tag and inside the deep brief
-    `lib/tasks-brief.js` wraps around it (tasks-brief S3-S6): the seed stays verbatim, the exploration is delegated to
-    the read-only explorer before anything is read, its four questions come from Felix Rieseberg's "Depth" prompt, and
-    the card's issue is either read or created at one named point after that exploration. A session with no id yet
+    `lib/tasks-brief.js` wraps around it (tasks-brief S3-S6): the seed stays exactly `agentPrompt`'s own bytes — its
+    trim included, which is pre-existing and untouched — the exploration is delegated to the read-only explorer as the
+    FIRST action, before anything is read, with Felix Rieseberg's "Depth" four questions, and the card's issue is
+    either handed to that exploration to read or created at ONE named point after it (once the questions it raises are
+    settled) and cited in the work's pull request and commits, never linked through the board, whose issue picker is
+    backlog-only. A session with no id yet
     (Pi opened on an empty chat, before any session exists) can neither send a card nor move one to In progress: the
     panel offers neither `x` nor `>`, and the move is refused before any journal write with the same one line the send
     path uses, `tasks: this session has no id yet, so the task cannot be assigned to it` (S2); a move to Backlog or

@@ -883,6 +883,19 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.match(m.screen().find((line) => line.includes('# Problem')), /^│ {3}▏# Problem/, 'the caret leads the guide');
   });
 
+  test('the compact new-task guide opens at its first line (S2)', () => {
+    // A short card leaves room for less than the whole guide, and the guide is a fixed place to
+    // start typing: the window must NOT follow a caret that sits at its end, which would open the
+    // form on `# Checks` and hide `# Problem` behind the scroll.
+    const m = mount({ rows: 10 });
+    m.press('n');
+    m.screen(40);
+    m.press('tab');
+    assert.match(m.text(40), /▏# Problem/, 'the head of the guide and its caret are on screen');
+    // Nothing scrolls a guide, so the key is not offered for it.
+    assert.doesNotMatch(footerOf(m.screen(40)), /↑\/↓ scroll/);
+  });
+
   test('the first keystroke replaces the guide, so none of it is ever saved (S2)', () => {
     const m = mount();
     m.press('n', 'B', 'u', 'y', 'tab', 'i', 't');
@@ -895,11 +908,13 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const untouched = mount();
     untouched.press('n', 'T', 'ctrl+s', 'enter');
     assert.deepEqual(controller.parseTaskText(untouched.actions.at(-1).text), { title: 'T', description: '' });
-    // The guide belongs to a NEW task: an existing card with an empty description keeps the
-    // empty field it always had, so its detail still says `(no description)`.
+    // The guide belongs to a NEW task: an existing card with an EMPTY description keeps the empty
+    // field it always had, so its detail still says `(no description)`. Card #2 is the one with no
+    // description at all (#1 has one), which is the case the rule is about.
     const editing = mount();
-    editing.press('e');
-    assert.doesNotMatch(editing.text(), /# Specs/, 'an edit form has no guide');
+    editing.press('down', 'e', 'tab');
+    assert.match(editing.text(), /Edit task #2/);
+    assert.doesNotMatch(editing.text(), /# Problem|# Specs|# Out of scope|# Checks/, 'an edit form has no guide');
   });
 
   test('the footer lists exactly the view\'s keys, and a scroll key only while the description scrolls', () => {

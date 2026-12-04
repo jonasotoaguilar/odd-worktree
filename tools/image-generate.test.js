@@ -1405,7 +1405,7 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
     assert.deepEqual(fs.readFileSync(result.details.path), pngBytes(), 'the image is saved like any other');
   });
 
-  test('a codex pick with no subscription login keeps the login remedy and sends nothing', async () => {
+  test('a blank subscription credential names the image login\'s own remedy, and sends nothing', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, 'codex:gpt-6.2-sol');
     const fetched = stubFetch(completedImage());
@@ -1414,11 +1414,14 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
 
     const result = await run(tool, { prompt: 'a red fox', model: 'codex:gpt-6.2-sol' }, { ctx: { cwd: process.cwd(), modelRegistry } });
     assert.equal(result.isError, true);
+    // The image login is PRESENT but unusable, so the remedy is renewing it: the stored account
+    // login is not offered in a state this call never read it in.
     assertSameText(
       textOf(result),
-      'image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.',
+      'image generation needs its image login renewed. Run /login codex-images again and retry; no other billing is used.',
       'the readiness and login rules of the subscription are unchanged',
     );
+    assertTextOmits(textOf(result), /\/login openai-codex/, 'and the account login is not offered here');
     assertOnlyProvider(modelRegistry);
     assert.equal(fetched.calls.length, 0, 'not one byte leaves the process');
     assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'and no directory is opened');
@@ -1426,7 +1429,7 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
   });
 
   test('a source that is not the literal OAuth string fails closed with nothing sent', async () => {
-    const expected = 'image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.';
+    const expected = 'image generation needs its image login renewed. Run /login codex-images again and retry; no other billing is used.';
     for (const source of ['OAuth ', ' oauth', 'oauth', 'oAuth']) {
       const agentRoot = scratchRoot();
       const fetched = stubFetch(completedImage());
@@ -1436,6 +1439,7 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
       const result = await run(tool, { prompt: 'a red fox' }, { ctx: { cwd: process.cwd(), modelRegistry } });
       assert.equal(result.isError, true, JSON.stringify(source));
       assertSameText(textOf(result), expected, JSON.stringify(source));
+      assertTextOmits(textOf(result), /\/login openai-codex/, `${JSON.stringify(source)}: the account login is not offered`);
       assert.deepEqual(result.details, {});
       assertOnlyProvider(modelRegistry);
       assert.equal(fetched.calls.length, 0, `${JSON.stringify(source)}: not one byte leaves the process`);

@@ -6,17 +6,25 @@
 //    handed the tool: `image_generate` cannot promise a login Pi does not have, and the pair is never
 //    half-registered. (The reverse — a refused tool leaving no login entry — is pinned beside it.)
 // B. A refresh must never switch accounts: a renewed token that claims another account is refused.
-// C. The description names a login id ONLY inside a `/login` remedy, preferred first.
+// C. The description names a login id ONLY inside a `/login` remedy, preferred first, and every
+//    refusal names only the remedy the state it reports can actually reach: the preferred login when
+//    the preferred login is present but unusable (blank or claimless token, failed lookup, a rejected
+//    request), the account login when the preferred login is genuinely absent and THAT one fails, and
+//    both only when neither is stored.
 //
 // Nothing here reaches the network or a real credential: the transport seam is faked and the host is
 // the plain fixture.
 
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const auth = require('../lib/image-generation/auth.js');
 const tool = require('../lib/image-generation/tool.js');
 const { loadExtension } = require('./fixtures/load-extension.js');
+const { assertSameText, assertTextOmits } = require('./_support/redaction.js');
 
 test('S14: generic provider refusal leaves no image tool without a login entry', async () => {
   const names = [];
@@ -57,4 +65,158 @@ test('S14: tool description names login IDs only in ordered remedies', () => {
     description.replaceAll('/login codex-images', '').replaceAll('/login openai-codex', ''),
     /codex-images|openai-codex/,
   );
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Blocker C: the remedy names the login that actually failed.
+//
+// The five states, each run through the REAL resolver and the REAL transport with Pi's registry and
+// `fetch` faked, so what is observed is the shipped wiring and not a stub's opinion. Every case
+// records which provider was asked, in which order, and whether anything was dispatched.
+// ---------------------------------------------------------------------------------------------------
+
+const ENDPOINT = 'https://chatgpt.com/backend-api/codex/responses';
+const ACCOUNT_ID = 'acct-regression-1';
+const claims = (extra) => `h.${Buffer.from(JSON.stringify({ sub: 'user-1', ...extra })).toString('base64url')}.s`;
+const THE_TOKEN = claims({ [auth.ACCOUNT_CLAIM]: { chatgpt_account_id: ACCOUNT_ID } });
+const CLAIMLESS = claims({});
+
+// The sentences, verbatim: one remedy per state, and the one that state can reach.
+const BOTH = 'image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.';
+const PREFERRED = 'image generation needs its image login renewed. Run /login codex-images again and retry; no other billing is used.';
+const FALLBACK = 'image generation needs the account login renewed. Run /login openai-codex again and retry; no other billing is used.';
+const PRE_PREFERRED = `image generation cannot use the stored token: it carries no subscription account. Run /login codex-images again and retry; no other billing is used. Nothing was sent.`;
+const PRE_FALLBACK = `image generation cannot use the stored token: it carries no subscription account. Run /login openai-codex again and retry; no other billing is used. Nothing was sent.`;
+const REJECTED_PREFERRED = 'image generation was rejected. Run /login codex-images again and retry; no other billing is used.';
+const REJECTED_FALLBACK = 'image generation was rejected. Run /login openai-codex again and retry; no other billing is used.';
+
+const scratch = [];
+after(() => {
+  for (const dir of scratch) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* the OS temp directory cleans what it cannot */ }
+  }
+});
+
+// Pi's registry, faked at its two boundaries. `state` is what each provider id answers:
+//   { kind: 'absent' }             a successful read that reports no login
+//   { kind: 'blank' }              a present credential with no token at all
+//   { kind: 'claimless' }          a token that identifies no subscription account
+//   { kind: 'throws' }             a read that fails
+//   { kind: 'token', token }       a usable OAuth credential
+function registry(state) {
+  const authReads = [];
+  const statusReads = [];
+  return {
+    authReads,
+    statusReads,
+    getProviderAuth(id) {
+      authReads.push(id);
+      const answer = state[id] ?? { kind: 'absent' };
+      if (answer.kind === 'throws') return Promise.reject(new Error('registry-internal-detail'));
+      if (answer.kind === 'absent') return Promise.resolve(undefined);
+      if (answer.kind === 'blank') return Promise.resolve({ source: 'OAuth', auth: { apiKey: '' } });
+      if (answer.kind === 'claimless') return Promise.resolve({ source: 'OAuth', auth: { apiKey: CLAIMLESS } });
+      return Promise.resolve({ source: 'OAuth', auth: { apiKey: answer.token } });
+    },
+    getProviderAuthStatus(id) {
+      statusReads.push(id);
+      return { configured: (state[id] ?? { kind: 'absent' }).kind !== 'absent' };
+    },
+  };
+}
+
+// The one outbound seam. A 401 answer is the backend rejecting the credential it was sent.
+function stubFetch(status) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init });
+    return { status, ok: status >= 200 && status < 300, text: async () => 'native transport detail', body: { cancel: () => {} } };
+  };
+  return calls;
+}
+
+async function callThroughRealWiring(state, { fetchStatus = 0 } = {}) {
+  const agentRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-s14-'));
+  scratch.push(agentRoot);
+  const modelRegistry = registry(state);
+  const calls = fetchStatus === 0 ? stubFetch(0) : stubFetch(fetchStatus);
+  const realFetch = globalThis.fetch;
+  try {
+    const subject = tool.createImageGenerateTool({ env: { PI_CODING_AGENT_DIR: agentRoot } });
+    const result = await subject.execute('call-1', { prompt: 'a red fox' }, undefined, undefined, {
+      cwd: process.cwd(),
+      modelRegistry,
+      sessionManager: { getSessionId: () => 's14-session' },
+    });
+    const text = result.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+    return { result, text, calls, modelRegistry, agentRoot };
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+test('S14: a preferred login that is present but unusable names the preferred remedy, and only it', async () => {
+  for (const [label, state, expected] of [
+    ['a blank OAuth token', { 'codex-images': { kind: 'blank' } }, PREFERRED],
+    ['a token with no account claim', { 'codex-images': { kind: 'claimless' } }, PRE_PREFERRED],
+    ['a lookup that failed', { 'codex-images': { kind: 'throws' } }, PREFERRED],
+  ]) {
+    const { result, text, calls, modelRegistry } = await callThroughRealWiring(state);
+    assert.equal(result.isError, true, label);
+    assertSameText(text, expected);
+    assertTextOmits(text, /\/login openai-codex/, `${label}: the account login is never offered for a preferred failure`);
+    assert.equal(calls.length, 0, `${label}: nothing is dispatched`);
+    // The preferred login is read first, and the fallback is never reached after a preferred failure.
+    assert.equal(modelRegistry.authReads[0], 'codex-images', `${label}: the preferred login is read first`);
+    assert.equal(modelRegistry.authReads.includes('openai-codex'), false, `${label}: and the fallback is never read`);
+  }
+});
+
+test('S14: a fallback failure after genuine absence names the account login, and only it', async () => {
+  for (const [label, state, expected] of [
+    ['a blank OAuth token', { 'codex-images': { kind: 'absent' }, 'openai-codex': { kind: 'blank' } }, FALLBACK],
+    ['a token with no account claim', { 'codex-images': { kind: 'absent' }, 'openai-codex': { kind: 'claimless' } }, PRE_FALLBACK],
+    ['a lookup that failed', { 'codex-images': { kind: 'absent' }, 'openai-codex': { kind: 'throws' } }, FALLBACK],
+  ]) {
+    const { result, text, calls, modelRegistry } = await callThroughRealWiring(state);
+    assert.equal(result.isError, true, label);
+    assertSameText(text, expected);
+    assertTextOmits(text, /\/login codex-images/, `${label}: the preferred remedy is not offered for a fallback failure`);
+    assert.equal(calls.length, 0, `${label}: nothing is dispatched`);
+    assert.deepEqual(modelRegistry.authReads, ['codex-images', 'openai-codex'],
+      `${label}: the preferred login, then the account login, and only in that order`);
+  }
+});
+
+test('S14: no login at all names both remedies, preferred first', async () => {
+  const { result, text, calls, modelRegistry } = await callThroughRealWiring({});
+  assert.equal(result.isError, true);
+  assertSameText(text, BOTH);
+  assert.equal(calls.length, 0, 'nothing is dispatched');
+  assert.deepEqual(modelRegistry.authReads, ['codex-images', 'openai-codex'], 'both are read, in order');
+});
+
+test('S14: a rejected preferred credential names the preferred remedy, after exactly one dispatch', async () => {
+  const { result, text, calls } = await callThroughRealWiring(
+    { 'codex-images': { kind: 'token', token: THE_TOKEN } },
+    { fetchStatus: 401 },
+  );
+  assert.equal(result.isError, true);
+  assertSameText(text, REJECTED_PREFERRED);
+  assertTextOmits(text, /\/login openai-codex/, 'the account login is never offered for a rejected preferred credential');
+  assert.equal(calls.length, 1, 'one dispatch, no retry');
+  assert.equal(calls[0].url, ENDPOINT, 'and only to the one fixed route');
+  assert.equal(calls[0].init.headers.authorization === `Bearer ${THE_TOKEN}`, true, 'carrying the preferred credential');
+});
+
+test('S14: a rejected fallback credential names the account remedy, after exactly one dispatch', async () => {
+  const { result, text, calls } = await callThroughRealWiring(
+    { 'codex-images': { kind: 'absent' }, 'openai-codex': { kind: 'token', token: THE_TOKEN } },
+    { fetchStatus: 401 },
+  );
+  assert.equal(result.isError, true);
+  assertSameText(text, REJECTED_FALLBACK);
+  assertTextOmits(text, /\/login codex-images/, 'the preferred remedy is not offered for a rejected fallback credential');
+  assert.equal(calls.length, 1, 'one dispatch, no retry');
+  assert.equal(calls[0].init.headers.authorization === `Bearer ${THE_TOKEN}`, true, 'carrying the account credential');
 });

@@ -43,6 +43,7 @@ const {
   FALLBACK_PROVIDER_ID,
   ImageAuthError,
   LOGIN_FAILED_MESSAGE,
+  LOGIN_KINDS,
   LOGIN_REQUIRED_MESSAGE,
   MAX_BODY_BYTES,
   MAX_MANUAL_INPUT_BYTES,
@@ -312,7 +313,8 @@ describe('the codex-images provider', () => {
     const modelRegistry = registry({ [PROVIDER_ID]: shared });
 
     const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
-    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId'] }, 'the one credential shape');
+    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId', 'login'] }, 'the one credential shape, plus the opaque routing kind');
+    assert.equal(resolved.login, 'preferred', 'and WHICH login it came from: an enum, never a credential');
     assert.equal(resolved.accountId === 'acct-other-extension', true, 'the account the registry named');
     assert.equal(resolved.accessToken === shared.resolved.auth.apiKey, true, 'and the token that registry holds');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the registered provider is asked by id');
@@ -877,7 +879,8 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     const modelRegistry = registry({ [PROVIDER_ID]: primary, [FALLBACK_PROVIDER_ID]: oauthAnswer('acct-fallback') });
 
     const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
-    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId'] }, 'the one credential shape');
+    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId', 'login'] }, 'the one credential shape, plus the opaque routing kind');
+    assert.equal(resolved.login, 'preferred', 'and WHICH login it came from: an enum, never a credential');
     assert.equal(resolved.accountId === 'acct-1', true, 'the account the preferred login claims');
     assert.equal(resolved.accessToken === primary.resolved.auth.apiKey, true, 'and its own token');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID], 'the account login is never consulted');
@@ -891,10 +894,39 @@ describe('resolveImageAuth prefers codex-images and falls back only when it is a
     });
 
     const resolved = await resolveImageAuth({ modelRegistry }, new AbortController().signal);
-    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId'] }, 'the one credential shape');
+    assert.deepEqual(shape(resolved), { type: 'object', keys: ['accessToken', 'accountId', 'login'] }, 'the one credential shape, plus the opaque routing kind');
+    assert.equal(resolved.login, 'fallback', 'and WHICH login it came from: an enum, never a credential');
     assert.equal(resolved.accountId === 'acct-account', true, 'the account the fallback claims');
     assert.equal(resolved.accessToken === fallback.resolved.auth.apiKey, true, 'and its own token');
     assert.deepEqual(modelRegistry.asked, [PROVIDER_ID, FALLBACK_PROVIDER_ID], 'preferred first, fallback second');
+  });
+
+  test('carries WHICH login failed, so a refusal names the remedy its state can reach', async () => {
+    // Blocker C: every refusal says which login it is about — the image login when that login is
+    // present but unusable, the account login when the image login was genuinely absent and THAT one
+    // fails, and both only when neither is stored. The value is an opaque enum: no id, no token, no
+    // account id travels with it.
+    const absent = { resolved: undefined, status: { configured: false } };
+    const cases = [
+      ['a blank image credential', { [PROVIDER_ID]: { resolved: { auth: { apiKey: '' }, source: 'OAuth' }, status: { configured: true } } }, 'login_required', LOGIN_KINDS.PREFERRED],
+      ['a claimless image token', { [PROVIDER_ID]: { resolved: { auth: { apiKey: jwt({ sub: 'user-1' }) }, source: 'OAuth' }, status: { configured: true } } }, 'account_missing', LOGIN_KINDS.PREFERRED],
+      ['an image lookup that failed', { [PROVIDER_ID]: { throws: new Error('lookup') } }, 'relogin_required', LOGIN_KINDS.PREFERRED],
+      ['a blank account credential after genuine absence', { [PROVIDER_ID]: absent, [FALLBACK_PROVIDER_ID]: { resolved: { auth: { apiKey: '' }, source: 'OAuth' }, status: { configured: true } } }, 'login_required', LOGIN_KINDS.FALLBACK],
+      ['a claimless account token', { [PROVIDER_ID]: absent, [FALLBACK_PROVIDER_ID]: { resolved: { auth: { apiKey: jwt({ sub: 'user-1' }) }, source: 'OAuth' }, status: { configured: true } } }, 'account_missing', LOGIN_KINDS.FALLBACK],
+      ['an account lookup that failed', { [PROVIDER_ID]: absent, [FALLBACK_PROVIDER_ID]: { throws: new Error('lookup') } }, 'relogin_required', LOGIN_KINDS.FALLBACK],
+      ['no login at all', { [PROVIDER_ID]: absent, [FALLBACK_PROVIDER_ID]: absent }, 'login_required', LOGIN_KINDS.BOTH],
+    ];
+    for (const [label, providers, code, kind] of cases) {
+      const modelRegistry = registry(providers);
+      await assert.rejects(resolveImageAuth({ modelRegistry }, new AbortController().signal), (error) => {
+        assert.equal(error.code, code, label);
+        assert.equal(error.login, kind, `${label}: the kind the sentence will use`);
+        assert.equal(error.login.includes(PROVIDER_ID) || error.login.includes(FALLBACK_PROVIDER_ID), false, `${label}: an enum, never an id`);
+        return true;
+      }, label);
+      // The account login is read only after the image login answered with nothing.
+      assert.deepEqual(modelRegistry.asked, kind === LOGIN_KINDS.PREFERRED ? [PROVIDER_ID] : [PROVIDER_ID, FALLBACK_PROVIDER_ID], `${label}: the read order`);
+    }
   });
 
   test('reports the exact missing-login error, naming both remedies in order', async () => {

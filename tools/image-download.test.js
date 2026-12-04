@@ -798,3 +798,41 @@ test('19. every other entry keeps the no-redirect policy: no digest, another pub
 
   assert.deepEqual(fs.readdirSync(root), [], 'not one refused redirect wrote a file');
 });
+
+test('20. a 3xx that is not a redirect status is never followed, whatever Location it names', async () => {
+  const root = scratchDir();
+  const entry = hubEntry();
+
+  // 304 Not Modified, 300 Multiple Choices and 305 Use Proxy are not the standardized redirect
+  // statuses a GET follows, so an eligible entry must refuse them exactly like an ineligible one:
+  // one request, no file, the body released, and nothing of the destination in the refusal.
+  for (const status of [304, 300, 305]) {
+    const fetchImpl = fakeFetch((index) => (index === 0
+      ? responseOf({ status, headers: { location: CDN_SIGNED } })
+      : responseOf({ chunks: [bytesOf(WEIGHTS_BYTES, 1)] })));
+    const transport = createDownloadTransport({ catalog: [entry], fetchImpl });
+    const progress = [];
+
+    const error = await refusalOf(transport(hopRequest(root, entry, {
+      onProgress: (event) => progress.push(event),
+    })));
+
+    assert.equal(error.code, 'redirect_refused', `${status} is not a redirect to follow`);
+    assert.equal(fetchImpl.calls.length, 1, `${status} dispatches no second request`);
+    assert.equal(fs.existsSync(path.join(root, `${entry.id}.gguf.partial`)), false, `${status} writes no file`);
+    assert.deepEqual(progress, [], `${status} reports nothing downloaded`);
+    for (const fragment of ['SECRETSIGNATURE', 'Signature', 'Policy', 'cdn.hf.co']) {
+      assert.equal(error.message.includes(fragment), false, `the ${status} refusal never repeats the destination`);
+    }
+  }
+
+  // The other side of the same boundary: a status that IS a redirect is still followed.
+  const followed = fakeFetch((index) => (index === 0
+    ? responseOf({ status: 307, headers: { location: CDN_SIGNED } })
+    : responseOf({ headers: { 'content-length': String(WEIGHTS_BYTES) }, chunks: [bytesOf(WEIGHTS_BYTES, 1)] })));
+  const result = await createDownloadTransport({ catalog: [entry], fetchImpl: followed })(hopRequest(root, entry));
+
+  assert.equal(result.bytes, WEIGHTS_BYTES, 'a 307 is still the hop the install needs');
+  assert.equal(followed.calls.length, 2);
+  assert.deepEqual(fs.readdirSync(root), [`${entry.id}.gguf.partial`], 'and only the successful hop wrote a file');
+});

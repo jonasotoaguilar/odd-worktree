@@ -8,10 +8,12 @@
 // is pinned without touching either.
 const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const TOOL = require('../lib/image-generation/tool.js');
+const TOOL_FILE = require.resolve('../lib/image-generation/tool.js');
 const AUTH = require('../lib/image-generation/auth.js');
 const { loadExtension, defaultShellApi, SHELL_SLOT } = require('./fixtures/load-extension.js');
 const { assertSameText, assertTextMatches, assertTextOmits } = require('./_support/redaction.js');
@@ -1248,6 +1250,62 @@ describe('one deadline covers the whole operation, and an abort is safe', () => 
     assert.equal(seen.request, 1);
     assert.equal(seen.payloads[0].signal.aborted, true, 'the transport is told to stop');
     assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the reservation does not survive the abort');
+  });
+
+  // The deadline's timer must REF the loop while the call is pending and be cleared when the call
+  // ends. Both halves are watched from outside this process, because that is where they break:
+  // a pending promise whose only wake-up is an unref'd timer is abandoned the moment the loop
+  // drains (the failure CI reports on Node 18, 20 and 22), and a timer nobody cleared keeps a
+  // finished process alive. Each case runs one real tool call in a child of this process, so what
+  // it observes is the process' own exit, never an internal of the tool.
+  test('a pending call holds the loop open until the deadline settles it', () => {
+    const agentRoot = scratchRoot();
+    const script = [
+      `const TOOL = require(${JSON.stringify(TOOL_FILE)});`,
+      'const tool = TOOL.createImageGenerateTool({',
+      '  deadlineMs: 200,',
+      '  localBinding: null,',
+      `  env: { PI_CODING_AGENT_DIR: ${JSON.stringify(agentRoot)} },`,
+      // The login never answers, so the deadline is the only thing that can settle this call.
+      '  resolveAuth: (_ctx, signal) => new Promise((_resolve, reject) => {',
+      "    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });",
+      '  }),',
+      '});',
+      "tool.execute('call-1', { prompt: 'a red fox' }, undefined, undefined, { cwd: process.cwd(), sessionManager: { getSessionId: () => 'session-1' } })",
+      '  .then((result) => { process.stdout.write(result.content[0].text); });',
+    ].join('\n');
+    const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 30000 });
+    assert.equal(child.signal, null, 'the call settles on its own; the child is never killed');
+    assert.equal(child.status, 0);
+    assertSameText(
+      child.stdout,
+      'image_generate timed out after 200 ms, the login included; nothing was saved and nothing is retried.',
+      'the answer the pending call settles with',
+    );
+  });
+
+  test('a finished call leaves no live timer, so its process exits on its own', () => {
+    const agentRoot = scratchRoot();
+    const script = [
+      `const TOOL = require(${JSON.stringify(TOOL_FILE)});`,
+      'const tool = TOOL.createImageGenerateTool({',
+      // Far longer than this test waits: only a deadline the finished call cleared lets it exit.
+      '  deadlineMs: 60000,',
+      '  localBinding: null,',
+      `  env: { PI_CODING_AGENT_DIR: ${JSON.stringify(agentRoot)} },`,
+      "  resolveAuth: async () => ({ accessToken: 'token-value', accountId: 'acct_1' }),",
+      `  requestImage: async () => ({ bytes: Buffer.from(${JSON.stringify(pngBytes().toString('base64'))}, 'base64') }),`,
+      '});',
+      "tool.execute('call-1', { prompt: 'a red fox' }, undefined, undefined, { cwd: process.cwd(), sessionManager: { getSessionId: () => 'session-1' } })",
+      '  .then((result) => { process.stdout.write(result.details.path); });',
+    ].join('\n');
+    const started = Date.now();
+    const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 30000 });
+    const elapsed = Date.now() - started;
+    assert.equal(child.signal, null, 'the timer is cleared, so nothing holds the finished process open');
+    assert.equal(child.status, 0);
+    assert.ok(elapsed < 30000, `the process exits well before the 60 s deadline it armed (took ${elapsed} ms)`);
+    assert.equal(fs.existsSync(child.stdout), true, 'the call reported the image it saved');
   });
 });
 

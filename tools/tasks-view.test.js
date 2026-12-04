@@ -40,7 +40,9 @@ const plainTheme = { fg: (_role, text) => String(text), bg: (_role, text) => Str
 // text — the whole description until the person edits or deletes them — so a save that leaves
 // them alone persists them verbatim.
 const GUIDE_HEADINGS = ['# Problem Statement', '# Proposed Solution', '# Alternatives Considered', '# Additional Context'];
-const GUIDE = GUIDE_HEADINGS.join('\n');
+// S9: the four sections are separated by ONE blank line, and the saved description is exactly
+// what the field holds, so the prefill and what an untouched form writes are the same text.
+const GUIDE = GUIDE_HEADINGS.join('\n\n');
 
 // backlog: #1 "Write docs" (with description), #2 "Second"
 // in_progress: #3 "Ship it" (named session), #4 "Orphan" (session gone)
@@ -133,6 +135,16 @@ const boxFooter = (screen) => {
   const bottom = screen.findIndex((line) => line.includes('╰'));
   return bottom < 0 ? '' : screen[bottom - 1];
 };
+// The rows of the create/edit view's Description, top to bottom, as plain text: the frame side,
+// the field's own indent and the padding dropped, so a caret's exact COLUMN is what a test reads.
+// The padding rows under the text are dropped, so the list is the field's own rows.
+const formDescription = (screen) => {
+  const at = screen.findIndex((line) => /^│ [› ] Description/.test(line));
+  if (at < 0) return [];
+  const rows = screen.slice(at + 1, screen.length - 2).map((line) => strip(line).replace(/^│ {3}/, '').replace(/ *│$/, ''));
+  while (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
+  return rows;
+};
 
 describe('the three columns', () => {
   test('headers carry the counts, left to right', () => {
@@ -187,6 +199,8 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
 
   // tasks-form-corrections S6/S7: the move into `In progress` is `s started` — a related letter,
   // and neither `<` nor `>` is printed any more.
+  // tasks-form-corrections S6/S7: the move into `In progress` is `s started` — a related letter,
+  // and neither `<` nor `>` is printed any more. S8: the move back out is `s cancel`.
   test('a backlog task offers edit, send and s started, never a claim', () => {
     const line = footer(mount());
     assert.match(line, /e edit/);
@@ -196,18 +210,18 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     assert.doesNotMatch(line, /[<>]/, `no footer prints the old move glyph: ${line}`);
   });
 
-  test('an in-progress task this session owns offers s stop, f done and a PR link', () => {
+  test('an in-progress task this session owns offers s cancel, f done and a PR link', () => {
     const m = mount();
     m.press('right');
     const line = footer(m);
-    assert.match(line, /s stop/);
+    assert.match(line, /s cancel/);
     assert.match(line, /f done/);
     assert.match(line, /p pr/);
     assert.doesNotMatch(line, /[<>]|e edit|x send|c claim/);
   });
 
   // S15: the manual moves belong to every session, so a backlog card offers `s started` and an
-  // in-progress one offers `s stop` and `f done` to the owner, to a `/warp` fork and to a
+  // in-progress one offers `s cancel` and `f done` to the owner, to a `/warp` fork and to a
   // stranger.
   test('the move keys are offered to EVERY session (S15)', () => {
     for (const [name, options] of [
@@ -217,7 +231,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     ]) {
       const inProgress = mount(options);
       inProgress.press('right');
-      assert.match(footer(inProgress), /s stop/, name);
+      assert.match(footer(inProgress), /s cancel/, name);
       assert.match(footer(inProgress), /f done/, name);
       assert.match(footer(mount(options)), /s started/, name);
     }
@@ -226,11 +240,11 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
   test('a /warp fork moves its ancestor\'s card by hand, after the confirmation (S15)', () => {
     const m = mount({ sessionId: 'sess-child', sessionIds: ['sess-child', OWNER] });
     m.press('right');
-    assert.match(footer(m), /s stop/);
+    assert.match(footer(m), /s cancel/);
     // Asking first: the key alone writes nothing and hands nothing over.
     m.press('s');
     assert.deepEqual(m.actions, []);
-    assert.match(footer(m), /enter stop #3/);
+    assert.match(footer(m), /enter cancel #3/);
     m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
     assert.equal(m.actions[0].task.id, 3, 'the card the confirmation belonged to');
@@ -242,7 +256,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     const m = mount();
     m.press('right', 'down');
     const line = footer(m);
-    assert.match(line, /s stop/);
+    assert.match(line, /s cancel/);
     assert.match(line, /f done/);
     assert.match(line, /d delete/);
     assert.doesNotMatch(line, /p pr|e edit|x send|c claim/);
@@ -251,18 +265,18 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     assert.deepEqual(m.actions, []);
   });
 
-  test('an in-progress card the exact session owns offers `s stop` unconditionally', () => {
+  test('an in-progress card the exact session owns offers `s cancel` unconditionally', () => {
     const m = mount();
     m.press('right');
     const line = footer(m);
-    assert.match(line, /s stop/);
+    assert.match(line, /s cancel/);
     assert.match(line, /f done/);
     assert.match(line, /p pr/);
     // The key asks first, then hands the intent over so the wiring decides and can say
     // why it refused.
     m.press('s');
     assert.deepEqual(m.actions, []);
-    assert.match(footer(m), /enter stop #3/);
+    assert.match(footer(m), /enter cancel #3/);
     m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
   });
@@ -274,7 +288,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     assert.match(line, /r reopen/);
     assert.match(line, /d delete/);
     assert.match(line, /o open pr/);
-    assert.doesNotMatch(line, /s started|s stop|f done|[<>]|p pr|e edit|x send|c claim/);
+    assert.doesNotMatch(line, /s started|s cancel|f done|[<>]|p pr|e edit|x send|c claim/);
   });
 
   test('open PR appears only when the focused task has one', () => {
@@ -596,8 +610,8 @@ describe('intents', () => {
   });
 
   // tasks-form-corrections S6/S7: the advertised keys are RELATED LETTERS — `s` starts a backlog
-  // card, `s` stops an in-progress one and `f` finishes it — and each one still asks first.
-  test('s starts a backlog card, and s and f stop and finish an in-progress one (S6, S7)', () => {
+  // card, `s` cancels an in-progress one (S8) and `f` finishes it — and each one still asks first.
+  test('s starts a backlog card, and s and f cancel and finish an in-progress one (S6, S7, S8)', () => {
     const m = mount();
     assert.match(footerOf(m.screen(170)), /s started/);
     m.press('s');
@@ -606,11 +620,11 @@ describe('intents', () => {
     m.press('y');
     assert.deepEqual(m.actions[0], { type: 'move', to: 'in_progress', task: m.actions[0].task });
     m.press('right');
-    assert.match(footerOf(m.screen(170)), /s stop/);
+    assert.match(footerOf(m.screen(170)), /s cancel/);
     assert.match(footerOf(m.screen(170)), /f done/);
     m.press('s');
-    assert.equal(m.actions.length, 1, 'stopping asks first too');
-    assert.match(footerOf(m.screen(170)), /enter stop #3/);
+    assert.equal(m.actions.length, 1, 'cancelling asks first too');
+    assert.match(footerOf(m.screen(170)), /enter cancel #3/);
     m.press('escape');
     m.press('f');
     assert.equal(m.actions.length, 1, 'finishing asks first as well');
@@ -660,7 +674,7 @@ describe('every manual move asks first, and any session may make it (S15)', () =
   const stranger = { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] };
   const cases = [
     ['backlog to in progress', null, 's', 'enter started #1', { to: 'in_progress', id: 1 }],
-    ['in progress to backlog', 'right', 's', 'enter stop #3', { to: 'backlog', id: 3 }],
+    ['in progress to backlog', 'right', 's', 'enter cancel #3', { to: 'backlog', id: 3 }],
     ['in progress to done', 'right', 'f', 'enter done #3', { to: 'done', id: 3 }],
   ];
 
@@ -697,7 +711,7 @@ describe('every manual move asks first, and any session may make it (S15)', () =
   test('the confirmation names its own move and card, never another one', () => {
     const back = mount();
     back.press('right', 's');
-    assert.match(footer(back), /enter stop #3/);
+    assert.match(footer(back), /enter cancel #3/);
     assert.match(footer(back), /esc cancel/);
     assert.doesNotMatch(footer(back), /delete|reopen/);
     const forward = mount();
@@ -725,7 +739,7 @@ describe('enter is the confirmation key of every ask (S3)', () => {
   const cases = [
     ['delete', (m) => m.press('d'), 'enter delete #1', ['delete', 1]],
     ['backlog to in progress', (m) => m.press('s'), 'enter started #1', ['move', 1]],
-    ['in progress to backlog', (m) => m.press('right', 's'), 'enter stop #3', ['move', 3]],
+    ['in progress to backlog', (m) => m.press('right', 's'), 'enter cancel #3', ['move', 3]],
     ['in progress to done', (m) => m.press('right', 'f'), 'enter done #3', ['move', 3]],
     ['reopen', (m) => m.press('right', 'right', 'r'), 'enter reopen #6', ['reopen', 6]],
   ];
@@ -907,7 +921,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.equal(saved.id, null);
     assert.deepEqual(controller.parseTaskText(saved.text), {
       title: 'Buy',
-      description: '# Problem Statement\n# Proposed Solution\n# Alternatives Considered\n# Additional Context\nIt\nbr',
+      description: '# Problem Statement\n\n# Proposed Solution\n\n# Alternatives Considered\n\n# Additional Context\nIt\nbr',
     });
 
     // S6: `ctrl+s` from either field asks first, and the confirmed save writes it.
@@ -920,7 +934,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     fromDescription.press('n', 'T', 'tab', 'D', 'ctrl+s', 'enter');
     assert.deepEqual(controller.parseTaskText(fromDescription.actions.at(-1).text), {
       title: 'T',
-      description: '# Problem Statement\n# Proposed Solution\n# Alternatives Considered\n# Additional Context\nD',
+      description: '# Problem Statement\n\n# Proposed Solution\n\n# Alternatives Considered\n\n# Additional Context\nD',
     });
   });
 
@@ -970,26 +984,26 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.doesNotMatch(editing.text(), new RegExp(GUIDE_HEADINGS.join('|')), 'an edit is never prefilled');
   });
 
-  test('the prefilled text scrolls and follows the caret like typed text (S1)', () => {
+  test('the prefilled text follows its caret like typed text (S1, S9)', () => {
     // A short card leaves room for less than the prefill, and there is no placeholder path left to
-    // pin a window: the field follows its caret to the END of its text, and `↑` walks back.
+    // pin a window: the field follows its CARET, so it opens on the end of its text and `↑` walks
+    // the caret — and the window with it — back through the headings.
     const m = mount({ rows: 10 });
     m.press('n', 'tab');
     const head = m.text(60);
     assert.ok(m.screen(60).some((line) => /^│ {3}▏ +│$/.test(line)), 'the caret and the end of the text are on screen');
     assert.doesNotMatch(head, /# Problem Statement/, 'the first heading is behind the scroll, as at the end of any long text');
-    assert.match(footerOf(m.screen(60)), /↑\/↓ scroll/, 'the description really scrolls, so the key is offered');
+    assert.match(footerOf(m.screen(60)), /↑\/↓ caret/, 'the description has a caret to walk, so the key is offered');
     const frame = m.screen(60);
     assert.equal(frame.length, 10, 'the card keeps its height');
     for (const row of frame) assert.equal(helpers.visibleWidth(row), 60, `|${row}|`);
-    m.press('up', 'up', 'up');
-    assert.match(m.text(60), /# Problem Statement/, 'the arrows walk the window back through the text');
-    m.press('down', 'down', 'down');
-    m.press('z');
-    assert.ok(m.screen(60).some((line) => /^│ {3}z▏/.test(line)), 'a keystroke appends to it, on a line of its own');
+    m.press('up', 'up', 'up', 'up', 'up', 'up', 'up');
+    assert.match(m.text(60), /# Problem Statement/, 'the arrows walk the caret back through the text');
+    m.press('down', 'down', 'down', 'down', 'down', 'down', 'down', 'z');
+    assert.ok(m.screen(60).some((line) => /^│ {3}z▏/.test(line)), 'a keystroke lands where the caret was left, on its own line');
   });
 
-  test('the footer lists exactly the view\'s keys, and a scroll key only while the description scrolls', () => {
+  test('the footer lists exactly the view\'s keys, and the arrow key only while there is a caret to walk', () => {
     const m = mount();
     m.press('n');
     const footer = footerOf(m.screen(170));
@@ -999,12 +1013,12 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.match(footer, /alt\+i issue/);
     assert.match(footer, /esc cancel/);
     assert.doesNotMatch(footer, /enter/, `the title offers no enter (S5): ${footer}`);
-    assert.doesNotMatch(footer, /↑\/↓/, 'the prefilled description still fits, so there is nothing to scroll');
+    assert.doesNotMatch(footer, /↑\/↓/, 'the prefilled description still fits, so there is nothing to walk');
     assert.equal(footer.split(' · ').length, 5, `exactly five entries: ${footer}`);
     m.press('tab');
     assert.match(footerOf(m.screen(170)), /enter newline/, 'enter says what it does on the focused field');
     m.press(Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n'));
-    assert.match(footerOf(m.screen(170)), /↑\/↓ scroll/, 'the description really scrolls now');
+    assert.match(footerOf(m.screen(170)), /↑\/↓ caret/, 'the description really has a caret to walk now');
   });
 
   // tasks-form-corrections S2: ONE chord empties BOTH fields of the form, and only them.
@@ -1053,12 +1067,16 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const m = mount({ rows: 14 });
     m.press('n', 'T', 'tab');
     m.press(Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n'));
-    // The end of the text is what the caret shows, and `↑` walks back through it.
+    // The end of the text is what the caret shows, and `↑` walks it back — taking the window with
+    // it once the caret leaves the rows on screen.
     assert.match(m.text(), /line 39/);
     m.press('up', 'up', 'up', 'up', 'up');
-    assert.doesNotMatch(m.text(), /line 39/);
-    m.press('down', 'down', 'down', 'down', 'down');
-    assert.match(m.text(), /line 39/);
+    assert.match(m.text(), /line 34▏/, 'the caret is five lines up, and still on screen');
+    m.press('up', 'up', 'up', 'up', 'up', 'up', 'up', 'up');
+    assert.doesNotMatch(m.text(), /line 39/, 'walking the caret far enough scrolls the end of the text away');
+    assert.match(m.text(), /line 26▏/);
+    m.press('down', 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'down');
+    assert.match(m.text(), /line 39/, 'and walking back returns to the end');
   });
 
   test('e prefills the two fields from the ONE text format, and a confirmed save writes it back', () => {
@@ -1216,6 +1234,149 @@ describe('saving asks first, and the title ignores enter (S5, S6)', () => {
     assert.match(m.text(), /New task/, 'the form is still up');
     assert.match(footer(m), /ctrl\+s save/, 'and the keys are the form\'s again');
     assert.doesNotMatch(footer(m), /enter/, 'the cancelling key is consumed, exactly as on the board');
+  });
+});
+
+// S8: the human's own name for the move back to Backlog is `cancel` — the work is not finished,
+// so the card is not `done` — and every row that names that move says the same word.
+describe('the board says cancel, never stop (S8)', () => {
+  test('the action key and the confirmation it opens both read cancel', () => {
+    const m = mount();
+    m.press('right');
+    assert.match(footerOf(m.screen(170)), /s cancel/);
+    assert.match(footerOf(m.screen(170)), /f done/, 'the other move keeps its own name');
+    m.press('s');
+    assert.deepEqual(m.actions, [], 'it asks first, exactly as it always did');
+    assert.match(footerOf(m.screen(170)), /enter cancel #3/);
+    m.press('enter');
+    assert.deepEqual(m.actions.map((action) => [action.type, action.to]), [['move', 'backlog']], 'the move itself is unchanged');
+    assert.doesNotMatch(m.text(170), /stop/, 'the word reaches no row of the board');
+  });
+});
+
+// S9b: the four sections a new task opens with are separated by one blank line, so the template
+// reads as four sections instead of four consecutive rows.
+describe('the four template sections are separated by a blank line (S9)', () => {
+  test('a new task\'s Description paints one blank line between the headings', () => {
+    const m = mount();
+    m.press('n');
+    assert.deepEqual(formDescription(m.screen()), [
+      '# Problem Statement', '',
+      '# Proposed Solution', '',
+      '# Alternatives Considered', '',
+      '# Additional Context',
+    ]);
+    // The caret belongs to the field with the focus, on the blank line the prefill ends with, so
+    // the first keystroke starts a section of its own under the last heading.
+    m.press('tab');
+    const focused = formDescription(m.screen());
+    assert.equal(focused.at(-1), '▏', `the caret sits on its own line: ${JSON.stringify(focused)}`);
+    assert.equal(focused.at(-2), '# Additional Context');
+  });
+
+  test('an untouched new task saves the sections with their blank lines', () => {
+    const m = mount();
+    m.press('n', 'T', 'ctrl+s', 'enter');
+    const saved = m.actions.at(-1);
+    assert.equal(saved.type, 'save');
+    assert.deepEqual(controller.parseTaskText(saved.text), { title: 'T', description: GUIDE });
+    assert.equal(GUIDE_HEADINGS.join('\n\n'), GUIDE, 'one blank line, never two');
+  });
+});
+
+// S9a: the Description is a text an EDITOR holds. The caret is ONE index into it, the arrows walk
+// that index instead of scrolling a window, and every keystroke lands where it points — so the
+// middle of a line, and the middle of the text, is editable.
+describe('the description is a text the caret walks (S9)', () => {
+  // A create form whose Description holds exactly `text`, with the caret at its end: the template
+  // is cleared first, so every painted row of the field is the test's own.
+  const formWith = (text, options = {}) => {
+    const m = mount(options);
+    m.press('n', 'alt+c', 'T', 'tab');
+    if (text !== '') m.press(text);
+    return m;
+  };
+  const savedDescription = (m) => controller.parseTaskText(m.actions.at(-1).text).description;
+
+  test('↑ and ↓ walk the caret line by line, keeping the column the line is long enough for', () => {
+    const m = formWith('abc\nde');
+    assert.deepEqual(formDescription(m.screen()), ['abc', 'de▏'], 'the caret starts at the end of the text');
+    m.press('up');
+    assert.deepEqual(formDescription(m.screen()), ['ab▏c', 'de'], 'up moves the caret to the line above, same column');
+    m.press('X');
+    assert.deepEqual(formDescription(m.screen()), ['abX▏c', 'de'], 'and typing lands where the caret points');
+    m.press('down');
+    assert.deepEqual(formDescription(m.screen()), ['abXc', 'de▏'], 'down keeps the column the shorter line can hold');
+    m.press('ctrl+s', 'enter');
+    assert.equal(savedDescription(m), 'abXc\nde', 'the text really was edited in the middle');
+  });
+
+  test('← and → walk the caret inside the line, and stop at its ends', () => {
+    const m = formWith('abcd');
+    m.press('left', 'left');
+    assert.deepEqual(formDescription(m.screen()), ['ab▏cd']);
+    m.press('left', 'left', 'left');
+    assert.deepEqual(formDescription(m.screen()), ['▏abcd'], 'the caret stops at the start of its line');
+    m.press('right', 'right');
+    assert.deepEqual(formDescription(m.screen()), ['ab▏cd']);
+    m.press('Z');
+    assert.deepEqual(formDescription(m.screen()), ['abZ▏cd']);
+    m.press('ctrl+s', 'enter');
+    assert.equal(savedDescription(m), 'abZcd');
+  });
+
+  test('enter splits the line at the caret', () => {
+    const m = formWith('abcd');
+    m.press('left', 'left', 'enter');
+    assert.deepEqual(formDescription(m.screen()), ['ab', '▏cd'], 'the caret opens the line it just split off');
+    m.press('ctrl+s', 'enter');
+    assert.equal(savedDescription(m), 'ab\ncd');
+  });
+
+  test('backspace deletes the character before the caret, never the last one', () => {
+    const m = formWith('abcd');
+    m.press('left', 'backspace');
+    assert.deepEqual(formDescription(m.screen()), ['ab▏d']);
+    m.press('ctrl+s', 'enter');
+    assert.equal(savedDescription(m), 'abd');
+  });
+
+  test('the window scrolls to keep the caret on screen', () => {
+    const m = formWith(Array.from({ length: 12 }, (_, at) => `line ${at}`).join('\n'), { rows: 12 });
+    assert.match(m.text(), /line 11▏/, 'the caret opens at the end of the text, and the window shows it');
+    assert.doesNotMatch(m.text(), /line 0\b/, 'the first lines are behind the scroll');
+    m.press('up', 'up', 'up', 'up', 'up', 'up');
+    assert.match(m.text(), /line 5▏/, 'walking the caret up takes the window with it');
+    assert.doesNotMatch(m.text(), /line 11/, 'the end of the text is out of view now');
+    m.press('up', 'up', 'up', 'up', 'up');
+    assert.match(m.text(), /line 0▏/, 'and the caret walks the whole text back to its first line');
+  });
+
+  test('the footer names what the arrows do now, and only where they can walk a caret', () => {
+    const m = formWith(Array.from({ length: 12 }, (_, at) => `line ${at}`).join('\n'), { rows: 12 });
+    assert.match(footerOf(m.screen(170)), /↑\/↓ caret/);
+    assert.doesNotMatch(footerOf(m.screen(170)), /↑\/↓ scroll/);
+    m.press('tab');
+    assert.doesNotMatch(footerOf(m.screen(170)), /↑\/↓/, 'the title has no caret to walk, so no key is named for it');
+  });
+
+  test('tab and shift+tab still switch the field, and the caret waits where it was left', () => {
+    const m = formWith('abc');
+    m.press('left');
+    m.press('tab');
+    assert.match(m.screen().find((line) => line.includes('Title')), /^│ › Title/, 'tab leaves the description');
+    m.press('shift+tab');
+    assert.match(m.screen().find((line) => line.includes('Description')), /^│ › Description/, 'and shift+tab comes back');
+    assert.deepEqual(formDescription(m.screen()), ['ab▏c'], 'the description keeps its own caret across the switch');
+  });
+
+  test('the title keeps taking text at its end and its arrows edit nothing', () => {
+    const m = mount();
+    m.press('e', 'left', 'left', 'right');
+    const title = () => m.screen().find((line) => line.includes('Title'));
+    assert.match(title(), /^│ › Title +Write docs▏/, 'the arrows do not walk inside the title');
+    m.press('X', 'backspace');
+    assert.match(title(), /^│ › Title +Write docs▏/, 'typing appends and backspace removes the last character');
   });
 });
 

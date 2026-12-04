@@ -271,7 +271,7 @@ describe('findings 2 and 8: the card', () => {
     view.handleInput('right');
     // S15: the two manual moves of an in-progress card need no session, so they stay; the
     // PR key does not, because linking one is still the owner's or its lineage's.
-    assert.match(footer(view), /s stop/);
+    assert.match(footer(view), /s cancel/);
     assert.match(footer(view), /f done/);
     assert.doesNotMatch(footer(view), /p pr/);
   });
@@ -362,7 +362,7 @@ describe('re-verification round 2: the card', () => {
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, canAssign: false, onAction: (a) => actions.push(a) });
     view.handleInput('right');
     assert.doesNotMatch(footer(view), /p pr|x send/);
-    assert.match(footer(view), /s stop/);
+    assert.match(footer(view), /s cancel/);
     assert.match(footer(view), /f done/);
     view.handleInput('right');
     assert.match(footer(view), /r reopen/);
@@ -379,7 +379,7 @@ describe('re-verification round 2: the card', () => {
     b = board.moveTask(b, 1, 'in_progress', { sessionId: 's', now: 3 }).board;
     const view = createTasksView({ theme, helpers, rowsAvailable: 24, board: b, sessionId: 's', sessionIds: ['s'] });
     view.handleInput('right');
-    assert.match(footer(view), /s stop/);
+    assert.match(footer(view), /s cancel/);
     assert.match(footer(view), /f done/);
     assert.match(footer(view), /p pr/);
     assert.doesNotMatch(footer(view), /c claim/);

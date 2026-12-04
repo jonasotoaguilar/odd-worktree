@@ -1177,7 +1177,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the panel's inner width — while the frame `Tasks · <project>`, its footer row and its bottom rule stay, and no view is
     a second box, a centered placement or a gap row. The create/edit view holds TWO fields, a single-line `Title` and a
     multi-line `Description`, under a focus marker and a caret, and a NEW task's empty description shows the
-    proposal guide instead — `# Problem Statement`, `# Specs`, `# Alternatives Considered`, `# Additional Context`, four bare
+    proposal guide instead — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, four bare
     headings in the dim role —
     which the first keystroke replaces and no save ever picks up (tasks-brief S2); its footer is exactly
     `tab/shift+tab field`,
@@ -1217,10 +1217,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     description, or the title alone when there is no description (S6), behind the claim tag and inside the deep brief
     `lib/tasks-brief.js` wraps around it (tasks-brief S3-S6): the seed stays exactly `agentPrompt`'s own bytes — its
     trim included, which is pre-existing and untouched — the exploration is delegated to the read-only explorer as the
-    FIRST action, before anything is read, with Felix Rieseberg's "Depth" four questions, and the card's issue is
-    either handed to that exploration to read or created at ONE named point after it (once the questions it raises are
-    settled) and cited in the work's pull request and commits, never linked through the board, whose issue picker is
-    backlog-only. A session with no id yet
+    FIRST action, with Felix Rieseberg's "Depth" four questions, then the questions settle with the person and the ODD
+    of the proposal is written and started; the instruction is short and says only what the receiving orchestrator
+    does not already know (no subagent name, tool, path, ODD format or reason), and the card's issue is ONE marker in
+    the `# Proposal #<id> · <title>` heading, never an issue to read or create, because the board's own reason for it
+    (an issue is assignable only in a backlog card) never reaches the prompt. A session with no id yet
     (Pi opened on an empty chat, before any session exists) can neither send a card nor move one to In progress: the
     panel offers neither `x` nor `>`, and the move is refused before any journal write with the same one line the send
     path uses, `tasks: this session has no id yet, so the task cannot be assigned to it` (S2); a move to Backlog or

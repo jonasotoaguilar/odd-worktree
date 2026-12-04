@@ -189,7 +189,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const guideIsAbsent = (lines) => {
       for (const record of lines) {
         const text = JSON.stringify(record);
-        for (const heading of ['Problem Statement', 'Alternatives Considered', 'Additional Context', '# Specs']) {
+        for (const heading of ['Problem Statement', 'Alternatives Considered', 'Additional Context', '# Proposed Solution']) {
           assert.equal(text.includes(heading), false, `the guide reached the journal: ${text}`);
         }
       }
@@ -785,8 +785,8 @@ describe('sending and live changes', () => {
     assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
     // S3/S6: the body is the deep brief, and it carries the title AND the description, the
     // title first — the seed is never dropped in favour of the brief's own words.
-    assert.match(log.sent[0], /\n# Task #1 · T\n\ndo the thing\n/, 'the seed rides in the brief');
-    assert.match(log.sent[0], /## Delegate the exploration first/, 'and the brief is really there');
+    assert.match(log.sent[0], /\n# Proposal #1 · T\n\ndo the thing\n/, 'the seed rides in the brief');
+    assert.match(log.sent[0], /Your first action is to delegate the exploration/, 'and the brief is really there');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.equal(tasks()[0].sessionId, 'sess-current');
     assert.equal(tasks()[0].startedAt, Number(/claim (\d+)-/.exec(log.sent[0])[1]), 'the tag names the claim it landed');

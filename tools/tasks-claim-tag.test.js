@@ -56,8 +56,8 @@ test('one ASCII tag line names the claim, then a blank line, then the deep brief
   assert.equal(tag, TAG);
   assert.equal(blank, '');
   const text = body.join('\n');
-  assert.ok(text.startsWith('# Task #3 · Fix login\n\nIt fails on Safari.'), text.slice(0, 120));
-  assert.match(text, /## Delegate the exploration first/, 'the brief is what is dispatched');
+  assert.ok(text.startsWith('# Proposal #3 · Fix login\n\nIt fails on Safari.'), text.slice(0, 120));
+  assert.match(text, /Your first action is to delegate the exploration/, 'the brief is what is dispatched');
   assert.match(tag, /^[\x20-\x7e]+$/, 'the tag is plain ASCII');
   assert.deepEqual(claims.parseClaimTag(tagged), { tag: TAG, id: 3, startedAt: T0, ownerPrefix: 'abcdef12' }, "the tag the prompt carries is still the board's own");
 });
@@ -67,7 +67,7 @@ test('a task without a description is tagged too, and its brief carries the titl
   assert.equal(tag, TAG);
   assert.equal(blank, '');
   const text = body.join('\n');
-  assert.ok(text.startsWith('# Task #3 · Fix login\n\n---\n'), text.slice(0, 120));
+  assert.ok(text.startsWith('# Proposal #3 · Fix login\n\n---\n'), text.slice(0, 120));
   assert.doesNotMatch(text, /It fails on Safari\./);
 });
 

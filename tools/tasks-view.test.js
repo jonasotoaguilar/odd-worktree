@@ -868,7 +868,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     m.press('n');
     const painted = m.view.render(110);
     const lines = painted.map(strip);
-    for (const heading of ['# Problem Statement', '# Specs', '# Alternatives Considered', '# Additional Context']) {
+    for (const heading of ['# Problem Statement', '# Proposed Solution', '# Alternatives Considered', '# Additional Context']) {
       const at = lines.findIndex((line) => line.includes(heading));
       assert.ok(at > 0, `the guide is missing ${heading}:\n${lines.join('\n')}`);
       // A guide is a place to type over, never the description itself: it wears the dim role
@@ -922,7 +922,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
   test('the first keystroke replaces the guide, so none of it is ever saved (S2)', () => {
     const m = mount();
     m.press('n', 'B', 'u', 'y', 'tab', 'i', 't');
-    assert.doesNotMatch(m.text(), /# Specs/, 'the guide went with the first keystroke');
+    assert.doesNotMatch(m.text(), /# Proposed Solution/, 'the guide went with the first keystroke');
     assert.match(m.text(), /it▏/, 'and the typed text is what stays');
     m.press('ctrl+s', 'enter');
     assert.deepEqual(controller.parseTaskText(m.actions.at(-1).text), { title: 'Buy', description: 'it' });
@@ -937,7 +937,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const editing = mount();
     editing.press('down', 'e', 'tab');
     assert.match(editing.text(), /Edit task #2/);
-    assert.doesNotMatch(editing.text(), /# Problem Statement|# Specs|# Alternatives Considered|# Additional Context/, 'an edit form has no guide');
+    assert.doesNotMatch(editing.text(), /# Problem Statement|# Proposed Solution|# Alternatives Considered|# Additional Context/, 'an edit form has no guide');
   });
 
   test('the footer lists exactly the view\'s keys, and a scroll key only while the description scrolls', () => {

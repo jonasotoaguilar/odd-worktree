@@ -636,8 +636,8 @@ test('a task sent to an idle agent is claimed and dispatched once, with its clai
   assert.equal(host.delivered[0].text.split('\n')[1], '');
   // S6 and tasks-brief S3: the prompt carries the title AND the description — the seed under
   // the card's own heading — inside the deep brief the send dispatches.
-  assert.match(host.delivered[0].text, /\n# Task #1 · T\n\ndo the thing\n/);
-  assert.match(host.delivered[0].text, /## Delegate the exploration first/);
+  assert.match(host.delivered[0].text, /\n# Proposal #1 · T\n\ndo the thing\n/);
+  assert.match(host.delivered[0].text, /Your first action is to delegate the exploration/);
   assert.deepEqual(pasted, [], 'nothing is written to the input');
   const claimed = tasksOf(file)[0];
   assert.equal(claimed.status, 'in_progress');

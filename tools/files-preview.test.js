@@ -63,7 +63,7 @@ function render(preview, options) {
   });
 }
 
-const TEXT_PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'], truncated: false };
+const TEXT_PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
 
 describe('the preview paints its rounded box, gutter and position (S11)', () => {
   test('a text preview fills the pane as a box with one numbered row per line', () => {
@@ -112,7 +112,7 @@ describe('the preview paints its rounded box, gutter and position (S11)', () => 
 
   test('the position names the top visible line and follows the scroll', () => {
     const lines = Array.from({ length: 10 }, (_, index) => `line${index + 1}`);
-    const preview = { kind: 'text', lines, truncated: false };
+    const preview = { kind: 'text', lines };
 
     const top = render(preview, { width: 12, height: 5 });
     assert.equal(top.boxed, true);
@@ -147,7 +147,7 @@ describe('the preview paints its rounded box, gutter and position (S11)', () => 
 
 describe('a long line wraps under the same text column (S11)', () => {
   test('a wrapped line is numbered once and its continuation keeps the column', () => {
-    const out = render({ kind: 'text', lines: ['abcdefghij'], truncated: false }, { width: 12, height: 5 });
+    const out = render({ kind: 'text', lines: ['abcdefghij'] }, { width: 12, height: 5 });
 
     assert.equal(out.boxed, true);
     assert.equal(out.maxScroll, 0);
@@ -169,7 +169,7 @@ describe('a long line wraps under the same text column (S11)', () => {
   });
 
   test('a scroll that stops inside a wrapped line still reports that line', () => {
-    const preview = { kind: 'text', lines: ['abcdefghij', 'second'], truncated: false };
+    const preview = { kind: 'text', lines: ['abcdefghij', 'second'] };
     const out = render(preview, { width: 12, height: 4, scroll: 1 });
 
     assert.equal(out.maxScroll, 1);
@@ -184,7 +184,7 @@ describe('a long line wraps under the same text column (S11)', () => {
 });
 
 describe('the injected highlighter colours the preview (S12)', () => {
-  const PREVIEW = { kind: 'text', lines: ['abcdefghij'], truncated: false };
+  const PREVIEW = { kind: 'text', lines: ['abcdefghij'] };
 
   test('a highlighted line goes through the ANSI-aware wrapper, once per call', () => {
     const highlightCalls = [];
@@ -235,7 +235,7 @@ describe('the injected highlighter colours the preview (S12)', () => {
         throw new Error('the plain path must not use the ANSI wrapper');
       },
     };
-    const out = render({ kind: 'text', lines: ['alpha'], truncated: false }, { width: 12, height: 5, metrics });
+    const out = render({ kind: 'text', lines: ['alpha'] }, { width: 12, height: 5, metrics });
 
     assert.equal(textOf(out.rows[1]).includes('\x1b'), false);
     assert.deepEqual(out.rows[1].cells, [
@@ -247,8 +247,8 @@ describe('the injected highlighter colours the preview (S12)', () => {
   });
 
   test('a highlighter that paints the text unchanged keeps the plain preview', () => {
-    const plain = render({ kind: 'text', lines: ['alpha', 'beta'], truncated: false }, { width: 20, height: 5 });
-    const out = render({ kind: 'text', lines: ['alpha', 'beta'], truncated: false }, {
+    const plain = render({ kind: 'text', lines: ['alpha', 'beta'] }, { width: 20, height: 5 });
+    const out = render({ kind: 'text', lines: ['alpha', 'beta'] }, {
       width: 20,
       height: 5,
       highlight: (code) => code.split('\n'),
@@ -259,7 +259,7 @@ describe('the injected highlighter colours the preview (S12)', () => {
   });
 
   test('every highlighter failure degrades to the same plain preview', () => {
-    const preview = { kind: 'text', lines: ['alpha', 'beta'], truncated: false };
+    const preview = { kind: 'text', lines: ['alpha', 'beta'] };
     const base = render(preview, { width: 20, height: 5 });
     const failures = [
       {
@@ -306,7 +306,7 @@ describe('the injected highlighter colours the preview (S12)', () => {
 
   test('an unknown language never calls the highlighter at all', () => {
     let calls = 0;
-    const out = render({ kind: 'text', lines: ['alpha'], truncated: false }, {
+    const out = render({ kind: 'text', lines: ['alpha'] }, {
       width: 20,
       height: 5,
       highlight: () => {
@@ -317,11 +317,11 @@ describe('the injected highlighter colours the preview (S12)', () => {
       path: 'a.unknown',
     });
     assert.equal(calls, 0);
-    assert.deepEqual(out, render({ kind: 'text', lines: ['alpha'], truncated: false }, { width: 20, height: 5 }));
+    assert.deepEqual(out, render({ kind: 'text', lines: ['alpha'] }, { width: 20, height: 5 }));
   });
 });
 
-describe('a binary, an error and a truncation are notices (S11)', () => {
+describe('a binary and an error are notices (S11)', () => {
   test('a binary preview paints its message instead of bytes, with no position label', () => {
     const out = render(
       { kind: 'binary', message: 'Binary file — preview not available.' },
@@ -357,74 +357,53 @@ describe('a binary, an error and a truncation are notices (S11)', () => {
     assert.equal(plainOf(out.rows[1]).includes('Cannot read nope.txt'), true);
     assert.deepEqual(out.rows[1].cells[2], { text: ' Cannot read nope.txt', role: 'text' });
   });
+});
 
-  test('a truncated preview paints the notice row and marks the position', () => {
-    const out = render({ kind: 'text', lines: ['alpha', 'beta'], truncated: true });
+// S2: the pane is the whole file. The paint bounds it by the box height and the
+// scroll alone — never by a line budget, and never by a notice that costs the
+// reader the tail. A per-line width clip stays: it costs characters inside one
+// line, never the line.
+describe('the pane never truncates (S2)', () => {
+  const lines = Array.from({ length: 250 }, (_, index) => `line ${index + 1}`);
 
+  test('a 250-line preview paints every line when the pane is tall enough', () => {
+    const out = render({ kind: 'text', lines }, { width: 24, height: 252 });
+
+    assert.equal(out.boxed, true);
     assert.equal(out.maxScroll, 0);
-    assert.deepEqual(plainRows(out), [
-      '╭───────── 1/2+╮',
-      '│1 alpha       │',
-      '│2 beta        │',
-      '│  … preview tr│',
-      '│  uncated.    │',
-      '╰──────────────╯',
-    ]);
-    // The notice is not a file line: its gutter stays blank.
-    assert.deepEqual(out.rows[3].cells, [
-      { text: '│', role: 'border' },
-      { text: ' ', role: 'dim' },
-      { text: ' … preview tr', role: 'dim' },
-      { text: '│', role: 'border' },
-    ]);
-    assert.deepEqual(out.rows[4].cells, [
-      { text: '│', role: 'border' },
-      { text: ' ', role: 'dim' },
-      { text: ' uncated.'.padEnd(13), role: 'dim' },
-      { text: '│', role: 'border' },
-    ]);
+    assert.equal(out.rows.length, 252, 'the box plus one row per line');
+    const numbers = out.rows.slice(1, 251).map((row) => plainOf(row).slice(1, 4).trim());
+    assert.deepEqual(numbers, lines.map((_, index) => String(index + 1)), 'every line is painted, in order');
+    assert.equal(plainOf(out.rows[250]).startsWith('│250 line 250'), true);
+    assert.equal(plainOf(out.rows[0]).endsWith(' 1/250╮'), true, 'a whole file reads 1/250');
+    assert.equal(out.rows.some((row) => plainOf(row).includes('+')), false, 'no plus on the label');
+    assert.equal(out.rows.some((row) => plainOf(row).includes('truncated')), false, 'no truncation notice');
   });
 
-  // S3: the notice is chrome, not a file line, so it paints dim; the file lines,
-  // the position label and the gutter keep the roles they always had.
-  test('the truncation notice paints dim while the file lines keep text', () => {
+  test('a short pane reaches the last line by scrolling, with no notice and no plus', () => {
+    const out = render({ kind: 'text', lines }, { width: 24, height: 6, scroll: 999 });
+
+    assert.equal(out.maxScroll, 246);
+    assert.equal(plainOf(out.rows[0]).endsWith(' 247/250╮'), true);
+    assert.equal(plainOf(out.rows[4]).startsWith('│250 line 250'), true, 'the file tail is reachable');
+    assert.equal(out.rows.some((row) => plainOf(row).includes('truncated')), false);
+    assert.equal(out.rows.some((row) => plainOf(row).includes('+')), false);
+  });
+
+  // The reader never sets the old flag any more; a preview that still carries one
+  // paints neither the notice nor the `+`, because the pane no longer truncates.
+  test('a stale truncation flag paints no notice and no plus', () => {
     const out = render({ kind: 'text', lines: ['alpha', 'beta'], truncated: true });
 
-    assert.deepEqual(out.rows[0].cells[2], { text: ' 1/2+', role: 'text' });
-    assert.deepEqual(out.rows[1].cells, [
-      { text: '│', role: 'border' },
-      { text: '1', role: 'dim' },
-      { text: ' alpha'.padEnd(13), role: 'text' },
-      { text: '│', role: 'border' },
-    ]);
-    assert.deepEqual(out.rows[2].cells[2], { text: ' beta'.padEnd(13), role: 'text' });
-    const noticeRows = out.rows.slice(3, 5);
-    for (const row of noticeRows) assert.equal(row.cells[2].role, 'dim');
-    for (const row of out.rows) {
-      for (const cell of row.cells) assert.ok(['dim', 'border', 'text'].includes(cell.role), cell.role);
-    }
-  });
-
-  // S4: the `+` follows the reader's truncation flag alone, so a preview clipped
-  // per line reads `5/5`, not `5/5+`.
-  test('a per-line width clip paints no plus on the position label', () => {
-    const clipped = `${'x'.repeat(11)}\u2026`;
-    const out = render({ kind: 'text', lines: [clipped, 'beta', 'gamma', 'delta', 'epsilon'], truncated: false });
-
-    assert.deepEqual(out.rows[0].cells, [
-      { text: '╭', role: 'border' },
-      { text: '─'.repeat(10), role: 'border' },
-      { text: ' 1/5', role: 'text' },
-      { text: '╮', role: 'border' },
-    ]);
-    assert.equal(out.rows.length, 6, 'every file line counts and no notice row follows');
-    assert.equal(out.rows.some((row) => plainOf(row).includes('preview truncated.')), false);
+    assert.equal(out.rows.length, 6);
+    assert.equal(plainOf(out.rows[0]).endsWith(' 1/2╮'), true);
+    assert.equal(out.rows.some((row) => plainOf(row).includes('truncated')), false);
   });
 });
 
 describe('the scroll is clamped to the preview (S11)', () => {
   const lines = Array.from({ length: 10 }, (_, index) => `line${index + 1}`);
-  const preview = { kind: 'text', lines, truncated: false };
+  const preview = { kind: 'text', lines };
 
   test('a negative scroll paints the first page and an oversized one the last', () => {
     const zero = render(preview, { width: 12, height: 5, scroll: 0 });
@@ -447,7 +426,7 @@ describe('the scroll is clamped to the preview (S11)', () => {
 
 describe('a short body paints the preview unbordered (S11)', () => {
   test('two rows paint the position row and one content row with no frame', () => {
-    const out = render({ kind: 'text', lines: ['alpha'], truncated: false }, { width: 16, height: 2 });
+    const out = render({ kind: 'text', lines: ['alpha'] }, { width: 16, height: 2 });
 
     assert.equal(out.boxed, false);
     assert.deepEqual(plainRows(out), [' '.repeat(13) + '1/1', '1' + ' alpha'.padEnd(15)]);
@@ -459,7 +438,7 @@ describe('a short body paints the preview unbordered (S11)', () => {
   });
 
   test('one row paints only the position row', () => {
-    const out = render({ kind: 'text', lines: ['alpha'], truncated: false }, { width: 16, height: 1 });
+    const out = render({ kind: 'text', lines: ['alpha'] }, { width: 16, height: 1 });
 
     assert.equal(out.boxed, false);
     assert.deepEqual(plainRows(out), [' '.repeat(13) + '1/1']);
@@ -467,7 +446,7 @@ describe('a short body paints the preview unbordered (S11)', () => {
   });
 
   test('a pane narrower than the box frame keeps the content unbordered', () => {
-    const out = render({ kind: 'text', lines: ['alpha'], truncated: false }, { width: 2, height: 4 });
+    const out = render({ kind: 'text', lines: ['alpha'] }, { width: 2, height: 4 });
 
     assert.equal(out.boxed, false);
     assert.equal(out.rows.length, 4);
@@ -478,11 +457,72 @@ describe('a short body paints the preview unbordered (S11)', () => {
 describe('preview text is painted as terminal-safe plain text (S11)', () => {
   test('an escape sequence is stripped and a tab becomes two cells', () => {
     const out = render(
-      { kind: 'text', lines: ['\u001b[31mred\u001b[0m\tx'], truncated: false },
+      { kind: 'text', lines: ['\u001b[31mred\u001b[0m\tx'] },
       { width: 20, height: 5 }
     );
 
     assert.equal(textOf(out.rows[1]).includes('\u001b'), false);
     assert.equal(plainOf(out.rows[1]).includes('red  x'), true);
+  });
+});
+
+// S4: an added line wears the `edit` card's addition role as ONE band over the
+// whole row — the line-number gutter, the gutter gap and the body with its
+// padding, out to the pane's interior width — and a line outside the change paints
+// exactly as today. The role is a BACKGROUND, so it arrives on the cell rather
+// than in its text paint.
+describe('an added line wears its band (S4)', () => {
+  const BAND = 'toolDiffAdded';
+  const preview = { kind: 'text', lines: ['alpha', 'beta'] };
+
+  test('the band covers the gutter, the gap and the body out to the pane width', () => {
+    const out = render(preview, { width: 16, height: 5, addedRanges: [{ start: 1, count: 1 }] });
+
+    assert.deepEqual(out.rows[1].cells, [
+      { text: '│', role: 'border' },
+      { text: '1', role: 'dim', bg: BAND },
+      { text: ' alpha'.padEnd(13), role: 'text', bg: BAND },
+      { text: '│', role: 'border' },
+    ]);
+    // The gutter and the content cell together ARE the interior: nothing between
+    // them is left unpainted and the padding carries the band to the box.
+    assert.equal(plainOf(out.rows[1]).length, 16, 'the band never changes the row width');
+    assert.deepEqual(out.rows[2].cells, [
+      { text: '│', role: 'border' },
+      { text: '2', role: 'dim' },
+      { text: ' beta'.padEnd(13), role: 'text' },
+      { text: '│', role: 'border' },
+    ], 'a line outside the change paints exactly as today');
+  });
+
+  test('a wrapped continuation row of an added line wears the band too', () => {
+    const out = render({ kind: 'text', lines: ['abcdefghij', 'second'] }, {
+      width: 12,
+      height: 5,
+      addedRanges: [{ start: 1, count: 1 }],
+    });
+
+    assert.deepEqual(plainRows(out), [
+      '╭────── 1/2╮',
+      '│1 abcdefgh│',
+      '│  ij      │',
+      '│2 second  │',
+      '╰──────────╯',
+    ]);
+    assert.deepEqual(out.rows[2].cells, [
+      { text: '│', role: 'border' },
+      { text: ' ', role: 'dim', bg: BAND },
+      { text: ' ij'.padEnd(9), role: 'text', bg: BAND },
+      { text: '│', role: 'border' },
+    ], 'the continuation of an added line is the same band');
+    assert.equal(out.rows[3].cells.some((cell) => cell.bg !== undefined), false, 'the next line is not banded');
+  });
+
+  test('no ranges paints every line exactly as today', () => {
+    const plain = render(preview, { width: 16, height: 5 });
+
+    assert.deepEqual(render(preview, { width: 16, height: 5, addedRanges: [] }), plain);
+    assert.deepEqual(render(preview, { width: 16, height: 5, addedRanges: undefined }), plain);
+    assert.equal(plain.rows.some((row) => row.cells.some((cell) => cell.bg !== undefined)), false);
   });
 });

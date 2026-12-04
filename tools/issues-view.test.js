@@ -811,7 +811,7 @@ describe('issues view read-only association (S10b)', () => {
 });
 
 describe('issues view editors and confirmations', () => {
-  test('L opens the label editor; toggle plus create plus ctrl+s applies', async () => {
+  test('L opens the label editor; space toggles and enter applies', async () => {
     const calls = [];
     const rows = [issue(1, { labels: [{ name: 'bug' }] })];
     const { view } = makeView({
@@ -835,12 +835,39 @@ describe('issues view editors and confirmations', () => {
     assert.match(body, /docs/);
     view.handleInput('down');
     view.handleInput('space');
-    view.handleInput('ctrl+s');
+    view.handleInput('enter');
     await tick();
     assert.equal(calls.length, 1, 'one apply call');
     assert.deepEqual(calls[0][0], 1);
     assert.ok(calls[0][1].includes('docs'), 'docs was added');
     assert.equal(view.state.mode, 'list', 'success closes the editor');
+  });
+
+  test('ctrl+s still applies the label editor and no legend prints it', async () => {
+    const calls = [];
+    const rows = [issue(1, { labels: [{ name: 'bug' }] })];
+    const { view } = makeView({
+      pages: pagesOf([rows, [], []]),
+      issues: rows,
+      labels: [{ name: 'bug' }, { name: 'docs' }],
+      actions: {
+        editLabels: (number, add, remove, created) => { calls.push([number, add, remove, created]); return { ok: true }; },
+      },
+      loadIssue: (n) => ({
+        ok: true,
+        issue: issue(n, { labels: [{ name: 'bug' }], permissions: { canEditLabels: true, canCreateLabels: true } }),
+        comments: [],
+      }),
+    });
+    await tick();
+    view.handleInput('L');
+    view.handleInput('down');
+    view.handleInput('space');
+    assert.ok(!strip(view.render(200).at(-2)).includes('ctrl+s'), 'the legend never prints the alternate');
+    view.handleInput('ctrl+s');
+    await tick();
+    assert.equal(calls.length, 1, 'the compatibility alternate still applies');
+    assert.ok(calls[0][1].includes('docs'), 'the toggle reached the save');
   });
 
   test('a failed label apply keeps the editor and shows the error', async () => {
@@ -866,7 +893,7 @@ describe('issues view editors and confirmations', () => {
     assert.match(bodyOf(view, 100), /nope/);
   });
 
-  test('c opens the comment input; Enter is a newline, ctrl+s posts and refreshes the detail, esc asks before discarding', async () => {
+  test('c opens the comment input; enter posts, alt+enter and ctrl+j take a newline, esc asks before discarding', async () => {
     const calls = [];
     const loads = [];
     let comments = [];
@@ -889,13 +916,14 @@ describe('issues view editors and confirmations', () => {
     view.handleInput('c');
     assert.equal(view.state.mode, 'comment');
     for (const ch of 'hi') view.handleInput(ch);
-    view.handleInput('enter');
+    view.handleInput('alt+enter');
+    view.handleInput('ctrl+j');
     for (const ch of 'there') view.handleInput(ch);
     assert.match(bodyOf(view, 100), /hi/);
-    view.handleInput('ctrl+s');
+    view.handleInput('enter');
     await tick();
     assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0], [1, 'hi\nthere']);
+    assert.deepEqual(calls[0], [1, 'hi\n\nthere']);
     assert.equal(view.state.mode, 'list');
     const refreshes = loads.filter(([, detailOptions]) => detailOptions && detailOptions.refresh === true);
     assert.deepEqual(refreshes.map(([number]) => number), [1], 'the posted issue detail is refetched, never served from cache');
@@ -3677,7 +3705,7 @@ describe('issues view pending writes and comment caret (S10/S11)', () => {
     assert.match(bodyOf(view, 100), /ther█/, 'Backspace moves the caret back with the text');
   });
 
-  test('the caret lands on the real line on the first frame after opening and after enter (S11)', async () => {
+  test('the caret lands on the real line on the first frame after opening and after alt+enter (S11)', async () => {
     const { view } = makeView({
       pages: pagesOf([[issue(1)], [], []]),
       issues: [issue(1)],
@@ -3698,17 +3726,18 @@ describe('issues view pending writes and comment caret (S10/S11)', () => {
     assert.equal(caretRow(rows), 1, 'typing keeps the caret on the line typing continues on');
     assert.match(rows[1], /hi█/);
 
-    // Enter opens the line under the typed text, so that IS the insertion row.
-    view.handleInput('enter');
+    // The newline key opens the line under the typed text, so that IS the
+    // insertion row (enter itself posts now).
+    view.handleInput('alt+enter');
     rows = rightRows(view, 100);
-    assert.equal(rows[1], 'hi', 'enter commits the typed line above');
-    assert.equal(caretRow(rows), 2, 'enter moves the caret onto the new line, not one below it');
+    assert.equal(rows[1], 'hi', 'alt+enter commits the typed line above');
+    assert.equal(caretRow(rows), 2, 'alt+enter moves the caret onto the new line, not one below it');
     assert.equal(rows[2], '█', 'the new line holds nothing but the caret');
     assert.equal(rows[3], '', 'the caret is not detached from the line it belongs to');
 
     for (const ch of 'there') view.handleInput(ch);
     rows = rightRows(view, 100);
-    assert.equal(caretRow(rows), 2, 'typing after enter continues on the row the caret is on');
+    assert.equal(caretRow(rows), 2, 'typing after alt+enter continues on the row the caret is on');
     assert.equal(rows[2], 'there█');
   });
 
@@ -4367,11 +4396,14 @@ describe('round3 shared preview bindings and lossless comments', () => {
     assert.deepEqual(calls, [[1, 'closed']], 'the newline confirms the close instead of scrolling');
     assert.equal(confirmView.state.scroll, 0, 'the newline never paged the document');
 
+    const posted = [];
+    const commentRows = [issue(1), issue(2)];
     const commentView = makeView({
       helpers: lfIsCtrlJ,
-      pages: pagesOf([rows, [], []]),
-      issues: rows,
+      pages: pagesOf([commentRows, [], []]),
+      issues: commentRows,
       loadIssue: (n) => ({ ok: true, issue: issue(n, { permissions: EDITABLE }), comments: [] }),
+      actions: { postComment: (n, text) => { posted.push([n, text]); return { ok: true }; } },
     }).view;
     await tick();
     commentView.render(160);
@@ -4380,7 +4412,8 @@ describe('round3 shared preview bindings and lossless comments', () => {
     commentView.handleInput('h');
     commentView.handleInput('i');
     commentView.handleInput('\n');
-    assert.equal(commentView.state.commentText, 'hi\n', 'the newline starts a comment line instead of scrolling');
+    await tick();
+    assert.deepEqual(posted, [[1, 'hi']], 'the newline stays Enter and posts, as the comment editor names it');
     assert.equal(commentView.state.scroll, 0, 'and the document never moved');
 
     const { view: scrolling } = await scrollingView({ helpers: lfIsCtrlJ });
@@ -5497,7 +5530,7 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     const rows = rightRows(view, 160);
     assert.ok(rows.some((row) => row.trim() === 'Labels'), `the title is the sub-mode's name: ${JSON.stringify(rows.slice(0, 2))}`);
     assert.ok(!rows[0].includes('space toggle'), 'the title carries no parenthetical key list');
-    assert.ok(!rows[0].includes('ctrl+s'), 'and no save key either');
+    assert.ok(!rows[0].includes('enter apply'), 'and no save key either');
   });
 
   test('while the labels editor is open the footer carries its keys instead of the legend', async () => {
@@ -5511,9 +5544,10 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     view.handleInput('l');
     await tick();
     const footer = footerOf(view, 200);
-    for (const token of ['space toggle', 'n new', 'ctrl+s apply', 'esc back']) {
+    for (const token of ['space toggle', 'n new', 'enter apply', 'esc back']) {
       assert.ok(footer.includes(token), `the labels keys are on the footer row: ${token} in ${footer}`);
     }
+    assert.ok(!footer.includes('ctrl+s'), `the compatibility save is never printed: ${footer}`);
     for (const token of ['↑↓ move', '←→ bucket', 'l labels', 'a assign', 'c comment', 'x close', 'o web', 't search', 'g all issues', 'esc close']) {
       assert.ok(!footer.includes(token), `the reading legend left the row: ${token} in ${footer}`);
     }
@@ -5533,7 +5567,7 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     assert.equal(view.state.mode, 'list', 'esc backs out of the editor');
     for (const token of READ_LEGEND) assert.ok(footer.includes(token), `the legend is back: ${token} in ${footer}`);
     assert.ok(!footer.includes('space toggle'), 'the editor keys left with the editor');
-    assert.ok(!footer.includes('ctrl+s apply'), 'and so did the save key');
+    assert.ok(!footer.includes('enter apply'), 'and so did the save key');
   });
 
   test('the assignees editor title is its name alone and its keys ride the footer', async () => {
@@ -5544,7 +5578,8 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     assert.ok(rows.some((row) => row.trim() === 'Assignees'), `the title is the sub-mode's name: ${JSON.stringify(rows.slice(0, 2))}`);
     assert.ok(!rows[0].includes('space toggle'), 'the title carries no parenthetical key list');
     const footer = footerOf(view, 200);
-    for (const token of ['space toggle', 'ctrl+s apply', 'esc back']) assert.ok(footer.includes(token), `the assignee keys are on the footer row: ${token} in ${footer}`);
+    for (const token of ['space toggle', 'enter apply', 'esc back']) assert.ok(footer.includes(token), `the assignee keys are on the footer row: ${token} in ${footer}`);
+    assert.ok(!footer.includes('ctrl+s'), `the compatibility save is never printed: ${footer}`);
     for (const token of ['↑↓ move', '←→ bucket', 'o web', 't search', 'g all issues', 'esc close']) {
       assert.ok(!footer.includes(token), `the reading legend left the row: ${token} in ${footer}`);
     }
@@ -5557,15 +5592,36 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     view.handleInput('c');
     const rows = rightRows(view, 160);
     assert.ok(rows.some((row) => row.trim() === 'Leave a comment…'), `the title is the sub-mode's name: ${JSON.stringify(rows.slice(0, 2))}`);
-    assert.ok(!rows[0].includes('enter newline'), 'the title carries no parenthetical key list');
+    assert.ok(!rows[0].includes('enter post'), 'the title carries no parenthetical key list');
     const footer = footerOf(view, 200);
-    for (const token of ['enter newline', 'ctrl+s post', 'esc discard']) assert.ok(footer.includes(token), `the comment keys are on the footer row: ${token} in ${footer}`);
+    for (const token of ['alt+enter newline', 'enter post', 'esc discard']) assert.ok(footer.includes(token), `the comment keys are on the footer row: ${token} in ${footer}`);
+    assert.ok(!footer.includes('ctrl+s'), `the compatibility post is never printed: ${footer}`);
     for (const token of ['↑↓ move', '←→ bucket', 'l labels', 'c comment', 'o web', 't search', 'g all issues', 'esc close']) {
       assert.ok(!footer.includes(token), `the reading legend left the row: ${token} in ${footer}`);
     }
     view.handleInput('escape');
     assert.equal(view.state.mode, 'list', 'an empty draft leaves without asking');
     for (const token of READ_LEGEND) assert.ok(footerOf(view, 200).includes(token), `the legend is back: ${token}`);
+  });
+
+  test('the close confirmation carries its keys on the footer and no pane parenthetical', async () => {
+    const view = await opened();
+    view.handleInput('x');
+    assert.equal(view.state.mode, 'confirm');
+    const rows = rightRows(view, 160);
+    assert.ok(rows.some((row) => row.includes('Confirm close #1')), `the confirmation names the close: ${JSON.stringify(rows.slice(0, 2))}`);
+    assert.ok(!rows.some((row) => row.includes('enter confirm')), 'the pane carries no parenthetical key list');
+    assert.ok(!rows.some((row) => row.includes('esc cancel')), 'and no cancel key either');
+    const footer = footerOf(view, 200);
+    for (const token of ['enter confirm', 'esc cancel']) {
+      assert.ok(footer.includes(token), `the confirmation keys are on the footer row: ${token} in ${footer}`);
+    }
+    for (const token of ['↑↓ move', '←→ bucket', 'l labels', 'a assign', 'c comment', 'x close', 'o web', 't search', 'g all issues', 'esc close']) {
+      assert.ok(!footer.includes(token), `the reading legend left the row: ${token} in ${footer}`);
+    }
+    view.handleInput('escape');
+    assert.equal(view.state.mode, 'list', 'esc cancels the confirmation');
+    assert.match(footerOf(view, 200), /↑↓ move/, 'cancelling restores the reading legend');
   });
 
   test('the search box keeps its own footer while a legend waits behind it', async () => {
@@ -5593,13 +5649,13 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
 
     const footer = footerOf(view, 200);
     for (const token of ['enter add', 'esc cancel']) assert.ok(footer.includes(token), `the creation keys are on the footer row: ${token} in ${footer}`);
-    for (const token of ['space toggle', 'n new', 'ctrl+s apply', 'esc back']) {
+    for (const token of ['space toggle', 'n new', 'enter apply', 'esc back']) {
       assert.ok(!footer.includes(token), `the parent editor keys left the row: ${token} in ${footer}`);
     }
 
     view.handleInput('escape');
     assert.equal(view.state.labelCreating, false, 'esc cancels the creation');
-    for (const token of ['space toggle', 'ctrl+s apply', 'esc back']) {
+    for (const token of ['space toggle', 'enter apply', 'esc back']) {
       assert.ok(footerOf(view, 200).includes(token), `cancelling restores the editor keys: ${token}`);
     }
   });
@@ -5617,13 +5673,13 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     for (const token of ['y discard', 'n keep editing']) {
       assert.ok(footer.includes(token), `the discard keys are on the footer row: ${token} in ${footer}`);
     }
-    for (const token of ['enter newline', 'ctrl+s post', 'esc discard']) {
+    for (const token of ['alt+enter newline', 'enter post', 'esc discard']) {
       assert.ok(!footer.includes(token), `the editor keys left the row: ${token} in ${footer}`);
     }
 
     view.handleInput('n');
     assert.equal(view.state.discardAsk, false, 'n returns to editing');
-    for (const token of ['enter newline', 'ctrl+s post', 'esc discard']) {
+    for (const token of ['alt+enter newline', 'enter post', 'esc discard']) {
       assert.ok(footerOf(view, 200).includes(token), `returning restores the editor keys: ${token}`);
     }
   });
@@ -5636,13 +5692,13 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     assert.equal(view.state.mode, 'labels', 'the editor is open while its list is in flight');
     const footer = footerOf(view, 200);
     assert.ok(footer.includes('esc back'), `esc back is the one key accepted then: ${footer}`);
-    for (const token of ['space toggle', 'n new', 'ctrl+s apply']) {
+    for (const token of ['space toggle', 'n new', 'enter apply']) {
       assert.ok(!footer.includes(token), `the loading editor cannot ${token}: ${footer}`);
     }
 
     gate.resolve({ ok: true, labels: [{ name: 'bug' }] });
     await tick();
-    for (const token of ['space toggle', 'n new', 'ctrl+s apply', 'esc back']) {
+    for (const token of ['space toggle', 'n new', 'enter apply', 'esc back']) {
       assert.ok(footerOf(view, 200).includes(token), `the keys arrive with the list: ${token}`);
     }
   });
@@ -5655,13 +5711,13 @@ describe('S10/S11: the footer offers only the keys that work now', () => {
     assert.equal(view.state.mode, 'assignees', 'the editor is open while its list is in flight');
     const footer = footerOf(view, 200);
     assert.ok(footer.includes('esc back'), `esc back is the one key accepted then: ${footer}`);
-    for (const token of ['space toggle', 'ctrl+s apply']) {
+    for (const token of ['space toggle', 'enter apply']) {
       assert.ok(!footer.includes(token), `the loading editor cannot ${token}: ${footer}`);
     }
 
     gate.resolve({ ok: true, users: [{ login: 'ann' }] });
     await tick();
-    for (const token of ['space toggle', 'ctrl+s apply', 'esc back']) {
+    for (const token of ['space toggle', 'enter apply', 'esc back']) {
       assert.ok(footerOf(view, 200).includes(token), `the keys arrive with the list: ${token}`);
     }
   });
@@ -6015,11 +6071,17 @@ describe('S7: enter inserts the selected issue', () => {
     assert.deepEqual(inserted, [], 'the search box enter is not the insert key');
   });
 
-  test('enter keeps its meaning in the label, assignee and comment editors and the confirm', async () => {
+  test('enter saves in the editors and confirms the close, never inserting', async () => {
+    const editCalls = [];
+    const posts = [];
     const { view, inserted, calls } = insertView({
       labels: [{ name: 'bug' }],
       loadLabels: () => ({ ok: true, labels: [{ name: 'bug' }] }),
       loadAssignees: () => ({ ok: true, users: [{ login: 'ann' }] }),
+      actions: {
+        editAssignees: (number, changes) => { editCalls.push([number, changes]); return { ok: true }; },
+        postComment: (number, text) => { posts.push([number, text]); return { ok: true }; },
+      },
     });
     await tick();
     view.render(200);
@@ -6035,17 +6097,17 @@ describe('S7: enter inserts the selected issue', () => {
 
     view.handleInput('a');
     await tick();
+    view.handleInput('space');
     view.handleInput('enter');
-    assert.match(bodyOf(view, 160), /\[x\] ann/, 'enter still toggles the focused assignee');
-    view.handleInput('escape');
+    await tick();
+    assert.deepEqual(editCalls, [[1, { add: ['ann'], remove: [] }]], 'enter applies the focused assignee toggles');
     assert.equal(view.state.mode, 'list');
 
     view.handleInput('c');
     view.handleInput('h');
     view.handleInput('enter');
-    assert.equal(view.state.commentText, 'h\n', 'enter still opens a comment line');
-    view.handleInput('escape');
-    view.handleInput('y');
+    await tick();
+    assert.deepEqual(posts, [[1, 'h']], 'enter posts the comment');
     assert.equal(view.state.mode, 'list');
 
     view.handleInput('x');
@@ -6070,7 +6132,8 @@ describe('S7: enter inserts the selected issue', () => {
     view.handleInput('escape');
 
     view.handleInput('c');
-    assert.match(footerOf(view), /enter newline/, 'the comment editor names its own enter');
+    assert.match(footerOf(view), /enter post/, 'the comment editor names its own enter');
+    assert.match(footerOf(view), /alt\+enter newline/, 'and the newline alternate it prints');
     assert.ok(!footerOf(view).includes('enter insert'), 'and not the insert key');
     view.handleInput('escape');
 

@@ -1225,7 +1225,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the call names, and `prompt` matches a PHRASE of the user's prompt. A `bash` fragment is a literal
     substring of the command and a `prompt` fragment is a literal phrase whose two edges must fall on a word
     boundary, so `pr` is never read inside `chained-pr` and `chained pr` is. Both sides are compared case- and
-    accent-insensitively: `armá la cadena` finds `arma la cadena` and the reverse. Neither is a
+    accent-insensitively, with every run of whitespace collapsed to one space: `armá la cadena` finds
+    `arma    la cadena` and the reverse. Neither is a
     regular expression, because an author-supplied pattern runs synchronously
     inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
     time. A path entry is a GLOB compiled here from a grammar this package owns (`**` any depth, `*` and

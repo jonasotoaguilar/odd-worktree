@@ -2094,8 +2094,9 @@ The five keys are the tools a rule can ride, and there are no others: `bash` mat
 entry is a literal substring of the command, and a `prompt` entry is a literal phrase whose two edges must fall on a
 word boundary — `pr` is never read inside `chained-pr`, while `chained pr` is, so a fragment that names nothing but an
 abbreviation cannot fire on the name of a skill. Fragment and text are compared **case- and accent-insensitively** on
-both sides — `armá la cadena` finds `arma la cadena` and the reverse — because an accent a person skipped must never
-cost them the reminder. Neither is a regular expression, because an author-supplied pattern runs
+both sides, with every run of whitespace collapsed to one space — `armá la cadena` finds `arma    la cadena` and the
+reverse — because an accent a person skipped or a second space must never cost them the reminder. Neither is a regular
+expression, because an author-supplied pattern runs
 synchronously inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
 time. A path entry is a GLOB this package compiles: `**` spans any depth, `*` and `?` stay inside one segment, and
 everything else is literal — so `**/auth/**` is that folder wherever it is, and `login.*` is a file called that with

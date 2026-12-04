@@ -31,7 +31,7 @@ describe('the deep brief a send dispatches', () => {
     assert.equal(lines[0], '# Task #12 · Fix login');
     assert.equal(lines[1], '');
     assert.equal(lines[2], 'It fails on Safari.', 'the description is untouched, right under the heading');
-    // The card's own number is in the brief, so the agent can link an issue back to it.
+    // The card's own number is in the brief, so the agent can reference the card in its work.
     assert.match(text, /# Task #12/u);
     // A task with no description still carries its title and its heading.
     const bare = brief.briefPrompt(task({ description: '' }));

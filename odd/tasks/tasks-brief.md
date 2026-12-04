@@ -136,3 +136,12 @@ brief sends the number into the work, because the board cannot take an issue on 
 rewritten to what ships, which is also the only thing that can work. Two cleanups it named are in:
 a view comment still called the first heading `# Problem`, and the compact create now has a
 panel-level case proving the guide is never persisted (the panel harness takes `rows`).
+
+L10. Closing round on `8581ac5`: both findings closed and the set pronounced ready to publish. The
+README's bullet now carries the whole issue contract, no live doc or comment sends the agent to link
+the new issue, and the compact-create case fails on BOTH injections it was written for — the guide
+written into the create record (JSON-escaped: caught by the record's own text) and the guide cleared
+again by a later `update` (caught by "exactly one record appended"), where the previous version
+passed the second one. Isolated-copy suites: `tools/tasks-*.test.js` 505/505, `npm test` 4,616 pass
+and 0 fail. The failures this clone shows belong to `GENTLE_PI_AGENTS_CHILD=1` (a child-session
+environment), not to this diff: setting that flag reproduces the same 12 failures on both revisions.

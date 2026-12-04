@@ -778,3 +778,101 @@ test('12. the extension registers /image-model with one fixed description, and t
     globalThis[SHELL_SLOT] = published;
   }
 });
+
+// --- 13. a picker the host cannot draw is never silent ------------------------------------
+
+// T25: the one fixed sentence a host that cannot draw the dialog reports. It names the picker and
+// says nothing was changed; it never carries the host's own message, a path or a stack.
+const PICKER_FAILED = 'image-model could not show its picker: the host failed to draw the dialog. Nothing was changed.';
+
+async function registeredHandler(f, ctxOverrides = {}) {
+  const { loadExtension } = require('./fixtures/load-extension.js');
+  const loaded = await loadExtension({});
+  const registered = loaded.commands.get('image-model');
+  assert.ok(registered, 'the command is registered');
+  return (ctx) => registered.handler('', {
+    cwd: f.project,
+    isProjectTrusted: () => false,
+    modelRegistry: registry(),
+    ...ctxOverrides,
+    ...ctx,
+  });
+}
+
+test('13. a picker the host fails to draw becomes one fixed error sentence, never a stack', async () => {
+  const f = fixture();
+  const handler = await registeredHandler(f);
+  const notifications = [];
+  const failing = {
+    select() {
+      throw new Error(`the dialog could not open (${f.root}/host.js:12:3)`);
+    },
+    notify(text, level) {
+      notifications.push({ text, level });
+    },
+  };
+
+  await assert.doesNotReject(handler({ ui: failing }), 'a host that cannot draw the picker does not take the session down');
+  assert.deepEqual(notifications, [{ text: PICKER_FAILED, level: 'error' }], 'exactly one error notification, the fixed sentence');
+  for (const entry of notifications) {
+    assert.equal(entry.text.includes(f.root), false, 'no raw path');
+    assert.equal(/could not open/.test(entry.text), false, 'never the host\'s own message');
+    assert.equal(/at .*:[0-9]+:[0-9]+/.test(entry.text), false, 'no stack');
+  }
+  assert.equal(fs.existsSync(f.settingsFile), false, 'a failed picker writes nothing');
+});
+
+test('13b. a broken UI is the only silent path: no notify, no ui, and a notify that throws', async () => {
+  const f = fixture();
+  const handler = await registeredHandler(f);
+
+  // A UI with a picker but no notifications channel: nothing can be reported, and nothing throws.
+  const withoutNotify = { select() { throw new Error('dialog exploded'); } };
+  await assert.doesNotReject(handler({ ui: withoutNotify }), 'a UI without notify does not throw out of the handler');
+
+  // A UI whose notify itself throws is the same case: the session survives it.
+  const throwingNotify = {
+    select() { throw new Error('dialog exploded'); },
+    notify() { throw new Error('no notifications channel'); },
+  };
+  await assert.doesNotReject(handler({ ui: throwingNotify }), 'a notify that throws does not throw out of the handler');
+
+  // No UI at all.
+  await assert.doesNotReject(handler({}), 'a host with no ui does not throw out of the handler');
+  await assert.doesNotReject(handler({ ui: undefined }), 'an undefined ui does not throw out of the handler');
+});
+
+test('13c. the run function keeps its own no-ui result, and its handler adds no notification', async () => {
+  const f = fixture();
+  assert.deepEqual(
+    await run(f, {}),
+    { ok: false, cancelled: false, changed: false, reason: 'no-ui' },
+    'the pure function keeps its no-ui shape; the sentence belongs to the registered handler',
+  );
+});
+
+test('13d. a run that draws its picker is unchanged: a cancel reports nothing, success its own sentence', async () => {
+  const f = fixture();
+  const handler = await registeredHandler(f);
+  const notifications = [];
+  const cancelling = picker({ selects: [undefined] });
+  cancelling.notify = (text, level) => notifications.push({ text, level });
+  await handler({ ui: cancelling });
+  assert.deepEqual(notifications, [], 'a plain cancel adds no failure notification');
+
+  // Success keeps exactly the notification it already had, with no level.
+  const succeeded = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'gpt-image-1 · default',
+      'default',
+    ],
+  });
+  await run(f, {
+    ui: succeeded,
+    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+  });
+  assert.deepEqual(succeeded.notifications, [
+    { text: "Image model: openai:gpt-image-1 · saved in Pi's global image settings.", level: undefined },
+  ], 'only the existing success sentence');
+});

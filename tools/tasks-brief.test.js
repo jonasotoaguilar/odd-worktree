@@ -4,9 +4,11 @@
 // Contract under test, as the text itself: the task's own words travel VERBATIM under a heading
 // that names the card, the brief orders the exploration to be DELEGATED to the read-only
 // explorer as the first action instead of done inline, it carries Felix Rieseberg's four
-// "Depth" questions, and the issue half says one of two things — the issue the card carries is
-// read, or there is none and it is created only after the exploration and once the questions it
-// raises are settled. Nothing here renders: the brief is read by a model.
+// "Depth" questions, and it closes by settling the open questions with the person and writing the
+// deeper version as an ODD document to implement — never as a rewritten task. The card's issue is
+// ONE marker in the heading, ` (ISSUE #<n>)`, and nothing else: the prompt names no board, no card
+// and no column, because the session that receives it knows none. Nothing here renders: the brief
+// is read by a model.
 //
 // The theory this pins lives in `pi-better` (`/home/jona/dev/upstream/pi-better`): its `helper.md`
 // is the read-only helper's instruction and its README names the "Depth" prompt.
@@ -65,46 +67,41 @@ describe('the deep brief a send dispatches', () => {
     assert.match(text, /`path:line` evidence/);
     assert.match(text, /3\. The specific methods and tools they would use, named as this repository names them\./);
     assert.match(text, /4\. What, other than you or me, would show the result is right/);
-    assert.match(text, /Rewrite this task as the deeper version, not a bigger one/);
   });
 
-  test('a card with an issue hands the issue read to the exploration (S6)', () => {
+  test('the card\'s issue is ONE marker in the heading, and nothing more (S6)', () => {
     const text = brief.briefPrompt(task({ issue: 77 }));
-    assert.match(text, /## The issue/);
-    assert.match(text, /associated with issue #77/);
-    // The read belongs to the explorer, with the task and the four questions, and never to a
-    // source the orchestrator opens for itself.
-    assert.match(text, /hand it to the exploration with the task and the\s+four questions/);
-    assert.match(text, /`gh issue view 77` is part of what it reads/);
-    assert.match(text, /The issue is the record; this task is\s+the work\./);
-    // An associated card is never told to create anything.
-    assert.doesNotMatch(text, /gh issue create/);
-  });
-
-  test('a card without an issue says so, and names the ONE point where it is created (S6)', () => {
-    const text = brief.briefPrompt(task());
-    assert.match(text, /## The issue/);
-    assert.match(text, /This task has no issue yet\./);
-    // Created only after the exploration AND once its questions are settled.
-    assert.match(text, /wait until the exploration is back and the\s+questions it raises are settled/);
-    assert.match(text, /`gh issue create`/);
-    // The number lives in the work. The reason is the BOARD's — `x` already moved the card to In
-    // progress and an issue is assigned only in a BACKLOG card's edit form — and the receiving
-    // agent knows none of it: it gets this text and nothing else, so no board state is named.
-    assert.match(text, /cite its number in this\s+work's pull request and commits/);
+    assert.equal(text.split('\n')[0], '# Task #12 · Fix login (ISSUE #77)');
+    // No issue section, no read of the issue and no issue to create: the marker is the whole
+    // issue contract of the prompt, and the prompt names no board state either.
+    assert.doesNotMatch(text, /## The issue/);
+    assert.doesNotMatch(text, /gh issue (view|create)/);
     assert.doesNotMatch(text, /board|kanban|popup|the card\b|in progress/i, 'the brief names no board state');
-    assert.doesNotMatch(text, /alt\+i|in task #\d+'s form/, 'no form is offered for a card already in progress');
-    assert.doesNotMatch(text, /gh issue view/, 'nothing is read from an issue that does not exist');
-    // The creation point is stated inside the issue half, never as the first thing to do.
-    assert.ok(text.indexOf('## Delegate the exploration first') < text.indexOf('`gh issue create`'));
+    // A card without an issue carries no marker at all.
+    const none = brief.briefPrompt(task());
+    assert.equal(none.split('\n')[0], '# Task #12 · Fix login');
+    assert.doesNotMatch(none, /ISSUE #/);
   });
 
-  test('an issue the board cannot trust is read as none at all (S6)', () => {
+  test('an issue the board cannot trust is no marker at all (S6)', () => {
     for (const issue of [0, -3, 1.5, '77', undefined, null, NaN]) {
       const text = brief.briefPrompt(task({ issue }));
-      assert.match(text, /This task has no issue yet\./, JSON.stringify(issue));
-      assert.doesNotMatch(text, /gh issue view/, JSON.stringify(issue));
+      assert.equal(text.split('\n')[0], '# Task #12 · Fix login', JSON.stringify(issue));
     }
+  });
+
+  test('it closes at the ODD document, after the questions are settled, never at a rewrite (S6)', () => {
+    const text = brief.briefPrompt(task({ issue: 77 }));
+    assert.match(text, /## Then/);
+    assert.match(text, /Settle the open questions the exploration raised with me\s+before you write any code/);
+    assert.match(text, /do not rewrite this task: the deeper version is the ODD document/);
+    assert.match(text, /`odd\/tasks\/<name>\.md`/);
+    assert.match(text, /start implementing it task by task/);
+    // Nothing asks for an issue and nothing rewrites the seed.
+    assert.doesNotMatch(text, /gh issue create|Rewrite this task as the deeper version/);
+    // The closing half is LAST, and the exploration is still ordered before it.
+    assert.ok(text.indexOf('## What the exploration must answer') < text.indexOf('## Then'));
+    assert.ok(text.trimEnd().endsWith('then start implementing it task by task.'), 'the brief ends on the ODD');
   });
 
   test('the seed trims a description\'s edges but preserves its interior bytes (S3)', () => {

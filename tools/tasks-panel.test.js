@@ -189,7 +189,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const guideIsAbsent = (lines) => {
       for (const record of lines) {
         const text = JSON.stringify(record);
-        for (const heading of ['Problem Statement', 'Alternatives Considered', 'Additional Context', '# Specs']) {
+        for (const heading of ['Problem Statement', 'Alternatives Considered', 'Additional Context', '# Proposed Solution']) {
           assert.equal(text.includes(heading), false, `the guide reached the journal: ${text}`);
         }
       }

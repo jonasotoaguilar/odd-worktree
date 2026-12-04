@@ -128,19 +128,21 @@ describe('send', () => {
     assert.deepEqual(fs.readFileSync(file), before);
   });
 
-  test('a linked card hands the issue read to the exploration, and an unlinked one never advertises the form', async () => {
-    // S6: the issue the card carries is part of the EXPLORER's payload, and a card with none is
-    // never sent to the board's issue picker — `x` already moved it to In progress, where an
-    // issue can no longer be assigned.
+  test('a linked card carries its issue in the heading, and an unlinked one carries no marker', async () => {
+    // S6: the issue the card carries is ONE marker in the heading the send writes, and a card with
+    // none gets no marker — never a section, never an issue to create, never the board's picker
+    // (`x` already moved it to In progress, where an issue can no longer be assigned).
     await seed({ title: 'Linked', issue: 77 }, { title: 'Unlinked' });
     const { env, calls } = envOf();
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
     await controller.apply({ type: 'send', task: taskOf(2) }, env);
     const [linked, unlinked] = calls.sent;
-    assert.match(linked, /hand it to the exploration with the task and the\s+four questions/);
-    assert.match(linked, /`gh issue view 77` is part of what it reads/);
+    assert.match(linked, /# Task #1 · Linked \(ISSUE #77\)/);
+    assert.doesNotMatch(linked, /## The issue/);
+    assert.doesNotMatch(linked, /gh issue (view|create)/);
+    assert.doesNotMatch(unlinked, /ISSUE #|## The issue/, 'no marker and no issue half on an unlinked card');
     assert.doesNotMatch(unlinked, /alt\+i/, 'no form is offered for a card that is already in progress');
-    assert.match(unlinked, /cite its number in this\s+work's pull request and commits/);
+    assert.match(unlinked, /the deeper version is the ODD document/);
   });
 
   test('when the agent refuses the message the task goes back to backlog', async () => {

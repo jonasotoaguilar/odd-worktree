@@ -3,7 +3,8 @@
 Three changes to the `/tasks` popup: the detail spends one row on the task's identity instead of two,
 a new task's Description shows the skeleton of a proposal in the dim role, and `x` dispatches a
 deep brief -- the task's own words wrapped in pi-better's "Depth" instruction, whose exploration is
-DELEGATED to the read-only explorer -- instead of the task text alone.
+DELEGATED to the read-only explorer and whose closing half turns the findings into an ODD document
+to implement -- instead of the task text alone.
 The theory behind the third is `pi-better` (`/home/jona/dev/upstream/pi-better`): Felix Rieseberg's
 "How to be more ambitious" prompt, rewritten around this package's own journal and subagents.
 
@@ -16,11 +17,12 @@ title in the title role, exactly as the card's own title row reads. It replaces 
 S2. "en new task, venga como con una template, la descripcion no venga vacia sino con seccion como
 base para guia, que se puede borrar claro, algo como `# Propose` `# Specs`" -- a new task's
 Description shows a guide while the field is empty: FOUR BARE headings, `# Problem Statement`,
-`# Specs`, `# Alternatives Considered`, `# Additional Context`, in the dim role, with nothing after
-them (L6: a heading is a title). The four come from the ci-cd skill's `feature_request.yml`, with
-`Specs` in place of `Proposed Solution` (L8) and neither `Checks` nor `Out of scope`, which are the
-details the person writes (L7). The first keystroke replaces the guide, so it is never typed over
-and never saved; an existing task's empty description shows nothing.
+`# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, in the dim role, with
+nothing after them (L6: a heading is a title). The four are the ci-cd skill's `feature_request.yml`
+verbatim, with neither `Checks` nor `Out of scope`, which are the details the person writes (L7):
+the second heading was `# Specs` for a while (L8) and took the template's own name back (L13). The
+first keystroke replaces the guide, so it is never typed over and never saved; an existing task's
+empty description shows nothing.
 S3. "Con send task en vez de mandar solo copy/paste de la task manda un prompt optimizado" -- `x`
 dispatches the deep brief: the task's own text stays VERBATIM inside it (title, blank line,
 description), so the person's words are never rewritten by the board.
@@ -31,23 +33,28 @@ S5. "Usamos la idea y prompt que se basa para mejorar el nuestro" -- the brief c
 questions of Felix Rieseberg's "Depth" prompt: what a top professional would do that the task does
 not ask for; the rawest material instead of the digest; the specific methods and tools; and what,
 other than the agent or the person, would show the result is right.
-S6. "si tiene issue asociada el prompt lo incluiye ... Si no lo tiene dice task no tiene issue ...
-tras definifr bien task crear su issue (luego de exploracion ... cuando este todo claro ahi crea la
-issues)" -- with an issue the brief names it and sends the exploration to read it; without one it
-says there is none and asks for it to be created only after the exploration and once the open
-questions it raises are settled, and for its number to be CITED in the work — the pull request and
-the commits — because the board cannot carry it: `x` moves the card to `In progress` before anything
-else and an issue is assigned only in a BACKLOG card's edit form (L4, L9). That reason is the
-panel's, and the dispatched text never carries it: the receiving session gets this prompt and
-nothing else and knows no board, card or column (L11).
+S6. "igual lo de issue seria simple e iria en inico junto a task
+
+# Task #<id> · <title> (ISSUE #N) solo si tiene issue.
+
+lo de parte de the issue sacalo mejor y no le pidas crear la issue, sino que llegue hasta #then,
+cerrar preguntras con el humano y luego de esas preguntas seria reescribi la terea como una version
+profunda, pero esta reescritura no seria una reescritura como tal sino en base a ello crear el
+archivo ODD correspondiente y comenzar su implementacion" -- the card's issue is ONE marker in the
+heading, ` (ISSUE #<n>)`, and only when the card carries one; there is no issue section, the prompt
+never reads an issue and never asks for one to be created, and nothing about the board appears in
+the text (L11). The brief's LAST half is `## Then`: settle the open questions the exploration raised
+with the person before any code, and then — instead of rewriting the task — write the deeper version
+as the ODD document (`odd/tasks/<name>.md`, in this repository's shape) and start implementing it,
+task by task (L12).
 
 ## Tasks
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
 | T1 | S1 | Detail header: one row, id and title, roles, wrap and clip; view tests | `84a2bf2` |
-| T2 | S2 | New-task Description guide, its role and its disappearance on the first keystroke; view tests | `84a2bf2` |
-| T3 | S3-S6 | `lib/tasks-brief.js`, wired into the claim tag; brief, claim-tag and controller tests | `c9985c1` |
+| T2 | S2 | New-task Description guide, its role and its disappearance on the first keystroke; view tests | `84a2bf2`; guide renamed by L13, in the commit that adds this entry |
+| T3 | S3-S6 | `lib/tasks-brief.js`, wired into the claim tag; brief, claim-tag and controller tests | `c9985c1`; reopened by L11/L12, in the commit that adds this entry |
 | T4 | S1-S6 | `docs/reference.md`, the three codebase docs, the README and this document | the commit that adds this file |
 
 ## Delivery slices
@@ -158,3 +165,21 @@ in `docs/reference.md`. The intro's `a seed I wrote in a popup` went with it: `a
 The regression is a negative one — a dispatched brief names no `board`, `card`, `kanban`, `popup`,
 `backlog` or `in progress`, built from three different cards so the rule holds with and without an
 issue. Fixed in the commit that carries this entry.
+
+
+L12. "igual lo de issue seria simple e iria en inico junto a task
+
+# Task #<id> · <title> (ISSUE #N) solo si tiene issue.
+
+lo de parte de the issue sacalo mejor y no le pidas crear la issue, sino que llegue hasta #then,
+cerrar preguntras con el humano y luego de esas preguntas seria reescribi la terea como una version
+profunda, pero esta reescritura no seria una reescritura como tal sino en base a ello crear el
+archivo ODD correspondiente y comenzar su implementacion" — the issue half is deleted and the marker
+is the whole contract: `# Task #<id> · <title> (ISSUE #<n>)` when the card carries one, the plain
+heading when it does not, and no ask to create anything. `## Then` becomes the last half and stops
+being a rewrite: the open questions settle with the person first, and the deeper version is the ODD
+document that is then implemented task by task.
+
+L13. "y mejor cambia en templated lo de specs por  Proposed Solution, cambiale el nombre" — the
+guide's second heading takes the ci-cd template's own name back: `# Proposed Solution` in place of
+`# Specs` (the L8 choice, reverted), so the four headings are the template's verbatim.

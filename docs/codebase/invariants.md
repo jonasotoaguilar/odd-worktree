@@ -1177,7 +1177,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the panel's inner width — while the frame `Tasks · <project>`, its footer row and its bottom rule stay, and no view is
     a second box, a centered placement or a gap row. The create/edit view holds TWO fields, a single-line `Title` and a
     multi-line `Description`, under a focus marker and a caret, and a NEW task's empty description shows the
-    proposal guide instead — `# Problem Statement`, `# Specs`, `# Alternatives Considered`, `# Additional Context`, four bare
+    proposal guide instead — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, four bare
     headings in the dim role —
     which the first keystroke replaces and no save ever picks up (tasks-brief S2); its footer is exactly
     `tab/shift+tab field`,

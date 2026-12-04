@@ -2770,7 +2770,27 @@ catalog states, so it was stopped.`). Only an `https:` source is fetched, and on
 the host of the catalog entry's own `source`: a non-`https` scheme is `Refused: that model source
 is not an https URL.`, a foreign host `Refused: that model source is not the host the catalog
 names.`, and a redirect is never followed (`The model source answered with a redirect; nothing was
-downloaded.`).
+downloaded.`) — with ONE narrow exception, because every shipped model needs it. Every entry here
+is a Hugging Face LFS/Xet file, and the Hub answers `resolve/` with an HTTPS 302 to its operator
+CDN: measured on this tree's five entries, all five answered 302 to `us.aws.cdn.hf.co`, whose own
+answer was 200 — or 206 for a resumed `Range` — and never a second redirect. An entry whose own
+`source` is `https://huggingface.co` AND that states a pinned `sha256` may therefore reach at most
+TWO explicit redirects, each one an `https:` URL with no userinfo, no nondefault port and an EXACT
+hostname pinned in `download.js` from the publisher's own `https://huggingface.co/.well-known/
+meta.json` (`cdnDomains` and `lfsDomains`, minus the two bare `s3.<region>.amazonaws.com` LFS
+buckets, whose hostnames every AWS customer shares). That list is copied, never fetched at runtime,
+no wildcard or sibling domain matches, and the redirect is followed by this module rather than by
+`fetch` (`redirect: 'manual'`), which is kept for every request including the hop; a `fetch` that
+followed a redirect on its own is refused. Every other entry — no digest, another publisher, a
+digest that is not a whole SHA-256 — keeps the closed policy for every redirect, and the hop is
+never retried. Each hop's answer is checked BEFORE the next request is made: a destination outside
+the pinned set, a plain-`http` one, one with userinfo or a nondefault port and an unreadable or
+missing `Location` are all `The model source redirected somewhere this download never follows;
+nothing was downloaded.`; a destination already visited is `The model source redirected in a loop;
+nothing was downloaded.`; and a third redirect is `The model source redirected more often than this
+download follows; nothing was downloaded.` The signed `Location` — a bearer for that one object — is
+never formatted into a message, a code or a progress event, and the request carries nothing but the
+`Range` the partial needs: no credential, cookie, referer or other header.
 
 **Three answers exist for a resumed download that cannot continue.** A source that answers the
 `Range` request with the whole file would append it a second time, so it is refused with `The

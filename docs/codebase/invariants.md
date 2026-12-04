@@ -70,7 +70,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    downloads in ONE `https:` attempt through `lib/image-generation/local/download.js` — resuming
    from the `.partial` file it appends to and deleting nothing, bounded by the catalog's size plus
    the store's own 2% window, refusing a non-`https` scheme, a host that is not the catalog entry's
-   own `source`, a redirect, a declared length past the cap before any file exists, a resumed file
+   own `source`, every redirect except the one bounded publisher hop a digest-pinned Hugging Face
+   entry needs (at most two explicit redirects, each to an exact hostname pinned from the
+   publisher's own `meta.json`, decided before the next request, never retried and never followed
+   by `fetch` itself), a declared length past the cap before any file exists, a resumed file
    already past it and a `200` answering its `Range` request (`resume_refused`), and leaving the
    digest to the store, so a `hash_mismatch` keeps the `.partial` for a resume — reporting bytes
    always and a percentage only when a total is known (`image-model: downloading

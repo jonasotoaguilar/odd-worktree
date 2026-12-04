@@ -4,8 +4,10 @@
 // Contract under test:
 // - `lib/image-generation/local/download.js` owns ONE outbound download. It resumes into the
 //   caller's `.partial` target from the bytes already on disk, never writes past the size the
-//   catalog states, follows no redirect, makes ONE attempt, honours an abort signal at every await
-//   and removes nothing: a cancelled download leaves the partial intact and resumable.
+//   catalog states, follows no redirect EXCEPT the one bounded publisher hop a digest-pinned
+//   Hugging Face catalog entry needs (at most two, to an exact operator host, never retried),
+//   makes ONE attempt, honours an abort signal at every await and removes nothing: a cancelled
+//   download leaves the partial intact and resumable.
 // - It streams to disk as the chunks arrive (a gigabyte is never held in memory), reports bytes
 //   always and a total plus a percentage only when the source declares a length, and returns the
 //   final byte count. The digest stays the store's check, never the transport's.
@@ -92,6 +94,7 @@ function bodyOf(chunks, hangAt = -1) {
 function responseOf(options = {}) {
   return {
     status: options.status === undefined ? 200 : options.status,
+    redirected: options.redirected === true,
     headers: headerBag(options.headers),
     body: bodyOf(options.chunks || [], options.hangAt === undefined ? -1 : options.hangAt),
   };
@@ -544,4 +547,254 @@ test('13. the progress line shows bytes, not a percentage, when the source decla
   assert.equal(progress.some((line) => /%$/.test(line) && line !== progress[0]), false,
     'no percentage after the catalogue figure stops being a total');
   assert.deepEqual(fs.readdirSync(f.modelsRoot), ['tiny.gguf'], 'the download completed and was installed');
+});
+
+// --- 8. the publisher CDN hop ------------------------------------------------------------
+//
+// Every shipped local model is a Hugging Face LFS/Xet file, and the Hub answers `resolve/` with an
+// HTTPS 302 to its operator CDN — measured on this tree's five entries: all five answered 302 to
+// `us.aws.cdn.hf.co`, whose own answer was 200/206 and never a second redirect. A download that
+// refuses every redirect can therefore never complete a shipped install, and the no-arbitrary-
+// redirect policy is kept by narrowing the exception to exactly that: a digest-pinned Hugging Face
+// catalog entry, at most two explicit hops, only to an exact host the operator publishes, checked
+// before the next request is made.
+
+const HUB_HOST = 'huggingface.co';
+const CDN_HOST = 'us.aws.cdn.hf.co';
+const PINNED = 'a'.repeat(64);
+// The signed destination the operator answers with: its query is a bearer for that one object, so
+// nothing here may put it in a message or a diagnostic.
+const CDN_SIGNED = `https://${CDN_HOST}/x/tiny.gguf?Policy=eyJhbGciOiJIUzI1NiJ9&Signature=SECRETSIGNATURE&Key-Pair-Id=K2PUB`;
+
+// A catalog entry shaped like a shipped one: the Hub URL the catalog names, and the digest that
+// makes the finished file the store's exact check.
+function hubEntry(overrides = {}) {
+  return Object.freeze({
+    ...TINY,
+    id: 'hub-tiny',
+    source: `https://${HUB_HOST}/example/tiny/resolve/main/tiny.gguf`,
+    sha256: PINNED,
+    ...overrides,
+  });
+}
+
+function hopRequest(root, entry, overrides = {}) {
+  return {
+    id: entry.id,
+    source: entry.source,
+    target: path.join(root, `${entry.id}.gguf.partial`),
+    expectedBytes: WEIGHTS_BYTES,
+    ...overrides,
+  };
+}
+
+test('14. follows ONE publisher CDN hop for a digest-pinned Hugging Face entry, and nothing more', async () => {
+  const root = scratchDir();
+  const entry = hubEntry();
+  const chunks = [bytesOf(2048, 1), bytesOf(2048, 2)];
+  const fetchImpl = fakeFetch((index) => (index === 0
+    ? responseOf({ status: 302, headers: { location: CDN_SIGNED } })
+    : responseOf({ headers: { 'content-length': String(WEIGHTS_BYTES) }, chunks })));
+  const transport = createDownloadTransport({ catalog: [entry], fetchImpl });
+
+  const result = await transport(hopRequest(root, entry));
+
+  assert.equal(result.bytes, WEIGHTS_BYTES, 'the download the install needs now completes');
+  assert.equal(fetchImpl.calls.length, 2, 'one redirect, and neither request is retried');
+  assert.equal(fetchImpl.calls[0].url, entry.source, 'the catalog entry\'s own source is asked first');
+  assert.equal(fetchImpl.calls[1].url, CDN_SIGNED, 'the destination is the one the publisher named');
+  for (const call of fetchImpl.calls) {
+    assert.equal(call.init.method, 'GET');
+    assert.equal(call.init.redirect, 'manual', 'the hop is this module\'s, never fetch\'s own');
+    assert.deepEqual(Object.keys(call.init.headers), [], 'no credential, cookie, referer or other header is invented');
+  }
+  assert.deepEqual(fs.readFileSync(path.join(root, `${entry.id}.gguf.partial`)), Buffer.concat(chunks),
+    'the bytes land in the caller\'s .partial file');
+});
+
+test('15. refuses a publisher hop to any destination the operator does not publish, before the next request', async () => {
+  const root = scratchDir();
+  const entry = hubEntry();
+  const refused = [
+    ['https://evil.test/tiny.gguf', 'a host the operator does not publish'],
+    ['https://cdn-lfs.hf.co.evil.test/tiny.gguf', 'a host that merely ends in an operator name'],
+    ['https://us.aws.cdn.hf.co.evil.test/tiny.gguf', 'a sibling-looking host'],
+    ['http://us.aws.cdn.hf.co/tiny.gguf', 'plain http'],
+    ['https://user:secret@us.aws.cdn.hf.co/tiny.gguf', 'userinfo'],
+    ['https://us.aws.cdn.hf.co:8443/tiny.gguf', 'a nondefault port'],
+    ['https://us.aws.cdn.hf.co@evil.test/tiny.gguf', 'a destination hidden behind userinfo'],
+    ['', 'an empty Location'],
+    ['', 'a missing Location'],
+  ];
+
+  for (const [location, reason] of refused) {
+    const fetchImpl = fakeFetch(() => responseOf({
+      status: 302,
+      headers: reason === 'a missing Location' ? {} : { location },
+    }));
+    const transport = createDownloadTransport({ catalog: [entry], fetchImpl });
+    const error = await refusalOf(transport(hopRequest(root, entry)));
+
+    assert.equal(error.code, 'redirect_target_refused', `refused: ${reason}`);
+    assert.equal(fetchImpl.calls.length, 1, `nothing is requested for ${reason}`);
+    assert.equal(fs.existsSync(path.join(root, `${entry.id}.gguf.partial`)), false, `no file is created for ${reason}`);
+    for (const fragment of ['SECRETSIGNATURE', 'Signature', 'Policy', 'cdn.hf.co', 'evil.test', 'secret']) {
+      assert.equal(error.message.includes(fragment), false, `the refusal never repeats the destination (${fragment})`);
+    }
+  }
+});
+
+test('16. refuses a redirect loop, and stops at the hop limit before the next request', async () => {
+  const root = scratchDir();
+  const entry = hubEntry();
+
+  // The destination redirects back to itself.
+  const looping = fakeFetch(() => responseOf({ status: 302, headers: { location: CDN_SIGNED } }));
+  const loop = await refusalOf(createDownloadTransport({ catalog: [entry], fetchImpl: looping })(
+    hopRequest(root, entry)));
+  assert.equal(loop.code, 'redirect_loop', 'a destination that names itself is a loop');
+  assert.equal(looping.calls.length, 2, 'the loop is detected before the third request');
+
+  // The destination redirects back to the source: the Hub is no hop destination, so it is refused
+  // as one rather than followed back to where the request started.
+  const back = fakeFetch((index) => responseOf({
+    status: 302,
+    headers: { location: index === 0 ? CDN_SIGNED : entry.source },
+  }));
+  const bounced = await refusalOf(createDownloadTransport({ catalog: [entry], fetchImpl: back })(
+    hopRequest(root, entry)));
+  assert.equal(bounced.code, 'redirect_target_refused', 'a redirect back to the Hub is a destination it never follows');
+  assert.equal(back.calls.length, 2);
+
+  // Two operator hosts pointing at each other, which is a loop between allowed destinations.
+  const first = `https://aws.cdn.hf.co/x`;
+  const second = `https://us.aws.cdn.hf.co/x`;
+  const around = fakeFetch((index) => responseOf({
+    status: 302,
+    headers: { location: index === 0 ? first : (index === 1 ? second : first) },
+  }));
+  const circular = await refusalOf(createDownloadTransport({ catalog: [entry], fetchImpl: around })(
+    hopRequest(root, entry)));
+  assert.equal(circular.code, 'redirect_loop', 'a destination already visited is a loop');
+  assert.equal(around.calls.length, 3, 'the loop is detected before the fourth request');
+
+  // A chain of operator hosts longer than the two hops this module follows.
+  const chain = [
+    'https://aws.cdn.hf.co/a',
+    'https://us.aws.cdn.hf.co/b',
+    'https://eu-west-3.aws.cdn.hf.co/c',
+  ];
+  const chained = fakeFetch((index) => (index < chain.length
+    ? responseOf({ status: 302, headers: { location: chain[index] } })
+    : responseOf({ chunks: [bytesOf(WEIGHTS_BYTES, 1)] })));
+  const limit = await refusalOf(createDownloadTransport({ catalog: [entry], fetchImpl: chained })(
+    hopRequest(root, entry)));
+  assert.equal(limit.code, 'redirect_limit');
+  assert.equal(chained.calls.length, 3, 'the source and the two hops, and the third redirect is never requested');
+  assert.equal(chained.calls.some((call) => call.url === chain[2]), false, 'the excess hop is never fetched');
+  assert.deepEqual(fs.readdirSync(root), [], 'a refused chain leaves no file');
+});
+
+test('17. resumes across the hop: the Range survives it and the partial completes', async () => {
+  const root = scratchDir();
+  const entry = hubEntry();
+  const target = path.join(root, `${entry.id}.gguf.partial`);
+  const first = bytesOf(1024, 1);
+  const rest = bytesOf(WEIGHTS_BYTES - first.length, 2);
+  fs.writeFileSync(target, first);
+  const fetchImpl = fakeFetch((index) => (index === 0
+    ? responseOf({ status: 302, headers: { location: CDN_SIGNED } })
+    : responseOf({
+      status: 206,
+      headers: { 'content-length': String(rest.length) },
+      chunks: [rest],
+    })));
+  const transport = createDownloadTransport({ catalog: [entry], fetchImpl });
+
+  const result = await transport(hopRequest(root, entry));
+
+  assert.equal(fetchImpl.calls[0].init.headers.range, 'bytes=1024-', 'the Hub is asked for the resume point');
+  assert.equal(fetchImpl.calls[1].init.headers.range, 'bytes=1024-', 'and the destination is asked for the same one');
+  assert.equal(result.bytes, WEIGHTS_BYTES);
+  assert.deepEqual(fs.readFileSync(target), Buffer.concat([first, rest]), 'the partial is completed, not restarted');
+});
+
+test('18. aborts after the hop, leaving the partial intact and never retried', async () => {
+  const root = scratchDir();
+  const entry = hubEntry();
+  const target = path.join(root, `${entry.id}.gguf.partial`);
+  const chunks = [bytesOf(1024, 1), bytesOf(1024, 2), bytesOf(2048, 3)];
+  const stalled = fakeFetch((index) => (index === 0
+    ? responseOf({ status: 302, headers: { location: CDN_SIGNED } })
+    : responseOf({ headers: { 'content-length': String(WEIGHTS_BYTES) }, chunks, hangAt: 1 })));
+  const controller = new AbortController();
+  let written;
+  const firstChunkOnDisk = new Promise((resolve) => {
+    written = resolve;
+  });
+
+  const pending = createDownloadTransport({ catalog: [entry], fetchImpl: stalled })(hopRequest(root, entry, {
+    signal: controller.signal,
+    onProgress: (event) => {
+      if (event.receivedBytes === 1024) written();
+    },
+  }));
+  await firstChunkOnDisk;
+  controller.abort();
+
+  const error = await refusalOf(pending);
+  assert.equal(error.code, 'cancelled');
+  assert.equal(stalled.calls.length, 2, 'the source and the one hop, and a cancel is never a retry');
+  assert.deepEqual(fs.readFileSync(target), chunks[0], 'a valid prefix of the model survives the cancel');
+
+  // The same partial, resumed: the Hop happens again and the download finishes where the cancel left it.
+  const resumed = fakeFetch((index) => (index === 0
+    ? responseOf({ status: 302, headers: { location: CDN_SIGNED } })
+    : responseOf({
+      status: 206,
+      headers: { 'content-length': String(WEIGHTS_BYTES - chunks[0].length) },
+      chunks: [chunks[1], chunks[2]],
+    })));
+  const result = await createDownloadTransport({ catalog: [entry], fetchImpl: resumed })(hopRequest(root, entry));
+
+  assert.equal(resumed.calls[0].init.headers.range, 'bytes=1024-', 'resumed from exactly the bytes left');
+  assert.equal(result.bytes, WEIGHTS_BYTES);
+  assert.deepEqual(fs.readFileSync(target), Buffer.concat(chunks));
+});
+
+test('19. every other entry keeps the no-redirect policy: no digest, another publisher, or a followed redirect', async () => {
+  const root = scratchDir();
+  const redirecting = () => fakeFetch(() => responseOf({ status: 302, headers: { location: CDN_SIGNED } }));
+
+  // The catalog's published host, but no pinned digest: the store checks a size window, so a
+  // destination is never trusted for it.
+  const unpinned = hubEntry({ id: 'hub-unpinned', sha256: undefined });
+  const withoutDigest = redirecting();
+  const noDigest = await refusalOf(createDownloadTransport({ catalog: [unpinned], fetchImpl: withoutDigest })(
+    hopRequest(root, unpinned)));
+  assert.equal(noDigest.code, 'redirect_refused');
+  assert.equal(withoutDigest.calls.length, 1, 'an entry without a digest follows nothing');
+
+  const shortDigest = hubEntry({ id: 'hub-short', sha256: 'abc123' });
+  const badDigest = redirecting();
+  const notPinned = await refusalOf(createDownloadTransport({ catalog: [shortDigest], fetchImpl: badDigest })(
+    hopRequest(root, shortDigest)));
+  assert.equal(notPinned.code, 'redirect_refused', 'a digest that is not a pinned SHA-256 is not a pin');
+
+  // A pinned digest, but another publisher's host: only the Hub's own entries get the hop.
+  const otherPublisher = Object.freeze({ ...TINY, sha256: PINNED });
+  const foreignFetch = redirecting();
+  const elsewhere = await refusalOf(createDownloadTransport({ catalog: [otherPublisher], fetchImpl: foreignFetch })(
+    hopRequest(root, otherPublisher)));
+  assert.equal(elsewhere.code, 'redirect_refused');
+  assert.equal(foreignFetch.calls.length, 1);
+
+  // A fetch implementation that follows a redirect on its own is refused rather than trusted.
+  const followed = fakeFetch(() => responseOf({ chunks: [bytesOf(WEIGHTS_BYTES, 1)], redirected: true }));
+  const silently = await refusalOf(createDownloadTransport({ catalog: [hubEntry()], fetchImpl: followed })(
+    hopRequest(root, hubEntry())));
+  assert.equal(silently.code, 'redirect_refused', 'a redirect that was already followed is refused');
+  assert.equal(followed.calls.length, 1);
+
+  assert.deepEqual(fs.readdirSync(root), [], 'not one refused redirect wrote a file');
 });

@@ -6,4 +6,4 @@ Start from the confirmed finding, in this order:
 3. Literal text: `grep`. File names or patterns: `find`.
 4. Use `read` for the files you will edit. Keep the patch within the allowed edit surfaces.
 
-Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups. When you need several independent tool calls in the same turn, run them in parallel with `codemode`.
+Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.

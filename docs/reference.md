@@ -2499,9 +2499,9 @@ work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
-| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batches lookups in `codemode`; sets `projectPath` |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
 | explore | the same four plus `read`, `ls` for a directory's entries, listing what a change reaches in the handoff |
-| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest), independent edits in one `codemode` turn |
+| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest); batching independent edits is its own base rule |
 | fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
 | verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for text the graph omitted |
 | judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |

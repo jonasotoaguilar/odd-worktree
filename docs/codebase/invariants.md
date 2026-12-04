@@ -522,8 +522,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     appears only in the prohibition against `rg`,
     `cat`, `sed` and `ls`) — the three exploration menus (orchestrator, explore, generic) match each need to
     its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
-    terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and says when to batch
-    independent calls in one `codemode` turn. A text names no tool its session does not hold: a numbered step
+    terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and leaves batching
+    independent calls to the agent's own base rule. A text names no tool its session does not hold: a numbered step
     naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
     `explore` being the gate so its step always stays, and a step or a standalone line whose action is the
     native `ls` goes the same way when the session does not hold `ls` (it is named explicitly; no wildcard

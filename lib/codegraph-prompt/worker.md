@@ -8,4 +8,4 @@ Work from your allowed edit surfaces, in this order:
 5. Before editing shared code: `mcp__codegraph__codegraph_impact` and `mcp__codegraph__codegraph_callers` on that symbol; confirm with `explore` when the call may go through an injected object or a callback. Findings do not widen your allowed edit surfaces.
 6. Use `read` for the files you will edit; an ordinary edit reads the file it changes; the source `explore` showed counts as read for the rest.
 
-Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups. When you need several independent tool calls in the same turn, run them in parallel with `codemode`. Apply the edits that do not depend on each other in the same `codemode` turn.
+Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.

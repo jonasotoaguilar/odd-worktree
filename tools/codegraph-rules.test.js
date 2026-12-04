@@ -203,14 +203,10 @@ describe('the seven texts on disk', () => {
     }
   });
 
-  test('`bash` is named only in the prohibition sentence, batching only for the roles that batch', () => {
+  test('`bash` is named only in the prohibition sentence', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.equal(text.includes('`bash`'), variant !== 'explore', variant);
-      assert.equal(text.includes('`codemode`'), !['judge', 'generic'].includes(variant), variant);
-      if (text.includes('`codemode`')) {
-        assert.match(text, /When you need several independent tool calls in the same turn, run them in parallel with `codemode`/, variant);
-      }
     }
   });
 
@@ -229,7 +225,7 @@ describe('the seven texts on disk', () => {
     const goals = {
       orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/, /File text the graph omitted, skills and ODD: `read`/],
       explore: [/assigned checkout/, /follow call paths/, /in the handoff/, /File text the graph omitted: `read`/],
-      worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Apply the edits that do not depend on each other in the same `codemode` turn/, /Use `read` for the files you will edit/],
+      worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Use `read` for the files you will edit/],
       verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/, /File text the graph omitted/],
       fix: [/confirmed finding/, /callers and tests the fix must preserve/, /allowed edit surfaces/, /Use `read` for the files you will edit/],
       judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/, /File text the graph omitted/],
@@ -272,8 +268,9 @@ describe('the tools each role names', () => {
   });
 
   test('every role stays within a token budget', () => {
-    // S22: the routing clause is gone, so every role — the orchestrator included — stays at 1,300 B.
-    for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1300, `${variant}: ${file(variant).length} B`);
+    // S23: the batching sentence left the five roles that carried it, so the budget drops with them:
+    // explore 828, fix 790, generic 677, judge 885, orchestrator 1,097, verify 835, worker 1,058 B.
+    for (const variant of rules.VARIANTS) assert.ok(file(variant).length <= 1100, `${variant}: ${file(variant).length} B`);
   });
 });
 

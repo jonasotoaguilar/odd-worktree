@@ -8,5 +8,3 @@ Match each need to its step in the assigned checkout:
 5. Who calls a symbol: `mcp__codegraph__codegraph_callers`; confirm with `explore` when the call may go through an injected object or a callback.
 6. What a change reaches: `mcp__codegraph__codegraph_impact` on each symbol the task would change; list the files and tests it reaches in the handoff.
 7. File text the graph omitted: `read`.
-
-When you need several independent tool calls in the same turn, run them in parallel with `codemode`.

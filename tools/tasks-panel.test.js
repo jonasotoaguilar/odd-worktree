@@ -732,8 +732,10 @@ describe('sending and live changes', () => {
     assert.equal(log.mounts, 1);
     // D19: the claim travels with the text, first line, then a blank line and the text.
     assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
-    // S6: the prompt carries the title AND the description, the title first.
-    assert.deepEqual(log.sent[0].split('\n').slice(2), ['T', '', 'do the thing']);
+    // S3/S6: the body is the deep brief, and it carries the title AND the description, the
+    // title first — the seed is never dropped in favour of the brief's own words.
+    assert.match(log.sent[0], /\n# Task #1 · T\n\ndo the thing\n/, 'the seed rides in the brief');
+    assert.match(log.sent[0], /## Delegate the exploration first/, 'and the brief is really there');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.equal(tasks()[0].sessionId, 'sess-current');
     assert.equal(tasks()[0].startedAt, Number(/claim (\d+)-/.exec(log.sent[0])[1]), 'the tag names the claim it landed');

@@ -64,12 +64,11 @@ async function seed(...fields) {
   return store.readBoard(file).board;
 }
 const taskOf = (id) => store.readBoard(file).board.tasks.find((task) => task.id === id);
-// D19/S6: what the board dispatches is the claim tag, a blank line, then the task's title
-// and — when it has one — a blank line and its description.
-function tagged(id, title, description, sessionId = 'sess-current', startedAt = 1_700_000_000_000) {
-  const body = description === '' ? title : `${title}\n\n${description}`;
-  return `[tasks #${id} - claim ${startedAt}-${sessionId.slice(0, 8)}]\n\n${body}`;
-}
+// D19/S6: what the board dispatches is the claim tag, a blank line, then the deep brief
+// (tasks-brief S3), whose seed is the task's title and -- when it has one -- a blank line and
+// its description. The tag is what this file pins; the brief's own words are pinned in
+// `tools/tasks-brief.test.js`.
+const claimOf = (id, sessionId = 'sess-current', startedAt = 1_700_000_000_000) => `[tasks #${id} - claim ${startedAt}-${sessionId.slice(0, 8)}]`;
 
 describe('parseTaskText and taskText', () => {
   test('the first non-empty line is the title and the rest the description', () => {
@@ -88,15 +87,20 @@ describe('parseTaskText and taskText', () => {
 });
 
 describe('send', () => {
-  test('an idle agent gets the tagged title and description and the task moves to in progress with this session', async () => {
+  test('an idle agent gets the tagged deep brief and the task moves to in progress with this session', async () => {
     await seed({ title: 'T', description: 'do the thing' });
     const { env, calls } = envOf();
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, env);
     // D19: the text carries the claim it was produced for, so the board can verify it
     // again wherever the host lets it end up (a restored queue, a draft, a resumed send).
-    // S6/L1: and it carries both fields of the task, never the description alone.
-    assert.deepEqual(calls.sent, [tagged(1, 'T', 'do the thing')]);
-    assert.match(calls.sent[0].split('\n')[0], /^\[tasks #1 - claim 1700000000000-sess-cur\]$/);
+    // S3/S6: and its body is the deep brief, which carries both fields of the task — never
+    // the description alone, and never the bare seed without the brief.
+    assert.equal(calls.sent.length, 1);
+    const [tag, blank] = calls.sent[0].split('\n');
+    assert.equal(tag, claimOf(1));
+    assert.equal(blank, '');
+    assert.match(calls.sent[0], /# Task #1 · T\n\ndo the thing/, 'the card\'s own text rides in the brief');
+    assert.match(calls.sent[0], /## Delegate the exploration first/);
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');
@@ -106,7 +110,8 @@ describe('send', () => {
     await seed({ title: 'Only title' });
     const { env, calls } = envOf();
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
-    assert.deepEqual(calls.sent, [tagged(1, 'Only title', '')]);
+    assert.equal(calls.sent[0].split('\n')[0], claimOf(1));
+    assert.match(calls.sent[0], /# Task #1 · Only title\n\n---\n/, 'the heading, then the brief and no description');
   });
 
   test('when the agent refuses the message the task goes back to backlog', async () => {
@@ -153,7 +158,7 @@ describe('send', () => {
     await controller.apply({ type: 'send', task: taskOf(1) }, busy.env);
     const idle = envOf();
     const result = await controller.apply({ type: 'send', task: taskOf(1) }, idle.env);
-    assert.deepEqual(idle.calls.sent, [tagged(1, 'T', 'do the thing')]);
+    assert.equal(idle.calls.sent[0].split('\n')[0], claimOf(1), 'the same tag, now delivered');
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');

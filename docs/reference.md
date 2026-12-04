@@ -2754,7 +2754,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 | `e` | backlog | edit that task in the same view, prefilled with its title and description |
 | `alt+i` | the create view, and the edit view of ANY backlog card | open the issue view in the same body: list MY open issues — the ones I created plus the ones assigned to me — as `#<n> <title>`, with `g` widening it to every open issue, `enter` assigns the highlighted one and `c` — in the create flow alone — assigns it and copies its title and body into the two fields (S7). No issue another task of the board already holds is ever listed (S11), and in the edit view the issue the task holds leads the list marked `current`: `enter` on that row unassigns it, and choosing another row replaces it (S12) |
 | `alt+u` | the edit view of a backlog card that HAS an issue, and the issue view while it holds one | clear the related issue, saved as `null` with the rest of the form (S11, S12) |
-| `x` | backlog, while this session has an id | send the task's title and description to the agent |
+| `x` | backlog, while this session has an id | send the card to the agent as the deep brief — its title and description under a `# Task #<id>` heading, then the delegated exploration and the issue half — and move it to `In progress` |
 | `>` | backlog, while this session has an id | move to `In progress` under the current session, after the confirmation (S15) |
 | `>` | in progress, from ANY session | move to `Done`, after the confirmation (S15) |
 | `<` | in progress, from ANY session | send it back to `Backlog`, after the confirmation (S15) |

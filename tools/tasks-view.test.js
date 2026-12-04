@@ -896,6 +896,29 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.doesNotMatch(footerOf(m.screen(40)), /↑\/↓ scroll/);
   });
 
+  test('the compact guide keeps an exact frame, ignores the arrows and comes back when the field empties (S2)', () => {
+    for (const width of [40, 60]) {
+      const m = mount({ rows: 10 });
+      m.press('n', 'tab');
+      const frame = m.screen(width);
+      assert.equal(frame.length, 10, `${width}: the card keeps its height`);
+      for (const row of frame) assert.equal(helpers.visibleWidth(row), width, `${width}: |${row}|`);
+      assert.match(frame.join('\n'), /▏# Problem/);
+      // A pinned window is not a scroll: the arrows change nothing.
+      for (const key of ['down', 'down', 'up']) {
+        m.press(key);
+        assert.deepEqual(m.screen(width), frame, `${width}: ${key} moved a guide`);
+      }
+      // One keystroke replaces it, and clearing that keystroke brings it back: the guide is
+      // what the EMPTY field shows, never a value the field holds.
+      m.press('z');
+      assert.match(m.text(width), /z▏/);
+      assert.doesNotMatch(m.text(width), /# Problem/);
+      m.press('backspace');
+      assert.deepEqual(m.screen(width), frame, `${width}: the empty field is a guide again`);
+    }
+  });
+
   test('the first keystroke replaces the guide, so none of it is ever saved (S2)', () => {
     const m = mount();
     m.press('n', 'B', 'u', 'y', 'tab', 'i', 't');

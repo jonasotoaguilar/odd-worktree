@@ -100,3 +100,12 @@ fixed here:
     guide test opened card #1, which HAS a description, instead of the empty one. Both restored.
     Left open and stated: the verifier's independent runtime probe was blocked by a sensitive-path
     guard, so the compact-form surface rests on the view tests alone, not on a second harness.
+
+L5. Second independent round (`gentle-ai-verify`) on the fix commit: S1-S6 met, item 3 met at
+runtime, no new result in any shared path, and its own runtime probes reproduced the three defects
+on the previous commit and their absence on this one. Two doc wordings it found are fixed: the
+reference's `x` key row still described the old payload, and the README said "a card without one
+gets created" where the ISSUE is what gets created. Its three durable regression additions were
+kept and adapted in `tools/tasks-view.test.js` (exact compact frame, arrows move no guide, the
+guide returns when the field empties), `tools/tasks-brief.test.js` (the seed's trim scoping) and
+`tools/tasks-controller.test.js` (a sent card refuses an issue assignment and writes nothing).

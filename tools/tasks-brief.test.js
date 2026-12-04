@@ -106,6 +106,13 @@ describe('the deep brief a send dispatches', () => {
     }
   });
 
+  test('the seed trims a description\'s edges but preserves its interior bytes (S3)', () => {
+    // "Verbatim" is scoped to what `agentPrompt` returns: it has always trimmed the edges of a
+    // description, and the brief keeps everything it did not trim, tab included.
+    const text = brief.briefPrompt(task({ title: 'T', description: ' \t\n First line\t\n  second line  \n\t ' }));
+    assert.equal(text.split('\n\n---\n\n')[0], '# Task #12 · T\n\nFirst line\t\n  second line');
+  });
+
   test('the seed is the board\'s own text, so the two can never drift (S3)', () => {
     const board = require('../lib/tasks-board.js');
     const one = task({ title: 'T', description: 'body' });

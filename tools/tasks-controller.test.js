@@ -114,6 +114,20 @@ describe('send', () => {
     assert.match(calls.sent[0], /# Task #1 · Only title\n\n---\n/, 'the heading, then the brief and no description');
   });
 
+  test('a sent card refuses an issue assignment and leaves the journal untouched (S6)', async () => {
+    // Why the brief cites the issue in the work instead of pointing at the board: once `x` took
+    // the card, the transition that assigns an issue refuses it, and nothing is written.
+    await seed({ title: 'Unlinked' });
+    const { env, calls } = envOf();
+    await controller.apply({ type: 'send', task: taskOf(1) }, env);
+    assert.equal(taskOf(1).status, 'in_progress');
+    const before = fs.readFileSync(file);
+    const result = await controller.saveText(1, 'Unlinked', env, 38);
+    assert.equal(result.ok, false);
+    assert.deepEqual(calls.notices, [{ text: 'only a task in backlog can be edited', level: 'error' }]);
+    assert.deepEqual(fs.readFileSync(file), before);
+  });
+
   test('a linked card hands the issue read to the exploration, and an unlinked one never advertises the form', async () => {
     // S6: the issue the card carries is part of the EXPLORER's payload, and a card with none is
     // never sent to the board's issue picker — `x` already moved it to In progress, where an

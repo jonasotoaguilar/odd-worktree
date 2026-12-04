@@ -174,7 +174,7 @@ test('S2/S5: exactly four ODDs paint four rows in the resolved order, and no eli
     assert.deepEqual(Object.keys(row).sort(), ['label', 'meta', 'onClick', 'tone'],
       'a row is its label, its checkout name, its tone and its click');
   }
-  assert.equal(rows.some((row) => row.onClick === null), false, 'no inert row is invented at four');
+  assert.equal(rows.some((row) => !('onClick' in row)), false, 'no inert row is invented at four');
 });
 
 test('S2: more than four ODDs paint four rows plus ONE dim, inert `N more` row', async () => {
@@ -197,7 +197,10 @@ test('S2: more than four ODDs paint four rows plus ONE dim, inert `N more` row',
   assert.deepEqual(rows.slice(0, 4).map((row) => row.label), ['one', 'two', 'three', 'four']);
   assert.equal(rows[4].label, '1 more', 'the elision counts what the four rows left out');
   assert.equal(rows[4].tone, 'dim', 'the elision row is the secondary tone');
-  assert.equal(rows[4].onClick, null, 'the elision row is inert: there is nothing to open');
+  // Inert is NO `onClick` KEY, never `onClick: null`: a section row's click is a function or an
+  // absent field (`section-panel.ts`'s row rules), and a `null` there fails the whole body, which is
+  // how a five-ODD rail painted its heading and not one row.
+  assert.equal('onClick' in rows[4], false, 'the elision row is inert: there is nothing to open');
   assert.equal('meta' in rows[4], false, 'the elision row carries no checkout name');
 
   const many = Array.from({ length: 32 }, (_, index) => oddItem(`odd-${index + 1}`, index % 2 === 0 ? 'main' : 'wt-x'));
@@ -213,7 +216,7 @@ test('S2: more than four ODDs paint four rows plus ONE dim, inert `N more` row',
     'the four most recent are the four the walk put first');
   assert.equal(wideRows[4].label, '28 more', 'N is the TOTAL beyond the four, not a page size');
   assert.equal(wideRows[4].tone, 'dim');
-  assert.equal(wideRows[4].onClick, null);
+  assert.equal('onClick' in wideRows[4], false, 'inert at any size, and a valid row — not a rejected one');
 });
 
 test('S5: the row meta is the checkout name verbatim — `main` or the worktree name, never a path', async () => {

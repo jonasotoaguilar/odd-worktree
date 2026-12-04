@@ -37,7 +37,7 @@ over the same row stays byte-identical.
 
 | # | Specs | Route | Files | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1, S2, S3, S4 | worker | `lib/diff-design.js`, `tools/diff-design.test.js`, `docs/reference.md` | this commit fix(diff-design): band a changed row with a role the theme can paint |
+| T1 | S1, S2, S3, S4 | worker | `lib/diff-design.js`, `tools/diff-design.test.js`, `tools/shell-card.test.js`, `docs/reference.md` | `83e8eaf` fix(diff-design): band a changed row with a role the theme can paint |
 
 ## Log
 
@@ -60,3 +60,11 @@ catches the throw and returns the plain text, so no band is drawn. The existing 
 pass because their fake theme models a band for the diff tokens — a contract the host
 does not honor. The card declares `renderShell: 'self'` (`lib/file-card.js:349-352`),
 so it draws on the terminal background and the band is visible.
+
+L3 (evidence, parent, after merge): the fix landed on `main` as `83e8eaf` (merge of PR
+#247, `fix/diff-band-background`). Every gate on that commit was green before the merge
+(`PR Check / Check PR Title`, `Check Commit Messages`, `Test` on Node 18, 20, 22 and 24),
+and the suite on the worktree was `exit 0 · tests 4835 · pass 4829 · fail 0 · skipped 5 ·
+todo 1`. Rendered with the real host themes of Pi 1.8.0, a removed row carries
+`\x1b[48;2;91;40;42` and an added one `\x1b[48;2;37;65;49` across the whole row including
+its padding, a context row carries none, and a repaint is byte-identical.

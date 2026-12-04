@@ -2058,12 +2058,15 @@ error result, and a body the host draws empty, stay the host's rows.
 by this design: the design does not claim `read` at all (`Card tool` holds that tool), it
 supplies that read's SELECTION. See [the plain read](#a-read-outside-skills-and-odd) below.
 * An `edit` is drawn from the diff the host already carries, like `git diff` in the theme's own
-roles: a row the call DELETED wears `toolDiffRemoved` and a row it ADDED `toolDiffAdded` as the
-BACKGROUND of the whole row — marker, line number, divider, code and the row's own padding out to
-its width, so a change reads as one band, the way an IDE paints one — while every glyph on it keeps
+roles: a row the call DELETED wears the theme's `toolErrorBg` and a row it ADDED its `toolSuccessBg`
+as the BACKGROUND of the whole row — marker, line number, divider, code and the row's own padding out
+to its width, so a change reads as one band, the way an IDE paints one — while every glyph on it keeps
 its own text paint, and a context row is `muted`/`text` with the code in the syntax roles of the language
-`args.path` names. An `edit` row states its line behind the same `N │ code` gutter the `write` pane
-draws, with the rule in the same `dim` role; a hunk header and a skip marker state no line, so they
+`args.path` names. Those two are the band's roles for a reason: `theme.bg` answers an escape only for
+a token the host resolves in its BACKGROUND slot and throws `Unknown theme color` on every other one,
+so the diff's own `toolDiffRemoved`/`toolDiffAdded` — foreground tokens — could never paint a band.
+An `edit` row states its line behind the same `N │ code` gutter the `write` pane draws, with the rule
+in the same `dim` role; a hunk header and a skip marker state no line, so they
 keep the role they have. The divider is measured as PLAIN text, and the two columns it costs come out
 of the row's own padding — a row with none loses the tail of its code to an ellipsis (measured as
 plain text too, invariant 17) — so the row keeps the width the host gave it and the frame is never

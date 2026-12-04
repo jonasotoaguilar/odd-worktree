@@ -15,12 +15,29 @@ const {
 } = require('../lib/diff-design.js');
 
 const WIDTH = 60;
+// Pi's whole BACKGROUND vocabulary: the only tokens whose slot in the host's token table is a
+// background. `Theme.bg(token, text)` throws `Unknown theme color: <token>` for every other token —
+// `toolDiffAdded` and `toolDiffRemoved` among them — so a band named after one of those paints
+// nothing at all, on every real theme.
+const BACKGROUND_ROLES = new Set([
+  'selectedBg',
+  'searchMatchBg',
+  'userMessageBg',
+  'customMessageBg',
+  'toolPendingBg',
+  'toolSuccessBg',
+  'toolErrorBg',
+]);
 // A theme that NAMES the role it was asked for, so a row states its paint instead of an escape. A
 // BAND is named with a guillemet instead of an angle bracket, so a row states which role paints its
-// TEXT and which one paints the background behind it, and the two can never be read as one.
+// TEXT and which one paints the background behind it, and the two can never be read as one. Its
+// `bg` is the HOST's: a token outside the background slot is refused, exactly as Pi refuses it.
 const theme = {
   fg: (role, text) => `<${role}>${text}</${role}>`,
-  bg: (role, text) => `«${role}»${text}«/${role}»`,
+  bg: (role, text) => {
+    if (!BACKGROUND_ROLES.has(role)) throw new Error(`Unknown theme color: ${role}`);
+    return `«${role}»${text}«/${role}»`;
+  },
 };
 // The same theme, stripped back to the text a terminal would show: the role tags of the fake theme,
 // the band tags it paints a row's background with, and the escape sequences the host's own
@@ -561,8 +578,8 @@ describe('the edit diff, recoloured (S1)', () => {
     assert.equal(unpaint(rows[1]).includes('@@ -12,2 +12,2 @@'), true);
     assert.match(rows[1], /<muted>@@ -12,2 \+12,2 @@<\/muted>/u, 'a hunk header is muted');
     // S1: the role is the row's BAND — gutter, separator, code and the row's own width — not its text.
-    assert.match(rows[2], /«toolDiffRemoved»<muted>-12<\/muted> <dim>│<\/dim> <text>const total = 1<\/text>/u, 'a deletion wears toolDiffRemoved behind it');
-    assert.match(rows[3], /«toolDiffAdded»<muted>\+12<\/muted> <dim>│<\/dim> <text>const total = 2<\/text>/u, 'an addition wears toolDiffAdded behind it');
+    assert.match(rows[2], /«toolErrorBg»<muted>-12<\/muted> <dim>│<\/dim> <text>const total = 1<\/text>/u, 'a deletion wears the error background');
+    assert.match(rows[3], /«toolSuccessBg»<muted>\+12<\/muted> <dim>│<\/dim> <text>const total = 2<\/text>/u, 'an addition wears the success background');
     // A changed row carries no syntax colour of its own: the role's colour is the whole point.
     assert.equal(rows[2].includes(HIGHLIGHT('const total = 1')), false, rows[2]);
     assert.equal(rows[3].includes(HIGHLIGHT('const total = 2')), false, rows[3]);
@@ -626,8 +643,8 @@ describe('the edit row carries the write pane\'s gutter divider (S12)', () => {
     assert.ok(rows[4].includes('<muted>13</muted> <dim>│</dim> '), `the edit draws the same one: ${rows[4]}`);
     assert.match(unpaint(rows[4]), /^│ +13 │ return total +│$/u, unpaint(rows[4]));
     // A changed row is divided too: the divider keeps the pane's own role INSIDE the row's band.
-    assert.ok(rows[2].includes('«toolDiffRemoved»<muted>-12</muted> <dim>│</dim> '), rows[2]);
-    assert.equal(rows[2].includes('<toolDiffRemoved>'), false, 'the role never paints the glyphs');
+    assert.ok(rows[2].includes('«toolErrorBg»<muted>-12</muted> <dim>│</dim> '), rows[2]);
+    assert.equal(/<\/?toolErrorBg>/u.test(rows[2]), false, 'the role never paints the glyphs');
   });
 
   test('the divider is measured as PLAIN text, so the row keeps the width the host gave it', () => {
@@ -717,8 +734,8 @@ describe('a changed row paints its BAND, from the gutter out to its width (S1)',
 
   test('the whole row — gutter, `│` separator, code and padding — wears the role as a background', () => {
     const [removed, added] = diffColorDesign(seamFor().seam).apply(card, ctx());
-    assert.equal(removed, `│ ${band('toolDiffRemoved', '<muted>-12</muted> <dim>│</dim> <text>const total = 1</text>')}│`, 'a deletion');
-    assert.equal(added, `│ ${band('toolDiffAdded', '<muted>+12</muted> <dim>│</dim> <text>const total = 2</text>')}│`, 'an addition');
+    assert.equal(removed, `│ ${band('toolErrorBg', '<muted>-12</muted> <dim>│</dim> <text>const total = 1</text>')}│`, 'a deletion');
+    assert.equal(added, `│ ${band('toolSuccessBg', '<muted>+12</muted> <dim>│</dim> <text>const total = 2</text>')}│`, 'an addition');
     assert.equal(cols(removed), cols(card[0]), 'the row keeps the width the host gave it');
     assert.equal(cols(added), cols(card[1]));
   });
@@ -727,7 +744,7 @@ describe('a changed row paints its BAND, from the gutter out to its width (S1)',
     const asked = [];
     const recording = { fg: theme.fg, bg: (role, text) => { asked.push([role, text]); return `«${role}»${text}«/${role}»`; } };
     diffColorDesign(seamFor().seam).apply(card, ctx(recording));
-    assert.deepEqual(asked.map(([role]) => role), ['toolDiffRemoved', 'toolDiffAdded'], 'one band per changed row, in its own role');
+    assert.deepEqual(asked.map(([role]) => role), ['toolErrorBg', 'toolSuccessBg'], 'one band per changed row, in its own role');
     for (const [, text] of asked) {
       assert.equal(Array.from(unpaint(text)).length, BAND_COLUMNS, 'the band is the row\'s whole interior');
       assert.equal(unpaint(text).startsWith('-12 │ const total = 1') || unpaint(text).startsWith('+12 │ const total = 2'), true, `it starts at the gutter: ${unpaint(text)}`);
@@ -737,7 +754,7 @@ describe('a changed row paints its BAND, from the gutter out to its width (S1)',
 
   test('the glyphs keep their own text paint: the role is never the row\'s foreground', () => {
     const [removed] = diffColorDesign(seamFor().seam).apply(card, ctx());
-    assert.equal(/<\/?toolDiff/u.test(removed), false, 'the role paints no glyph');
+    assert.equal(/<\/?tool(Error|Success)Bg>/u.test(removed), false, 'the role paints no glyph');
     assert.ok(removed.includes('<muted>-12</muted>'), removed);
     assert.ok(removed.includes('<dim>│</dim>'), 'the separator is the pane\'s own divider');
     assert.ok(removed.includes('<text>const total = 1</text>'), 'the code is painted over the band');
@@ -757,13 +774,47 @@ describe('a changed row paints its BAND, from the gutter out to its width (S1)',
   });
 });
 
+// S2/S3: Pi's `Theme.bg` answers an escape only for a token its own token table marks `background`,
+// and throws `Unknown theme color: <token>` for every other one — `toolDiffAdded`/`toolDiffRemoved`
+// included — so a band named after them paints nothing, silently, on every real theme. The two
+// background roles that read as a removal and an addition are the theme's own `toolErrorBg` and
+// `toolSuccessBg`, so no raw colour and no SGR code is ever written here.
+describe('the band is a role Pi resolves in its BACKGROUND slot (S2/S3)', () => {
+  const ctx = () => ({ tool: 'edit', part: 'call', width: WIDTH, theme, render: { args: { path: 'lib/app.js' } } });
+  const card = [
+    '│ -12 const total = 1                   │',
+    '│ +12 const total = 2                   │',
+  ];
+
+  test('a removed row bands with `toolErrorBg` and an added one with `toolSuccessBg`', () => {
+    const asked = [];
+    const recording = { fg: theme.fg, bg: (role, text) => { asked.push(role); return theme.bg(role, text); } };
+    const [removed, added] = diffColorDesign(seamFor().seam).apply(card, { ...ctx(), theme: recording });
+    assert.equal(
+      removed,
+      `│ «toolErrorBg»<muted>-12</muted> <dim>│</dim> <text>const total = 1</text>${' '.repeat(17)}«/toolErrorBg»│`,
+      'a deletion wears the theme\'s own error background',
+    );
+    assert.equal(
+      added,
+      `│ «toolSuccessBg»<muted>+12</muted> <dim>│</dim> <text>const total = 2</text>${' '.repeat(17)}«/toolSuccessBg»│`,
+      'an addition wears the theme\'s own success background',
+    );
+    assert.deepEqual(asked, ['toolErrorBg', 'toolSuccessBg'], 'one band per changed row, in its own background role');
+    for (const role of asked) {
+      assert.equal(BACKGROUND_ROLES.has(role), true, `${role} is not a token the host resolves as a background`);
+    }
+  });
+});
+
 // S8b: a row already wearing this paint comes back BYTE-IDENTICAL. The markup theme above states
-// the role's NAME (`<toolDiffAdded>`), which the parser reads as the row's own text, so it can
-// never show an escape added twice; only a real theme, whose `fg` answers SGR codes, can.
+// a role's NAME (`<muted>`, `«toolErrorBg»`), which the parser reads as the row's own text, so it can
+// never show an escape added twice; only a real theme, whose `fg`/`bg` answer SGR codes, can.
 describe('repainting a row it already painted is a byte-identical no-op (S8b/S14)', () => {
-  const SGR_ROLE = { toolDiffAdded: '92', toolDiffRemoved: '91', muted: '90', dim: '2', text: '39' };
-  // The BAND roles: a background is not a foreground, so they are their own codes.
-  const SGR_BAND = { toolDiffAdded: '102', toolDiffRemoved: '101' };
+  const SGR_ROLE = { muted: '90', dim: '2', text: '39' };
+  // The BAND roles: a background is not a foreground, so they are their own codes, and they are the
+  // two tokens the host resolves as a background rather than the diff's own foreground roles.
+  const SGR_BAND = { toolErrorBg: '101', toolSuccessBg: '102' };
   const sgr = (role, text) => `\u001b[${SGR_ROLE[role] ?? '39'}m${text}\u001b[39m`;
   const band = (role, text) => `\u001b[${SGR_BAND[role]}m${text}\u001b[49m`;
   const sgrTheme = { fg: (role, text) => sgr(role, text), bg: (role, text) => band(role, text) };
@@ -831,7 +882,7 @@ describe('repainting a row it already painted is a byte-identical no-op (S8b/S14
     const ctx = { tool: 'edit', part: 'call', width: WIDTH, theme: sgrTheme, render: { args: { path: 'lib/app.js' } } };
     const rows = ['│ +4 const fresh = 4;     │'];
     const once = design.apply(rows, ctx);
-    assert.equal(once[0], `│ ${band('toolDiffAdded', `${sgr('muted', '+4')} ${sgr('dim', '│')} ${sgr('text', 'const fresh = 4;')}   `)}│`);
+    assert.equal(once[0], `│ ${band('toolSuccessBg', `${sgr('muted', '+4')} ${sgr('dim', '│')} ${sgr('text', 'const fresh = 4;')}   `)}│`);
     assert.deepEqual(design.apply(once, ctx), once);
   });
 });
@@ -872,7 +923,7 @@ describe('a missing or broken highlighter degrades to plain rows', () => {
     assert.doesNotThrow(() => { rows = diffColorDesign(seam).apply(result(), resultCtx({ render: { args: { path: 'lib/app.js', content } } })); });
     assert.ok(rows[0].includes('<text>const x = 1</text>'), rows[0]);
     const edit = diffColorDesign(seam).apply(editCard(), { tool: 'edit', part: 'call', width: WIDTH, theme, render: { args: { path: 'a.js' } } });
-    assert.match(edit[2], /«toolDiffRemoved»<muted>-12<\/muted> <dim>│<\/dim> <text>const total = 1<\/text>/u, 'the band carries the code');
+    assert.match(edit[2], /«toolErrorBg»<muted>-12<\/muted> <dim>│<\/dim> <text>const total = 1<\/text>/u, 'the band carries the code');
   });
 
   test('a highlighter whose paint changes the text is not a paint', () => {
@@ -947,7 +998,7 @@ describe('a diff line the host wrapped is ONE row ending in an ellipsis, as the 
     assert.equal(cols(rows[0]), WIDTH, 'the row keeps the width the host gave it');
     const plain = unpaint(rows[0]);
     assert.match(plain, /^│ \+233 │ const mentions = .*…\s*│$/u, plain);
-    assert.match(rows[0], /«toolDiffAdded»<muted>\+233<\/muted> <dim>│<\/dim> <text>.*…<\/text>«\/toolDiffAdded»/u, 'the whole row still wears the role, as its band');
+    assert.match(rows[0], /«toolSuccessBg»<muted>\+233<\/muted> <dim>│<\/dim> <text>.*…<\/text>«\/toolSuccessBg»/u, 'the whole row still wears the role, as its band');
     assert.equal((plain.match(/│/gu) ?? []).length, 3, `two frame cells and ONE divider: ${plain}`);
   });
 

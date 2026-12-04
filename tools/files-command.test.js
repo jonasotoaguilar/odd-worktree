@@ -359,6 +359,9 @@ describe('one checkout: the scope step still opens (S20, S7/S8)', () => {
 
     // The default `files` order puts changed files first and sorts the clean
     // ones by path, so the highlight opens on README.md, not on a.js.
+    // files-tasks-polish S7: `enter` sends the SELECTED files alone, so the file
+    // the list opened on is marked first; the highlight itself is never sent.
+    picker.handleInput('\t');
     picker.handleInput('\r');
     assert.deepEqual(host.pasted, ['@README.md'], 'the session checkout keeps the `@` form');
     assert.deepEqual(host.notifications, [], 'inserting never notifies');
@@ -638,6 +641,9 @@ describe('several checkouts: the scope step (S9)', () => {
     await waitFor(() => textOf(picker).includes('x.js'), 'the worktree listing');
     assert.ok(textOf(picker).includes(worktree), 'the picker names the scope it lists');
 
+    // files-tasks-polish S7: the send carries the SELECTED files alone, so the row
+    // the picker opened on is marked first.
+    picker.handleInput('\t');
     picker.handleInput('\r');
     assert.deepEqual(host.pasted, [path.join(worktree, 'x.js')], 'another checkout travels as its real absolute path');
     assert.deepEqual(host.notifications, []);

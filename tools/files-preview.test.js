@@ -79,9 +79,9 @@ describe('the preview paints its rounded box, gutter and position (S11)', () => 
     assert.equal(out.rows.length, 6);
     assert.deepEqual(plainRows(out), [
       '╭────────── 1/3╮',
-      '│ 1 alpha      │',
-      '│ 2 beta       │',
-      '│ 3 gamma      │',
+      '│  1 alpha     │',
+      '│  2 beta      │',
+      '│  3 gamma     │',
       '│              │',
       '╰──────────────╯',
     ]);
@@ -94,20 +94,21 @@ describe('the preview paints its rounded box, gutter and position (S11)', () => 
       { text: ' 1/3', role: 'text' },
       { text: '╮', role: 'border' },
     ]);
-    // The mark column, then the dim gutter, then the text, one gap between them.
+    // The mark column, then the reserved added cell with the dim number, then the
+    // text, one gap between them.
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: '1', role: 'dim' },
-      { text: ' alpha'.padEnd(12), role: 'text' },
+      { text: ' 1', role: 'dim' },
+      { text: ' alpha'.padEnd(11), role: 'text' },
       { text: '│', role: 'border' },
     ]);
     // A row past the end of the file is an empty boxed row, not a short one.
     assert.deepEqual(out.rows[4].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: ' ', role: 'dim' },
-      { text: ' '.repeat(12), role: 'text' },
+      { text: '  ', role: 'dim' },
+      { text: ' '.repeat(11), role: 'text' },
       { text: '│', role: 'border' },
     ]);
     assert.deepEqual(out.rows[5].cells, [
@@ -121,56 +122,60 @@ describe('the preview paints its rounded box, gutter and position (S11)', () => 
     const lines = Array.from({ length: 10 }, (_, index) => `line${index + 1}`);
     const preview = { kind: 'text', lines };
 
-    const top = render(preview, { width: 12, height: 5 });
+    // The reserved added cell costs a column, so the same text column needs one
+    // more column of pane.
+    const top = render(preview, { width: 14, height: 5 });
     assert.equal(top.boxed, true);
     assert.equal(top.maxScroll, 7);
     assert.deepEqual(plainRows(top), [
-      '╭───── 1/10╮',
-      '│  1 line1 │',
-      '│  2 line2 │',
-      '│  3 line3 │',
-      '╰──────────╯',
+      '╭─────── 1/10╮',
+      '│   1 line1  │',
+      '│   2 line2  │',
+      '│   3 line3  │',
+      '╰────────────╯',
     ]);
 
-    const middle = render(preview, { width: 12, height: 5, scroll: 2 });
+    const middle = render(preview, { width: 14, height: 5, scroll: 2 });
     assert.deepEqual(plainRows(middle), [
-      '╭───── 3/10╮',
-      '│  3 line3 │',
-      '│  4 line4 │',
-      '│  5 line5 │',
-      '╰──────────╯',
+      '╭─────── 3/10╮',
+      '│   3 line3  │',
+      '│   4 line4  │',
+      '│   5 line5  │',
+      '╰────────────╯',
     ]);
 
-    const end = render(preview, { width: 12, height: 5, scroll: 999 });
+    const end = render(preview, { width: 14, height: 5, scroll: 999 });
     assert.deepEqual(plainRows(end), [
-      '╭───── 8/10╮',
-      '│  8 line8 │',
-      '│  9 line9 │',
-      '│ 10 line10│',
-      '╰──────────╯',
+      '╭─────── 8/10╮',
+      '│   8 line8  │',
+      '│   9 line9  │',
+      '│  10 line10 │',
+      '╰────────────╯',
     ]);
   });
 });
 
 describe('a long line wraps under the same text column (S11)', () => {
   test('a wrapped line is numbered once and its continuation keeps the column', () => {
-    const out = render({ kind: 'text', lines: ['abcdefghij'] }, { width: 12, height: 5 });
+    // The reserved added cell costs a column, so the same text column needs one
+    // more column of pane.
+    const out = render({ kind: 'text', lines: ['abcdefghij'] }, { width: 13, height: 5 });
 
     assert.equal(out.boxed, true);
     assert.equal(out.maxScroll, 0);
     assert.deepEqual(plainRows(out), [
-      '╭────── 1/1╮',
-      '│ 1 abcdefg│',
-      '│   hij    │',
-      '│          │',
-      '╰──────────╯',
+      '╭─────── 1/1╮',
+      '│  1 abcdefg│',
+      '│    hij    │',
+      '│           │',
+      '╰───────────╯',
     ]);
     // The continuation row leaves its gutter blank and starts its text in the
     // same column as the first row's text.
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: ' ', role: 'dim' },
+      { text: '  ', role: 'dim' },
       { text: ' hij'.padEnd(8), role: 'text' },
       { text: '│', role: 'border' },
     ]);
@@ -178,14 +183,14 @@ describe('a long line wraps under the same text column (S11)', () => {
 
   test('a scroll that stops inside a wrapped line still reports that line', () => {
     const preview = { kind: 'text', lines: ['abcdefghij', 'second'] };
-    const out = render(preview, { width: 12, height: 4, scroll: 1 });
+    const out = render(preview, { width: 13, height: 4, scroll: 1 });
 
     assert.equal(out.maxScroll, 1);
-    assert.equal(plainRows(out)[0], '╭────── 1/2╮');
+    assert.equal(plainRows(out)[0], '╭─────── 1/2╮');
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: ' ', role: 'dim' },
+      { text: '  ', role: 'dim' },
       { text: ' hij'.padEnd(8), role: 'text' },
       { text: '│', role: 'border' },
     ]);
@@ -211,7 +216,7 @@ describe('the injected highlighter colours the preview (S12)', () => {
     };
 
     const out = render(PREVIEW, {
-      width: 12,
+      width: 13,
       height: 5,
       highlight,
       languageForPath: () => 'txt',
@@ -224,19 +229,19 @@ describe('the injected highlighter colours the preview (S12)', () => {
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: '1', role: 'dim' },
+      { text: ' 1', role: 'dim' },
       { text: ' \x1b[31mabcdefg', role: 'text' },
       { text: '│', role: 'border' },
     ]);
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: ' ', role: 'dim' },
-      { text: ' hij\x1b[0m'.padEnd(12), role: 'text' },
+      { text: '  ', role: 'dim' },
+      { text: ' hij\x1b[0m    ', role: 'text' },
       { text: '│', role: 'border' },
     ]);
     // The gutter keeps its dim tone and the colour arrives on the text role only.
-    for (const row of out.rows) assert.equal(METRICS.visibleWidth(textOf(row)), 12);
+    for (const row of out.rows) assert.equal(METRICS.visibleWidth(textOf(row)), 13);
   });
 
   test('without a highlighter the plain path never touches the ANSI wrapper', () => {
@@ -252,8 +257,8 @@ describe('the injected highlighter colours the preview (S12)', () => {
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: '1', role: 'dim' },
-      { text: ' alpha'.padEnd(8), role: 'text' },
+      { text: ' 1', role: 'dim' },
+      { text: ' alpha'.padEnd(7), role: 'text' },
       { text: '│', role: 'border' },
     ]);
   });
@@ -344,15 +349,15 @@ describe('a binary and an error are notices (S11)', () => {
     assert.equal(out.maxScroll, 0);
     assert.deepEqual(plainRows(out), [
       '╭──────────────────────╮',
-      '│   Binary file — previ│',
-      '│   ew not available.  │',
+      '│    Binary file — prev│',
+      '│    iew not available.│',
       '╰──────────────────────╯',
     ]);
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: ' ', role: 'dim' },
-      { text: ' Binary file — previ', role: 'text' },
+      { text: '  ', role: 'dim' },
+      { text: ' Binary file — prev', role: 'text' },
       { text: '│', role: 'border' },
     ]);
   });
@@ -368,7 +373,7 @@ describe('a binary and an error are notices (S11)', () => {
     assert.equal(plainOf(out.rows[0]).includes('/'), false);
     assert.equal(out.rows[0].cells.some((cell) => cell.role === 'text'), false);
     assert.equal(plainOf(out.rows[1]).includes('Cannot read nope'), true);
-    assert.deepEqual(out.rows[1].cells[3], { text: ' Cannot read nope.tx', role: 'text' });
+    assert.deepEqual(out.rows[1].cells[3], { text: ' Cannot read nope.t', role: 'text' });
   });
 });
 
@@ -385,9 +390,9 @@ describe('the pane never truncates (S2)', () => {
     assert.equal(out.boxed, true);
     assert.equal(out.maxScroll, 0);
     assert.equal(out.rows.length, 252, 'the box plus one row per line');
-    const numbers = out.rows.slice(1, 251).map((row) => plainOf(row).slice(2, 5).trim());
+    const numbers = out.rows.slice(1, 251).map((row) => plainOf(row).slice(3, 6).trim());
     assert.deepEqual(numbers, lines.map((_, index) => String(index + 1)), 'every line is painted, in order');
-    assert.equal(plainOf(out.rows[250]).startsWith('│ 250 line 250'), true);
+    assert.equal(plainOf(out.rows[250]).startsWith('│  250 line 250'), true);
     assert.equal(plainOf(out.rows[0]).endsWith(' 1/250╮'), true, 'a whole file reads 1/250');
     assert.equal(out.rows.some((row) => plainOf(row).includes('+')), false, 'no plus on the label');
     assert.equal(out.rows.some((row) => plainOf(row).includes('truncated')), false, 'no truncation notice');
@@ -398,7 +403,7 @@ describe('the pane never truncates (S2)', () => {
 
     assert.equal(out.maxScroll, 246);
     assert.equal(plainOf(out.rows[0]).endsWith(' 247/250╮'), true);
-    assert.equal(plainOf(out.rows[4]).startsWith('│ 250 line 250'), true, 'the file tail is reachable');
+    assert.equal(plainOf(out.rows[4]).startsWith('│  250 line 250'), true, 'the file tail is reachable');
     assert.equal(out.rows.some((row) => plainOf(row).includes('truncated')), false);
     assert.equal(out.rows.some((row) => plainOf(row).includes('+')), false);
   });
@@ -419,12 +424,12 @@ describe('the scroll is clamped to the preview (S11)', () => {
   const preview = { kind: 'text', lines };
 
   test('a negative scroll paints the first page and an oversized one the last', () => {
-    const zero = render(preview, { width: 12, height: 5, scroll: 0 });
-    assert.deepEqual(render(preview, { width: 12, height: 5, scroll: -4 }), zero);
+    const zero = render(preview, { width: 14, height: 5, scroll: 0 });
+    assert.deepEqual(render(preview, { width: 14, height: 5, scroll: -4 }), zero);
 
-    const end = render(preview, { width: 12, height: 5, scroll: 999 });
+    const end = render(preview, { width: 14, height: 5, scroll: 999 });
     assert.equal(end.maxScroll, 7);
-    assert.equal(plainRows(end)[0], '╭───── 8/10╮');
+    assert.equal(plainRows(end)[0], '╭─────── 8/10╮');
     assert.equal(plainOf(end.rows[1]).includes('line8'), true);
   });
 
@@ -442,11 +447,11 @@ describe('a short body paints the preview unbordered (S11)', () => {
     const out = render({ kind: 'text', lines: ['alpha'] }, { width: 16, height: 2 });
 
     assert.equal(out.boxed, false);
-    assert.deepEqual(plainRows(out), [' '.repeat(13) + '1/1', ' 1' + ' alpha'.padEnd(14)]);
+    assert.deepEqual(plainRows(out), [' '.repeat(13) + '1/1', '  1' + ' alpha'.padEnd(13)]);
     assert.deepEqual(out.rows[1].cells, [
       { text: ' ', role: 'text' },
-      { text: '1', role: 'dim' },
-      { text: ' alpha'.padEnd(14), role: 'text' },
+      { text: ' 1', role: 'dim' },
+      { text: ' alpha'.padEnd(13), role: 'text' },
     ]);
     assert.equal(plainRows(out).some((row) => /[╭╮╰╯│─]/.test(row)), false);
   });
@@ -480,35 +485,35 @@ describe('preview text is painted as terminal-safe plain text (S11)', () => {
   });
 });
 
-// S10: an added line colours ONLY its line number — in the `edit` card's addition
-// role — and no cell of the pane carries a background for the diff any more, so the
-// band a focus or a fragment selection wears can never be confused with it. A
-// continuation row of an added line, and a line outside the change, keep the dim
-// number they always had.
-describe('an added line colours only its number (S10)', () => {
+// S10/S6: an added line colours ONLY the reserved cell left of its number and the
+// number itself — in the `edit` card's addition role — and no cell of the pane
+// carries a background for the diff, so the band a focus or a stored fragment wears
+// can never be confused with it. A continuation row of an added line, and a line
+// outside the change, keep the dim number they always had.
+describe('an added line colours its plus cell and its number (S10, S6)', () => {
   const preview = { kind: 'text', lines: ['alpha', 'beta'] };
 
-  test('the number alone wears the addition role, out to the pane width', () => {
+  test('the plus cell and the number wear the addition role, out to the pane width', () => {
     const out = render(preview, { width: 16, height: 5, addedRanges: [{ start: 1, count: 1 }] });
 
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: '1', role: ADDED_LINE_ROLE },
-      { text: ' alpha'.padEnd(12), role: 'text' },
+      { text: '+1', role: ADDED_LINE_ROLE },
+      { text: ' alpha'.padEnd(11), role: 'text' },
       { text: '│', role: 'border' },
     ]);
     assert.equal(ADDED_LINE_ROLE, 'toolDiffAdded', 'the role the edit card paints an addition with');
     // The role costs no width, and no cell is banded for the diff.
-    assert.equal(plainOf(out.rows[1]).length, 16, 'the number role never changes the row width');
+    assert.equal(plainOf(out.rows[1]).length, 16, 'the added role never changes the row width');
     assert.equal(out.rows.some((row) => row.cells.some((cell) => cell.bg !== undefined)), false);
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: '2', role: 'dim' },
-      { text: ' beta'.padEnd(12), role: 'text' },
+      { text: ' 2', role: 'dim' },
+      { text: ' beta'.padEnd(11), role: 'text' },
       { text: '│', role: 'border' },
-    ], 'a line outside the change paints exactly as today');
+    ], 'a line outside the change keeps a blank reserved cell and its dim number');
   });
 
   test('a wrapped continuation row of an added line keeps its dim blank gutter', () => {
@@ -520,16 +525,16 @@ describe('an added line colours only its number (S10)', () => {
 
     assert.deepEqual(plainRows(out), [
       '╭────── 1/2╮',
-      '│ 1 abcdefg│',
-      '│   hij    │',
-      '│ 2 second │',
+      '│ +1 abcdef│',
+      '│    ghij  │',
+      '│  2 second│',
       '╰──────────╯',
     ]);
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: ' ', role: 'dim' },
-      { text: ' hij'.padEnd(8), role: 'text' },
+      { text: '  ', role: 'dim' },
+      { text: ' ghij  ', role: 'text' },
       { text: '│', role: 'border' },
     ], 'the continuation of an added line has no number to colour');
     assert.equal(out.rows[1].cells[2].role, ADDED_LINE_ROLE, 'the numbered row is the one that changes');
@@ -559,17 +564,17 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
 
     assert.deepEqual(plainRows(unmarked), [
       '╭────────── 1/3╮',
-      '│ 1 alpha      │',
-      '│ 2 beta       │',
-      '│ 3 gamma      │',
+      '│  1 alpha     │',
+      '│  2 beta      │',
+      '│  3 gamma     │',
       '│              │',
       '╰──────────────╯',
     ]);
     assert.deepEqual(plainRows(marked), [
       '╭────────── 1/3╮',
-      '│ 1 alpha      │',
-      '│▏2 beta       │',
-      '│ 3 gamma      │',
+      '│  1 alpha     │',
+      '│▏ 2 beta      │',
+      '│  3 gamma     │',
       '│              │',
       '╰──────────────╯',
     ]);
@@ -588,16 +593,16 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
-      { text: '1', role: 'dim' },
-      { text: ' alpha'.padEnd(12), role: 'text' },
+      { text: ' 1', role: 'dim' },
+      { text: ' alpha'.padEnd(11), role: 'text' },
       { text: '│', role: 'border' },
     ]);
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border' },
-      { text: MARK, role: FRAGMENT_MARK_ROLE },
-      { text: '2', role: 'dim' },
-      { text: ' beta'.padEnd(12), role: 'text' },
-      { text: '│', role: 'border' },
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
+      { text: ' 2', role: 'dim', bg: FRAGMENT_MARK_ROLE },
+      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
     ], 'the mark sits between the border and the number, in the extra column');
     // S11: the mark is a name, and it is the one the list paints a file holding
     // fragments with — never a colour and never the whole-file mark's role.
@@ -609,9 +614,9 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
 
     assert.deepEqual(plainRows(out), [
       '╭────────── 1/3╮',
-      '│ 1 alpha      │',
-      '│▏2 beta       │',
-      '│▏3 gamma      │',
+      '│  1 alpha     │',
+      '│▏ 2 beta      │',
+      '│▏ 3 gamma     │',
       '│              │',
       '╰──────────────╯',
     ]);
@@ -626,12 +631,16 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
 
     assert.deepEqual(plainRows(out), [
       '╭────── 1/2╮',
-      '│▏1 abcdefg│',
-      '│   hij    │',
-      '│ 2 second │',
+      '│▏ 1 abcdef│',
+      '│    ghij  │',
+      '│  2 second│',
       '╰──────────╯',
     ]);
-    assert.deepEqual(out.rows[2].cells[1], { text: ' ', role: 'text' }, 'the continuation has no mark of its own');
+    assert.deepEqual(
+      out.rows[2].cells[1],
+      { text: ' ', role: 'text', bg: FRAGMENT_MARK_ROLE },
+      'the continuation has no mark of its own, though it stays inside the block',
+    );
   });
 });
 
@@ -645,11 +654,11 @@ describe('an added line colours its number and never a background (S10)', () => 
     });
 
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border' },
-      { text: MARK, role: FRAGMENT_MARK_ROLE },
-      { text: '2', role: ADDED_LINE_ROLE },
-      { text: ' beta'.padEnd(12), role: 'text' },
-      { text: '│', role: 'border' },
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
+      { text: '+2', role: ADDED_LINE_ROLE, bg: FRAGMENT_MARK_ROLE },
+      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
     ]);
   });
 });
@@ -663,8 +672,8 @@ describe('the focused line and the range wear the focus band (S2, S3)', () => {
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border', bg: 'selectedBg' },
       { text: ' ', role: 'text', bg: 'selectedBg' },
-      { text: '2', role: 'dim', bg: 'selectedBg' },
-      { text: ' beta'.padEnd(12), role: 'text', bg: 'selectedBg' },
+      { text: ' 2', role: 'dim', bg: 'selectedBg' },
+      { text: ' beta'.padEnd(11), role: 'text', bg: 'selectedBg' },
       { text: '│', role: 'border', bg: 'selectedBg' },
     ]);
     for (const index of [1, 3, 4]) {
@@ -705,31 +714,31 @@ describe('the focused line and the range wear the focus band (S2, S3)', () => {
     // The focus moved one line past the last painted row scrolls by exactly one.
     assert.deepEqual(frame({ line: 4, keepVisible: true }), [
       '╭────── 2/8╮',
-      '│ 2 line2  │',
-      '│ 3 line3  │',
-      '│ 4 line4  │',
+      '│  2 line2 │',
+      '│  3 line3 │',
+      '│  4 line4 │',
       '╰──────────╯',
     ]);
     assert.deepEqual(frame({ line: 5, keepVisible: true }), [
       '╭────── 3/8╮',
-      '│ 3 line3  │',
-      '│ 4 line4  │',
-      '│ 5 line5  │',
+      '│  3 line3 │',
+      '│  4 line4 │',
+      '│  5 line5 │',
       '╰──────────╯',
     ]);
     // Both ends clamp: the first line paints the first page, the last the last one.
     assert.deepEqual(frame({ line: 1, keepVisible: true }), [
       '╭────── 1/8╮',
-      '│ 1 line1  │',
-      '│ 2 line2  │',
-      '│ 3 line3  │',
+      '│  1 line1 │',
+      '│  2 line2 │',
+      '│  3 line3 │',
       '╰──────────╯',
     ]);
     assert.deepEqual(frame({ line: 8, keepVisible: true }), [
       '╭────── 6/8╮',
-      '│ 6 line6  │',
-      '│ 7 line7  │',
-      '│ 8 line8  │',
+      '│  6 line6 │',
+      '│  7 line7 │',
+      '│  8 line8 │',
       '╰──────────╯',
     ]);
     // Without keepVisible the scroll the reader asked for stands.
@@ -737,51 +746,52 @@ describe('the focused line and the range wear the focus band (S2, S3)', () => {
   });
 });
 
-// S12/S13: a fragment's comment is a BLOCK of its own, never one more code row. Its
+// S12/S13/S4: a fragment's comment is a BLOCK of its own, never one more code row. Its
 // body sits inside a rounded box, indented to the code column where the comment row
-// has always sat, so the pane's window and its scroll math are unchanged; the frame
-// wears the theme's light border role, the body wraps inside the box, takes at most
+// has always sat, so the pane's window and its scroll math are unchanged; the whole
+// frame wears the fragment role (S4), the body wraps inside the box, takes at most
 // four rows and elides the rest with `…`, and the whole body is italic prose. A pane
 // with no room for the corners and one body column brackets the same rows with `|`
 // instead of drawing a second kind of block.
-const BOX_BORDER_ROLE = 'border';
+const BOX_BORDER_ROLE = FRAGMENT_MARK_ROLE;
 // The block's shapes, derived from the geometry the pane answers with: the body is
 // what the box leaves inside its frame and its one blank cell of padding.
 const boxTop = (width) => `╭${'─'.repeat(Math.max(0, width - 2))}╮`;
 const boxBottom = (width) => `╰${'─'.repeat(Math.max(0, width - 2))}╯`;
 const boxBody = (text, width) => `│ ${String(text).padEnd(Math.max(0, width - 4))} │`;
 // A pane row carrying a block: the comment's indent to the code column — the mark
-// column, the gutter and the gap — and then the block, out to the pane's border.
-const blockRow = (block) => `│   ${block}│`;
+// column, the reserved added cell, the number and the gap — and then the block, out
+// to the pane's border.
+const blockRow = (block) => `│    ${block}│`;
 
 // S12/S13: the comment block itself.
 describe('a fragment comment paints as its own block (S12, S13)', () => {
   const PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
-  // At this pane the block spans 19 columns and its body wraps at 15.
-  const BLOCK = 19;
+  // At this pane the block spans 18 columns and its body wraps at 14.
+  const BLOCK = 18;
 
   test('the comment is a rounded box at the code column, its body in the comment role', () => {
     const out = render(PREVIEW, { width: 24, height: 8, fragments: [{ start: 2, end: 2, comment: 'check this' }] });
 
     assert.deepEqual(plainRows(out), [
       '╭────────────────── 1/3╮',
-      '│ 1 alpha              │',
-      '│▏2 beta               │',
+      '│  1 alpha             │',
+      '│▏ 2 beta              │',
       blockRow(boxTop(BLOCK)),
       blockRow(boxBody('check this', BLOCK)),
       blockRow(boxBottom(BLOCK)),
-      '│ 3 gamma              │',
+      '│  3 gamma             │',
       '╰──────────────────────╯',
     ]);
     assert.deepEqual(out.rows[3].cells, [
       { text: '│', role: 'border' },
-      { text: '   ', role: 'text' },
+      { text: '    ', role: 'text' },
       { text: boxTop(BLOCK), role: BOX_BORDER_ROLE },
       { text: '│', role: 'border' },
-    ], 'the top rule is one border run, in the light border role');
+    ], 'the top rule is one run, in the fragment role (S4)');
     assert.deepEqual(out.rows[4].cells, [
       { text: '│', role: 'border' },
-      { text: '   ', role: 'text' },
+      { text: '    ', role: 'text' },
       { text: '│', role: BOX_BORDER_ROLE },
       { text: boxBody('check this', BLOCK).slice(1, -1), role: 'muted', italic: true },
       { text: '│', role: BOX_BORDER_ROLE },
@@ -789,15 +799,15 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
     ], 'one frame cell, the body in the comment role, and the frame again');
     assert.deepEqual(out.rows[5].cells, [
       { text: '│', role: 'border' },
-      { text: '   ', role: 'text' },
+      { text: '    ', role: 'text' },
       { text: boxBottom(BLOCK), role: BOX_BORDER_ROLE },
       { text: '│', role: 'border' },
     ]);
-    // The frame is a LIGHT theme border, which is a border tone and never the
-    // accent a key or a selection owns, and never a code role either.
-    assert.equal(BOX_BORDER_ROLE, 'border');
+    // The frame is the FRAGMENT role, the one the `▏` mark wears — never the light
+    // border role, and never the accent a key or a selection owns.
+    assert.equal(BOX_BORDER_ROLE, FRAGMENT_MARK_ROLE);
+    assert.notEqual(BOX_BORDER_ROLE, 'border');
     assert.notEqual(BOX_BORDER_ROLE, 'accent');
-    assert.notEqual(BOX_BORDER_ROLE, 'mdCode');
   });
 
   test('the whole body is italic, and the frame around it is not', () => {
@@ -824,16 +834,16 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
       fragments: [{ start: 1, end: 2, comment: 'x' }, { start: 3, end: 3 }],
     });
 
-    // At this pane the block spans 11 columns and its body wraps at 7.
-    const block = 11;
+    // At this pane the block spans 10 columns and its body wraps at 6.
+    const block = 10;
     assert.deepEqual(plainRows(out), [
       '╭────────── 1/3╮',
-      '│▏1 alpha      │',
-      '│▏2 beta       │',
+      '│▏ 1 alpha     │',
+      '│▏ 2 beta      │',
       blockRow(boxTop(block)),
       blockRow(boxBody('x', block)),
       blockRow(boxBottom(block)),
-      '│▏3 gamma      │',
+      '│▏ 3 gamma     │',
       '╰──────────────╯',
     ], 'the block sits where the comment row always sat, and a fragment with no comment earns nothing');
   });
@@ -845,45 +855,46 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
       fragments: [{ start: 1, end: 1, comment: 'the quick brown fox jumps over the lazy dog and keeps running far away' }],
     });
 
-    const block = 19;
-    const bodyOf = (row) => row.slice(6, 6 + 15).trimEnd();
+    const block = 18;
+    const bodyOf = (row) => row.slice(7, 7 + 14).trimEnd();
     assert.deepEqual(plainRows(out).slice(2, 8), [
       blockRow(boxTop(block)),
-      blockRow(boxBody('the quick brown', block)),
-      blockRow(boxBody(' fox jumps over', block)),
-      blockRow(boxBody(' the lazy dog a', block)),
-      blockRow(boxBody('nd keeps runni…', block)),
+      blockRow(boxBody('the quick brow', block)),
+      blockRow(boxBody('n fox jumps ov', block)),
+      blockRow(boxBody('er the lazy do', block)),
+      blockRow(boxBody('g and keeps r…', block)),
       blockRow(boxBottom(block)),
     ], 'four painted body rows, the fourth elided');
     assert.deepEqual(plainRows(out).slice(3, 7).map(bodyOf), [
-      'the quick brown',
-      ' fox jumps over',
-      ' the lazy dog a',
-      'nd keeps runni…',
+      'the quick brow',
+      'n fox jumps ov',
+      'er the lazy do',
+      'g and keeps r…',
     ], 'every row is exactly the body width, and the overflow is one ellipsis');
     assert.equal(plainRows(out).join('\n').includes('far away'), false, 'what does not fit is not painted');
     assert.equal(out.maxScroll, 0, 'one line and a five-row block still fit this pane');
   });
 
   test('a pane with no room for the box brackets the same rows with |', () => {
+    // The reserved added cell costs one column, so the cheap frame needs it too.
     const out = render({ kind: 'text', lines: ['a', 'b'] }, {
-      width: 9,
+      width: 10,
       height: 7,
       fragments: [{ start: 1, end: 1, comment: 'abcdef' }],
     });
 
     assert.equal(out.boxed, true, 'the pane keeps its own box; only the comment falls back');
-    assert.deepEqual(plainRows(out).slice(2, 5).map((row) => row.slice(4, 8)), ['|ab|', '|cd|', '|ef|']);
+    assert.deepEqual(plainRows(out).slice(2, 5).map((row) => row.slice(5, 9)), ['|ab|', '|cd|', '|ef|']);
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
-      { text: '   ', role: 'text' },
+      { text: '    ', role: 'text' },
       { text: '|', role: BOX_BORDER_ROLE },
       { text: 'ab', role: 'muted', italic: true },
       { text: '|', role: BOX_BORDER_ROLE },
       { text: '│', role: 'border' },
     ], 'the same text, roles and italic; only the frame is the cheap one');
     assert.equal(
-      plainRows(out).slice(2, 5).every((row) => !/[╭╮╰╯│─]/.test(row.slice(4, 8))),
+      plainRows(out).slice(2, 5).every((row) => !/[╭╮╰╯│─]/.test(row.slice(5, 9))),
       true,
       'no corner is painted in a block that has none',
     );
@@ -891,32 +902,32 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
 
   test('the | frame caps and elides at four rows exactly as the box does', () => {
     const out = render({ kind: 'text', lines: ['a', 'b'] }, {
-      width: 9,
+      width: 10,
       height: 7,
       fragments: [{ start: 1, end: 1, comment: 'abcdefghij' }],
     });
 
-    const rows = plainRows(out).map((row) => row.slice(4, 8)).filter((cell) => cell.startsWith('|'));
+    const rows = plainRows(out).map((row) => row.slice(5, 9)).filter((cell) => cell.startsWith('|'));
     assert.deepEqual(rows, ['|ab|', '|cd|', '|ef|', '|g…|'], 'ten characters at two a row is four rows and an ellipsis');
   });
 
   test('the comment being typed paints the same block in the text role, its caret inside it', () => {
     const out = render(PREVIEW, { width: 24, height: 8, draftComment: { after: 2, text: 'draft' } });
 
-    const block = 19;
+    const block = 18;
     assert.deepEqual(plainRows(out), [
       '╭────────────────── 1/3╮',
-      '│ 1 alpha              │',
-      '│ 2 beta               │',
+      '│  1 alpha             │',
+      '│  2 beta              │',
       blockRow(boxTop(block)),
       blockRow(boxBody('draft^', block)),
       blockRow(boxBottom(block)),
-      '│ 3 gamma              │',
+      '│  3 gamma             │',
       '╰──────────────────────╯',
     ]);
     assert.deepEqual(out.rows[4].cells, [
       { text: '│', role: 'border' },
-      { text: '   ', role: 'text' },
+      { text: '    ', role: 'text' },
       { text: '│', role: BOX_BORDER_ROLE },
       { text: boxBody('draft^', block).slice(1, -1), role: 'text', italic: true },
       { text: '│', role: BOX_BORDER_ROLE },
@@ -925,24 +936,24 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
   });
 
   test('an empty draft still shows its caret, and a long one keeps it inside the box', () => {
-    const block = 19;
+    const block = 18;
     const empty = render(PREVIEW, { width: 24, height: 8, draftComment: { after: 1, text: '' } });
     assert.equal(plainRows(empty)[3], blockRow(boxBody('^', block)), 'a bare box still says where typing goes');
 
-    // At this pane the body wraps at 7 and the caret keeps its own cell.
-    const narrow = 11;
+    // At this pane the body wraps at 6 and the caret keeps its own cell.
+    const narrow = 10;
     const long = render({ kind: 'text', lines: ['alpha', 'beta'] }, {
       width: 16,
       height: 10,
       draftComment: { after: 1, text: 'abcdefghijklmnopqrst' },
     });
-    const rows = plainRows(long).filter((row) => row.startsWith('│   │') || row.startsWith('│   ╭') || row.startsWith('│   ╰'));
+    const rows = plainRows(long).filter((row) => row.startsWith('│    │') || row.startsWith('│    ╭') || row.startsWith('│    ╰'));
     assert.deepEqual(rows, [
       blockRow(boxTop(narrow)),
-      blockRow(boxBody('abcdef', narrow)),
-      blockRow(boxBody('ghijkl', narrow)),
-      blockRow(boxBody('mnopqr', narrow)),
-      blockRow(boxBody('st^', narrow)),
+      blockRow(boxBody('abcde', narrow)),
+      blockRow(boxBody('fghij', narrow)),
+      blockRow(boxBody('klmno', narrow)),
+      blockRow(boxBody('pqrst^', narrow)),
       blockRow(boxBottom(narrow)),
     ], 'the caret keeps its cell on every row, so the body wraps one column short');
     for (const row of plainRows(long)) assert.equal([...row].length, 16);
@@ -951,7 +962,7 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
 
 describe('a whole-file note anchors its block above the first line (S6, S12)', () => {
   const PREVIEW = { kind: 'text', lines: ['alpha', 'beta'] };
-  const BLOCK = 19;
+  const BLOCK = 18;
 
   test('the note marks no line and its block paints above line 1 with the same chrome', () => {
     const out = render(PREVIEW, { width: 24, height: 8, fragments: [{ comment: 'the whole file' }] });
@@ -961,14 +972,14 @@ describe('a whole-file note anchors its block above the first line (S6, S12)', (
       blockRow(boxTop(BLOCK)),
       blockRow(boxBody('the whole file', BLOCK)),
       blockRow(boxBottom(BLOCK)),
-      '│ 1 alpha              │',
-      '│ 2 beta               │',
+      '│  1 alpha             │',
+      '│  2 beta              │',
       '│                      │',
       '╰──────────────────────╯',
     ]);
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
-      { text: '   ', role: 'text' },
+      { text: '    ', role: 'text' },
       { text: '│', role: BOX_BORDER_ROLE },
       { text: boxBody('the whole file', BLOCK).slice(1, -1), role: 'muted', italic: true },
       { text: '│', role: BOX_BORDER_ROLE },
@@ -991,7 +1002,7 @@ describe('a whole-file note anchors its block above the first line (S6, S12)', (
       role: 'text',
       italic: true,
     });
-    assert.equal(plainRows(out)[4], '│ 1 alpha              │', 'the file still starts on its own line');
+    assert.equal(plainRows(out)[4], '│  1 alpha             │', 'the file still starts on its own line');
   });
 
   test('a long whole-file comment wraps inside its box and counts as preview rows', () => {
@@ -1001,13 +1012,13 @@ describe('a whole-file note anchors its block above the first line (S6, S12)', (
       fragments: [{ comment: 'one two three four' }],
     });
 
-    // At this pane the block spans 11 columns and its body wraps at 7.
-    const block = 11;
+    // At this pane the block spans 10 columns and its body wraps at 6.
+    const block = 10;
     assert.deepEqual(plainRows(out), [
       '╭────────── 1/3╮',
       blockRow(boxTop(block)),
-      blockRow(boxBody('one two', block)),
-      blockRow(boxBody(' three ', block)),
+      blockRow(boxBody('one tw', block)),
+      blockRow(boxBody('o thre', block)),
       '╰──────────────╯',
     ]);
     assert.equal(out.maxScroll, 5, 'the anchored block rows are rows of the preview');
@@ -1018,7 +1029,7 @@ describe('a whole-file note anchors its block above the first line (S6, S12)', (
 describe('maxScroll counts the comment block rows (S12)', () => {
   const lines = Array.from({ length: 8 }, (_, index) => `line${index + 1}`);
   const PREVIEW = { kind: 'text', lines };
-  const BLOCK = 11;
+  const BLOCK = 10;
 
   test('the block rows are rows of the preview, so the last page is still full', () => {
     assert.equal(render(PREVIEW, { width: 12, height: 5 }).maxScroll, 5);
@@ -1060,7 +1071,7 @@ describe('maxScroll counts the comment block rows (S12)', () => {
     const after = plainRows(noted);
     assert.equal(after[0], before[0], 'the position label and the pane total are unchanged');
     assert.equal(after[1], before[1], 'line 1 paints exactly as before');
-    assert.equal(after[2], '│▏2 line2      │', 'line 2 keeps its gutter, the mark in its own cell');
+    assert.equal(after[2], '│▏ 2 line2     │', 'line 2 keeps its gutter, the mark in its own cell');
     assert.equal(after[6], before[3], 'line 3 still starts in the same column after the block');
   });
 });
@@ -1082,23 +1093,23 @@ describe('a confirmation row states which fragment goes (S5)', () => {
 
     assert.deepEqual(plainRows(out), [
       '╭────────────────── 1/3╮',
-      '│▏1 alpha              │',
-      '│▏2 beta               │',
-      blockRow(boxTop(19)),
-      blockRow(boxBody('check this', 19)),
-      blockRow(boxBottom(19)),
-      blockRow(boxTop(19)),
-      blockRow(boxBody('delete lines 1-', 19)),
-      blockRow(boxBody('2', 19)),
-      blockRow(boxBottom(19)),
-      '│ 3 gamma              │',
+      '│▏ 1 alpha             │',
+      '│▏ 2 beta              │',
+      blockRow(boxTop(18)),
+      blockRow(boxBody('check this', 18)),
+      blockRow(boxBottom(18)),
+      blockRow(boxTop(18)),
+      blockRow(boxBody('delete lines 1', 18)),
+      blockRow(boxBody('-2', 18)),
+      blockRow(boxBottom(18)),
+      '│  3 gamma             │',
       '╰──────────────────────╯',
     ], 'the confirmation is the same block, under the comment it would take with it');
     assert.deepEqual(out.rows[7].cells, [
       { text: '│', role: 'border' },
-      { text: '   ', role: 'text' },
+      { text: '    ', role: 'text' },
       { text: '│', role: BOX_BORDER_ROLE },
-      { text: boxBody('delete lines 1-', 19).slice(1, -1), role: 'error', italic: true },
+      { text: boxBody('delete lines 1', 18).slice(1, -1), role: 'error', italic: true },
       { text: '│', role: BOX_BORDER_ROLE },
       { text: '│', role: 'border' },
     ], 'only the role differs: the confirmation keeps the destructive one');
@@ -1117,9 +1128,9 @@ describe('a confirmation row states which fragment goes (S5)', () => {
     assert.equal(out.maxScroll, 8, 'eight lines and the confirmation block are eleven rows by three');
     assert.deepEqual(plainRows(out), [
       '╭────────────────── 8/8╮',
-      blockRow(boxTop(19)),
-      blockRow(boxBody('delete line 8', 19)),
-      blockRow(boxBottom(19)),
+      blockRow(boxTop(18)),
+      blockRow(boxBody('delete line 8', 18)),
+      blockRow(boxBottom(18)),
       '╰──────────────────────╯',
     ], 'the last page reaches the confirmation under the last line');
   });
@@ -1130,9 +1141,9 @@ describe('a confirmation row states which fragment goes (S5)', () => {
     assert.deepEqual(withNone, render(PREVIEW, { width: 16, height: 6 }));
     assert.deepEqual(plainRows(withNone), [
       '╭────────── 1/3╮',
-      '│ 1 alpha      │',
-      '│ 2 beta       │',
-      '│ 3 gamma      │',
+      '│  1 alpha     │',
+      '│  2 beta      │',
+      '│  3 gamma     │',
       '│              │',
       '╰──────────────╯',
     ]);
@@ -1191,5 +1202,245 @@ describe('every row keeps the pane width and the painted cell shape (S1, S8, S10
   test('the pane requires nothing, so it reads no file and spawns no process', () => {
     const source = readFileSync(join(__dirname, '..', 'lib', 'files-preview.js'), 'utf8');
     assert.equal(/require\s*\(/.test(source), false, 'the pane composes from what it is handed');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T2 (S4, S6): a fragment is painted as a BLOCK — the comment box around its
+// comment wears the fragment role on its whole border, every row a stored
+// fragment covers carries that role as a background (the way an edit's diff
+// row is painted), and a line the comparison added wears a `+` cell immediately
+// left of its number, reserved on every numbered row so the code never moves.
+
+describe('a fragment’s comment box wears the fragment role (S4)', () => {
+  const PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
+
+  test('every border cell of the box is the fragment role, never the light border', () => {
+    const out = render(PREVIEW, { width: 24, height: 9, fragments: [{ start: 1, end: 1, comment: 'note' }] });
+
+    // The block starts at the code column — the mark column, the reserved added
+    // cell, the number and the gap — and spends the rest of the interior.
+    const block = 18;
+    assert.deepEqual(out.rows[2].cells, [
+      { text: '│', role: 'border' },
+      { text: '    ', role: 'text' },
+      { text: boxTop(block), role: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border' },
+    ], 'the top rule is one run in the fragment role, at the code column');
+    assert.deepEqual(out.rows[3].cells, [
+      { text: '│', role: 'border' },
+      { text: '    ', role: 'text' },
+      { text: '│', role: FRAGMENT_MARK_ROLE },
+      { text: boxBody('note', block).slice(1, -1), role: 'muted', italic: true },
+      { text: '│', role: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border' },
+    ], 'both sides of the box wear the fragment role; the body keeps its own');
+    assert.deepEqual(out.rows[4].cells, [
+      { text: '│', role: 'border' },
+      { text: '    ', role: 'text' },
+      { text: boxBottom(block), role: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border' },
+    ]);
+    // The pane's own box keeps the light border role: only the comment's frame is
+    // the fragment's.
+    assert.deepEqual(out.rows[0].cells[0], { text: '╭', role: 'border' });
+    assert.deepEqual(out.rows[2].cells[0], { text: '│', role: 'border' });
+  });
+
+  test('the | frame wears the same fragment role as the box', () => {
+    const out = render({ kind: 'text', lines: ['a', 'b'] }, {
+      width: 10,
+      height: 7,
+      fragments: [{ start: 1, end: 1, comment: 'abcdef' }],
+    });
+
+    assert.equal(out.boxed, true, 'the pane keeps its own box; only the comment falls back');
+    assert.deepEqual(out.rows[2].cells, [
+      { text: '│', role: 'border' },
+      { text: '    ', role: 'text' },
+      { text: '|', role: FRAGMENT_MARK_ROLE },
+      { text: 'ab', role: 'muted', italic: true },
+      { text: '|', role: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border' },
+    ], 'the cheap frame is never the light border either');
+    assert.equal(
+      out.rows.filter((row) => row.cells.some((cell) => cell.text === '|')).length > 0,
+      true,
+      'the fallback is really painted',
+    );
+  });
+});
+
+describe('a stored fragment paints its whole row as a block (S4)', () => {
+  const PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
+
+  test('every cell of a covered line carries the fragment role as its background', () => {
+    const out = render(PREVIEW, { width: 16, height: 6, fragments: [{ start: 2, end: 2 }] });
+
+    assert.deepEqual(out.rows[2].cells, [
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
+      { text: ' 2', role: 'dim', bg: FRAGMENT_MARK_ROLE },
+      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+    ], 'the whole row is banded in the fragment role, not merely the mark cell');
+    for (const index of [1, 3, 4]) {
+      assert.equal(
+        out.rows[index].cells.some((cell) => cell.bg !== undefined),
+        false,
+        `row ${index} is outside the fragment and carries no band`,
+      );
+    }
+  });
+
+  test('a covered line that wraps bands every row it paints', () => {
+    const out = render({ kind: 'text', lines: ['abcdefghij', 'second'] }, {
+      width: 12,
+      height: 6,
+      fragments: [{ start: 1, end: 1 }],
+    });
+
+    for (const index of [1, 2]) {
+      assert.equal(
+        out.rows[index].cells.every((cell) => cell.bg === FRAGMENT_MARK_ROLE),
+        true,
+        `row ${index} belongs to the covered line`,
+      );
+    }
+  });
+
+  test('PRESERVE: the comment row under a fragment stays outside the band', () => {
+    const out = render(PREVIEW, { width: 24, height: 10, fragments: [{ start: 1, end: 1, comment: 'note' }] });
+
+    assert.equal(
+      out.rows[1].cells.every((cell) => cell.bg === FRAGMENT_MARK_ROLE),
+      true,
+      'the covered line is banded',
+    );
+    for (const index of [2, 3, 4]) {
+      assert.equal(
+        out.rows[index].cells.some((cell) => cell.bg !== undefined),
+        false,
+        `block row ${index} carries no band`,
+      );
+    }
+  });
+
+  test('PRESERVE: the focus always wins over the fragment background', () => {
+    const focused = render(PREVIEW, { width: 16, height: 6, focus: { line: 2 }, fragments: [{ start: 2, end: 2 }] });
+    assert.deepEqual(
+      focused.rows[2].cells.map((cell) => cell.bg),
+      ['selectedBg', 'selectedBg', 'selectedBg', 'selectedBg', 'selectedBg'],
+      'the focused row keeps the band every focused row of this repo wears',
+    );
+
+    const choosing = render(PREVIEW, {
+      width: 16,
+      height: 6,
+      focus: { line: 1, selection: { from: 2, to: 2 } },
+      fragments: [{ start: 2, end: 2 }],
+    });
+    assert.deepEqual(
+      choosing.rows[2].cells.map((cell) => cell.bg),
+      ['selectedBg', 'selectedBg', 'selectedBg', 'selectedBg', 'selectedBg'],
+      'the range being chosen keeps the same band',
+    );
+  });
+
+  test('PRESERVE: conjoining fragments still paint three rows in one role', () => {
+    const out = render(PREVIEW, {
+      width: 16,
+      height: 6,
+      fragments: [{ start: 1, end: 2 }, { start: 2, end: 3 }],
+    });
+
+    for (const index of [1, 2, 3]) {
+      assert.equal(
+        out.rows[index].cells.every((cell) => cell.bg === FRAGMENT_MARK_ROLE),
+        true,
+        `row ${index} is covered`,
+      );
+    }
+    assert.equal(out.rows[4].cells.some((cell) => cell.bg !== undefined), false, 'the empty row below is not');
+  });
+
+  test('PRESERVE: a line the range marks but nothing stored does not band', () => {
+    const out = render(PREVIEW, { width: 16, height: 6, focus: { line: 3, selection: { from: 2, to: 2 } } });
+
+    assert.equal(
+      out.rows[2].cells.map((cell) => cell.bg).every((bg) => bg === 'selectedBg'),
+      true,
+      'the range keeps the focus band',
+    );
+    assert.equal(out.rows[1].cells.some((cell) => cell.bg !== undefined), false);
+  });
+});
+
+describe('an added line wears a + cell left of its number (S6)', () => {
+  const PREVIEW = { kind: 'text', lines: ['alpha', 'beta'] };
+
+  test('the + sits immediately left of the number, in the added role with it', () => {
+    const out = render(PREVIEW, { width: 16, height: 5, addedRanges: [{ start: 1, count: 1 }] });
+
+    assert.deepEqual(out.rows[1].cells, [
+      { text: '│', role: 'border' },
+      { text: ' ', role: 'text' },
+      { text: '+1', role: ADDED_LINE_ROLE },
+      { text: ' alpha'.padEnd(11), role: 'text' },
+      { text: '│', role: 'border' },
+    ], 'the icon is glued to the number, in the role the number wears');
+    assert.equal(ADDED_LINE_ROLE, 'toolDiffAdded', 'the role the edit card paints an addition with');
+  });
+
+  test('PRESERVE: a line outside the change reserves the cell blank, keeping the code column', () => {
+    const added = render(PREVIEW, { width: 16, height: 5, addedRanges: [{ start: 1, count: 1 }] });
+    const plain = render(PREVIEW, { width: 16, height: 5 });
+
+    assert.deepEqual(added.rows[2].cells, [
+      { text: '│', role: 'border' },
+      { text: ' ', role: 'text' },
+      { text: ' 2', role: 'dim' },
+      { text: ' beta'.padEnd(11), role: 'text' },
+      { text: '│', role: 'border' },
+    ], 'the reserved cell is blank and the number keeps its dim role');
+    // The reserved cell costs one column on EVERY numbered row, so the code never
+    // shifts between an added line and the line under it.
+    assert.equal(plainOf(added.rows[1]).indexOf('alpha'), plainOf(added.rows[2]).indexOf('beta'));
+    assert.equal(plainOf(added.rows[1]).length, 16);
+    assert.equal(plainOf(added.rows[2]).length, 16);
+    assert.deepEqual(plain.rows[2].cells, added.rows[2].cells, 'a line outside the change paints the same either way');
+  });
+
+  test('PRESERVE: a marked added line paints the mark, then the + and the number', () => {
+    const out = render(PREVIEW, {
+      width: 16,
+      height: 5,
+      addedRanges: [{ start: 2, count: 1 }],
+      fragments: [{ start: 2, end: 2 }],
+    });
+
+    assert.deepEqual(out.rows[2].cells, [
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
+      { text: '+2', role: ADDED_LINE_ROLE, bg: FRAGMENT_MARK_ROLE },
+      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+    ], 'the selection mark, the addition icon and the number stand in different cells');
+  });
+
+  test('PRESERVE: a continuation row reserves the cell blank too', () => {
+    const out = render({ kind: 'text', lines: ['abcdefghij', 'second'] }, {
+      width: 12,
+      height: 5,
+      addedRanges: [{ start: 1, count: 1 }],
+    });
+
+    assert.deepEqual(out.rows[2].cells, [
+      { text: '│', role: 'border' },
+      { text: ' ', role: 'text' },
+      { text: '  ', role: 'dim' },
+      { text: ' ghij  ', role: 'text' },
+      { text: '│', role: 'border' },
+    ], 'the continuation has no number, so its reserved cell is blank with the gutter');
   });
 });

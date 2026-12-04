@@ -192,6 +192,7 @@ appending a comment.
   note above line 1 of `README.md`, `/tmp/f4.png` the narrow 80x24 case. All four
   match direction A; the 80-column one wraps the code and keeps the mark column,
   the gutter, the comment row and the legend legible.
+- One copy fix after the docs slice (`0f2e062`): the info row read `· 1 notes`.
 - Not covered: no run in a real terminal inside Gentle Shell; the key chords
   (`→`, `←`, `ctrl+n`) are proven by the injected matcher and the raw-sequence
   map, not by a physical keyboard.

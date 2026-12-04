@@ -1248,7 +1248,7 @@ describe('the info row (S22)', () => {
     view.handleInput('tab');
     view.handleInput('tab');
     view.handleInput('enter'); // a fragment with an empty comment
-    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) · 1 notes ─+ files$/);
+    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) · 1 note ─+ files$/);
     view.handleInput('left');
     view.handleInput('ctrl+n');
     for (const character of 'whole') view.handleInput(character);
@@ -2407,7 +2407,7 @@ describe('a whole-file note comments the marked file (S6)', () => {
     assert.deepEqual(calls.insert, [], 'storing a note sends nothing');
     assert.equal(calls.close, 0);
     assert.match(listCell(rows, 'brand-new.ts'), /^▸▏ brand-new\.ts/, 'the file keeps its Tab mark in that cell');
-    assert.match(infoCell(rows), /· 1 notes/, 'the info row counts the note');
+    assert.match(infoCell(rows), /· 1 note/, 'the info row counts the note in the singular');
   });
 
   test('an empty draft saves nothing at all — no note, no count — and just closes', async () => {

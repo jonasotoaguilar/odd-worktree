@@ -345,6 +345,74 @@ describe('navigation and detail', () => {
     assert.match(m.text(), /Odd dedupe/);
   });
 
+  // S13/S14: the detail leads with the card's own number and the description gets its own
+  // coloured heading. The heading wears the same role the panel paints its headings with and
+  // the description body stays in the value role; both are made visible here, so which role a
+  // row was painted with is observable without depending on a colour.
+  const HEADING = '\x1b[35m';
+  const BODY = '\x1b[97m';
+  const roleRows = () => mount({ theme: roleTheme({ customMessageLabel: HEADING, text: BODY, dim: GRAY }) });
+  // A detail row as plain text: the frame's sides and the padding dropped.
+  const bare = (line) => strip(line).replace(/│/g, '').trim();
+
+  test('its first row is the card\'s own `#<id>`, and the title follows it (S13)', () => {
+    const first = mount();
+    first.press('enter');
+    const lines = first.screen();
+    // The row under the top rule is the detail's own blank margin, so the content starts on
+    // the next one: the number, then the title on its own row.
+    assert.equal(bare(lines[2]), '#1', `first detail row: |${lines[2]}|`);
+    assert.equal(bare(lines[3]), 'Write docs', `the title follows: |${lines[3]}|`);
+    // The number is the task's own, never a fixed `#1`: the next card leads with its own.
+    const second = mount();
+    second.press('down', 'enter');
+    assert.equal(bare(second.screen()[2]), '#2', `|${second.screen()[2]}|`);
+    assert.equal(bare(second.screen()[3]), 'Second', `|${second.screen()[3]}|`);
+    // The stamps keep their order under the title, and the description stays last.
+    const rows = lines.slice(2, -2);
+    const at = (needle) => rows.findIndex((line) => bare(line).startsWith(needle));
+    assert.ok(at('Status') > 2, `the stamps come after the title: |${rows[at('Status')]}|`);
+    assert.ok(at('Status') < at('Created'), 'Status before Created');
+    assert.ok(at('Created') < at('Description'), 'every stamp before the description');
+    assert.ok(at('Description') < at('Document the board'), 'and the body after its heading');
+  });
+
+  test('the description has its own coloured `Description` heading, one blank row under the stamps (S14)', () => {
+    const m = roleRows();
+    m.press('enter');
+    const painted = m.view.render(110);
+    const lines = painted.map(strip);
+    const at = lines.findIndex((line) => bare(line) === 'Description');
+    assert.ok(at > 0, `no Description heading:\n${lines.join('\n')}`);
+    // ONE blank row separates the stamps from the heading, so the description is never
+    // visually joined to them.
+    assert.equal(bare(lines[at - 1]), '', `|${lines[at - 1]}|`);
+    assert.notEqual(bare(lines[at - 2]), '', 'exactly one blank row, not two');
+    // The heading wears the panel's heading role and never the body one.
+    assert.ok(painted[at].includes(`${HEADING}Description`), painted[at]);
+    assert.ok(!painted[at].includes(BODY), painted[at]);
+    // The description lines follow it, wrapped as before, in the body role.
+    assert.match(lines[at + 1], /Document the board in the README\./);
+    assert.match(lines[at + 2], /Second line\./);
+    for (const row of [painted[at + 1], painted[at + 2]]) {
+      assert.ok(row.includes(BODY), row);
+      assert.ok(!row.includes(HEADING), row);
+    }
+  });
+
+  test('a task with no description keeps the heading over its placeholder (S14)', () => {
+    const m = roleRows();
+    m.press('down', 'enter');
+    const painted = m.view.render(110);
+    const lines = painted.map(strip);
+    const at = lines.findIndex((line) => bare(line) === 'Description');
+    assert.ok(at > 0, `no Description heading:\n${lines.join('\n')}`);
+    assert.ok(painted[at].includes(`${HEADING}Description`), painted[at]);
+    // The empty section keeps the row it always printed, in its own dim role.
+    assert.match(lines[at + 1], /\(no description\)/);
+    assert.ok(painted[at + 1].includes(GRAY), painted[at + 1]);
+  });
+
   test('the detail offers i open issue for a card that has one, and opens it there (S10)', () => {
     const withIssue = mount({ board: issuedBoard(77) });
     withIssue.press('enter');
@@ -1677,12 +1745,13 @@ describe('the silent scroll aliases (S3)', () => {
   });
 
   test('they scroll the detail instead of opening it', () => {
-    // Nine rows leave five detail rows for seven lines, so the offset has room to move.
+    // Nine rows leave a five-row window for a nine-row detail, so the offset has room to move
+    // and the head of the detail falls out of it.
     const m = mount({ rows: 9 });
     m.press('enter');
     const before = m.text();
     assert.match(before, /Write docs/);
-    m.press('ctrl+shift+j');
+    m.press('ctrl+shift+j', 'ctrl+shift+j');
     const after = m.text();
     assert.doesNotMatch(after, /Backlog \(2\)/, 'still the detail, never the board');
     assert.doesNotMatch(after, /Write docs/, 'the detail scrolled');

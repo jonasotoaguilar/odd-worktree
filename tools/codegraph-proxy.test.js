@@ -192,3 +192,24 @@ test('a cold warm-up launches with the same allowlist as the native proxy', asyn
   });
   assert.equal(allowlist, 'explore,search,callers,impact');
 });
+
+test('an empty nested .codegraph directory does not split the parent client', async () => {
+  const fs = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'cg-empty-nested-'));
+  const { proxy, spawns } = setup();
+  try {
+    fs.mkdirSync(path.join(root, '.codegraph'));
+    fs.writeFileSync(path.join(root, '.codegraph', 'codegraph.db'), '');
+    const nested = path.join(root, 'lib');
+    fs.mkdirSync(path.join(nested, '.codegraph'), { recursive: true });
+    for (const project of [root, nested]) {
+      const result = await proxy.call({ root: project, tool: 'codegraph_search', args: { query: 'example' } });
+      assert.equal(result.ok, true);
+    }
+    assert.equal(spawns.length, 1);
+  } finally {
+    proxy.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -295,20 +295,36 @@ describe('the codex-images provider', () => {
     }
   });
 
-  test('a host that already owns the id keeps it, and the tool still registers', () => {
-    const refused = new Error('a provider with this id is already registered');
+  test('a duplicate registration MERGES in Pi 1.8; only an invalid config throws', () => {
+    // Pi 1.8 does not refuse a second provider with the same id: the call is valid, it is accepted, and
+    // the later registration wins — a valid duplicate silently merges/overwrites whoever registered that
+    // id first. Only a STRUCTURALLY invalid config throws. So `registerImageAuth`'s `false` means "the host
+    // threw", never "someone else owns this id", and that merge is exactly why the extension checks
+    // `ctx.modelRegistry.getProvider` at session start instead of relying on a refusal to tell it.
+    const merged = [];
+    assert.equal(registerImageAuth({ registerProvider: (provider) => merged.push(provider) }), true,
+      'a duplicate registration is accepted and merged, so the call reports success');
+    assert.deepEqual(merged.map((provider) => provider.id), ['codex-images'], 'with the provider this package built');
+
+    const attempted = [];
     const result = registerImageAuth({
-      registerProvider() {
-        throw refused;
+      registerProvider: (provider) => {
+        attempted.push(provider.id);
+        throw new Error('models must be an array');
       },
     });
-    assert.equal(result, false, 'the refusal is reported, not thrown');
+    assert.equal(result, false, 'a structurally invalid config is the one refusal, and it is reported, not thrown');
+    assert.deepEqual(attempted, ['codex-images'], 'after exactly one attempt');
   });
 
   test('the resolver asks the REGISTRY for that id, so either registrant serves it', async () => {
-    // Our registration was refused by another extension that owns `codex-images`; the credential
-    // that serves the tool is whatever the registry holds under that id.
-    assert.equal(registerImageAuth({ registerProvider() { throw new Error('already registered'); } }), false);
+    // Whichever provider the registry holds under `codex-images` serves the tool: this package's own
+    // registration when it landed, or the one that was there before (a merge means the registry, not a
+    // refusal, is what says who serves the id).
+    const registered = [];
+    assert.equal(registerImageAuth({ registerProvider: (provider) => registered.push(provider) }), true,
+      'Pi accepted the registration: a duplicate is merged, not refused');
+    assert.deepEqual(registered.map((provider) => provider.id), ['codex-images']);
     const shared = oauthAnswer('acct-other-extension');
     const modelRegistry = registry({ [PROVIDER_ID]: shared });
 

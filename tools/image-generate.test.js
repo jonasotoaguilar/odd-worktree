@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const TOOL = require('../lib/image-generation/tool.js');
+const AUTH = require('../lib/image-generation/auth.js');
 const { loadExtension, defaultShellApi, SHELL_SLOT } = require('./fixtures/load-extension.js');
 const { assertSameText, assertTextMatches, assertTextOmits } = require('./_support/redaction.js');
 
@@ -1568,18 +1569,46 @@ describe('the extension registers it inside the shell API gate, outside the swit
     return { ...loaded, providers, removed };
   }
 
+  // The image login handler is identified by BEHAVIOUR, never by source text and never by "a
+  // session_start exists": every session_start handler is run against a registry that reports no
+  // login, and only the handler that WRITES `codex-images` is counted. `atFactory` is likewise direct
+  // evidence about the factory — what the host was asked to register before any event fired.
+  async function imageLoginHandlerCount(pi) {
+    const writes = [];
+    const loaded = await loadExtension({
+      registerProvider: (provider) => writes.push(provider),
+      unregisterProvider: () => {},
+      ...pi,
+    });
+    const atFactory = writes.length;
+    let handlers = 0;
+    for (const [event, handler] of loaded.hooks) {
+      if (event !== 'session_start') continue;
+      const before = writes.length;
+      try {
+        handler({ reason: 'startup' }, { modelRegistry: { getProvider: () => undefined } });
+      } catch {
+        // Another unit’s handler; only this package’s write is counted.
+      }
+      if (writes.length > before) handlers += 1;
+    }
+    return { atFactory, handlers, writes };
+  }
+
   test('the factory writes the tool and never a provider, and attaches the login event', async () => {
     delete globalThis[SHELL_SLOT];
     const providers = [];
-    const { tools, commands, hooks } = await loadExtension({
+    const { tools, commands } = await loadExtension({
       registerProvider: (provider) => providers.push(provider.id),
     });
     assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
       'the tool is registered at the factory, exactly once');
     assert.deepEqual(providers, [], 'and no provider is: a queued factory write would land blind');
     assert.equal(commands.has('login'), false, 'this package adds no command');
-    assert.ok(hooks.some(([event]) => event === 'session_start'),
-      'the login is registered from a session start event instead');
+    // A separate load: the count below needs a host whose writes it can observe per handler.
+    const counted = await imageLoginHandlerCount({});
+    assert.equal(counted.atFactory, 0, 'the factory wrote no provider on this load either');
+    assert.equal(counted.handlers, 1, 'and exactly ONE image login handler — not merely some session_start');
   });
 
   test('session start registers the native auth-only login once, when that id is absent', async () => {
@@ -1592,8 +1621,29 @@ describe('the extension registers it inside the shell API gate, outside the swit
     assert.equal(codex.length, 1, 'exactly one native login entry, at the first session start');
     assert.equal(codex[0].name, 'Codex Images (ChatGPT subscription)');
     assert.deepEqual(codex[0].getModels(), [], 'auth-only: it declares no chat model');
-    assert.equal(typeof codex[0].auth.oauth.login, 'function', 'its OAuth login is Pi’s own');
-    assert.equal(typeof codex[0].stream, 'function', 'and its streaming entry points are its own');
+    // WHO DOES WHAT, asserted precisely. Pi owns the MENU: the entry reaches it through the host's own
+    // `registerProvider` recorder above, and Pi lists it by this `id`/`name`. THIS PACKAGE owns the OAuth
+    // exchange, including the loopback callback: the registered provider carries this package's own
+    // entry points (named functions from lib/image-generation/auth.js — the fixture loads a fresh module
+    // instance per load, so the names and the shape are the identity that survives) and its authorize URL
+    // sends the browser to the loopback redirect this package serves, not to a Pi callback.
+    assert.deepEqual(Object.keys(codex[0].auth.oauth).sort(), ['isSubscription', 'login', 'loginLabel', 'name', 'refresh', 'toAuth'],
+      'the whole OAuth shape this package builds, and nothing a host would add');
+    assert.equal(codex[0].auth.oauth.login.name, 'loginImageAuth',
+      'the login entry point is this package’s own loopback flow, not a host callback');
+    assert.equal(codex[0].auth.oauth.refresh.name, 'refreshImageAuth', 'and so is the refresh');
+    assert.equal(codex[0].auth.oauth.toAuth.name, 'toAuth', 'and the request projection');
+    assert.equal(codex[0].auth.oauth.name, AUTH.OAUTH_NAME, 'under the login label this package declares');
+    assert.equal(codex[0].auth.oauth.loginLabel, AUTH.LOGIN_LABEL, 'which Pi shows in its menu');
+    assert.equal(codex[0].auth.oauth.isSubscription, true, 'and Pi reads it as a subscription login');
+    const authorize = new URL(AUTH.buildAuthorizeUrl({ challenge: 'challenge', state: 'state' }));
+    assert.equal(authorize.origin + authorize.pathname, AUTH.AUTHORIZE_URL, 'the flow starts at the one fixed provider');
+    assert.equal(authorize.searchParams.get('redirect_uri'), AUTH.REDIRECT_URI,
+      'and returns to the loopback redirect this package serves');
+    assert.equal(authorize.searchParams.get('client_id'), AUTH.CLIENT_ID, 'with this package’s own OAuth client');
+    assert.equal(AUTH.REDIRECT_URI, 'http://localhost:1455/auth/callback', 'at its fixed address');
+    assert.equal(AUTH.CALLBACK_AUTHORITY, 'localhost:1455', 'and its fixed authority, checked on every request');
+    assert.equal(typeof codex[0].stream, 'function', 'and the streaming entry points are this package’s refusals');
     assert.deepEqual(first.removed, [], 'nothing is removed');
   });
 
@@ -1649,6 +1699,16 @@ describe('the extension registers it inside the shell API gate, outside the swit
     assert.equal(run.tools.has('image_generate'), false, 'the tool never registered');
     assert.deepEqual(run.providers, [], 'and no login event was attached for it');
     assert.deepEqual(run.removed, [], 'and nothing is removed');
+    // The count, not a proxy: with the tool refused there is no image login handler at all, while the
+    // same load that keeps the tool has exactly one.
+    const refused = await imageLoginHandlerCount({
+      registerTool: () => {
+        throw new Error('this host refuses the tool');
+      },
+    });
+    assert.equal(refused.handlers, 0, 'no image login handler is attached to a refused tool');
+    const kept = await imageLoginHandlerCount({});
+    assert.equal(kept.handlers, 1, 'and the same load that keeps the tool attaches exactly one');
   });
 
   test('the registered tool keeps the module declaration', async () => {

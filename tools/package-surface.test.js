@@ -166,9 +166,9 @@ describe('manifest', () => {
       'the extension factory registers the tool inside the same gate');
     assert.equal(extension.includes('libRequire("image-generation/auth.js").registerImageAuth(pi)'), false,
       'and writes no provider from the factory: that write is queued and applied blind');
-    assert.ok(extension.includes('createImageAuthProvider'),
-      'the native auth-only provider is registered from the lifecycle event');
-    assert.ok(extension.includes('"session_start"'), 'which is the one session start event');
+    // The lifecycle wiring itself is asserted by BEHAVIOUR in the registration block below
+    // (`the image login is attached by exactly one lifecycle handler...`): a source string that merely
+    // mentions `session_start` cannot tell one image handler from another unit's.
     assert.doesNotMatch(extension, /\.unregisterProvider\s*\(/,
       'and nothing is ever removed: Pi 1.8 deletes another extension\'s entry without an owner check');
 
@@ -408,6 +408,47 @@ describe('registration', () => {
     const { tools } = await loadExtension({});
     assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
       'the image tool no longer needs a provider registration');
+  });
+
+  // S14/A: the lifecycle half of the image login, observed through the host's own calls — never through
+  // a source string. The image handler is the one that WRITES `codex-images` when the registry reports no
+  // login, so the count is direct; and a refused tool must leave no handler (and no factory write) behind.
+  test('the image login is attached by exactly one lifecycle handler, and a refused tool attaches none', async () => {
+    async function countImageHandlers(pi) {
+      const writes = [];
+      const loaded = await loadExtension({
+        registerProvider: (provider) => writes.push(provider.id),
+        unregisterProvider: () => {},
+        ...pi,
+      });
+      const atFactory = writes.length;
+      let handlers = 0;
+      for (const [event, handler] of loaded.hooks) {
+        if (event !== 'session_start') continue;
+        const before = writes.length;
+        try {
+          handler({ reason: 'startup' }, { modelRegistry: { getProvider: () => undefined } });
+        } catch {
+          // Another unit's handler; only this package's write is counted.
+        }
+        if (writes.length > before) handlers += 1;
+      }
+      return { atFactory, handlers, writes };
+    }
+
+    const kept = await countImageHandlers({});
+    assert.equal(kept.atFactory, 0, 'no provider is written at the factory');
+    assert.equal(kept.handlers, 1, 'exactly one image login handler is attached');
+    assert.deepEqual(kept.writes, ['codex-images'], 'and it writes the native login once, when absent');
+
+    const refused = await countImageHandlers({
+      registerTool: () => {
+        throw new Error('this host refuses the tool');
+      },
+    });
+    assert.equal(refused.atFactory, 0, 'a refused tool leaves no factory write behind');
+    assert.equal(refused.handlers, 0, 'and no image login handler either');
+    assert.deepEqual(refused.writes, [], 'so nothing is registered for it');
   });
 
   test('no tool deletes a checkout or moves the session', async () => {

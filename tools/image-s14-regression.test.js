@@ -43,16 +43,21 @@ test('S14: the factory writes no provider, and the login lands once at session s
   const { tools, hooks } = await loadExtension({ registerProvider: (provider) => providers.push(provider.id) });
   assert.deepEqual(providers, [], 'a factory registration would be queued and applied blind');
   assert.equal(tools.has('image_generate'), true, 'the tool is registered once, at the factory');
-  const started = hooks.filter(([event]) => event === 'session_start');
-  assert.ok(started.length > 0, 'and the login comes from one session start event');
-  for (const [, handler] of started) {
+  // The count, not a proxy: whatever other units attach, exactly ONE session_start handler is this
+  // package's image login — the one that writes `codex-images` when the registry reports no login.
+  let imageHandlers = 0;
+  for (const [event, handler] of hooks) {
+    if (event !== 'session_start') continue;
+    const before = providers.length;
     try {
       handler({ reason: 'startup' }, { modelRegistry: { getProvider: () => undefined } });
     } catch {
-      // Another unit's session handler needs a fuller ctx; only this package's writes are counted.
+      // Another unit's session handler needs a fuller ctx; only this package's write is counted.
     }
+    if (providers.length > before) imageHandlers += 1;
   }
-  assert.deepEqual(providers, ['codex-images'], 'registered once, when the registry could not show it');
+  assert.equal(imageHandlers, 1, 'exactly one image login handler is attached');
+  assert.deepEqual(providers, ['codex-images'], 'and it registers once, when the registry could not show it');
 });
 
 test('S14: an existing id or an unreadable registry is never overwritten, and nothing is removed', async () => {

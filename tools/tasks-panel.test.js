@@ -1205,4 +1205,78 @@ describe('the related issue (S10, S11)', () => {
     assert.doesNotMatch(log.picker, /#12 Broken pane/, 'the issue another task holds is absent');
     assert.match(log.form, /issue: #7/, 'and the pick assigns the first issue nobody holds');
   });
+
+  // S12: in the EDIT view's selector the issue the card already holds leads the list, marked as
+  // its current one, and `enter` on that row unassigns it — the save then writes `issue: null`
+  // through the same journal record as any other edit.
+  test('the edit view pins the issue the card holds, and enter on it writes `issue: null` (S12)', async () => {
+    await seed({ title: 'T', issue: 12 });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: [{ number: 7, title: 'Slow board' }, { number: 12, title: 'Broken pane' }],
+      scripts: [async (view, done) => {
+        view.handleInput('e');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        view.handleInput('enter');
+        log.form = screenOf(view);
+        view.handleInput('ctrl+s');
+        view.handleInput('enter');
+        await sleep(60);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    const rows = log.picker.split('\n')
+      .filter((line) => /^│ #/.test(line))
+      .map((line) => line.slice(2, -1).trim());
+    assert.match(log.picker, /Pick an issue for #1.*my issues/);
+    assert.equal(rows[0], '#12 Broken pane · current', 'the issue it holds leads the list, marked');
+    assert.equal(rows[1], '#7 Slow board');
+    assert.match(log.picker, /alt\+u unassign/);
+    assert.doesNotMatch(log.form, /issue: #12/, 'enter on the current row clears it, back in the edit view');
+    assert.equal(tasks()[0].issue, null);
+    const record = journal().at(-1);
+    assert.equal(record.op, 'update');
+    assert.equal(record.set.issue, null);
+    assert.doesNotMatch(log.after, /#12/, 'the card no longer carries the issue');
+  });
+
+  // S12: choosing any other row replaces the issue the card holds, and the number the journal
+  // records is the picked one — the form's behaviour and the stored record agree.
+  test('choosing another issue in the edit view writes the replacement (S12)', async () => {
+    await seed({ title: 'T', issue: 12 });
+    const { ctx, pi, seams, log } = harnessWithIssues({
+      issues: [{ number: 7, title: 'Slow board' }, { number: 12, title: 'Broken pane' }],
+      scripts: [async (view, done) => {
+        view.handleInput('e');
+        view.handleInput('alt+i');
+        await sleep(40);
+        log.picker = screenOf(view);
+        // The issue it holds leads the list, so the other one is the row right below it.
+        view.handleInput('down');
+        view.handleInput('enter');
+        log.form = screenOf(view);
+        view.handleInput('ctrl+s');
+        view.handleInput('enter');
+        await sleep(60);
+        log.after = screenOf(view);
+        done(null);
+      }],
+    });
+    await openTasksPanel({ ctx, pi, seams });
+    const rows = log.picker.split('\n')
+      .filter((line) => /^│ #/.test(line))
+      .map((line) => line.slice(2, -1).trim());
+    assert.equal(rows[0], '#12 Broken pane · current', 'the held issue leads the list');
+    assert.match(log.form, /issue: #7/, 'the picked row replaced the one it held');
+    assert.doesNotMatch(log.form, /issue: #12/, 'and the old one is gone from the form');
+    assert.equal(tasks()[0].issue, 7);
+    const record = journal().at(-1);
+    assert.equal(record.op, 'update');
+    assert.equal(record.set.issue, 7, 'the replacement is what the journal records');
+    assert.match(log.after, /#7/, 'the card carries the new issue');
+    assert.doesNotMatch(log.after, /#12/, 'and no longer the old one');
+  });
 });

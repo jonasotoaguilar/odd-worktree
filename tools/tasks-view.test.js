@@ -1915,16 +1915,6 @@ describe('the issue view (S7)', () => {
     });
   });
 
-  test('a card that already has an issue is never re-assigned from the card', () => {
-    const m = mount({ board: withIssue(42), issues: ready });
-    m.press('e');
-    assert.match(m.text(), /issue: #42/);
-    assert.doesNotMatch(boxFooter(m.screen()), /alt\+i issue/);
-    m.press(OPEN);
-    assert.doesNotMatch(m.text(), /Pick an issue/);
-    assert.deepEqual(m.actions, []);
-  });
-
   test('alt+u clears the related issue of a backlog card, and a confirmed save writes null (S11)', () => {
     const m = mount({ board: withIssue(42) });
     m.press('e');
@@ -2084,5 +2074,88 @@ describe('the issue view (S7)', () => {
     m.view.setIssues({ loading: false, rows, error: null }, 'all');
     assert.match(m.text(), /#15 Free/);
     assert.doesNotMatch(m.text(), /#12 |#13 |#14 /, 'widening the list never widens it to a held issue');
+  });
+
+  // S12: in the EDIT view's issue selector the issue the task already holds is the FIRST row,
+  // marked as its current one, in both scopes; `enter` on it — or one advertised key — UNASSIGNS
+  // it, and choosing any other row replaces it. A task with no current issue offers neither the
+  // key nor the unassign behaviour, and `enter` on a normal row keeps assigning.
+  const pickerRows = (lines) => lines.map(strip).filter((line) => /^│ #/.test(line)).map((line) => line.slice(2, -1).trim());
+
+  test('the edit view pins the issue the task holds first in both scopes, marked as its current one (S12)', () => {
+    const m = mount({ board: withIssue(7), issues: ready });
+    m.press('e', OPEN);
+    assert.match(m.screen()[1], /Pick an issue for #1/);
+    assert.match(m.screen()[1], /my issues/);
+    const mine = pickerRows(m.screen());
+    assert.match(m.screen()[2], /#7 Slow board · current/, 'the first row of the list is the one it holds');
+    assert.equal(mine[0], '#7 Slow board · current', 'and it says it is the current one');
+    assert.equal(mine.length, 2, 'the list never repeats it');
+    assert.match(mine[1], /^#12 Broken pane$/);
+    // `g` shows the other list and the held issue still leads it — even when that read does not
+    // carry it at all, because leading the list is the edit view's own rule, not the answer's.
+    m.press('g');
+    assert.match(m.screen()[1], /Pick an issue for #1.*all issues/);
+    m.view.setIssues({ loading: false, rows: [{ number: 99, title: 'Everything' }], error: null }, 'all');
+    const all = pickerRows(m.screen());
+    assert.equal(all[0], '#7 · current', 'the current issue leads every scope');
+    assert.match(all[1], /^#99 Everything$/);
+    assert.doesNotMatch(m.text(), /#12 Broken pane/, 'the list it switched away from is gone');
+  });
+
+  test('enter on the current issue unassigns it, and the save writes no issue (S12)', () => {
+    const m = mount({ board: withIssue(7), issues: ready });
+    m.press('e', OPEN, 'enter');
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the selector closes back into the edit view');
+    assert.match(m.text(), /Edit task #1/);
+    assert.doesNotMatch(m.text(), /issue: #7/, 'the issue it held is cleared');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues'], 'nothing is written yet');
+    m.press('ctrl+s', 'enter');
+    const save = m.actions.at(-1);
+    assert.equal(save.type, 'save');
+    assert.equal(save.id, 1);
+    assert.equal(save.issue, null);
+    assert.deepEqual(controller.parseTaskText(save.text), {
+      title: 'Write docs', description: 'Document the board in the README.\nSecond line.',
+    });
+  });
+
+  test('one advertised key unassigns it, and only while there is something to unassign (S12)', () => {
+    const m = mount({ board: withIssue(7), issues: ready });
+    m.press('e', OPEN);
+    const footer = boxFooter(m.screen());
+    assert.match(footer, /alt\+u unassign/);
+    assert.match(footer, /enter assign/, 'assigning another one stays on offer');
+    m.press(CLEAR);
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the key closes the selector');
+    assert.doesNotMatch(m.text(), /issue: #7/);
+    assert.doesNotMatch(boxFooter(m.screen()), /alt\+u unassign/, 'nothing left to unassign, so no key');
+    m.press('ctrl+s', 'enter');
+    assert.equal(m.actions.at(-1).issue, null);
+  });
+
+  test('a task with no current issue offers no unassign entry and nothing to unassign (S12)', () => {
+    const m = mount({ board: sample(), issues: ready });
+    m.press('e', OPEN);
+    assert.doesNotMatch(boxFooter(m.screen()), /unassign/);
+    m.press(CLEAR);
+    assert.match(m.text(), /Pick an issue/, 'the key is not offered, and it does nothing');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
+    m.press('enter');
+    assert.match(m.text(), /issue: #12/, 'enter on a normal row keeps assigning');
+    assert.equal(m.actions.some((action) => action.type === 'save'), false, 'and nothing was written');
+  });
+
+  test('choosing another row replaces the issue the task holds, and its number is what is saved (S12)', () => {
+    const m = mount({ board: withIssue(7), issues: ready });
+    m.press('e', OPEN, 'down', 'enter');
+    assert.doesNotMatch(m.text(), /Pick an issue/);
+    assert.match(m.text(), /issue: #12/);
+    assert.doesNotMatch(m.text(), /issue: #7/);
+    m.press('ctrl+s', 'enter');
+    const save = m.actions.at(-1);
+    assert.equal(save.type, 'save');
+    assert.equal(save.id, 1);
+    assert.equal(save.issue, 12);
   });
 });

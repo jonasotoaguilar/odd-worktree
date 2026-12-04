@@ -5,7 +5,7 @@
 // The public surface only: the exact argv the injected runner receives, the
 // classification of a changed file (a .gitignore'd file never appears because Git
 // is asked for the standard exclude set), the recency order and the age labels,
-// and the preview's text / truncation / binary / error paths against real
+// and the preview's whole-file text / binary / error paths against real
 // temporary files. Every Git read goes through the fake runner below, EXCEPT the
 // two tests under "against real Git": those spawn Git in a scratch repository,
 // because an ambiguous ref and a partial clone's lazy fetch are properties no
@@ -25,6 +25,8 @@ const {
   listRepositoryFiles,
   readFilePreview,
   formatAge,
+  createAddedLineRanges,
+  parseHunkRanges,
   FILE_PREVIEW_LIMITS,
   FILE_PREVIEW_BINARY_NOTICE,
 } = require('../lib/files-index.js');
@@ -556,6 +558,117 @@ test('S6: marking a partial clone fetches nothing and writes no pack', async () 
   assert.deepEqual(packs(), before, 'and wrote no pack into the clone');
 });
 
+// --- S5: the lines the comparison added ------------------------------------
+
+const MERGE_BASE_ARGV = ['merge-base', 'refs/heads/main', 'HEAD'];
+const addedLinesArgv = (mergeBase, filePath) => [
+  'diff',
+  '--unified=0',
+  '--no-ext-diff',
+  '--no-color',
+  mergeBase,
+  '--',
+  filePath,
+];
+
+// S5: the badge's comparison is resolved as a merge base ONCE per open, and every
+// changed path is then one zero-context diff from that fixed point, against the
+// working tree. Fixed argv, the package's async runner, the bounded timeout (S16,
+// invariant 9): nothing here is a shell string.
+test('S5: one merge base per open and one zero-context diff per path, as fixed argv', async () => {
+  const patches = {
+    'src/a.ts': '@@ -2,0 +3,2 @@\n+alpha\n+beta\n',
+    'src/b.ts': '@@ -1,2 +1,2 @@\n-old\n+new\n',
+  };
+  const { run, calls } = fakeRunner((args) => {
+    if (args[0] === 'merge-base') return { status: 0, stdout: 'a1b2c3d4e5f6\n', stderr: '' };
+    if (args[0] === 'diff') return { status: 0, stdout: patches[args[args.length - 1]], stderr: '' };
+    return { status: 1, stdout: '', stderr: 'unexpected argv' };
+  });
+  const rangesFor = createAddedLineRanges({ run, cwd: '/repo', comparison: 'main' });
+
+  assert.deepEqual(await rangesFor('src/a.ts'), { ok: true, ranges: [{ start: 3, count: 2 }] });
+  assert.deepEqual(await rangesFor('src/b.ts'), { ok: true, ranges: [{ start: 1, count: 2 }] });
+
+  assert.deepEqual(calls.map((call) => call.args), [
+    MERGE_BASE_ARGV,
+    addedLinesArgv('a1b2c3d4e5f6', 'src/a.ts'),
+    addedLinesArgv('a1b2c3d4e5f6', 'src/b.ts'),
+  ], 'the merge base is read once, then one diff per path from that fixed point');
+  assert.ok(calls.every((call) => call.opts.cwd === '/repo'), 'every read runs in the browsed checkout');
+  assert.ok(
+    calls.every((call) => typeof call.opts.timeoutMs === 'number' && call.opts.timeoutMs > 0 && call.opts.timeoutMs <= 60_000),
+    'every git read is bounded',
+  );
+});
+
+// S5: a scope whose comparison is a remote-tracking ref (`origin/main`, what the
+// principal checkout measures against) is not under `refs/heads/`, so the bare name
+// is retried once and Git resolves it by its own rules: still one memoised merge
+// base per open, still no band when both reads fail.
+test('S5: a comparison the branch namespace cannot resolve is retried as the bare ref', async () => {
+  const { run, calls } = fakeRunner((args) => {
+    if (args[0] === 'merge-base') {
+      return args[1] === 'refs/heads/origin/main'
+        ? { status: 128, stdout: '', stderr: 'fatal: Not a valid object name refs/heads/origin/main' }
+        : { status: 0, stdout: 'a1b2c3d4e5f6\n', stderr: '' };
+    }
+    if (args[0] === 'diff') return { status: 0, stdout: '@@ -0,0 +1 @@\n+one\n', stderr: '' };
+    return { status: 1, stdout: '', stderr: 'unexpected argv' };
+  });
+  const rangesFor = createAddedLineRanges({ run, cwd: '/repo', comparison: 'origin/main' });
+
+  assert.deepEqual(await rangesFor('src/a.ts'), { ok: true, ranges: [{ start: 1, count: 1 }] });
+  assert.deepEqual(calls.map((call) => call.args), [
+    ['merge-base', 'refs/heads/origin/main', 'HEAD'],
+    ['merge-base', 'origin/main', 'HEAD'],
+    addedLinesArgv('a1b2c3d4e5f6', 'src/a.ts'),
+  ], 'the branch spelling is tried first, then the bare comparison name, once');
+});
+
+// S5: the NEW side of `@@ -a,b +c,d @@` is what the preview paints.
+test('S5: a hunk header reads its new-side addition range', () => {
+  assert.deepEqual(parseHunkRanges('@@ -3,2 +5,3 @@ function total() {\n ctx\n+one\n'), {
+    ok: true,
+    ranges: [{ start: 5, count: 3 }],
+  });
+  // An omitted count is one line, exactly as Git writes it.
+  assert.deepEqual(parseHunkRanges('@@ -1 +7 @@\n-x\n+y\n'), { ok: true, ranges: [{ start: 7, count: 1 }] });
+});
+
+// S5: a hunk that only removes lines adds none, so it paints no band.
+test('S5: a +c,0 hunk adds no line', () => {
+  assert.deepEqual(parseHunkRanges('@@ -4,2 +3,0 @@\n-gone\n-also gone\n'), { ok: true, ranges: [] });
+});
+
+// S5: a file the comparison changed in several places is several ranges.
+test('S5: a multi-hunk patch is one range per hunk, in patch order', () => {
+  const patch = [
+    'diff --git a/src/a.ts b/src/a.ts',
+    '--- a/src/a.ts',
+    '+++ b/src/a.ts',
+    '@@ -1,0 +2,2 @@',
+    '+first',
+    '+second',
+    '@@ -9,1 +12,1 @@',
+    '-old',
+    '+new',
+    '',
+  ].join('\n');
+
+  assert.deepEqual(parseHunkRanges(patch), {
+    ok: true,
+    ranges: [{ start: 2, count: 2 }, { start: 12, count: 1 }],
+  });
+});
+
+// S5: a hunk header this module cannot read is no ranges at all — a half-read
+// patch would paint half a band — and the reader answers the same failure.
+test('S5: a malformed hunk header answers no ranges', () => {
+  assert.deepEqual(parseHunkRanges('@@ -1,2 +x,3 @@\n+one\n'), { ok: false });
+  assert.deepEqual(parseHunkRanges('@@ nonsense @@\n+one\n'), { ok: false });
+});
+
 // --- formatAge -------------------------------------------------------------
 
 test('formatAge labels one elapsed age in s, m, h and d', () => {
@@ -574,14 +687,15 @@ test('formatAge labels one elapsed age in s, m, h and d', () => {
 
 // --- the preview -----------------------------------------------------------
 
-test('a text file previews its lines with no truncation', () => {
+// S2: the preview is the file, not a window onto it — it carries no truncation
+// flag because the reader never withholds a line.
+test('a text file previews its lines, whole', () => {
   const root = tempDir();
   writeFile(root, 'src/a.ts', 'one\ntwo\nthree\n');
 
   assert.deepEqual(readFilePreview(root, 'src/a.ts'), {
     kind: 'text',
     lines: ['one', 'two', 'three'],
-    truncated: false,
   });
 });
 
@@ -591,35 +705,29 @@ test('CRLF and a lone CR are line breaks, and a trailing newline is not a blank 
   assert.deepEqual(readFilePreview(root, 'crlf.txt').lines, ['a', 'b', 'c', 'd']);
 
   writeFile(root, 'empty.txt', '');
-  assert.deepEqual(readFilePreview(root, 'empty.txt'), { kind: 'text', lines: [], truncated: false });
+  assert.deepEqual(readFilePreview(root, 'empty.txt'), { kind: 'text', lines: [] });
 });
 
-test('the byte budget truncates explicitly, and a file of exactly the budget does not', () => {
+// S2: no byte budget and no line budget — the same 5,000-line, ~200 KB file a
+// capped reader used to cut is returned whole, last line included.
+test('S2: a file past the old byte and line budgets previews every line, whole', () => {
   const root = tempDir();
-  writeFile(root, 'exact.txt', 'abcdefghij');
-  assert.deepEqual(readFilePreview(root, 'exact.txt', { maxBytes: 10 }), {
-    kind: 'text',
-    lines: ['abcdefghij'],
-    truncated: false,
-  });
+  const lines = Array.from({ length: 5_000 }, (_, index) => `line ${index + 1}`);
+  writeFile(root, 'long.txt', `${lines.join('\n')}\n`);
 
-  writeFile(root, 'over.txt', 'abcdefghijk');
-  assert.deepEqual(readFilePreview(root, 'over.txt', { maxBytes: 10 }), {
-    kind: 'text',
-    lines: ['abcdefghij'],
-    truncated: true,
-  });
-});
+  const preview = readFilePreview(root, 'long.txt');
+  assert.equal(preview.kind, 'text');
+  assert.equal(preview.lines.length, 5_000, 'no line budget drops a line');
+  assert.equal(preview.lines[0], 'line 1');
+  assert.equal(preview.lines[4_999], 'line 5000', 'the last line of the file is reachable');
+  assert.equal('truncated' in preview, false, 'a whole read has no truncation to report');
 
-test('the line cap truncates explicitly and keeps whole lines', () => {
-  const root = tempDir();
-  writeFile(root, 'many.txt', 'l1\nl2\nl3\nl4\nl5\n');
-
-  assert.deepEqual(readFilePreview(root, 'many.txt', { maxLines: 3 }), {
-    kind: 'text',
-    lines: ['l1', 'l2', 'l3'],
-    truncated: true,
-  });
+  const body = 'x'.repeat(200);
+  const wide = Array.from({ length: 1_000 }, (_, index) => `${index} ${body}`);
+  writeFile(root, 'wide.txt', `${wide.join('\n')}\n`);
+  const big = readFilePreview(root, 'wide.txt');
+  assert.equal(big.lines.length, 1_000, 'no byte budget cuts a line');
+  assert.match(big.lines[999], /^999 x+$/, 'the last line is read whole');
 });
 
 test('a line wider than the cap ends in the ellipsis mark', () => {
@@ -629,14 +737,13 @@ test('a line wider than the cap ends in the ellipsis mark', () => {
   assert.deepEqual(readFilePreview(root, 'wide.txt', { maxLineWidth: 5 }), {
     kind: 'text',
     lines: ['abcd\u2026'],
-    truncated: false,
   });
 });
 
-// S1: a per-line clip is visible in that line's own `…`; it must not claim the
-// whole preview was cut short. The concrete report was
-// lib/codegraph-prompt/judge.md — five lines, one of them 527 characters.
-test('a file fully read reports no truncation even when one of its lines was clipped', () => {
+// S2: a per-line width clip is visible in that line's own `…` and never costs a
+// LINE. The concrete report was lib/codegraph-prompt/judge.md — five lines, one
+// of them 527 characters.
+test('S2: a clipped line keeps its line and the preview reports no truncation', () => {
   const root = tempDir();
   const wide = 'x'.repeat(527);
   writeFile(root, 'judge.md', `# Judge\n\n${wide}\nfour\nfive\n`);
@@ -647,7 +754,7 @@ test('a file fully read reports no truncation even when one of its lines was cli
   assert.deepEqual(preview.lines.slice(0, 2), ['# Judge', '']);
   assert.deepEqual(preview.lines.slice(3), ['four', 'five']);
   assert.equal(preview.lines[2].endsWith('\u2026'), true);
-  assert.equal(preview.truncated, false, 'a clipped line is not a truncated preview');
+  assert.equal('truncated' in preview, false, 'a clipped line is not a truncated preview');
 });
 
 // S2: the clip itself is unchanged — maxLineWidth - 1 characters plus the mark.
@@ -658,7 +765,6 @@ test('an over-wide line is clipped to maxLineWidth - 1 characters plus the mark'
   assert.deepEqual(readFilePreview(root, 'wide.txt'), {
     kind: 'text',
     lines: [`${'x'.repeat(FILE_PREVIEW_LIMITS.maxLineWidth - 1)}\u2026`, 'short'],
-    truncated: false,
   });
 });
 
@@ -672,10 +778,19 @@ test('an override can only lower a bound, never lift it', () => {
   assert.equal(raised.lines.length, 1);
   assert.equal(raised.lines[0].length, FILE_PREVIEW_LIMITS.maxLineWidth, 'the default cap still applies');
   assert.equal(raised.lines[0].endsWith('\u2026'), true);
-  assert.equal(raised.truncated, false);
 
   const defaulted = readFilePreview(root, 'long.txt');
   assert.deepEqual(defaulted, raised);
+});
+
+// S2: the whole-file read is chunked, so a binary larger than one chunk is still
+// recognised instead of being handed to the decoder as text.
+test('S2: a binary past the first chunk is still the binary notice', () => {
+  const root = tempDir();
+  const late = Buffer.concat([Buffer.alloc(64 * 1024 + 10, 0x61), Buffer.from([0x00, 0x01])]);
+  writeFile(root, 'late.bin', late);
+
+  assert.deepEqual(readFilePreview(root, 'late.bin'), { kind: 'binary', message: FILE_PREVIEW_BINARY_NOTICE });
 });
 
 test('a NUL byte is the binary notice, never bytes', () => {
@@ -726,18 +841,19 @@ test('junk arguments never throw', () => {
     [root, '', {}],
     ['', 'a.txt', {}],
     [root, 'a.txt', 42],
-    [root, undefined, { maxBytes: 'nonsense', maxLines: -1 }],
+    [root, undefined, { maxLineWidth: 'nonsense' }],
   ]) {
     const preview = readFilePreview(where, which, opts);
     assert.ok(['text', 'error'].includes(preview.kind), `junk arguments answer a preview: ${JSON.stringify(preview)}`);
   }
 
-  assert.deepEqual(readFilePreview(root, 'a.txt', 42), { kind: 'text', lines: ['a'], truncated: false },
-    'junk options fall back to the shipped limits');
+  assert.deepEqual(readFilePreview(root, 'a.txt', 42), { kind: 'text', lines: ['a'] },
+    'junk options fall back to the shipped limit');
 });
 
-test('the shipped limits are the bounded constants the view paints against', () => {
-  assert.deepEqual({ ...FILE_PREVIEW_LIMITS }, { maxBytes: 64 * 1024, maxLines: 200, maxLineWidth: 400 });
+// S2: the only bound left is the per-line width clip, which never drops a line.
+test('the shipped limit is the per-line clip the view paints against', () => {
+  assert.deepEqual({ ...FILE_PREVIEW_LIMITS }, { maxLineWidth: 400 });
   assert.equal(Object.isFrozen(FILE_PREVIEW_LIMITS), true, 'a caller cannot widen the bounds by mutating the table');
   assert.equal(typeof FILE_PREVIEW_BINARY_NOTICE, 'string');
 });

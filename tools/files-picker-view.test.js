@@ -134,8 +134,8 @@ const NESTED = [
   { path: 'README.md', state: 'clean' },
 ];
 
-function preview(lines, truncated = false) {
-  return { kind: 'text', lines, truncated };
+function preview(lines) {
+  return { kind: 'text', lines };
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -155,6 +155,7 @@ function mount(options = {}) {
     loadPreview: options.loadPreview === undefined
       ? async (path) => preview([`preview of ${path}`, 'second line'])
       : options.loadPreview,
+    loadAddedRanges: options.loadAddedRanges,
     highlight: options.highlight,
     languageForPath: options.languageForPath,
     now: options.now === undefined ? NOW : options.now,
@@ -1870,6 +1871,63 @@ describe('the preview pane (S11, S12 as composed)', () => {
     assert.equal(reads, 1);
   });
 
+  // S3: the frame that asks for a preview is handed back FIRST, so the pane's own
+  // loading row is what the reader sees while the read runs — even when the reader
+  // behind `loadPreview` is synchronous, which is what /files wires.
+  test('S3: the pane paints its loading row before a synchronous read lands', async () => {
+    const reads = [];
+    const mounted = mount({
+      loadPreview: (path) => {
+        reads.push(path);
+        return preview([`preview of ${path}`, 'second line']);
+      },
+    });
+    mounted.view.render(WIDTH);
+    await tick();
+
+    const pending = rowsOf(mounted.view);
+    assert.ok(bodyText(pending).includes('Loading preview'), `the pane says it is loading:\n${bodyText(pending)}`);
+    assert.ok(previewTop(pending).startsWith('╭'), 'the pane keeps its own box while it loads');
+    assert.deepEqual(reads, [], 'the read never runs inside the paint');
+
+    await tick();
+    const rows = rowsOf(mounted.view);
+    assert.ok(bodyText(rows).includes('preview of brand-new.ts'), bodyText(rows));
+    assert.ok(!bodyText(rows).includes('Loading preview'), 'the loading row is gone once the content lands');
+    assert.deepEqual(reads, ['brand-new.ts'], 'the focused file was read once, after the paint');
+  });
+
+  // S3: opening /files reads the focused path alone, and focusing another file is
+  // what asks for that file — one read per path per open, the cache serving the
+  // rest.
+  test('S3: another focused path is read on focus, and no path is read twice', async () => {
+    const reads = [];
+    const { view } = await open({
+      loadPreview: async (path) => {
+        reads.push(path);
+        return preview([`preview of ${path}`]);
+      },
+    });
+    assert.deepEqual(reads, ['brand-new.ts'], 'the panel reads the focused file, never every file');
+
+    view.handleInput('down');
+    rowsOf(view);
+    await tick();
+    assert.deepEqual(reads, ['brand-new.ts', 'src/cursor.ts'], 'the newly focused path is read on focus');
+    assert.ok(bodyText(rowsOf(view)).includes('preview of src/cursor.ts'));
+
+    view.handleInput('down');
+    rowsOf(view);
+    await tick();
+    assert.deepEqual(reads, ['brand-new.ts', 'src/cursor.ts', 'README.md']);
+
+    view.handleInput('up');
+    rowsOf(view);
+    await tick();
+    assert.equal(reads.length, 3, 'a path already read is served from the cache');
+    assert.ok(bodyText(rowsOf(view)).includes('preview of src/cursor.ts'));
+  });
+
   test('the highlighter runs once per preview, never per repaint', async () => {
     let paints = 0;
     const { view } = await open({
@@ -1894,6 +1952,114 @@ describe('the preview pane (S11, S12 as composed)', () => {
     const failed = await open({ loadPreview: async () => { throw new Error('denied'); } });
     assert.ok(bodyText(rowsOf(failed.view)).includes('Cannot read brand-new.ts: denied.'), bodyText(rowsOf(failed.view)));
     assert.equal(failed.calls.close, 0, 'a failed preview never closes the panel');
+  });
+});
+
+// S4/S5: the preview paints what the focused file ADDS against the comparison the
+// footer names — the same read the badges are measured from — as one background
+// band, and asks for those ranges beside the preview it caches them with.
+describe('the preview paints the added lines (S4, S5)', () => {
+  const BAND = 'toolDiffAdded';
+  const bandText = (theme) => theme.calls
+    .filter((call) => call.role === `bg:${BAND}`)
+    .map((call) => strip(call.text))
+    .join('');
+
+  test('a changed focused file asks for its ranges and paints them as a band', async () => {
+    const theme = recordingTheme();
+    const reads = [];
+    const { view } = await open({
+      theme,
+      scope: { ...SCOPE, detail: { comparison: 'main', ahead: 0, behind: 0 } },
+      loadPreview: async (path) => preview([`first ${path}`, 'second']),
+      loadAddedRanges: async (path) => {
+        reads.push(path);
+        return { ok: true, ranges: [{ start: 1, count: 1 }] };
+      },
+    });
+
+    // The focused row is `new` against main, so every line it holds is added and
+    // no patch is read for it at all (an untracked file has no diff to read).
+    assert.deepEqual(reads, [], 'a new file is added whole, so nothing is diffed for it');
+    theme.calls.length = 0;
+    let rows = rowsOf(view);
+    assert.equal(
+      bandText(theme),
+      `${previewPane(rows, 0).slice(1, -1)}${previewPane(rows, 1).slice(1, -1)}`,
+      'every line of a new file wears the band over its gutter, gap, body and padding',
+    );
+
+    view.handleInput('down'); // the modified file
+    rowsOf(view);
+    await tick();
+    assert.deepEqual(reads, ['src/cursor.ts'], 'the changed file asks for its own ranges, once per open');
+
+    theme.calls.length = 0;
+    rows = rowsOf(view);
+    assert.equal(
+      bandText(theme),
+      previewPane(rows, 0).slice(1, -1),
+      'only the line the comparison added wears the band, out to the pane width',
+    );
+    assert.ok(
+      theme.calls.some((call) => call.role === 'dim' && call.text === '1'),
+      'the band is a background: the gutter keeps its own paint',
+    );
+    assert.ok(
+      theme.calls.some((call) => call.role === 'text' && strip(call.text).startsWith(' first src/cursor.ts')),
+      'and the body keeps its own paint',
+    );
+  });
+
+  test('a clean focused file asks for no ranges and paints no band', async () => {
+    const theme = recordingTheme();
+    const reads = [];
+    const { view } = await open({
+      theme,
+      scope: { ...SCOPE, detail: { comparison: 'main' } },
+      loadAddedRanges: async (path) => {
+        reads.push(path);
+        return { ok: true, ranges: [{ start: 1, count: 1 }] };
+      },
+    });
+
+    view.handleInput('down'); // the modified file
+    rowsOf(view);
+    await tick();
+    view.handleInput('down'); // the clean file
+    rowsOf(view);
+    await tick();
+
+    assert.deepEqual(reads, ['src/cursor.ts'], 'a clean file adds nothing, so it is never diffed');
+    theme.calls.length = 0;
+    const rows = rowsOf(view);
+    assert.equal(bandText(theme), '', 'a clean file paints no band');
+    assert.ok(bodyText(rows).includes('preview of README.md'), 'its preview still lands');
+  });
+
+  test('no comparison to read means no band and no error row', async () => {
+    const theme = recordingTheme();
+    const reads = [];
+    const { view } = await open({
+      theme,
+      // No `detail.comparison`: the panel has nothing to measure the change against.
+      loadAddedRanges: async (path) => {
+        reads.push(path);
+        return { ok: true, ranges: [{ start: 1, count: 1 }] };
+      },
+    });
+
+    view.handleInput('down'); // the modified file
+    rowsOf(view);
+    await tick();
+
+    assert.deepEqual(reads, [], 'with no comparison there is nothing to read');
+    theme.calls.length = 0;
+    const rows = rowsOf(view);
+    assert.equal(bandText(theme), '', 'no comparison paints no band');
+    assert.ok(bodyText(rows).includes('preview of src/cursor.ts'), 'the preview still lands');
+    assert.ok(!bodyText(rows).includes('Cannot'), 'and no error row is painted for it');
+    assert.equal(rows.length, CARD_HEIGHT, 'the card keeps its height');
   });
 });
 

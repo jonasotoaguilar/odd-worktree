@@ -1284,13 +1284,12 @@ card is narrow — with `esc` alone in the far corner.
 keeps its box and paints `No file selected.` instead of its `line/total` position,
 so the pane never looks like a file it is not showing.
 
-**The preview is bounded.** It is one `open`/`read` of at most 64 KiB, at most
-200 lines and at most 400 columns per line, so no file can stall a paint: a file
-whose read hit the byte or the line budget ends with a dim `… preview truncated.`
-and its `line/total` carries a `+`, while a line wider than 400 columns is only
-clipped to fit, keeping its own trailing `…`, and never marks the preview
-truncated — a file read whole reads `5/5`, not `5/5+`. A binary file paints
-`Binary file — preview not available.` instead of its bytes. The pane sits in its
+**The preview is the whole file.** It is one `open` and a chunked read of every byte, with no byte
+budget and no line budget, so the pane reaches every line like an IDE and its `line/total` never
+carries a `+` and no `… preview truncated.` row exists. A binary file paints
+`Binary file — preview not available.` instead of its bytes, and its first NUL stops the read so no
+bytes of it are decoded. The one bound left is per LINE and never per file: a line past 400 columns
+is clipped with its own trailing `…`, and the pane still wraps a line wider than the pane. The pane sits in its
 own rounded box, with the top visible line as `line/total` on that box's top
 border and a dim gutter numbering each line once; a line wider than the pane
 wraps onto continuation rows aligned under the same text column instead of being
@@ -1304,6 +1303,17 @@ highlighted. An unknown language, a grammar the host has not loaded, an absent
 highlighter and a highlighter that throws all degrade to plain text — never
 blank, never an error, never a partial line — and highlighting runs once per
 preview load, never per repaint.
+
+**The change wears a band.** The lines the focused file ADDED against main are
+painted on the background of their whole row — the number gutter, the gap and the
+body out to the pane's width — in `toolDiffAdded`, the same role the `edit` card
+uses for an addition, so the preview of a changed file reads like the diff that
+produced it. It is the final state, so a removed line is never painted: a line
+outside the change keeps today's drawing. The ranges come from the same
+comparison the badge and the footer name: the merge base of that branch and
+`HEAD`, read against the working tree, so uncommitted work counts. A file the
+comparison marks as all new paints every line, a `clean` file paints no band and
+is not read for one, and a panel with no comparison to read paints none.
 
 **Read-only, and one key.** The panel reads and paints: it writes nothing,
 stages nothing and opens no network, and every child is a fixed argv with a
@@ -1963,9 +1973,10 @@ error result, and a body the host draws empty, stay the host's rows.
 by this design: the design does not claim `read` at all (`Card tool` holds that tool), it
 supplies that read's SELECTION. See [the plain read](#a-read-outside-skills-and-odd) below.
 * An `edit` is drawn from the diff the host already carries, like `git diff` in the theme's own
-roles: a row the call DELETED is painted whole in `toolDiffRemoved` and a row it ADDED whole in
-`toolDiffAdded` — marker, line number, divider and code — so a changed row carries no syntax colour
-of its own, and a context row is `muted`/`text` with the code in the syntax roles of the language
+roles: a row the call DELETED wears `toolDiffRemoved` and a row it ADDED `toolDiffAdded` as the
+BACKGROUND of the whole row — marker, line number, divider, code and the row's own padding out to
+its width, so a change reads as one band, the way an IDE paints one — while every glyph on it keeps
+its own text paint, and a context row is `muted`/`text` with the code in the syntax roles of the language
 `args.path` names. An `edit` row states its line behind the same `N │ code` gutter the `write` pane
 draws, with the rule in the same `dim` role; a hunk header and a skip marker state no line, so they
 keep the role they have. The divider is measured as PLAIN text, and the two columns it costs come out

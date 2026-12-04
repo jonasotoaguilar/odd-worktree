@@ -8114,6 +8114,15 @@ async function mountFilesPicker(ctx, input) {
   const run = filesRunner(libRequire('worktree-git.js'));
   const agent = await filesAgentSeam();
   const scope = input.scope;
+  // S5: the ONE comparison this scope is measured against, read from the same
+  // `detail.comparison` the footer's `↑n <branch>` names and the view gates the
+  // band on: `filesComparison` for a worktree, and the remote branch the principal
+  // checkout tracks (what `filesScopeFacts` reads its detail with) for the default
+  // scope, whose badges are its own uncommitted work. The band and the badge line
+  // therefore never name two different commits.
+  const scopeComparison = scope && scope.detail && typeof scope.detail === 'object'
+    ? scope.detail.comparison
+    : undefined;
   // S27: the terminal is handed over the way the reference does it — the overlay
   // settles FIRST (`ctrl+e` only RECORDS the file here), so the forced close
   // repaint lands on a live terminal, and the editor starts afterwards, when
@@ -8151,6 +8160,9 @@ async function mountFilesPicker(ctx, input) {
             comparison: filesComparison(scopeLib, scope),
           }),
           loadPreview: (relative) => index.readFilePreview(scope.root, relative),
+          // S5: one reader per open, so the merge base is resolved once (lazily, on
+          // the first changed file) and every band is measured from that fixed point.
+          loadAddedRanges: index.createAddedLineRanges({ run, cwd: scope.root, comparison: scopeComparison }),
           ...(agent.highlight === undefined ? {} : { highlight: agent.highlight }),
           ...(agent.languageForPath === undefined ? {} : { languageForPath: agent.languageForPath }),
           onInsert: (paths) => filesInsert(ctx, insertLib, scope, input.cwd, paths, input.notify),

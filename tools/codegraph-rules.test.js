@@ -178,35 +178,29 @@ describe('the seven texts on disk', () => {
     );
   });
 
-  test('no text names `ls` outside its own step and the prohibition sentence', () => {
-    const prohibition = 'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.';
+  test('no text names `ls` outside its own step', () => {
     for (const variant of rules.VARIANTS) {
       for (const line of file(variant).split('\n')) {
         const own = /^(?:\d+\. )?A directory's entries: `ls`\.$/.test(line);
-        const rest = line.split(prohibition).join('');
-        assert.equal(own || !/`ls`/.test(rest), true, `${variant}: ${line}`);
+        assert.equal(own || !/`ls`/.test(line), true, `${variant}: ${line}`);
       }
     }
   });
 
-  test('direct lookups use the dedicated tools, never their shell equivalents', () => {
+  test('direct lookups use the dedicated tools, and no text carries a prohibition', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.match(text, /`grep`/, variant);
       assert.match(text, /`find`/, variant);
       assert.match(text, /`read`/, variant);
-      // S13: the real tool name is `bash`, and only the prohibition sentence names it; `explore` holds no `bash`.
-      if (variant !== 'explore') {
-        assert.match(text, /Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups\./, variant);
-        assert.equal(text.split('`bash`').length - 1, 1, `${variant} names \`bash\` only in the prohibition`);
-      }
+      // S25: the prohibition is gone, so `bash` appears in no text at all.
+      assert.doesNotMatch(text, /`bash`/, variant);
     }
   });
 
-  test('`bash` is named only in the prohibition sentence', () => {
+  test('no text names `bash`: the prohibition is gone', () => {
     for (const variant of rules.VARIANTS) {
-      const text = prose(variant);
-      assert.equal(text.includes('`bash`'), variant !== 'explore', variant);
+      assert.equal(prose(variant).includes('`bash`'), false, variant);
     }
   });
 
@@ -229,7 +223,7 @@ describe('the seven texts on disk', () => {
       verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/, /File text the graph omitted/],
       fix: [/confirmed finding/, /callers and tests the fix must preserve/, /allowed edit surfaces/, /Use `read` for the files you will edit/],
       judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/, /File text the graph omitted/],
-      generic: [/assigned checkout/, /File text the graph omitted/, /Never use `rg`/],
+      generic: [/assigned checkout/, /File text the graph omitted/],
     };
     for (const [variant, patterns] of Object.entries(goals)) {
       for (const pattern of patterns) assert.match(prose(variant), pattern, variant);
@@ -564,12 +558,10 @@ describe('the text follows the tools the session holds', () => {
       '1. `mcp__codegraph__codegraph_explore` with a focused question.',
       '2. Who calls it: `mcp__codegraph__codegraph_callers`.',
       '3. What a change reaches: `mcp__codegraph__codegraph_impact`.',
-      '',
-      'Never use `rg` for those lookups.',
     ].join('\n');
     assert.equal(
       rules.toolBoundedText(text, [MCP]),
-      ['## Code exploration', '', '1. `mcp__codegraph__codegraph_explore` with a focused question.', '', 'Never use `rg` for those lookups.'].join('\n'),
+      ['## Code exploration', '', '1. `mcp__codegraph__codegraph_explore` with a focused question.'].join('\n'),
     );
     // A session that holds the named tools keeps the text byte for byte.
     assert.equal(rules.toolBoundedText(text, [MCP, 'mcp__codegraph__codegraph_callers']).split('\n').filter((line) => /^\d+\. /.test(line)).length, 2);
@@ -606,10 +598,6 @@ describe('the text follows the tools the session holds', () => {
       const text = run({ selectedTools: [] }, missing.env, missing.argv);
       assert.ok(!text.split('\n').some((line) => line.includes(step)), `${variant} has no \`ls\` step`);
       assert.deepEqual(numbers(text), numbers(text).map((_, index) => index + 1), `${variant} renumbers from 1`);
-      // S13: a text without ``bash`` never carries the prohibition; the judge's line is not a step.
-      if (variant !== 'explore') {
-        assert.match(text, /Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups\./, `${variant} keeps the prohibition`);
-      }
       const full = child(agent, [...ALL_TOOLS, LS]);
       assert.equal(run({ selectedTools: [] }, full.env, full.argv), file(variant), `${variant} unchanged when held`);
     }
@@ -619,15 +607,14 @@ describe('the text follows the tools the session holds', () => {
   });
 
   test('neither the MCP spellings nor the native `codegraph` hold `ls`: it is held only when named', () => {
-    const text = ['1. A directory\'s entries: `ls`.', 'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.'].join('\n');
-    const prohibition = 'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.';
+    const text = ['1. A directory\'s entries: `ls`.', 'Literal text: `grep`.'].join('\n');
     for (const held of [[], ['mcp__codegraph__*'], ['mcp__codegraph'], ['codegraph']]) {
-      assert.equal(rules.toolBoundedText(text, held), prohibition, held.join(',') || 'no tool');
+      assert.equal(rules.toolBoundedText(text, held), 'Literal text: `grep`.', held.join(',') || 'no tool');
     }
     assert.equal(rules.toolBoundedText(text, [LS]), text);
   });
 
-  test('a standalone line that acts with `ls` is dropped too, and the prohibition never is', () => {
+  test('a standalone line that acts with `ls` is dropped too', () => {
     const text = [
       '## Code exploration',
       '',
@@ -635,8 +622,6 @@ describe('the text follows the tools the session holds', () => {
       'A directory\'s entries: `ls`.',
       '',
       'In scoped re-judgment, use the findings.',
-      '',
-      'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.',
     ].join('\n');
     assert.equal(
       rules.toolBoundedText(text, [MCP]),
@@ -646,8 +631,6 @@ describe('the text follows the tools the session holds', () => {
         'Literal text: `grep`. File names or patterns: `find`. File text the graph omitted: `read`.',
         '',
         'In scoped re-judgment, use the findings.',
-        '',
-        'Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.',
       ].join('\n'),
     );
     assert.equal(rules.toolBoundedText(text, [MCP, LS]), text);
@@ -733,19 +716,21 @@ describe('what the words say', () => {
     );
   });
 
-  // S13 and S14: the docs cite the new heading, say `grep` and `find` are steps of the workflow, and name the real
-  // tool `bash`; no doc quotes the old heading as the block's own.
+  // S13, S14 and S25: the docs cite the new heading, say `grep` and `find` are steps of the workflow, and record that
+  // no text carries a prohibition; no doc quotes the old heading as the block's own.
   test('the reference, the invariant and the README cite the new heading and the new steps (S13, S14)', () => {
     const reference = doc('docs/reference.md').replace(/\s+/g, ' ');
     assert.match(reference, /## Code exploration` block in the system prompt/);
     assert.doesNotMatch(reference, /`## CodeGraph`/);
     assert.match(reference, /are steps of the same workflow/);
-    assert.match(reference, /the real tool name `bash`/);
+    assert.match(reference, /name `bash` appears in no text at all/);
+    assert.doesNotMatch(reference, /prohibition/);
     const invariant = doc('docs/codebase/invariants.md').replace(/\s+/g, ' ');
     assert.match(invariant, /\*\*The `## Code exploration` section is advice/);
     assert.doesNotMatch(invariant, /\*\*The `## CodeGraph` section/);
     assert.match(invariant, /are steps of that workflow/);
-    assert.match(invariant, /the real tool name `bash`/);
+    assert.match(invariant, /no text bans any shell command/);
+    assert.doesNotMatch(invariant, /prohibition sentence/);
     const readme = doc('README.md').replace(/\s+/g, ' ');
     assert.match(readme, /`## Code exploration` tells a session/);
     assert.match(readme, /`grep` for literal text and `find` for file names or patterns are steps of it/);

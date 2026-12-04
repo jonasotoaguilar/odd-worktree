@@ -9,4 +9,3 @@ Literal text: `grep`. File names or patterns: `find`. File text the graph omitte
 
 In scoped re-judgment, use the supplied findings and fix diff instead of starting a new graph sweep.
 
-Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.

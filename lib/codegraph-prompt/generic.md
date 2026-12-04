@@ -7,4 +7,3 @@ Match each need to its step in the assigned checkout:
 4. Who calls a symbol: `mcp__codegraph__codegraph_callers`; confirm with `explore` when the call may go through an injected object or a callback.
 5. File text the graph omitted: `read`.
 
-Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.

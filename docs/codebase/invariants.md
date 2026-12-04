@@ -518,16 +518,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     too, in the orchestrator's text); `grep` for literal text
     and `find` for file names or patterns, and `ls` for a directory's entries,
     are steps of that workflow — `ls` for a directory's entries only in the orchestrator's and `explore`'s texts, the two
-    roles handed no paths, while the other children receive the files they must read — and the real tool name `bash`
-    appears only in the prohibition against `rg`,
-    `cat`, `sed` and `ls`) — the three exploration menus (orchestrator, explore, generic) match each need to
+    roles handed no paths, while the other children receive the files they must read — and no text
+    bans any shell command) — the three exploration menus (orchestrator, explore, generic) match each need to
     its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and leaves batching
     independent calls to the agent's own base rule. A text names no tool its session does not hold: a numbered step
     naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
     `explore` being the gate so its step always stays, and a step or a standalone line whose action is the
     native `ls` goes the same way when the session does not hold `ls` (it is named explicitly; no wildcard
-    stands in for it), while the prohibition sentence is never dropped. `ls` follows the session's own
+    stands in for it). `ls` follows the session's own
     selection: a non-empty `selectedTools` decides it, an empty one lets the requested list add it. The
     section is omitted, for a child role, when the
     session's directory is neither inside an indexed project (`.codegraph/codegraph.db`, the index file

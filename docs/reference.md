@@ -2482,7 +2482,7 @@ an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered 
 the gate so its step always stays; a step or line whose action is the native `ls` is dropped the same
 way when the session does not hold `ls` (named explicitly, no wildcard standing in), and `ls` follows the
 session's own selection: a non-empty `selectedTools` decides it, only an empty one lets the requested
-list add it; while the prohibition sentence is never dropped. The orchestrator's rule is added everywhere,
+list add it. The orchestrator's rule is added everywhere,
 because it may point `projectPath` at another checkout; the omission is the child roles' alone. The MCP
 server already
 declares what each tool does, so a rule says when to use which one, never what it does: `explore`
@@ -2492,8 +2492,7 @@ first, with known symbols or a focused question; `search` when only part of a na
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
 are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text and in
 `explore`'s, the two roles handed no paths — the other children receive the files they must read — and the real tool
-name `bash` appears only in the prohibition against `rg`, `cat`, `sed` and
-`ls`. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+name `bash` appears in no text at all. The three exploration menus (orchestrator, explore, generic) match each need to its step;
 verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
 work and uses its own terms:
 

@@ -7,4 +7,4 @@ Derive probes from the spec, then find what they must reach in the assigned chec
 4. Literal text: `grep`. File names or patterns: `find`.
 5. File text the graph omitted: `read`.
 
-Verify behavior by running the probes. Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups.
+Verify behavior by running the probes.

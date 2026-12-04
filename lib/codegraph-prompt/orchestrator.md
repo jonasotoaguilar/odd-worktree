@@ -9,4 +9,4 @@ Match each need to its step:
 6. Before sizing work or preparing a handoff: `mcp__codegraph__codegraph_impact` on each shared symbol. What it reaches informs the handoff; those files and tests are not authorized edits and never widen the allowed edit surfaces.
 7. File text the graph omitted, skills and ODD: `read`.
 
-Never use `rg`, `cat`, `sed` or `ls` in `bash` for those lookups. Set `projectPath` for an authorized target in another checkout.
+Set `projectPath` for an authorized target in another checkout.

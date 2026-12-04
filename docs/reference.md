@@ -130,7 +130,7 @@ time the key is pressed, not before the step opens) and `esc`.
 | Key | Action |
 | --- | --- |
 | `↑`/`↓` | Move the selection |
-| `tab` | Select the highlighted file, or unselect it when it is already selected; on a row that holds fragments it clears every fragment, which unselects the file |
+| `tab` | Select the highlighted file, or unselect it when it is already selected; on a row whose marks are fragments alone it ASKS first — the footer becomes `enter deselect` / `esc cancel` and the question is painted under the last fragment, `enter` dropping all of them with their comments and `esc` keeping them — while a wholly marked row deselects at once, with no question |
 | `→` | Move the focus into the preview, landing on line 1 |
 | `ctrl+n` | Comment the whole-file mark under the cursor; inert on a group row, on a file `tab` has not marked and on a file that holds fragments — a file is the whole file with its one comment OR fragments with theirs, never both |
 | `ctrl+j`/`ctrl+k` | Scroll the preview one line |
@@ -139,16 +139,18 @@ time the key is pressed, not before the step opens) and `esc`.
 | `shift+space` | In `tree` and `ext`: collapse every group, or expand them all when they are already collapsed — the label states which |
 | `ctrl+u` | Clear the query |
 | `ctrl+e` | Open the highlighted file in `$VISUAL`/`$EDITOR` |
-| `enter` | Insert the file set — the `tab` marks, the noted files and the highlighted file — and close |
+| `enter` | Insert the file set — the `tab` marks and the noted files, never the file that merely holds the list focus — and close; with nothing selected it inserts nothing and the panel stays open |
 | `esc`, `ctrl+c` | Close the panel |
 
 **The preview is a second focus.** `→` moves the focus into the focused file's
 preview and lands it on line 1; `←` brings it back. While it is there the list's
 bindings are all inert, the search query included, and the footer swaps to the
-preview's own legend — `↑/↓ line · tab select · esc back`, with `tab deselect`
-while the line focus is inside a stored fragment so the key states the action it
-has now, `enter delete · esc cancel` while that fragment's confirmation is open,
-and `enter save · esc
+preview's own legend — `↑/↓ line · tab select · esc back`, with `tab deselect` and
+`c comment` while the line focus is inside a stored fragment so each key states
+the action it has there — `c` is the one place that key opens that fragment's
+comment for editing, and outside a stored fragment it is inert and never named —
+`enter delete · esc cancel` while that fragment's confirmation is open, and
+`enter save · esc
 cancel` while a comment is being typed.
 
 | Key | Action |
@@ -1254,7 +1256,14 @@ press.
 work, and both keys stay live. The compatibility bindings it never names all
 work: `home`/`end` (the first and last row), `pageup`/`pagedown` (a page of rows
 at a time), `ctrl+home`/`ctrl+end` (the preview's first and last line),
-`ctrl+shift+j`/`ctrl+shift+k` and `ctrl+c`.
+`ctrl+shift+j`/`ctrl+shift+k` and `ctrl+c`. The list paints its own tokens in the
+order the reader walks them — `↑/↓ move · → preview · ctrl+j/k scroll · ctrl+o
+order · ctrl+u clear · tab select · ctrl+n note · ctrl+e edit · enter insert · esc
+close`, with the tree's two fold keys right after `ctrl+o order` — because `→` is
+the other place the focus goes, the keys that change what the list shows come
+before the keys that act on a row, and the send and the exit come last; `tab`'s
+token states the action it has on the focused row, and `ctrl+n note` and `enter
+insert` are named only while their key would do something.
 
 **The three orders.** `ctrl+o` cycles `files` (the default: one flat list with no
 groups, changed files first and the most recently modified first), `tree` (an IDE-style folder tree — inside a folder
@@ -1263,9 +1272,12 @@ folder group paints before the files at the repository root) and `ext` (one grou
 per extension named with its dot, alphabetical by path inside, the extensionless
 group last). The active order is painted, once, at the right of the info row under the
 search row (the footer does not repeat it), which also carries the counts: how many files the query lists out of
-the whole listing, the Tab selection in parentheses and, once the panel holds one,
-the note count — `202/202 (4)` with no note, `202/202 (4) · 3 notes` after a
-fragment or a comment is stored. `tree` and `ext` are foldable and open folded:
+the whole listing, the number of FILES the send carries in parentheses — every
+file with a whole-file mark OR any stored note, a fragment set or a whole-file
+comment, counted once each — and, once the panel holds one, the note count, which
+still counts fragments and whole-file comments — `202/202 (4)` with four files
+marked and no note, `202/202 (5) · 3 notes` with five files to send and three
+notes stored. `tree` and `ext` are foldable and open folded:
 every group row paints `▸` when it is
 closed and `▾` when it is open, in the grey role so the structure reads apart
 from the files. Choosing an order (or cycling to the other tree) leaves open only
@@ -1294,12 +1306,15 @@ folder.
 
 **What `enter` inserts.** `enter` is the insert key and nothing else: in every
 order it never folds a group, which stays on `space`, `shift+space` and the
-click. Its file set is every file selected with `tab`, every file that holds a
-note and the highlighted file, each once, in list order — and nothing is sent:
-the panel closes, focus stays in the input and the message still waits for you. A
-group row adds no file of its own, so `enter` on a folder or extension row sends
-only what `tab` marked and what the notes name. A file below the session's cwd is
-inserted as `@` plus its path from that cwd (`@AGENTS.md`,
+click. Its file set is every file selected with `tab` and every file that holds a
+note, each once, in list order: the file that merely holds the list focus is never
+added, so a file travels marked or for a note and for nothing else, and the footer
+names `enter insert` only while that set is not empty — with nothing to carry,
+`enter` inserts nothing and the panel stays open. What is inserted is text and
+nothing more: the panel closes, focus stays in the input and the message still
+waits for you. A group row adds no file of its own, so `enter` on a folder or
+extension row sends only what `tab` marked and what the notes name. A file below
+the session's cwd is inserted as `@` plus its path from that cwd (`@AGENTS.md`,
 `@lib/view-layout.js`); any other file — one of another checkout, or one outside
 the cwd — is inserted as its real absolute path, because `@` resolves against the
 current directory and would name the wrong file.
@@ -1374,23 +1389,33 @@ fragments-only file paints its marker, its name and its trailing path in
 accent, so the two modes are told apart at a glance and a file that takes its
 first fragment switches role on that same paint. A stored fragment's comment
 paints as a BLOCK of its own under the fragment's last line, indented to the code
-column: one rounded box in the theme's `border` role, its body in `muted` and
+column: one rounded box whose whole border wears `customMessageLabel` — the role
+the `▏` mark does, never the theme's light `border` — its body in `muted` and
 ENTIRELY italic, wrapped inside the box, capped at four rows with `…` for what
 did not fit. The comment being typed paints that same block with a trailing `^`,
 and the confirmation that asks before a stored fragment goes paints it too, in
-`error` and with no caret. A pane too narrow for the corners and one body column
-brackets the same rows with `|` at each end instead. A whole-file comment has no
-range, so it marks no line and paints above line 1. The focused line and the
-range being chosen wear the theme's
-`selectedBg` band on every cell, the same band every focused row of this repo
-wears, and nothing else in the pane carries a background.
+`error` and with no caret — as does the one a fragments-only list row asks,
+`deselect all 2 fragments of <path>` painted under that file's last fragment,
+while the list footer carries `enter deselect` and `esc cancel` and every other
+key does nothing. A pane too narrow for the corners and one body column
+brackets the same rows with `|` at each end instead, in that same role. A
+whole-file comment has no range, so it marks no line and paints above line 1.
+Outside the focus, every row a stored fragment covers carries
+`customMessageLabel` as its BACKGROUND — its border cells included — so a
+fragment reads as a BLOCK and never as one coloured mark cell, the way an `edit`
+card paints its diff. The focused line and the range being chosen wear the
+theme's `selectedBg` band on every cell, the same band every focused row of this
+repo wears, and the focus always wins over the fragment band: a comment row is
+never banded, and nothing else in the pane carries a background.
 
 **The change colours the number, not the row.** A line the focused file ADDED
-against main paints its LINE-NUMBER cell in `toolDiffAdded` — the role the `edit`
-card paints an addition with — and nothing else: no cell of the pane carries a
-background for the diff any more, so a change can never be read as a selected
-fragment, and a changed line inside a fragment carries the `▏` beside its coloured
-number. It is the final state, so a removed line is never painted, and a line
+against main paints the `+` cell immediately left of its number AND that
+LINE-NUMBER cell in `toolDiffAdded` — the role the `edit` card paints an addition
+with — and nothing else: a marked added line reads `▏+42`, and no cell of the pane
+carries a background for the diff, so a change can never be read as a selected
+fragment. That cell is reserved on every numbered row and blank elsewhere, which
+is why the code column sits one column further right and a comment block's indent
+with it. It is the final state, so a removed line is never painted, and a line
 outside the change keeps the dim number it always had. The ranges come from the
 same comparison the badge and the footer name: the merge base of that branch and
 `HEAD`, read against the working tree, so uncommitted work counts. A file the
@@ -2899,7 +2924,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 | `x` | backlog, while this session has an id | send the card to the agent as the deep brief — its title and description under a `# Proposal #<id>` heading, which carries ` (ISSUE #<n>)` when the card has one, then the delegated exploration and the closing ODD half — and move it to `In progress` |
 | `s` | backlog, while this session has an id | `started`: move to `In progress` under the current session, after the confirmation (S15) |
 | `f` | in progress, from ANY session | `done`: move to `Done`, after the confirmation (S15) |
-| `s` | in progress, from ANY session | `stop`: send it back to `Backlog`, after the confirmation (S15) — the work stopped, the card is not gone |
+| `s` | in progress, from ANY session | `cancel`: send it back to `Backlog`, after the confirmation (S15) — the work is not finished, so the card is not `done` |
 | `r` | done | `reopen`: back to `Backlog`, after the confirmation (S16) |
 | `p` | in progress, owned by this session or its `/warp` lineage | link a pull request in the PR view of the panel body: pick an OPEN one with `↑/↓` — the list starts from mine, the ones I authored plus the ones my review is requested on, and `g` widens it to every open pull request — or type `n`, `#n` or a URL; linking closes the task (S8) |
 | `o` | a task with a PR | open it in the browser (`gh pr view --web`) |
@@ -2907,7 +2932,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 | `d` | a task, in any column | delete, after the confirmation — the same inline confirmation every manual move uses |
 | `esc` | always | close |
 
-**Creating and editing are a VIEW of the panel (S1, S3, S12).** `n` on backlog focus and `e` on a backlog card replace the panel's BODY — every row between the frame's title rule and the frame's own footer row, at the panel's inner width — with the create/edit view, titled `New task`, or `Edit task #<id>` with the task's text: the frame `Tasks · <project>`, its footer row and its bottom rule stay the panel's, the rows fill the same body region the three columns fill, and there is no second frame, no centered box and no gap row. The view holds TWO fields, a single-line `Title` and a multi-line `Description`, each named by its label column, the focused one marked `›` and ending in the caret `▏`. A NEW task's `Description` opens with the shape of a proposal already IN the field — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, one bare heading per line, plus a last empty line — as REAL text: it is typed over, deleted, saved and edited like anything else in that field, so a task saved without touching it keeps the four headings, and `alt+c` is the one key that empties it (S2). Nothing is ever painted in the field's place, so no keystroke makes visible text vanish, and an EXISTING card keeps whatever its own description is (S2). Its footer is `tab field`, `enter newline` while the description is focused, `ctrl+s save`, `alt+c clear` while there is something to clear, `alt+i issue`, `alt+u unassign` where the form holds an issue to clear, `esc cancel`, and `↑/↓ scroll` only while the description scrolls; a footer entry names ONE key, so `shift+tab` still switches the field and is never printed (S4) — `enter` does NOTHING on the title, so it is never offered there (S5). The text it writes is the one format the board reads and writes: the title, a blank line and the description. `ctrl+s` from either field is the one save key, and it ASKS first (S6): the footer then reads `enter create` for a new task or `enter save #<id>` for an edit, the confirmed `enter` writes the task and the board repaints from the saved document, and any other key — `esc` included — cancels it and changes nothing, keeping the typed title and description in the view. `esc` on the view itself returns to the board and writes nothing; empty or whitespace-only text writes nothing and is refused with `a task needs a title`. While the view is open NO board key acts on the board — it consumes every key, typing goes into the focused field and `↑/↓` scroll the description — and the host's editor is never used, so nothing is ever drawn below the board. `n` is offered on backlog focus alone: in `In progress` or `Done` it does nothing.
+**Creating and editing are a VIEW of the panel (S1, S3, S12).** `n` on backlog focus and `e` on a backlog card replace the panel's BODY — every row between the frame's title rule and the frame's own footer row, at the panel's inner width — with the create/edit view, titled `New task`, or `Edit task #<id>` with the task's text: the frame `Tasks · <project>`, its footer row and its bottom rule stay the panel's, the rows fill the same body region the three columns fill, and there is no second frame, no centered box and no gap row. The view holds TWO fields, a single-line `Title` and a multi-line `Description`, each named by its label column, the focused one marked `›`, the description holding the caret `▏` at the index the arrows walk. A NEW task's `Description` opens with the shape of a proposal already IN the field — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, one bare heading per line, ONE blank line between sections, plus a last empty line — as REAL text: it is typed over, deleted, saved and edited like anything else in that field, so a task saved without touching it keeps the four headings, and `alt+c` is the one key that empties it (S2). Nothing is ever painted in the field's place, so no keystroke makes visible text vanish, and an EXISTING card keeps whatever its own description is (S2). Its footer is `tab field`, `enter newline` while the description is focused, `ctrl+s save`, `alt+c clear` while there is something to clear, `alt+i issue`, `alt+u unassign` where the form holds an issue to clear, `esc cancel`, and `↑/↓ caret` only while the description holds more text than the view shows; the arrows walk the description's caret — `↑`/`↓` line by line, `←`/`→` inside the line — so a line is edited in the middle and a keystroke lands where the caret is; `tab`/`shift+tab` still switch the field; a footer entry names ONE key, so `shift+tab` still switches the field and is never printed (S4) — `enter` does NOTHING on the title, so it is never offered there (S5). The text it writes is the one format the board reads and writes: the title, a blank line and the description. `ctrl+s` from either field is the one save key, and it ASKS first (S6): the footer then reads `enter create` for a new task or `enter save #<id>` for an edit, the confirmed `enter` writes the task and the board repaints from the saved document, and any other key — `esc` included — cancels it and changes nothing, keeping the typed title and description in the view. `esc` on the view itself returns to the board and writes nothing; empty or whitespace-only text writes nothing and is refused with `a task needs a title`. While the view is open NO board key acts on the board — it consumes every key and typing goes into the focused field, at the caret the arrows walk — and the host's editor is never used, so nothing is ever drawn below the board. `n` is offered on backlog focus alone: in `In progress` or `Done` it does nothing.
 
 **The related issue (S10, S11).** A task may name ONE GitHub issue it is related to; the card then shows `#<n>` in its meta row. The field is `issue` — a positive issue number, `null` once it is cleared, and absent on every task written before it existed, so an older journal still reads — and it is NEVER part of the title-and-description text: that one format keeps exactly the shape it had, and the issue travels beside it, written by the same save. **The issue view** is the third VIEW of the same panel, opened with `alt+i` from the create view or from the edit view of any backlog card; it opens on MY open issues — the ones I created plus the ones assigned to me, merged and deduplicated by number — one per line as `#<n> <title>`, so a related issue is visible where the choice is made, with `↑/↓` (and the silent `ctrl+j`/`ctrl+k`) moving the highlight. `g` — the same key the `/issues` panel uses for its own all toggle — widens the list to every open issue, and both the heading (`my issues` or `all issues`) and the switch entry (`g all issues` while mine is shown, `g related issues` while every one is) say which of the two lists is shown (S7). The panel's own footer reads `↑/↓ scroll`, `enter assign`, `c copy` (create flow only), that same switch and `esc back`, plus `alt+u unassign` while the form holds an issue (S4, S12), and no issue another task of this board already holds is ever listed, in either list, whatever column that other task sits in (S11). `enter` ASSIGNS the highlighted issue and leaves the two fields exactly as they were, the number then showing in the form (`issue: #12`) and saved with the task. `c`, in the create flow, assigns the issue AND copies the issue's own title and body, verbatim, into the two fields, replacing what they held, then returns to the create view so the person confirms or discards it; the issue's number is related separately and is never composed into the title, so the title is the issue's own title. That copy is the one read that needs the issue's own body, so the view says `reading the issue…` while it arrives and, if it fails, keeps its error line and leaves the form exactly as it was. `esc` returns to the form and writes nothing; while the view is open no board key reaches the board and a click does nothing. The list is read once per open and once per switch of the list, on demand and bounded, on the PR view's own pattern (`{ loading, rows, error }`), by the panel — the view is synchronous and never touches `gh` — so without `gh` the view shows the error line, the form still closes with `esc`, and the board keeps working. **An edit replaces or clears the issue the card holds (S12).** In the edit view's list the issue the task already holds is the FIRST row, marked `current` — it leads both lists, even when the read in hand does not carry it, and it is never listed twice. Choosing any other row replaces it, and `enter` on that current row — like `alt+u` — unassigns it, closing back into the form so the confirmed save writes the task with no issue (`issue: null`); the same key is offered only while there is something to unassign. Clearing is offered wherever an issue can be held: the create flow — a pick made wrongly is undone by the same key — and the edit view of a backlog card; a card in progress or done is never edited, so neither offers an issue key. Both keys are ALT CHORDS because the fields take every letter: a bare `i` or `u` is a letter the person is typing and stays one.
 

@@ -235,6 +235,37 @@ describe('worktree_list', () => {
     assert.equal('hiddenGone' in result.details, false, 'no stored row can be gone any more');
   });
 
+  // The human's report, end to end: a checkout deleted by hand outside Pi is gone,
+  // and Git keeps its administrative record for it. The record and the directory
+  // disagree, and the directory is the truth.
+  test('a checkout deleted by hand is not listed, and the live checkouts stay', async () => {
+    const repo = makeRepo();
+    const { ctx } = makeCtx(repo);
+    for (const [odd, branch] of [['odd-gone', 'feat/gone'], ['odd-live', 'feat/live']]) {
+      const created = await tools.get('worktree_create').execute('call-' + odd, { branch, odd }, undefined, undefined, ctx);
+      assert.notEqual(created.isError, true, resultText(created));
+    }
+    const parent = path.join(path.dirname(repo), `${path.basename(repo)}-worktrees`);
+    const gone = path.join(parent, 'odd-gone');
+    const live = path.join(parent, 'odd-live');
+    assert.ok(fs.existsSync(gone) && fs.existsSync(live), 'both checkouts exist on disk');
+
+    fs.rmSync(gone, { recursive: true, force: true });
+    assert.ok(listWorktreePaths(repo).includes(gone), 'Git still records the deleted checkout');
+    assert.match(git(repo, ['worktree', 'list', '--porcelain']), /^prunable /m, 'Git marks the record prunable');
+
+    const listed = await tools.get('worktree_list').execute('call-gone-list', {}, undefined, undefined, ctx);
+    assert.notEqual(listed.isError, true, resultText(listed));
+    assert.deepEqual(resultText(listed).split('\n'), [
+      `project: ${path.basename(repo)}`,
+      `path: ${fs.realpathSync(repo)}`,
+      `base: main@${shortHead(repo)}`,
+      `1 ${live} · feat/live`,
+    ]);
+    assert.equal(listed.details.worktrees.some((row) => row.path === gone), false, 'the deleted checkout is never a row');
+    assert.equal(listed.details.worktrees.length, 2, 'the main checkout and the live one');
+  });
+
   test('a directory outside a repository is refused by the help text', async () => {
     const loose = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-wt-loose-')));
     const { ctx } = makeCtx(loose);

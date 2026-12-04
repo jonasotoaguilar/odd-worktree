@@ -117,6 +117,12 @@ function recordingTheme() {
       calls.push({ role: 'bold', text: String(text) });
       return `\x1b[1m${text}\x1b[22m`;
     },
+    // S13: the style a comment's body wears, recorded like every other paint so a
+    // test can tell the italic prose from the code it sits beside.
+    italic(text) {
+      calls.push({ role: 'italic', text: String(text) });
+      return `\x1b[3m${text}\x1b[23m`;
+    },
     bg(role, text) {
       calls.push({ role: `bg:${role}`, text: String(text) });
       return `\x1b[48;5;${code(role)}m${text}\x1b[0m`;
@@ -307,6 +313,32 @@ function previewPane(rows, offset) {
 // column beside it (S2, S3).
 function previewBody(rows) {
   return Array.from({ length: BODY_ROWS }, (_, offset) => previewPane(rows, offset));
+}
+
+// S12: the comment block the pane paints, as the preview cell of a body row: the
+// pane's own box around it, for a file of `total` lines — the gutter width is what
+// the block's indent to the code column is measured from. Its frame costs two
+// columns and one blank cell of padding on each side.
+function commentBox(total = 2) {
+  const interior = paneWidths().preview - 2;
+  const indent = 1 + String(total).length + 1;
+  const block = interior - indent;
+  return { indent: ' '.repeat(indent), block, body: block - 4 };
+}
+
+function commentTop(total = 2) {
+  const { indent, block } = commentBox(total);
+  return `│${indent}\u256d${'\u2500'.repeat(block - 2)}\u256e│`;
+}
+
+function commentLine(text, total = 2) {
+  const { indent, body } = commentBox(total);
+  return `│${indent}\u2502 ${String(text).padEnd(body)} \u2502│`;
+}
+
+function commentBottom(total = 2) {
+  const { indent, block } = commentBox(total);
+  return `│${indent}\u2570${'\u2500'.repeat(block - 2)}\u256f│`;
 }
 
 // The cells a render painted with the focus band, as plain text: the line a band
@@ -514,7 +546,7 @@ describe('the footer (S4)', () => {
     // S32: the flat order paints no group, so its footer names no fold key.
     const flat = footerOf(rowsOf(view, 200));
     for (const token of [
-      '↑/↓ move', 'tab select', '→ preview', 'ctrl+n note', 'ctrl+j/k scroll', 'ctrl+o order',
+      '↑/↓ move', 'tab select', '→ preview', 'ctrl+j/k scroll', 'ctrl+o order',
       'ctrl+u clear', 'ctrl+e edit', 'enter insert', 'esc close',
     ]) {
       assert.ok(flat.includes(token), `the footer names ${token}: ${flat}`);
@@ -523,6 +555,16 @@ describe('the footer (S4)', () => {
       assert.ok(!flat.includes(hidden), `the flat footer never names ${hidden}: ${flat}`);
     }
     assert.ok(flat.endsWith('esc close'), `the flat footer ends at its last key, not at an order name: ${flat}`);
+
+    // S7/S9: the whole-file note key and the tab word follow the focused row. The
+    // highlighted file starts unselected, so neither the note nor a deselect is
+    // offered; the Tab mark turns both on.
+    assert.ok(!flat.includes('ctrl+n note'), `an unselected row offers no whole-file note: ${flat}`);
+    view.handleInput('tab');
+    const marked = footerOf(rowsOf(view, 200));
+    assert.ok(marked.includes('ctrl+n note'), `a fully selected file offers the note key: ${marked}`);
+    assert.ok(marked.includes('tab deselect'), `and its tab key states the deselect: ${marked}`);
+    view.handleInput('tab');
 
     // S32, S40: the trees earn the two fold keys, in the same one-key style, and the
     // shift+space one names the action it would perform.
@@ -1240,20 +1282,23 @@ describe('the info row (S22)', () => {
   });
 
   test('and the notes the panel holds, every stored fragment and comment (S5, S7)', async () => {
-    const entries = [{ path: 'a.ts', state: 'clean' }];
+    const entries = [{ path: 'a.ts', state: 'clean' }, { path: 'b.ts', state: 'clean' }];
     const { view } = await open({ entries, loadPreview: async () => preview(['one', 'two']) });
     view.handleInput('tab'); // a.ts is the highlighted file, Tab-marked whole
-    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) ─+ files$/, 'no note, no note count');
+    assert.match(infoCell(rowsOf(view)), /^2\/2 \(1\) ─+ files$/, 'no note, no note count');
+    view.handleInput('ctrl+n'); // the whole-file note the Tab mark allows
+    for (const character of 'whole') view.handleInput(character);
+    view.handleInput('enter');
+    assert.match(infoCell(rowsOf(view)), /^2\/2 \(1\) · 1 note ─+ files$/, 'a whole-file comment counts');
+    view.handleInput('left');
+    view.handleInput('down'); // b.ts
+    rowsOf(view); // ask for its preview
+    await tick(); // which lands before a line can be chosen
     view.handleInput('right');
     view.handleInput('tab');
     view.handleInput('tab');
     view.handleInput('enter'); // a fragment with an empty comment
-    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) · 1 note ─+ files$/);
-    view.handleInput('left');
-    view.handleInput('ctrl+n');
-    for (const character of 'whole') view.handleInput(character);
-    view.handleInput('enter');
-    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) · 2 notes ─+ files$/, 'a whole-file comment counts too');
+    assert.match(infoCell(rowsOf(view)), /^2\/2 \(1\) · 2 notes ─+ files$/, 'a fragment counts too');
   });
 
   test('a pending or failed listing counts zero and still paints its own line', async () => {
@@ -2169,18 +2214,22 @@ describe('a fragment is chosen with tab and saved with its comment (S3, S4)', ()
     view.handleInput('tab');
     const lines = previewBody(rowsOf(view));
     const betaAt = lines.findIndex((line) => line.includes('beta'));
-    const draftAt = lines.findIndex((line) => line.includes('▏ ^'));
+    const draftAt = lines.findIndex((line) => line.includes(commentTop(LINES.length)));
     assert.ok(draftAt > 0, `the input paints in the pane: ${lines.join('\n')}`);
     assert.equal(draftAt, betaAt + 1, 'directly under the range last line');
+    assert.equal(lines[draftAt + 1], commentLine('^', LINES.length), 'inside its own block, with the caret');
     assert.deepEqual(calls.insert, [], 'asking for a comment sends nothing');
     assert.equal(calls.close, 0);
 
     for (const character of 'needs work') view.handleInput(character);
     const typed = previewBody(rowsOf(view)).join('\n');
-    assert.ok(typed.includes('▏ needs work^'), typed);
+    assert.ok(typed.includes(commentLine('needs work^', LINES.length)), typed);
     assert.ok(rowsOf(view)[SEARCH_ROW].includes('Search'), 'the characters never reach the query');
     view.handleInput('backspace');
-    assert.ok(previewBody(rowsOf(view)).join('\n').includes('▏ needs wor^'), 'backspace edits the draft');
+    assert.ok(
+      previewBody(rowsOf(view)).join('\n').includes(commentLine('needs wor^', LINES.length)),
+      'backspace edits the draft',
+    );
     view.handleInput('k');
     assert.equal(footerOf(rowsOf(view, 200)).includes('enter save'), true, 'the legend offers the save');
   });
@@ -2197,17 +2246,21 @@ describe('a fragment is chosen with tab and saved with its comment (S3, S4)', ()
     const body = previewBody(rows).join('\n');
     assert.match(body, /▏1 alpha/, 'the stored fragment marks its first line');
     assert.match(body, /▏2 beta/, 'and its last');
-    assert.match(body, /▏ needs work\b/, 'and its comment paints inline under it');
-    assert.equal((body.match(/▏ /g) || []).length, 1, 'exactly one comment row is painted');
+    assert.ok(body.includes(commentLine('needs work', LINES.length)), 'and its comment paints in its own block under it');
+    assert.equal((body.match(/\u256d/g) || []).length, 1, 'exactly one block is painted');
     assert.deepEqual(calls.insert, [], 'nothing is sent when a fragment is stored');
     assert.equal(calls.close, 0, 'the panel stays open');
     assert.ok(footerOf(rows, 200).includes('esc back'), 'and keeps the preview focus');
     assert.ok(bodyText(rows).includes('▏2 beta'), 'the reader stays on the fragment last line');
-    // Free to select another fragment: tab starts a new range from that line.
-    view.handleInput('tab');
+    // Free to select another fragment: the focus leaves the stored fragment first,
+    // because `tab` inside one now ASKS to delete it (S3/S5).
     view.handleInput('down');
     view.handleInput('tab');
-    assert.match(previewBody(rowsOf(view)).join('\n'), /▏ \^/, 'a second fragment asks for its own comment');
+    view.handleInput('tab');
+    assert.ok(
+      previewBody(rowsOf(view)).join('\n').includes(commentLine('^', LINES.length)),
+      'a second fragment asks for its own comment',
+    );
   });
 
   test('an empty draft saves the range alone, and it still marks the pane and the list', async () => {
@@ -2234,7 +2287,7 @@ describe('a fragment is chosen with tab and saved with its comment (S3, S4)', ()
     view.handleInput('down');
     view.handleInput('tab');
     for (const character of 'note') view.handleInput(character);
-    assert.match(previewBody(rowsOf(view)).join('\n'), /▏ note\^/);
+    assert.ok(previewBody(rowsOf(view)).join('\n').includes(commentLine('note^', LINES.length)));
 
     view.handleInput('escape');
     assert.equal(calls.close, 0, 'esc never closes the panel from the preview focus');
@@ -2253,6 +2306,357 @@ describe('a fragment is chosen with tab and saved with its comment (S3, S4)', ()
 
     view.handleInput('escape');
     assert.equal(calls.close, 1, 'the fourth esc closes it');
+  });
+});
+
+// S3/S4/S5/S6/S10: the preview focus answers a STORED fragment. `tab` inside one
+// asks once before it deletes it — naming the fragment, and offering `enter delete`
+// and `esc cancel` — the footer states `tab deselect` there and `tab select`
+// everywhere else, `c` edits that fragment's comment, and while the end line of a
+// new range is being chosen the focus never enters a stored fragment, so no fragment
+// ever lands inside, on top of or across another.
+describe('a stored fragment is deselected, edited and never nested (S3, S4, S5, S6, S10)', () => {
+  const LINES = Array.from({ length: 12 }, (_, index) => `line ${String(index + 1).padStart(2, '0')}`);
+
+  // A panel holding the fragment `1-2` with the comment `note`, its line focus
+  // resting on the fragment's last line — the state S3 asks about.
+  async function withStoredFragment(options = {}) {
+    const mounted = await open({ loadPreview: async () => preview(LINES), ...options });
+    mounted.view.handleInput('right');
+    mounted.view.handleInput('tab');
+    mounted.view.handleInput('down');
+    mounted.view.handleInput('tab');
+    for (const character of 'note') mounted.view.handleInput(character);
+    mounted.view.handleInput('enter');
+    return mounted;
+  }
+
+  test('S3: the footer reads tab deselect inside a stored fragment and tab select outside it', async () => {
+    const { view } = await withStoredFragment();
+    let footer = footerOf(rowsOf(view, 200));
+    assert.ok(footer.includes('tab deselect'), footer);
+    assert.ok(!footer.includes('tab select'), footer);
+
+    view.handleInput('down'); // line 03 is outside the stored fragment
+    footer = footerOf(rowsOf(view, 200));
+    assert.ok(footer.includes('tab select'), footer);
+    assert.ok(!footer.includes('tab deselect'), footer);
+
+    view.handleInput('up');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('tab deselect'), 'and back inside it the key states deselection');
+  });
+
+  test('S5: tab inside it asks once, naming the fragment, and enter removes the range and its comment', async () => {
+    const { view, calls } = await withStoredFragment();
+    view.handleInput('tab');
+
+    const asked = rowsOf(view);
+    const body = previewBody(asked).join('\n');
+    assert.ok(body.includes(commentLine('delete lines 1-2', LINES.length)), `the confirmation names the fragment: ${body}`);
+    const footer = footerOf(asked, 200);
+    assert.ok(footer.includes('enter delete'), footer);
+    assert.ok(footer.includes('esc cancel'), footer);
+    assert.ok(!footer.includes('tab select') && !footer.includes('↑/↓'), `the confirmation holds the legend: ${footer}`);
+    assert.ok(body.includes(commentLine('note', LINES.length)), 'nothing goes before the reader answers');
+    assert.match(infoCell(asked), /1 note/, 'and the count is unchanged');
+
+    view.handleInput('enter');
+    const after = rowsOf(view);
+    const afterBody = previewBody(after).join('\n');
+    assert.ok(!afterBody.includes('▏'), `the range and its comment are gone: ${afterBody}`);
+    assert.ok(!infoCell(after).includes('note'), 'the note count is back to none');
+    assert.equal(calls.close, 0, 'deleting a fragment never closes the panel');
+    assert.deepEqual(calls.insert, [], 'and never sends anything');
+    const back = footerOf(after, 200);
+    assert.ok(back.includes('↑/↓ line') && back.includes('tab select'), `the preview legend is back: ${back}`);
+  });
+
+  test('S5: the confirmation holds the keyboard, so no other key moves or deletes anything', async () => {
+    const { view } = await withStoredFragment();
+    view.handleInput('tab');
+    const asked = rowsOf(view);
+    for (const key of ['tab', 'up', 'down', 'c', 'left', 'space', 'ctrl+o', 'backspace', 'x']) view.handleInput(key);
+    assert.deepEqual(rowsOf(view), asked, 'one confirmation, and it waits for enter or esc');
+  });
+
+  test('S5: a one-line fragment is named as one line, not a range', async () => {
+    const { view } = await open({ loadPreview: async () => preview(LINES) });
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab'); // the range 01-01, its comment input
+    view.handleInput('enter'); // stored with no comment, the focus staying on line 01
+    view.handleInput('tab');
+    assert.ok(previewBody(rowsOf(view)).join('\n').includes(commentLine('delete line 1', LINES.length)));
+  });
+
+  test('S5: esc keeps the fragment and its comment, and cancels only the confirmation', async () => {
+    const { view, calls } = await withStoredFragment();
+    view.handleInput('tab');
+    assert.match(previewBody(rowsOf(view)).join('\n'), /delete lines 1-2/);
+
+    view.handleInput('escape');
+    const rows = rowsOf(view);
+    const body = previewBody(rows).join('\n');
+    assert.ok(!body.includes('delete lines'), 'the confirmation is gone');
+    assert.match(body, /▏ 1 line 01/, 'the fragment is still stored');
+    assert.ok(body.includes(commentLine('note', LINES.length)), 'with the comment it had');
+    assert.match(infoCell(rows), /1 note/);
+    assert.equal(calls.close, 0, 'esc cancels the confirmation, never the panel');
+    assert.ok(footerOf(rows, 200).includes('tab deselect'), 'and the key names its action again');
+  });
+
+  test('S4: while the end line is chosen the focus stops on the line before a stored fragment', async () => {
+    const theme = recordingTheme();
+    const { view, calls } = await open({ theme, loadPreview: async () => preview(LINES) });
+    view.handleInput('right');
+    for (let step = 0; step < 6; step += 1) view.handleInput('down'); // line 07
+    view.handleInput('tab'); // the range starts on line 07
+    for (let step = 0; step < 3; step += 1) view.handleInput('down'); // its end is line 10
+    view.handleInput('tab');
+    view.handleInput('enter'); // the fragment 7-10 is stored, no comment
+
+    for (let step = 0; step < 4; step += 1) view.handleInput('up'); // back to line 06
+    theme.calls.length = 0;
+    rowsOf(view);
+    assert.ok(bandedOf(theme).includes('line 06'), 'the line focus sits just before the stored fragment');
+
+    view.handleInput('tab'); // a new range starts on line 06
+    view.handleInput('down'); // and moving into the stored fragment is refused
+    theme.calls.length = 0;
+    rowsOf(view);
+    const banded = bandedOf(theme);
+    assert.ok(banded.includes('line 06'), `the focus stays on line 06: ${banded.join(' | ')}`);
+    assert.ok(!banded.includes('line 07'), 'and never enters the stored fragment');
+
+    view.handleInput('tab'); // so the range that is stored is 6-6, before it
+    view.handleInput('enter');
+    const rows = rowsOf(view);
+    const body = previewBody(rows).join('\n');
+    assert.match(body, /▏ 6 line 06/, body);
+    assert.match(body, /▏ 7 line 07/, body);
+    assert.match(infoCell(rows), /2 notes/);
+
+    // S10: the two stored fragments are disjoint and neither contains the other —
+    // read from the payload the send carries, which is the panel's own count.
+    view.handleInput('left');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['brand-new.ts'],
+      notes: [
+        { path: 'brand-new.ts', start: 6, end: 6 },
+        { path: 'brand-new.ts', start: 7, end: 10 },
+      ],
+    }], 'no fragment was created inside, on top of or across another');
+  });
+
+  test('S6: c edits the stored fragment comment, seeded with its text, and enter saves the edit', async () => {
+    const { view, calls } = await withStoredFragment();
+    view.handleInput('c');
+
+    let footer = footerOf(rowsOf(view, 200));
+    assert.ok(footer.includes('enter save'), footer);
+    assert.ok(footer.includes('esc cancel'), footer);
+    assert.ok(
+      previewBody(rowsOf(view)).join('\n').includes(commentLine('note^', LINES.length)),
+      'the draft is seeded with the comment it holds',
+    );
+
+    view.handleInput('d');
+    view.handleInput('enter');
+    const body = previewBody(rowsOf(view)).join('\n');
+    assert.ok(body.includes(commentLine('noted', LINES.length)), `the edit is stored: ${body}`);
+    assert.ok(!body.includes('^'), 'and the draft is closed');
+    assert.match(infoCell(rowsOf(view)), /1 note/, 'an edit never stores a second note');
+
+    view.handleInput('left');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['brand-new.ts'],
+      notes: [{ path: 'brand-new.ts', start: 1, end: 2, comment: 'noted' }],
+    }]);
+  });
+
+  test('S6: a comment that is empty or only spaces is refused, and the fragment keeps the one it had', async () => {
+    const { view, calls } = await withStoredFragment();
+
+    view.handleInput('c');
+    for (let step = 0; step < 4; step += 1) view.handleInput('backspace'); // now empty
+    for (const character of '   ') view.handleInput(character); // and now only spaces
+    view.handleInput('enter');
+    let body = previewBody(rowsOf(view)).join('\n');
+    assert.ok(!body.includes('^'), 'the refused draft closes');
+    assert.ok(body.includes(commentLine('note', LINES.length)), `the fragment keeps the comment it had: ${body}`);
+    assert.match(infoCell(rowsOf(view)), /1 note/, 'and nothing new is stored');
+
+    view.handleInput('c');
+    for (let step = 0; step < 4; step += 1) view.handleInput('backspace'); // empty
+    view.handleInput('enter');
+    body = previewBody(rowsOf(view)).join('\n');
+    assert.ok(body.includes(commentLine('note', LINES.length)), 'an empty comment is refused the same way');
+
+    view.handleInput('left');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['brand-new.ts'],
+      notes: [{ path: 'brand-new.ts', start: 1, end: 2, comment: 'note' }],
+    }], 'the stored comment is exactly the one it kept');
+  });
+
+  test('S6: c is inert where the line focus is not inside a stored fragment', async () => {
+    const { view } = await withStoredFragment();
+    view.handleInput('down'); // line 03
+    const before = rowsOf(view);
+    view.handleInput('c');
+    assert.deepEqual(rowsOf(view), before, 'there is no comment to edit there');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('↑/↓ line'), 'and no save is offered');
+  });
+
+  test('PRESERVE: in the list focus c is still a query character and tab still marks the file', async () => {
+    const { view, calls } = await open({ loadPreview: async () => preview(LINES) });
+    view.handleInput('c');
+    assert.ok(rowsOf(view)[SEARCH_ROW].includes('c'), 'the list focus still types into the query');
+    view.handleInput('ctrl+u');
+    view.handleInput('tab');
+    assert.match(listCell(rowsOf(view), 'brand-new.ts'), /▏/, 'and tab still marks the highlighted file');
+    assert.deepEqual(calls.insert, []);
+  });
+});
+
+// S12/S13: a comment never reads as one more line of code. Its body paints inside a
+// rounded box in the theme's light border role — the panel's own `FRAME_ROLE`, never
+// the accent and never a code role — the whole body italic in the comment's own role,
+// wrapped and capped at four rows with an ellipsis. The draft refuses the character
+// past the 240 a stored comment can hold, and a theme that cannot do italic degrades
+// to the role's plain text over a whole row.
+describe('a comment paints as a block of prose (S12, S13)', () => {
+  const LINES = ['alpha', 'beta', 'gamma', 'delta'];
+  const total = LINES.length;
+
+  /** A panel whose focused file holds the fragment 1-2 with `text` as its comment. */
+  async function withComment(text, options = {}) {
+    const mounted = await open({ loadPreview: async () => preview(LINES), ...options });
+    mounted.view.handleInput('right');
+    mounted.view.handleInput('tab');
+    mounted.view.handleInput('down');
+    mounted.view.handleInput('tab');
+    for (const character of text) mounted.view.handleInput(character);
+    mounted.view.handleInput('enter');
+    return mounted;
+  }
+
+  test('S12: the stored comment paints in a rounded box where its row has always sat', async () => {
+    const { view } = await withComment('check this');
+    const lines = previewBody(rowsOf(view));
+    const last = lines.findIndex((line) => line.includes('beta'));
+
+    assert.equal(lines[last + 1], commentTop(total), 'the block opens right under the fragment last line');
+    assert.equal(lines[last + 2], commentLine('check this', total), 'its body wraps inside it');
+    assert.equal(lines[last + 3], commentBottom(total), 'and it closes');
+    for (const line of lines) assert.equal(line.length, paneWidths().preview, 'every row keeps the pane width');
+  });
+
+  test('S12/S13: the frame wears the light border role and the whole body is italic', async () => {
+    const theme = recordingTheme();
+    const { view } = await withComment('check this', { theme });
+    theme.calls.length = 0;
+    rowsOf(view);
+
+    const rule = theme.calls.find((call) => call.role === 'border' && call.text.startsWith('\u256d'));
+    assert.ok(rule, 'the box rule is painted in the border role');
+    assert.notEqual(rule.role, 'accent', 'never the accent a key or a selection owns');
+    assert.equal(theme.calls.some((call) => call.role === 'mdCode'), false, 'and never a code role');
+    assert.ok(
+      theme.calls.some((call) => call.role === 'muted' && strip(call.text).includes('check this')),
+      'the body keeps the comment role',
+    );
+    const italic = theme.calls.find((call) => call.role === 'italic' && strip(call.text).includes('check this'));
+    assert.ok(italic, 'and the whole body is italic');
+    assert.equal(italic.text.startsWith(' '), true, 'the padding is inside the italic run, so no cell of the body is left plain');
+    assert.equal(italic.text.trimEnd().endsWith('this'), true);
+  });
+
+  test('S13: a theme that cannot do italic degrades to the role’s plain text, never a broken row', async () => {
+    const noItalic = {
+      fg: (role, text) => `\x1b[${ROLE_SGR[role] ?? 95}m${text}\x1b[0m`,
+      bold: (text) => String(text),
+      bg: (_role, text) => String(text),
+    };
+    const { view } = await withComment('check this', { theme: noItalic });
+    const rows = view.render(WIDTH);
+
+    assert.equal(rows.some((row) => row.includes('\x1b[3m')), false, 'no italic sequence is invented');
+    const bodyRow = rows[rowOf(rows.map(strip), commentLine('check this', total))];
+    assert.equal(
+      sgrAt(bodyRow, 'check'),
+      `\x1b[${ROLE_SGR.muted}m`,
+      'the role still paints the body, exactly as it would a plain text cell',
+    );
+    for (const row of rows) assert.equal(strip(row).length, WIDTH, 'and every row keeps its exact width');
+  });
+
+  test('S12: the draft refuses characters past 240, which is what a comment can hold', async () => {
+    const { view, calls } = await open({ loadPreview: async () => preview(LINES) });
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    for (let at = 0; at < 240; at += 1) view.handleInput('a');
+    view.handleInput('Z'); // one past the cap: refused, so it never reaches the pane or the note
+    const painted = previewBody(rowsOf(view)).join('\n');
+    assert.ok(!painted.includes('Z'), `the refused character never reaches the draft: ${painted}`);
+    view.handleInput('enter');
+    view.handleInput('left');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['brand-new.ts'],
+      notes: [{ path: 'brand-new.ts', start: 1, end: 1, comment: 'a'.repeat(240) }],
+    }], 'the stored comment holds exactly the 240 the draft accepts');
+  });
+
+  test('S12: a long comment takes at most four painted rows and elides the rest', async () => {
+    const { view } = await withComment('a'.repeat(240));
+    const lines = previewBody(rowsOf(view));
+    const top = lines.findIndex((line) => line === commentTop(total));
+
+    assert.ok(top > 0, `the block paints: ${lines.join('\n')}`);
+    const bodies = lines.slice(top + 1, top + 5);
+    assert.equal(bodies.length, 4, 'four body rows');
+    for (const body of bodies) assert.equal(body.length, paneWidths().preview, 'each exactly the pane width');
+    assert.ok(bodies[3].includes('\u2026'), `the fourth is elided with an ellipsis: ${bodies[3]}`);
+    assert.equal(lines[top + 5], commentBottom(total), 'and the box closes under it');
+  });
+
+  test('S12: the extra rows keep the pane scroll limit and the last full page', async () => {
+    const long = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+    const { view } = await open({ loadPreview: async () => preview(long) });
+    view.handleInput('right');
+    for (let step = 0; step < 29; step += 1) view.handleInput('down'); // line 30
+    view.handleInput('tab');
+    view.handleInput('tab');
+    for (const character of 'note') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('left');
+    rowsOf(view); // one paint, so the pane knows the scroll limit the block gave it
+    view.handleInput('ctrl+end');
+
+    const lines = previewBody(rowsOf(view));
+    const bottom = lines.findIndex((line) => line === commentBottom(30));
+    assert.ok(bottom > 0, `the last page reaches the block: ${lines.join('\n')}`);
+    assert.equal(lines[bottom - 1], commentLine('note', 30), 'with its body above the bottom rule');
+    assert.equal(lines[bottom - 2], commentTop(30), 'and the top rule above that');
+    assert.equal(lines[BODY_ROWS - 1].startsWith('\u2570'), true, 'and the pane closes under it');
+    assert.equal(bottom, BODY_ROWS - 2, 'the block is complete on the last full page');
+  });
+
+  test('PRESERVE: a fragment with no comment paints no block, and the pane keeps its lines', async () => {
+    const { view } = await open({ loadPreview: async () => preview(LINES) });
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter');
+
+    const body = previewBody(rowsOf(view)).join('\n');
+    assert.ok(!body.includes('\u256d'), 'an empty comment paints no block');
+    assert.match(body, /▏1 alpha/);
   });
 });
 
@@ -2290,35 +2694,40 @@ describe('a file holding a fragment is marked in the list (S5, S11)', () => {
     assert.notEqual(ROLE_SGR[FRAGMENT_MARK_ROLE], ROLE_SGR.accent, 'the two marks are two roles');
   });
 
-  test('a file both Tab-marked and noted keeps the Tab mark in the cell, and the note still counts', async () => {
-    const theme = recordingTheme();
-    const { view } = await open({ theme, loadPreview: async (path) => preview([path, 'second']) });
-    view.handleInput('tab'); // Tab marks the highlighted file
-    view.handleInput('right');
-    view.handleInput('tab');
-    view.handleInput('tab');
+  // S11 supersedes the earlier reading of S8 that a whole-file comment survives a
+  // file's first fragment: a file holds ONE selection mode, so the fragment takes
+  // the whole-file note — and the comment it carried — with it.
+  test('S11: the first fragment replaces the whole-file mark and drops the whole-file note with its comment', async () => {
+    const { view, calls } = await open({ loadPreview: async (path) => preview([path, 'second']) });
+    view.handleInput('tab'); // Tab marks the highlighted file whole
+    view.handleInput('ctrl+n'); // the whole-file comment the mark allows
     for (const character of 'noted') view.handleInput(character);
     view.handleInput('enter');
+    assert.match(infoCell(rowsOf(view)), /\(1\) · 1 note/, 'the whole-file note is the only note stored');
+
+    view.handleInput('tab'); // line 1 starts a fragment
+    view.handleInput('tab'); // and asks for its comment
+    view.handleInput('enter'); // the range alone is stored
     view.handleInput('left');
-    view.handleInput('down');
 
-    let rows = rowsOf(view);
-    let cell = view.render(WIDTH)[rowOf(rows, 'brand-new.ts')];
-    assert.equal(
-      sgrAt(cell, SELECTION_MARK),
-      `\x1b[${ROLE_SGR.accent}m`,
-      'the rule chosen here: the Tab mark wins the one cell',
-    );
+    const rows = rowsOf(view);
+    assert.match(infoCell(rows), /\(0\) · 1 note/, 'the whole-file note is gone and the fragment alone counts');
+    const body = previewBody(rows).join('\n');
+    assert.ok(!body.includes('noted'), `the whole-file comment went with its note: ${body}`);
+    assert.match(body, /▏1 brand-new\.ts/, 'the fragment is what the pane marks');
 
-    // The note is still stored: the preview paints it, and it takes the cell back
-    // the moment the Tab mark is gone.
-    view.handleInput('up');
+    // S8/S11: taking the fragments away leaves the file with neither a fragment nor
+    // a comment, so it stops being marked — the list-side path, unchanged.
     view.handleInput('tab');
-    assert.match(previewBody(rowsOf(view)).join('\n'), /▏ noted/, 'the note still paints in the pane');
-    view.handleInput('down');
-    rows = rowsOf(view);
-    cell = view.render(WIDTH)[rowOf(rows, 'brand-new.ts')];
-    assert.equal(sgrAt(cell, SELECTION_MARK), `\x1b[${ROLE_SGR[FRAGMENT_MARK_ROLE]}m`, 'the note mark returns');
+    const after = rowsOf(view);
+    assert.ok(!infoCell(after).includes('note'), `no note is left to count: ${infoCell(after)}`);
+    assert.ok(!listCell(after, 'brand-new.ts').includes(SELECTION_MARK), 'and the row is no longer marked');
+    assert.ok(!previewBody(after).join('\n').includes('▏'), 'the pane holds nothing either');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['brand-new.ts'],
+      notes: [],
+    }], 'the dropped note is not sent, and no fragment is either');
   });
 
   test('the note belongs to its file: another focused file paints neither the mark nor the comment', async () => {
@@ -2339,6 +2748,196 @@ describe('a file holding a fragment is marked in the list (S5, S11)', () => {
   });
 });
 
+// S11: a file holds ONE selection mode at a time — the whole file, with at most
+// its own one comment, or fragments with their comments. Neither direction can
+// leave a file in both, and the whole-file note key belongs to the whole-file mode
+// alone.
+describe('one selection mode per file (S11)', () => {
+  const panel = (options = {}) => open({
+    ...options,
+    loadPreview: options.loadPreview === undefined
+      ? async (path) => preview([`${path} one`, `${path} two`])
+      : options.loadPreview,
+  });
+
+  test('S11: a fragments-only file is neither offered nor given a whole-file note', async () => {
+    const { view, calls } = await panel({ theme: recordingTheme() });
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter'); // the fragment on line 1, with no comment
+    view.handleInput('left');
+
+    const before = rowsOf(view);
+    const renders = calls.render;
+    view.handleInput('ctrl+n');
+    assert.deepEqual(rowsOf(view), before, 'the whole-file key stores nothing on a fragments-only file');
+    assert.equal(calls.render, renders, 'and nothing repaints, because there is no note to open');
+    assert.ok(!previewBody(rowsOf(view)).join('\n').includes('^'), 'no whole-file input is painted');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('tab deselect'), 'its tab key still states the action it has');
+
+    // S8/S11: taking the whole file is the way back to the whole-file mode, and it
+    // clears the fragments it held.
+    view.handleInput('tab'); // the fragments go
+    view.handleInput('tab'); // and the file is marked whole
+    assert.match(infoCell(rowsOf(view)), /\(1\)/, 'the file is a whole-file mark again');
+    view.handleInput('down'); // the marked row is idle now, so no focus band covers it
+    assert.equal(
+      sgrAt(view.render(WIDTH)[rowOf(rowsOf(view), 'brand-new.ts')], 'brand-new.ts'),
+      `\x1b[${ROLE_SGR.accent}m`,
+      'the row reads in the key role, not the fragment one',
+    );
+    view.handleInput('up');
+    view.handleInput('ctrl+n');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('enter save'), 'and the whole-file note is offered again');
+  });
+
+  test('S11: deleting the last fragment of a file that held a whole-file note leaves no note at all', async () => {
+    const { view, calls } = await panel();
+    view.handleInput('tab'); // the whole-file mark
+    view.handleInput('ctrl+n');
+    for (const character of 'global') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('tab'); // line 1 starts a fragment
+    view.handleInput('tab'); // and asks for its comment
+    view.handleInput('enter'); // stored with no comment, dropping the note above it
+    assert.match(previewBody(rowsOf(view)).join('\n'), /▏1 brand-new\.ts/, 'the fragment is stored');
+
+    view.handleInput('tab'); // the line focus rests inside that fragment
+    assert.ok(previewBody(rowsOf(view)).join('\n').includes(commentLine('delete line 1', 2)), 'so tab asks for it');
+    view.handleInput('enter');
+    const rows = rowsOf(view);
+    assert.ok(!previewBody(rows).join('\n').includes('▏'), 'the file holds neither a comment nor a fragment');
+    assert.ok(!infoCell(rows).includes('note'), `so nothing is counted: ${infoCell(rows)}`);
+    view.handleInput('left');
+    assert.ok(!listCell(rowsOf(view), 'brand-new.ts').includes(SELECTION_MARK), 'and the row stops being marked');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{ paths: ['brand-new.ts'], notes: [] }], 'the send carries no note');
+  });
+});
+
+// S1/S2/S7/S8/S9: the LIST answers a fragments-only row. It paints the whole row
+// — marker, name and path — in the fragment role, its first fragment replaces a
+// whole-file mark, `tab` on it drops every fragment it holds, and the footer states
+// what the focused row allows.
+describe('the fragments-only row in the list (S1, S2, S7, S8, S9)', () => {
+  const panel = (options = {}) => open({
+    ...options,
+    loadPreview: options.loadPreview === undefined
+      ? async (path) => preview([`${path} one`, `${path} two`])
+      : options.loadPreview,
+  });
+
+  test('S1: a file whose only marks are fragments paints its marker, name and path in the fragment role', async () => {
+    const theme = recordingTheme();
+    const entries = [
+      { path: 'aaa/only.ts', state: 'clean' },
+      { path: 'other.ts', state: 'clean' },
+    ];
+    const { view } = await panel({ theme, entries });
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter');
+    view.handleInput('left');
+    view.handleInput('down'); // the noted row is idle now
+
+    const rows = rowsOf(view);
+    const row = view.render(WIDTH)[rowOf(rows, 'only.ts')];
+    assert.ok(!strip(row).includes(CURSOR_MARK), 'the row under test is not the focused one');
+    const role = `\x1b[${ROLE_SGR[FRAGMENT_MARK_ROLE]}m`;
+    assert.equal(sgrAt(row, SELECTION_MARK), role, 'the marker keeps its fragment role');
+    assert.equal(sgrAt(row, 'only.ts'), role, 'the name wears the fragment role');
+    assert.equal(sgrAt(row, 'aaa'), role, 'and so does the trailing path');
+  });
+
+  test('S2: the first fragment swaps the whole-file row to the fragment role, and the send carries the fragment alone', async () => {
+    const theme = recordingTheme();
+    const { view, calls } = await panel({ theme });
+    view.handleInput('tab'); // the whole-file mark
+    view.handleInput('down'); // the marked row is idle now
+    assert.equal(
+      sgrAt(view.render(WIDTH)[rowOf(rowsOf(view), 'brand-new.ts')], 'brand-new.ts'),
+      `\x1b[${ROLE_SGR.accent}m`,
+      'a fully selected row reads in the key role',
+    );
+    view.handleInput('up');
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    for (const character of 'frag') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('left');
+    view.handleInput('down'); // the fragments-only row is idle now
+
+    const rows = rowsOf(view);
+    assert.match(infoCell(rows), /\(0\) · 1 note/, 'the whole-file mark is replaced on that same paint');
+    assert.equal(
+      sgrAt(view.render(WIDTH)[rowOf(rows, 'brand-new.ts')], 'brand-new.ts'),
+      `\x1b[${ROLE_SGR[FRAGMENT_MARK_ROLE]}m`,
+      'the row switched to the fragment role',
+    );
+    view.handleInput('up');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['brand-new.ts'],
+      notes: [{ path: 'brand-new.ts', start: 1, end: 1, comment: 'frag' }],
+    }], 'the payload carries the fragment alone');
+  });
+
+  test('S8: tab on a fragments-only row removes every fragment it holds and deselects the file', async () => {
+    const { view, calls } = await panel();
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter');
+    view.handleInput('left');
+    assert.match(listCell(rowsOf(view), 'brand-new.ts'), /▏/);
+
+    view.handleInput('tab'); // the fragments-only row is what tab deselects
+    const rows = rowsOf(view);
+    assert.ok(!listCell(rows, 'brand-new.ts').includes(SELECTION_MARK), 'no fragment mark survives');
+    assert.ok(!infoCell(rows).includes('note'), 'and the note count is back to none');
+    assert.ok(!previewBody(rows).join('\n').includes('▏1 brand-new.ts'), 'the pane drops the fragment too');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{ paths: ['brand-new.ts'], notes: [] }], 'the file is deselected');
+  });
+
+  test('S9: the tab legend reads deselect on a marked row and select on an unmarked one', async () => {
+    const { view } = await open();
+    assert.ok(footerOf(rowsOf(view, 200)).includes('tab select'), 'the highlighted file is unmarked');
+    view.handleInput('tab');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('tab deselect'), 'the file is marked');
+    view.handleInput('tab');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('tab select'), 'and unmarked again');
+  });
+
+  test('S7/S9: a fragments-only row offers no ctrl+n note and still reads tab deselect', async () => {
+    const { view } = await panel();
+    assert.ok(!footerOf(rowsOf(view, 200)).includes('ctrl+n note'), 'an unselected file offers no whole-file note');
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter');
+    view.handleInput('left');
+    const footer = footerOf(rowsOf(view, 200));
+    assert.ok(!footer.includes('ctrl+n note'), `a fragments-only file never offers the whole-file note: ${footer}`);
+    assert.ok(footer.includes('tab deselect'), `its tab key states the action it has: ${footer}`);
+  });
+
+  test('S7: ctrl+n note is named only while the focused row is a fully selected file', async () => {
+    const { view } = await open();
+    assert.ok(!footerOf(rowsOf(view, 200)).includes('ctrl+n note'), 'the unselected highlighted file offers no note');
+    view.handleInput('tab');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('ctrl+n note'), 'the fully selected file does');
+    view.handleInput('down'); // an unselected file
+    assert.ok(!footerOf(rowsOf(view, 200)).includes('ctrl+n note'), 'an unselected file does not');
+    view.handleInput('ctrl+o'); // tree, every group collapsed
+    view.handleInput('home'); // the first group row
+    assert.ok(!footerOf(rowsOf(view, 200)).includes('ctrl+n note'), 'a group row does not');
+  });
+});
+
 // S9: everything the reader marks is ephemeral. It lives in the view's own closure,
 // so a panel closed without sending loses it and a fresh panel starts clean.
 describe('the notes are ephemeral (S9)', () => {
@@ -2349,7 +2948,7 @@ describe('the notes are ephemeral (S9)', () => {
     view.handleInput('tab');
     for (const character of 'gone') view.handleInput(character);
     view.handleInput('enter');
-    assert.match(previewBody(rowsOf(view)).join('\n'), /▏ gone/, 'the note is stored while the panel is open');
+    assert.ok(previewBody(rowsOf(view)).join('\n').includes(commentLine('gone', 2)), 'the note is stored while the panel is open');
     view.handleInput('left');
     view.handleInput('escape');
     assert.equal(calls.close, 1);
@@ -2391,17 +2990,18 @@ describe('a whole-file note comments the marked file (S6)', () => {
     view.handleInput('tab'); // the highlighted file is Tab-marked whole
     view.handleInput('ctrl+n');
     const opened = previewBody(rowsOf(view));
-    assert.equal(opened.findIndex((line) => line.includes('▏ ^')), 0, 'the input paints above the first line');
+    assert.equal(opened[0], commentTop(2), 'the block opens above the first line');
+    assert.equal(opened[1], commentLine('^', 2), 'and the input paints inside it');
     assert.ok(footerOf(rowsOf(view, 200)).includes('enter save'), 'the focus moved into the input');
 
     for (const character of 'whole file') view.handleInput(character);
-    assert.match(previewBody(rowsOf(view)).join('\n'), /▏ whole file\^/);
+    assert.ok(previewBody(rowsOf(view)).join('\n').includes(commentLine('whole file^', 2)));
     assert.ok(rowsOf(view)[SEARCH_ROW].includes('Search'), 'the characters never reach the query');
     view.handleInput('enter');
 
     const rows = rowsOf(view);
     const body = previewBody(rows).join('\n');
-    assert.match(body, /▏ whole file/, 'the stored note paints above line 1');
+    assert.ok(body.includes(commentLine('whole file', 2)), 'the stored note paints above line 1');
     assert.ok(!body.includes('^'), 'the input is closed');
     assert.match(body, /│ 1 alpha/, 'and the file still starts on its own line');
     assert.deepEqual(calls.insert, [], 'storing a note sends nothing');
@@ -2467,41 +3067,47 @@ describe('the send payload carries the notes (S7, C-C, D3)', () => {
     assert.equal(calls.close, 1);
   });
 
-  test('the payload keeps list order, then a file whole-file note before its ascending fragments', async () => {
+  test('the payload keeps list order, and a file fragments ascending by start line', async () => {
     const { view, calls } = await notedPanel();
     view.handleInput('down');
     view.handleInput('down'); // c.ts
     rowsOf(view);
     await tick();
     view.handleInput('tab'); // Tab mark: the whole-file note requires it
+    view.handleInput('ctrl+n');
+    for (const character of 'all of it') view.handleInput(character);
+    view.handleInput('enter');
+    // S11: a file holds ONE mode, so the fragments go on another file — `b.ts`,
+    // listed before `c.ts`, which is what the payload order below reads.
+    view.handleInput('left'); // ctrl+n left the focus in the note's input
+    view.handleInput('up'); // b.ts
+    rowsOf(view);
+    await tick();
     view.handleInput('right');
     view.handleInput('down');
-    view.handleInput('down');
-    view.handleInput('down'); // line 4
+    view.handleInput('down'); // line 3
     view.handleInput('tab');
-    view.handleInput('up'); // the range 3-4
+    view.handleInput('down'); // line 4, the range 3-4
     view.handleInput('tab');
     for (const character of 'later') view.handleInput(character);
     view.handleInput('enter');
-    view.handleInput('up'); // line 3
+    // S10: a second fragment never lands on the first one's lines — `tab` there asks
+    // to delete it (S3/S5) — so the ascending pair is taken ABOVE it instead.
+    for (let step = 0; step < 3; step += 1) view.handleInput('up'); // line 1
     view.handleInput('tab');
-    view.handleInput('tab'); // a second fragment, 3-3
+    view.handleInput('tab'); // a second fragment, 1-1
     for (const character of 'first') view.handleInput(character);
-    view.handleInput('enter');
-    view.handleInput('left');
-    view.handleInput('ctrl+n');
-    for (const character of 'all of it') view.handleInput(character);
     view.handleInput('enter');
     view.handleInput('left');
     view.handleInput('enter');
     assert.deepEqual(calls.insert, [{
-      paths: ['c.ts'],
+      paths: ['b.ts', 'c.ts'],
       notes: [
+        { path: 'b.ts', start: 1, end: 1, comment: 'first' },
+        { path: 'b.ts', start: 3, end: 4, comment: 'later' },
         { path: 'c.ts', comment: 'all of it' },
-        { path: 'c.ts', start: 3, end: 3, comment: 'first' },
-        { path: 'c.ts', start: 3, end: 4, comment: 'later' },
       ],
-    }], 'one path, then its whole-file note, then its fragments by start line');
+    }], 'the paths in list order, then each file\u2019s notes with its fragments by start line');
     assert.equal(calls.close, 1);
   });
 

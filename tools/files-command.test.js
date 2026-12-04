@@ -394,7 +394,7 @@ describe('a send that carries notes (S7, C-C, D3)', () => {
     for (const character of 'check this') picker.handleInput(character);
     picker.handleInput('\r');
     assert.deepEqual(host.pasted, [], 'storing a fragment sends nothing');
-    assert.ok(textOf(picker).includes('▏ check this'), 'the note paints in the preview');
+    assert.ok(textOf(picker).includes('check this'), 'the note paints in the preview');
     picker.handleInput('\u001b[D');
     picker.handleInput('\r');
     assert.deepEqual(host.pasted, ['- @README.md:1-1 · check this'], 'S7: one row per fragment, in the `@` form');

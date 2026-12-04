@@ -130,9 +130,9 @@ time the key is pressed, not before the step opens) and `esc`.
 | Key | Action |
 | --- | --- |
 | `↑`/`↓` | Move the selection |
-| `tab` | Select or unselect the highlighted file |
+| `tab` | Select the highlighted file, or unselect it when it is already selected; on a row that holds fragments it clears every fragment, which unselects the file |
 | `→` | Move the focus into the preview, landing on line 1 |
-| `ctrl+n` | Comment the whole-file mark under the cursor; inert on a group row and on a file `tab` has not marked |
+| `ctrl+n` | Comment the whole-file mark under the cursor; inert on a group row, on a file `tab` has not marked and on a file that holds fragments — a file is the whole file with its one comment OR fragments with theirs, never both |
 | `ctrl+j`/`ctrl+k` | Scroll the preview one line |
 | `ctrl+o` | Cycle the order: `files`, `tree`, `ext` |
 | `space` | In `tree` and `ext`: fold or unfold the group holding the highlighted file |
@@ -145,21 +145,26 @@ time the key is pressed, not before the step opens) and `esc`.
 **The preview is a second focus.** `→` moves the focus into the focused file's
 preview and lands it on line 1; `←` brings it back. While it is there the list's
 bindings are all inert, the search query included, and the footer swaps to the
-preview's own legend — `↑/↓ line · tab select · esc back`, and `enter save · esc
+preview's own legend — `↑/↓ line · tab select · esc back`, with `tab deselect`
+while the line focus is inside a stored fragment so the key states the action it
+has now, `enter delete · esc cancel` while that fragment's confirmation is open,
+and `enter save · esc
 cancel` while a comment is being typed.
 
 | Key | Action |
 | --- | --- |
 | `↑`/`↓` | Move the line focus, clamped to the file and kept in view; while a range is being chosen the same arrows move its end |
-| `tab` | Start a fragment on the focused line; press it again to confirm the end line and open that fragment's comment input |
-| printable characters, `backspace` | Edit the comment being typed — never the query |
-| `enter` | Save it: an empty fragment comment still stores the range, an empty whole-file comment stores nothing |
+| `tab` | Start a fragment on the focused line; press it again to confirm the end line and open that fragment's comment input. Inside a stored fragment it DESELECTS: one confirmation names the fragment, `enter` removes the range with its comment and `esc` keeps both |
+| printable characters, `backspace` | Edit the comment being typed — never the query; the draft stops at 240 characters |
+| `c` | Edit the comment of the stored fragment the line focus is in, seeded with its text; a comment that is empty or spaces only is refused |
+| `enter` | Save it: an empty fragment comment still stores the range, an empty whole-file comment stores nothing; while a fragment's confirmation is open, delete that fragment |
 | `←` | Back to the list |
 | `esc` | Pop one level — the comment being typed, then the range being chosen, then the list — and never close the panel from here |
 | `ctrl+c` | Close the panel, from either focus |
 
 `ctrl+n` in the list opens that same comment input, in the preview, for the
-whole-file mark under the cursor.
+whole-file mark under the cursor. Taking a file's first fragment drops that
+whole-file note, its comment included, so the two modes never coexist.
 
 `/issues` — the tab bar reads `My issues (<n>)`, `Assigned (<n>)` and
 `Involved (<n>)`; `All` is not a tab, it is the `g` shortcut's own view, and there
@@ -1312,10 +1317,11 @@ middle dot, space) before every comment.
 - @lib/files-picker-view.js · the send carries the notes out, nothing else does
 ```
 
-A file's own lines keep the panel's order: its whole-file comment first, as
-`- @path · comment`, then its fragments ascending by start line, as
-`- @path:start-end · comment`, and a fragment stored with an empty comment lists
-its range alone. A marked file with no note is its bare `- @path`.
+A file carries one mode at a time, so its lines are one or the other: a
+whole-file comment lists as `- @path · comment`, or its fragments list
+ascending by start line as `- @path:start-end · comment`, and a fragment stored
+with an empty comment lists its range alone. A marked file with no note is its
+bare `- @path`.
 
 **The notes are ephemeral.** Fragments, their comments and the whole-file
 comments live in the panel's own state and nowhere else: closing without sending
@@ -1361,14 +1367,21 @@ marked or not, so marking a line never moves its number or its code. A line a
 stored fragment covers, and every line of the range being chosen, paints `▏`
 there in `customMessageLabel`; every other line leaves the cell blank. The same
 role is what tells the two LIST marks apart: a `tab`-marked row keeps its `▏` in
-the theme's `accent`, a file holding a note paints that cell in
-`customMessageLabel`, and a row that is both keeps the `tab` mark in the cell while
-the note still counts. A stored fragment's comment paints as an inline row under
-the fragment's last line, indented to the code column and shaped `▏ <text>` — the
-mark in `customMessageLabel`, the text `muted`, wrapped inside the pane — and the
-comment being typed paints the same row in the theme's plain `text` with a
-trailing `^`. A whole-file comment has no range, so it marks no line and paints
-above line 1. The focused line and the range being chosen wear the theme's
+the theme's `accent`, a file holding fragments paints that cell in
+`customMessageLabel`, and the ROW it holds follows the same role — a
+fragments-only file paints its marker, its name and its trailing path in
+`customMessageLabel`, the way a `tab`-marked row paints its whole row in the
+accent, so the two modes are told apart at a glance and a file that takes its
+first fragment switches role on that same paint. A stored fragment's comment
+paints as a BLOCK of its own under the fragment's last line, indented to the code
+column: one rounded box in the theme's `border` role, its body in `muted` and
+ENTIRELY italic, wrapped inside the box, capped at four rows with `…` for what
+did not fit. The comment being typed paints that same block with a trailing `^`,
+and the confirmation that asks before a stored fragment goes paints it too, in
+`error` and with no caret. A pane too narrow for the corners and one body column
+brackets the same rows with `|` at each end instead. A whole-file comment has no
+range, so it marks no line and paints above line 1. The focused line and the
+range being chosen wear the theme's
 `selectedBg` band on every cell, the same band every focused row of this repo
 wears, and nothing else in the pane carries a background.
 

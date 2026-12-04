@@ -262,8 +262,14 @@ describe('a path rule matches the file the call names (S11)', () => {
     assert.equal(triggers.globMatches('**/auth/**', 'packages/api/src/auth/x.ts'), true);
     assert.equal(triggers.globMatches('src/*.ts', 'src/deep/x.ts'), false, '`*` never crosses a slash');
     assert.equal(triggers.globMatches('src/?.ts', 'src/a.ts'), true);
-    assert.equal(triggers.globMatches('login.*', 'src/pages/login.tsx'), false, 'a bare name is matched against the name only');
+    assert.equal(triggers.globMatches('login.*', 'src/pages/login.tsx'), false, '`*` never crosses a slash, so the whole path is not the name');
     assert.equal(triggers.globMatches('login.*', 'login.tsx'), true);
+  });
+  test('outside `**`, `*` and `?` the grammar is literal, and `**` may consume nothing (S11)', () => {
+    assert.equal(triggers.globMatches('a**b', 'ab'), true, '`**` is zero-width between two literals');
+    assert.equal(triggers.globMatches('a?b', 'a/b'), false, '`?` never crosses a slash');
+    assert.equal(triggers.globMatches('[a].md', 'a.md'), false, 'a bracket is a literal character');
+    assert.equal(triggers.globMatches('[a].md', '[a].md'), true);
   });
   test('the two moments are separate entries: before refuses the call, after reports it', () => {
     const skill = writeSkill({ name: 'security', manifest: {
@@ -274,6 +280,107 @@ describe('a path rule matches the file the call names (S11)', () => {
     assert.deepEqual(triggers.noteToolCall(session, 'write', 'src/session/x.ts', '/repo'), [], 'the after entry does not');
   });
 });
+describe('a path rule is checkout-independent (S11)', () => {
+  test('a folder pattern matches its own segments of an absolute path from another checkout', () => {
+    const skill = writeSkill({ name: 'docs-guard', manifest: { write: ['docs/*.md'] } });
+    const session = sessionFor([skill]);
+    assert.deepEqual(
+      triggers.noteToolResult(session, 'write', '/home/someone/elsewhere/docs/a.md', '/home/someone/project'),
+      [{ name: 'docs-guard', path: skill.filePath }],
+      'another checkout under an unrelated cwd: the path still carries the folder the author named',
+    );
+    assert.deepEqual(
+      triggers.noteToolResult(session, 'write', '/home/someone/elsewhere/docs/b.md', '/home/someone/project'),
+      [],
+      'and the skill is settled, so it speaks once',
+    );
+  });
+
+  test('the same pattern matches the path the call reports relative to the session', () => {
+    const skill = writeSkill({ name: 'docs-guard', manifest: { write: ['docs/*.md'] } });
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([skill]), 'write', 'docs/a.md', '/home/someone/elsewhere'),
+      [{ name: 'docs-guard', path: skill.filePath }],
+      'a relative path resolves against the session cwd and then matches by its own segments',
+    );
+  });
+
+  test('`docs/*.md` is depth one and `docs/**/*.md` is depth two, never one rule for both', () => {
+    const flat = writeSkill({ name: 'docs-flat', manifest: { write: ['docs/*.md'] } });
+    const deep = writeSkill({ name: 'docs-deep', manifest: { write: ['docs/**/*.md'] } });
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([flat]), 'write', '/home/someone/elsewhere/docs/deep/a.md', '/home/someone/project'),
+      [],
+      '`*` stays inside one segment, so a nested file is not depth one',
+    );
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([deep]), 'write', '/home/someone/elsewhere/docs/deep/a.md', '/home/someone/project').map((hit) => hit.name),
+      ['docs-deep'],
+      '`**` spans the extra segment',
+    );
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([deep]), 'write', '/home/someone/elsewhere/docs/a.md', '/home/someone/project'),
+      [],
+      'and the slashes around `**` still need a segment, so a depth-one file is the flat rule\'s business',
+    );
+  });
+
+  test('a dot-folder pattern matches an absolute path in another repository', () => {
+    const skill = writeSkill({ name: 'ci-guard', manifest: { write: ['.github/workflows/**'] } });
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([skill]), 'write', '/home/someone/other-repo/.github/workflows/ci.yml', '/home/someone/project').map((hit) => hit.name),
+      ['ci-guard'],
+      'a checkout this session never entered is still its own segments of the path',
+    );
+  });
+
+  test('a match falls on a segment boundary, never inside a longer segment', () => {
+    const skill = writeSkill({ name: 'docs-guard', manifest: { write: ['docs/*.md'] } });
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([skill]), 'write', '/home/someone/elsewhere/mydocs/a.md', '/home/someone/project'),
+      [],
+      '`docs` is a whole segment, so `mydocs` is another folder',
+    );
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([skill]), 'write', 'mydocs/a.md', '/home/someone/elsewhere'),
+      [],
+      'the same boundary, on the cwd-relative form',
+    );
+  });
+
+  test('the previous matches survive: a folder at any depth, a bare name anywhere, one segment only', () => {
+    const skill = writeSkill({ name: 'pins', manifest: { write: ['**/auth/**', 'login.*', 'src/*.ts'] } });
+    const matched = (inputPath) => triggers.noteToolResult(sessionFor([skill]), 'write', inputPath, '/home/someone/project').length;
+    assert.equal(matched('packages/api/src/auth/x.ts'), 1, '`**/auth/**` is that folder wherever it is');
+    assert.equal(matched('src/pages/login.tsx'), 1, '`login.*` is that file name anywhere');
+    assert.equal(matched('src/deep/x.ts'), 0, '`src/*.ts` stays inside one segment');
+  });
+
+  test('a pattern written with `..` still fits the session relative form', () => {
+    const skill = writeSkill({ name: 'up-guard', manifest: { write: [{ match: ['../docs/*.md'], when: 'before' }] } });
+    assert.deepEqual(
+      triggers.noteToolCall(sessionFor([skill]), 'write', '../docs/a.md', '/x/repo'),
+      [{ name: 'up-guard', path: skill.filePath }],
+      'a parent-relative guard keeps working exactly as it did before the suffix rule',
+    );
+  });
+
+  test('a bare name and an absolute pattern both fit once the path is resolved', () => {
+    for (const [pattern, input, cwd] of [
+      ['README.md', '/x/docs/README.md', '/elsewhere'],
+      ['README.md', '/x/docs/README.md', '/x/docs'],
+      ['/x/docs/*.md', '../docs/sub/../a.md', '/x/repo'],
+    ]) {
+      const skill = writeSkill({ name: 'norm-guard', manifest: { write: [{ match: [pattern], when: 'before' }] } });
+      assert.deepEqual(
+        triggers.noteToolCall(sessionFor([skill]), 'write', input, cwd),
+        [{ name: 'norm-guard', path: skill.filePath }],
+        `${pattern} fits ${input} from ${cwd}`,
+      );
+    }
+  });
+});
+
 describe('at most once per session, and never after the read (S5, S6)', () => {
   test('a reminder fires once and the skill is never matched again', () => {
     const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'], prompt: ['pr'] } });
@@ -541,6 +648,17 @@ describe('the wiring (S4, S7)', () => {
     await fire(loaded, 'before_agent_start', { systemPromptOptions: { skills: [skill] } }, ctx);
     await fire(loaded, 'tool_result', { toolName: 'bash', input: { command: 'git BRANCH --not-an-option' }, isError: true }, ctx);
     assert.deepEqual(steered.map(([message]) => message.content), [reminder('branch', skill.filePath)]);
+  });
+
+  test('a before path rule refuses a write in another checkout, whatever the session cwd (S11)', async () => {
+    const skill = writeSkill({ name: 'docs-guard', manifest: { write: [{ match: ['docs/*.md'], when: 'before' }] } });
+    const steered = [];
+    const loaded = await loadWithSkills(true, steered);
+    await fire(loaded, 'before_agent_start', { systemPromptOptions: { skills: [skill] } }, { cwd: scratch });
+    const reasons = (await fireReturning(loaded, 'tool_call', { toolName: 'write', input: { path: '/home/someone/other-checkout/docs/a.md' } }, { cwd: '/unrelated/cwd' }))
+      .filter((answer) => answer && answer.block === true).map((answer) => answer.reason);
+    assert.deepEqual(reasons, [reminder('docs-guard', skill.filePath)], 'the reminder IS the refusal, from another checkout and another cwd');
+    assert.deepEqual(steered, [], 'a before match refuses, never steers');
   });
 
   test('a malformed manifest contributes nothing and vetoes no event (S8)', async () => {

@@ -95,14 +95,14 @@ detalle falta ahi el subtitulo en color de 'description'".
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S1, S2 | tasks-view.js: smaller pin, one more column of margin for both marks | |
-| T2 | S3, S5, S6 | tasks-view.js: `enter` confirms everywhere, no save from the title, save asks first | |
-| T3 | S10 | tasks-view.js + tasks-panel.js + tasks-controller.js + odd-worktree-tools.ts: `open-issue` intent for a card's issue | |
-| T4 | S4, S7, S11 | tasks-view.js + tasks-panel.js + odd-worktree-tools.ts + gh-issues.js: `c copy`, my-issues list with a `g` all toggle, and no issue another task already holds | |
-| T7 | S12 | tasks-view.js + tasks-panel.js: the edit view's own issue leads the list and can be unassigned | |
-| T5 | S8, S9 | tasks-view.js + tasks-panel.js + tasks-controller.js + odd-worktree-tools.ts + gh-prs.js: open-only PR list, mine + review requests, `g` all toggle, no PR on done | |
-| T8 | S13, S14 | tasks-view.js: detail leads with `#<n>` and gives the description a coloured `Description` heading | |
-| T6 | all | docs: code-map, invariants and reference for the keys and lists that changed | |
+| T1 | S1, S2 | tasks-view.js: smaller pin, one more column of margin for both marks | be0e3d4 |
+| T2 | S3, S5, S6 | tasks-view.js: `enter` confirms everywhere, no save from the title, save asks first | dca9e20 |
+| T3 | S10 | tasks-view.js + tasks-panel.js + tasks-controller.js + odd-worktree-tools.ts: `open-issue` intent for a card's issue | 223b156 |
+| T4 | S4, S7, S11 | tasks-view.js + tasks-panel.js + odd-worktree-tools.ts + gh-issues.js: `c copy`, my-issues list with a `g` all toggle, and no issue another task already holds | 61d2ac1 |
+| T7 | S12 | tasks-view.js + tasks-panel.js + tasks-board.js: the edit view's own issue leads the list, and an edit replaces or clears it | 7a5956d |
+| T5 | S8, S9 | tasks-view.js + tasks-panel.js + tasks-controller.js + odd-worktree-tools.ts + gh-prs.js: open-only PR list, mine + review requests, `g` all toggle, no PR on done | 575ffaa |
+| T8 | S13, S14 | tasks-view.js: detail leads with `#<n>` and gives the description a coloured `Description` heading | c88e6e8 |
+| T6 | all | docs: code-map, invariants and reference for the keys and lists that changed | 995e23d |
 
 ## Log
 
@@ -135,6 +135,38 @@ lazy tab id `all` (`lib/issues-view.js`), so S7/S8 reuse the key and not a secon
 The PR key today is offered to an owned `In progress` card and to a `Done` card that has no PR;
 S9 deletes the second branch.
 
-L5. Reading of L1's first paragraph against L1's last paragraph: the "done takes any PR" line
+L6 (verbatim, the follow-up on the issue binding):
+
+> solo se puede asignar una issue a una tasks y no se puede asignar una task una issue que tiene ya una task asignada a ella, independiente del status que este (backlog, progress, donde). Ahi las que ya tiene una task asignada no deberia salir en el listado de issues para asignar.
+>
+> En editar tasks, en atajo issue, deberia salir ahi de primera en el listado la que tiene actualmente asignada, y puede asignar otra (lo cual la cambiaria la asignada) o con un atajo (o enter en la issue ya asignada) para desasignar esa issue.
+
+L7 (verbatim, the follow-up on the detail):
+
+> [Image#5] en detalle falta ahi el subtitulo en color de "description" y en detalle el primer campo deberia ser el ID o "number" de la task
+
+L9. Closing evidence.
+
+- Branch `fix/tasks-panel-refine`, eight work-unit commits: be0e3d4 (T1), dca9e20 (T2), 223b156
+  (T3), 61d2ac1 (T4), 7a5956d (T7), 575ffaa (T5), c88e6e8 (T8), 995e23d (T6).
+- Full suite, `node --test tools/*.test.js`: this branch 4193 tests, 4187 pass, 0 fail, 5 skipped,
+  1 todo; `main`@7f23797 in a clean `git archive` copy 4192 tests, 4153 pass, 0 fail, 38 skipped,
+  1 todo. No failing test on either side, so nothing outside the panel regressed; the extra skips
+  on the base copy are the environment-dependent ones that only skip outside a full checkout.
+- Per-suite counts on this branch: tasks-view 164, tasks-panel 55, tasks-controller 62,
+  tasks-command 32, tasks-hardening 32, tasks-board 76, all passing.
+- Rendered frames recorded by the writers: the focused `In progress` card ends its two rows
+  `● ` and `◦ ` with one blank column before the card edge; a board confirmation reads
+  `enter delete #1 · esc cancel`; the form's title footer reads
+  `tab/shift+tab field · ctrl+s save · alt+i issue · esc cancel`; the save confirmation reads
+  `enter create` / `enter save #1`; the issue view reads `c copy` and `g all issues`; the PR view is
+  titled `Link a PR to #<id> · my open prs`; the detail opens `#1` / title / stamps / blank /
+  `Description` / body.
+- Known and deliberately left: docs/codebase/mental-model.md:163 still summarises invariant 33 as
+  "back to backlog only with its EXACT owner", which the earlier S15 manual-move rule contradicts;
+  docs/codebase/code-map.md:78 still describes `linkPr` with the model's unused done branch. Both
+  predate this feature and neither is made wrong by S1-S14.
+
+L8. Reading of L1's first paragraph against L1's last paragraph: the "done takes any PR" line
 describes what the panel does today, and the last paragraph is the instruction that replaces it
 (S9). No PR can be assigned to, or changed on, a closed task.

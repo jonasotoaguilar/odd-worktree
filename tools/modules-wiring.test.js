@@ -59,10 +59,15 @@ const ACTIVITY = () => ({ kind: 'design', design: { id: 'odd-worktree.bash-activ
 
 const toolCallHandlers = (loaded) => loaded.hooks.filter(([name]) => name === 'tool_call').length;
 
+// The CodeGraph text is only added inside a git checkout or an indexed project, so the prompt runs in one.
+const REPO = fs.mkdtempSync(path.join(os.tmpdir(), 'modules-wiring-repo-'));
+fs.mkdirSync(path.join(REPO, '.git'));
+after(() => fs.rmSync(REPO, { recursive: true, force: true }));
+
 async function promptOf(loaded, selectedTools) {
   const options = { selectedTools };
   for (const [name, handler] of loaded.hooks) {
-    if (name === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: os.tmpdir() });
+    if (name === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: REPO });
   }
   return options.appendSystemPrompt ?? '';
 }
@@ -115,7 +120,7 @@ describe('Worktrees+', () => {
 
   test('off keeps the CodeGraph text and the issues surface', async () => {
     const off = await load({ ...BOTH, worktrees: false });
-    assert.match(await promptOf(off, ['codegraph']), /## CodeGraph/);
+    assert.match(await promptOf(off, ['codegraph']), /## Code exploration/);
     assert.ok(off.commands.has('issues'));
   });
 });
@@ -143,13 +148,13 @@ describe('Skills+', () => {
 
 describe('Codegraph+', () => {
   test('on: the role text rides the prompt of a session holding a CodeGraph tool', async () => {
-    assert.match(await promptOf(await load(BOTH), ['codegraph']), /## CodeGraph/);
+    assert.match(await promptOf(await load(BOTH), ['codegraph']), /## Code exploration/);
   });
 
   test('off: no CodeGraph text, and the worktrees half is untouched', async () => {
     const off = await load({ ...BOTH, codegraph: false });
     const prompt = await promptOf(off, ['codegraph']);
-    assert.doesNotMatch(prompt, /## CodeGraph/);
+    assert.doesNotMatch(prompt, /## Code exploration/);
     assert.match(prompt, /## ODD worktrees/);
     assert.ok(off.tools.has('worktree_create'));
     assert.ok(off.commands.has('warp'));
@@ -221,6 +226,8 @@ describe('both off', () => {
 // scratch directories, so these cases read and write only those; the CLI is a file named `codegraph` on a scratch PATH.
 describe('Codegraph+ wiring', () => {
   const AGENT_NAMES = ['gentle-ai-explore', 'gentle-ai-verify', 'gentle-ai-worker', 'jd-fix-agent', 'jd-judge-a', 'jd-judge-b'];
+  // S20: `ls` goes to `gentle-ai-explore` alone; the other five are handed the files they must read.
+  const settled = () => Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: name === 'gentle-ai-explore' ? ['mcp__codegraph', 'ls'] : ['mcp__codegraph'] }]));
   const mcpFile = () => path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json');
   const toolsFile = () => path.join(process.env.GENTLE_PI_CONFIG_HOME, 'tools.json');
   const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -265,7 +272,7 @@ describe('Codegraph+ wiring', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   };
 
-  test('turning Codegraph+ On adds the server to the MCP configuration and the agents to tools.json', async () => {
+  test('turning Codegraph+ On adds the server to the MCP configuration and both names to tools.json', async () => {
     clean();
     await withCli(true, async () => {
       const rows = await pageRows({});
@@ -274,7 +281,9 @@ describe('Codegraph+ wiring', () => {
     });
     assert.deepEqual(readJson(mcpFile()).mcpServers.codegraph.args, ['serve', '--mcp']);
     assert.deepEqual(Object.keys(readJson(toolsFile())).sort(), AGENT_NAMES);
-    assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ['mcp__codegraph'] });
+    // S17/S20: the native `ls` rides the overlay for `gentle-ai-explore` alone, beside the MCP server.
+    assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ['mcp__codegraph', 'ls'] });
+    assert.deepEqual(readJson(toolsFile())['gentle-ai-verify'], { add: ['mcp__codegraph'] }, 'the other five get the server only');
   });
 
   test('turning it On without the CLI writes neither file', async () => {
@@ -302,11 +311,12 @@ describe('Codegraph+ wiring', () => {
   });
 
   test('a session start checks the file: Off or no CLI takes the agents out, On with the CLI puts them back', async () => {
-    const seed = () => fs.writeFileSync(toolsFile(), JSON.stringify(Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph'] }]))));
+    // The seed is the state an earlier version of the overlay left: both names in all six.
+    const seed = () => fs.writeFileSync(toolsFile(), JSON.stringify(Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph', 'ls'] }]))));
     for (const [modules, cli, expected] of [
       [{ codegraph: false, worktrees: true }, true, {}],
       [{ codegraph: true, worktrees: true }, false, {}],
-      [{ codegraph: true, worktrees: true }, true, Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: ['mcp__codegraph'] }]))],
+      [{ codegraph: true, worktrees: true }, true, settled()],
     ]) {
       await withCli(cli, async () => {
         const loaded = await load(modules);
@@ -321,6 +331,6 @@ describe('Codegraph+ wiring', () => {
       clean();
       await startSession(loaded);
     });
-    assert.deepEqual(Object.keys(readJson(toolsFile())).sort(), AGENT_NAMES, 'a missing file is created while On');
+    assert.deepEqual(readJson(toolsFile()), settled(), 'a missing file is created while On: `ls` for explore alone');
   });
 });

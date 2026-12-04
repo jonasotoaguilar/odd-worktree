@@ -2049,7 +2049,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## CodeGraph` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
 
@@ -2476,23 +2476,42 @@ One limit, stated plainly: a string has no "must be last" flag, so the block's
 position follows extension load order. It can sit before a later extension's
 short hint; it can never land inside or in place of another extension's text.
 
-## The `## CodeGraph` block in the system prompt
+## The `## Code exploration` block in the system prompt
 
 A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role, read from
-`lib/codegraph-prompt/<role>.md`. Every rule says what one call returns — the source verbatim with
-line numbers, the call paths between those symbols, what a change reaches and the tests that already
-touch it — that the source shown already counts as read with the files it names read directly, and
-that the query takes known symbols or files, or a plain question. None of them explains how CodeGraph
-works: indexing, sync and init belong to the package and never to the agent.
+`lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project
+(`.codegraph/codegraph.db` at or above it) or a git checkout (looking upward; anywhere else the text
+would only cost context). A text never names a tool its session does not hold: a numbered step naming
+an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered from 1, `explore` being
+the gate so its step always stays; a step or line whose action is the native `ls` is dropped the same
+way when the session does not hold `ls` (named explicitly, no wildcard standing in), and `ls` follows the
+session's own selection: a non-empty `selectedTools` decides it, only an empty one lets the requested
+list add it. The orchestrator's rule is added everywhere,
+because it may point `projectPath` at another checkout; the omission is the child roles' alone. The MCP
+server already
+declares what each tool does, so a rule says when to use which one, never what it does: `explore`
+first, with known symbols or a focused question; `search` when only part of a name is known;
+`callers`, confirmed with `explore` when the call may go through an injected object or a callback;
+`impact` before sizing, handing off or editing shared code; `read` for the file text the graph
+omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
+are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text and in
+`explore`'s, the two roles handed no paths — the other children receive the files they must read — and the real tool
+name `bash` appears in no text at all. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
+work and uses its own terms:
 
-The tool is support, never authority. The orchestrator names the situations it meets — changing code
-it has not read, tracing a bug or a flow across files, what an edit would reach, sizing or handing
-off — reads an exact path or searches an exact string directly, and points `projectPath` at another checkout. Explore uses it in place of
-the chain of greps for callers and reads what it points at, because the answer says where code lives,
-not what it does. Verify chooses probes with it, and the probe is what proves. Worker uses it for what
-the edit must keep working. Fix stays inside the finding's reach, in the checkout it is authorized to
-fix. The judges sweep with it in initial discovery and leave it aside in scoped re-judgment. None of
-them lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
+| Role | Workflow |
+| --- | --- |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
+| explore | the same four plus `read`, `ls` for a directory's entries, listing what a change reaches in the handoff |
+| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest); batching independent edits is its own base rule |
+| fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
+| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for text the graph omitted |
+| judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |
+
+The source `explore` shows counts as read. None of the rules explains how CodeGraph works: indexing,
+sync and init belong to the package and never to the agent. The tool is support, never authority: no
+rule lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
 `review-*` agents and sessions without the tool get no section.
 
 It is appended the same way as the worktrees block, after whatever the host put
@@ -2553,15 +2572,24 @@ names another) has these fields:
 {
   "command": "codegraph",
   "args": ["serve", "--mcp"],
-  "toolExposure": { "codegraph_explore": "direct" }
+  "exposure": "direct",
+  "env": { "CODEGRAPH_MCP_TOOLS": "explore,search,callers,impact" }
 }
 ```
+
+`CODEGRAPH_MCP_TOOLS` is the server's own allowlist: it lists exactly those four tools, and
+`exposure: "direct"` declares each of them to the model like a built-in tool. Other CodeGraph
+tools (`callees`, `files`, `status`) stay unlisted. The values yield to the user: a server
+set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there and not blank
+is kept — a blank or whitespace-only one is replaced with the four, because it would list nothing.
+An entry an earlier version wrote (with `toolExposure.codegraph_explore`) gains the two fields
+and keeps its per-tool entry.
 
 It adds the entry when it is missing, fixes only the fields that differ, and keeps every
 other server and field. The file is rewritten only when something changed, atomically and
 with its permission bits; the formatting is not preserved beyond its indentation. An
 invalid file is left untouched and reported. After a change Pi must be reloaded for the MCP
-tool to appear. A project-level MCP file is never edited.
+tools to appear. A project-level MCP file is never edited.
 
 **Creating, rebuilding or syncing it.** A session's first `session_start` (not `/reload`) prepares
 one index for its checkout, off the host's path, and a search that arrives while it runs joins it for
@@ -2600,6 +2628,20 @@ A search never waits longer than the join budget, and a queued, coalesced or fai
 reported as synced: the notice says which of those happened. `ODD_WORKTREE_CODEGRAPH_INDEX=0` turns
 the automatic preparation off for the process — the guards, the prompt block and the rest stay on —
 which is what the suite uses so a scratch checkout never spawns the CLI.
+
+### The agents' `tools.json`
+
+Gentle Shell's `tools.json` overlays an agent's own tools: the union by name of its `add` list with the
+agent's tools, minus its `remove` list, and a child reaches an MCP tool only through the server name.
+While `Codegraph+` is On and the CLI is installed, `lib/codegraph-agent-tools.js` puts `mcp__codegraph` in the
+`add` list of the same six agents (`gentle-ai-explore`, `gentle-ai-verify`, `gentle-ai-worker`,
+`jd-fix-agent`, `jd-judge-a`, `jd-judge-b`), and the native `ls` in `gentle-ai-explore` alone, which is the one agent
+handed no paths; a run also takes back a `ls` an earlier version added to the other five. No `review-*` agent is ever
+touched. Each direction touches nothing else — another agent, another tool name, an unknown key, the indentation and the
+permission bits stay — a file already right is not rewritten, and an invalid one is left alone. A
+`remove` naming a name this package owns keeps the user's decision for that name only, and the other one is still
+added. Choosing Off takes both out, and with them a `ls` the user had put there themselves: the file
+carries no marker saying who wrote it.
 
 ## The CodeGraph card
 

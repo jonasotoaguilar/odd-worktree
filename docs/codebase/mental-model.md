@@ -116,7 +116,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | `/issues` | The `gh` client, the view, the repository pin, the linked-PR click and the rail section with its two cache halves | `lib/gh-issues.js` |
 | `/prs` | The pull-request `gh` client, the panel, its preview, the linked-issue click and the rail's pull-request count | `lib/gh-prs.js` |
 | Cards | The card substrate, the tool cards, the file cards and the two tool designs | `lib/shell-card.js` |
-| Prompt blocks | The `## ODD worktrees` text and the `## CodeGraph` role texts | `lib/codegraph-rules.js` |
+| Prompt blocks | The `## ODD worktrees` text and the `## Code exploration` role texts | `lib/codegraph-rules.js` |
 | CodeGraph wiring | Index, lock, daemon, MCP entry, compaction, edit sync | `lib/codegraph-session.js` |
 | Tests | The plain-JS suites and their fixtures (`tools/*.test.js`), plus the shell API's own TypeScript suite (`tools/shell-api/*.test.ts`, `.test.mjs`) | `tools/*.test.js` |
 
@@ -145,7 +145,7 @@ for each is in [`invariants.md`](invariants.md).
 | [15](invariants.md) | A warp waits for this session's tools, agent tasks and background jobs, and it is queued, never thrown away. |
 | [16](invariants.md) | The card substrate's role tables are the reference's, not a local invention. |
 | [17](invariants.md) | This repo paints last; the only painted inputs it measures are the host's key hint and Pi's own Markdown rows. |
-| [18](invariants.md) | The `## CodeGraph` section is advice, selected by the session's own facts. |
+| [18](invariants.md) | The `## Code exploration` section is advice, selected by the session's own facts. |
 | [19](invariants.md) | CodeGraph runs only with its CLI, in the background, and writes one config entry. |
 | [20](invariants.md) | The tool designs only draw, and the `activity` one draws what the classifier names (the three read-only shell tools `grep`, `find`, `ls` are always `exploring`; `read`, `write` and `edit` are declared for the file card's question — `write` and `edit` through a scope limited to skill and ODD paths — and it draws nothing for any of the three). |
 | [21](invariants.md) | CodeGraph adds no reminder: its prompt text is the only thing that asks for the tool. |

@@ -7,7 +7,7 @@
 // the removed functionality
 // (customize panel, plugin-tools toggles, worktree mode file, perf tracing,
 // CodeGraph commands, a CodeGraph gate or any CodeGraph probe or sync; the one
-// CodeGraph touch is the append-only `## CodeGraph` prompt section).
+// CodeGraph touch is the append-only `## Code exploration` prompt section).
 // The issues reader, preview formatter and view are the migrated T2 units and
 // are shipped; `/issues` is the T3 command that mounts them, without any
 // worktree↔issue association.
@@ -312,7 +312,7 @@ describe('removed surface', () => {
         'const started = worktreeCodegraph.startWorktreeCodegraph({',
         'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
         'onChange: (key, on) => libRequire("codegraph-session.js").onCodegraphSwitch(key, on),',
-        'libRequire("codegraph-rules.js").appendCodegraphSection(event);',
+        'libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });',
         'libRequire("codegraph-session.js").registerCodegraph(pi, { enabled: codegraphOn, metrics: () => resolveWorktreeToolCardMetrics() });',
         'libRequire("codegraph-card.js").registerCodegraphCard(pi, {',
       ],

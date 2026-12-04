@@ -500,20 +500,39 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     painted string, and none that a painted string is never painted twice: both
     would be false.
 
-18. **The `## CodeGraph` section is advice, selected by the session's own facts.**
+18. **The `## Code exploration` section is advice, selected by the session's own facts.**
     It rides `systemPromptOptions.appendSystemPrompt` like invariant 14: appended,
     idempotent by heading, never a returned `systemPrompt`, suppressed by
     `ODD_WORKTREE_PROMPT=0`. It is added only when the session already holds the
-    `mcp__codegraph__codegraph_explore`, the only CodeGraph tool (in a child, the
-    requested-tools list counts). The text is chosen by role: a primary session gets
+    `mcp__codegraph__codegraph_explore`, the entry point of the four the MCP entry lists
+    (in a child, the requested-tools list counts). The text is chosen by role: a primary session gets
     `orchestrator.md`; a child's agent name, read from its own argv
     (`gentle-pi-subagent-<agent>-<random>/`), picks `explore`, `verify`, `worker`,
     `fix` or `judge` (both judges share one); any other child, or a name that cannot
     be read, gets `generic.md`; a `review-*` agent gets nothing. A missing or
     heading-less file falls back to `generic.md`, and a missing generic means no
-    section. Every text names the MCP tool only, says what one call returns, that the source shown
-    counts as read with the files it names read directly, and that the query takes known names or a
-    plain question. No text explains how CodeGraph works: indexing, sync and init belong to the
+    section. Every text states when to use which tool, not a tool glossary: the MCP server already declares what
+    each tool does, so a text says only *when* (`explore` first, `search` for a name
+    fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
+    handing off or editing shared code, `read` for the file text the graph omitted (a skill or an ODD
+    too, in the orchestrator's text); `grep` for literal text
+    and `find` for file names or patterns, and `ls` for a directory's entries,
+    are steps of that workflow — `ls` for a directory's entries only in the orchestrator's and `explore`'s texts, the two
+    roles handed no paths, while the other children receive the files they must read — and no text
+    bans any shell command) — the three exploration menus (orchestrator, explore, generic) match each need to
+    its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
+    terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and leaves batching
+    independent calls to the agent's own base rule. A text names no tool its session does not hold: a numbered step
+    naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
+    `explore` being the gate so its step always stays, and a step or a standalone line whose action is the
+    native `ls` goes the same way when the session does not hold `ls` (it is named explicitly; no wildcard
+    stands in for it). `ls` follows the session's own
+    selection: a non-empty `selectedTools` decides it, an empty one lets the requested list add it. The
+    section is omitted, for a child role, when the
+    session's directory is neither inside an indexed project (`.codegraph/codegraph.db`, the index file
+    upstream's `indexExists` reads — an empty `.codegraph/` is not an index) nor a git checkout (`.git`),
+    looking upward; an unknown directory keeps it, and the orchestrator's text is never scoped, since it may
+    point `projectPath` at another checkout. No text explains how CodeGraph works: indexing, sync and init belong to the
     package (invariant 19) and never to the agent. The tool is support, not authority: it never
     widens a scope, an edit surface or an authorized batch, and scoped re-judgment leaves it aside.
     Only the orchestrator points `projectPath` at another checkout.
@@ -524,13 +543,18 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     but the `tools.json` check when the `codegraph` CLI is not installed or `Codegraph+`
     is Off; the probe runs once per process, so installing it needs a restart. With the CLI: (a) a primary session ensures, once per process,
     `mcpServers.codegraph` of `<agent dir>/mcp.json` (`command: "codegraph"`,
-    `args: ["serve", "--mcp"]`, `toolExposure.codegraph_explore: "direct"`) — it adds
-    the entry or fixes only the fields that differ, keeps every other server and
+    `args: ["serve", "--mcp"]`, `exposure: "direct"`, `env.CODEGRAPH_MCP_TOOLS`, the four
+    tools the roles name) — it adds the entry or fixes only the fields that differ, keeps
+    what the user chose (a `hidden` server, a tool list of their own, a per-tool
+    `toolExposure`) and every other server and
     field, rewrites only when something changed, atomically and with the file's
     permission bits, and leaves an invalid file untouched. It is the only writer of
     the user's MCP configuration; the only writer of the agents' `tools.json` is
-    `lib/codegraph-agent-tools.js`, which adds or removes the one name `mcp__codegraph` in the six
-    CodeGraph agents through the same atomic writer. `tools/` never touches a real agent
+    `lib/codegraph-agent-tools.js`, which adds or removes one overlay name — `mcp__codegraph` — in the same six CodeGraph
+    agents (never a `review-*` one) and the native `ls`, matched exactly, in `gentle-ai-explore` alone, taking back a `ls`
+    an earlier version added to the other five, all through the same atomic writer. A `remove` naming one of them keeps
+    the user's decision for that name alone, and
+    Off also takes out a `ls` the user had put there themselves, since the file carries no owner marker. `tools/` never touches a real agent
     directory or config home: the shared fixture points both at scratch directories.
     (b) Session start (not `/reload`) creates, rebuilds, syncs or joins the session's
     index and warms its daemon; a
@@ -615,7 +639,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     checkout was removed — every role text already names
     `mcp__codegraph__codegraph_explore` and its `projectPath`, so it repeated a rule the model
     had — and nothing replaced it. What the index does speaks to the USER through
-    `ctx.ui.notify`; the model learns CodeGraph from the `## CodeGraph` section alone
+    `ctx.ui.notify`; the model learns CodeGraph from the `## Code exploration` section alone
     (invariant 18), and no test may assert a reminder.
 
 22. **The tool guards read text and paths, fail open and add no surface.** The

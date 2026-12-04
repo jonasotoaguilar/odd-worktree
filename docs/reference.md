@@ -1737,9 +1737,10 @@ substrate (`lib/shell-card.js`) through the host's `registerToolRenderer` hook, 
 
 ## The message cards
 
-Two Pi custom messages Gentle Shell sends carry no renderer anywhere: `gentle-pi.exploration-budget` and
-`gentle-pi.verifier-settle-reminder`. Pi draws both in its default box, and the shell's card-style pass is
-positional, so neither ever reaches `float` or `neon`. This package paints them through
+Three custom messages carry no renderer anywhere: `gentle-pi.exploration-budget` and
+`gentle-pi.verifier-settle-reminder`, which Gentle Shell sends, and `odd-worktree.skill-trigger`, which this
+package sends. Pi draws all three in its default box — the custom type as the title — and the shell's
+card-style pass is positional, so none ever reaches `float` or `neon`. This package paints them through
 the shell API's message-design surface (`lib/message-card.js`), its one registration point
 for a custom message's rows — the same kind of design as the `activity` and `color` tool designs, for a
 message instead of a tool.
@@ -1748,16 +1749,17 @@ message instead of a tool.
 | --- | --- |
 | `gentle-pi.exploration-budget` | `⌕ Exploration budget` in the `info` tone, with the numbers the message states — `1,234 tracked lookups · 56,789 text bytes` — as the heading's detail |
 | `gentle-pi.verifier-settle-reminder` | `⚑ Verifier reminder` in the `info` tone, with the risk item the message states — `Risk: item 3` — as the detail. A reminder is not an alert: nothing failed and nothing is running, so it wears the same accent as the budget card rather than the amber a `warning` tone owns its whole box with |
+| `odd-worktree.skill-trigger` | `✦ Skill trigger` in the `info` tone, with no detail at all: the reminder states no number of its own, and the skills it names are in the body |
 
-The two registrations are ungrouped (`customType` each) and both FOLLOW the switch this package already
+The three registrations are ungrouped (`customType` each) and all FOLLOW the switch this package already
 owns: `follows: { line: tags, id: odd-worktree.bash-activity }` — the `tags` line `lib/bash-design.js`
 registers its tool design on, and the design id that line answers with (the value a user reads as
-`activity`). There is therefore **no second switch**: `activity` on `Card tool` paints both alerts, and
+`activity`). There is therefore **no second switch**: `activity` on `Card tool` paints all three, and
 nothing new appears in `/gentle:customize` → `Cards`, because a following design contributes no value of its
 own and a line made only of following designs has no row. A message that states none of those numbers is
 headed by its name alone — no invented detail, no empty separator.
 
-- **The body is never clipped.** Both alerts are instructions the agent must read, so **every** row of the
+- **The body is never clipped.** These messages are instructions the agent must read, so **every** row of the
   message is drawn at any card content level: no three-row preview, no `minimal` withholding, no expand
   hint — nothing is hidden, so a hint would lie. That is the exact opposite of the jobs card's result body,
   and it is this card's decision: the shell API clips nothing, re-wraps nothing and reads no content level. A
@@ -1772,7 +1774,7 @@ headed by its name alone — no invented detail, no empty separator.
   choice once per paint (`lib/card-style.js`) and measures with the injected helpers. `ctx.cardStyle` is not
   read for the palette: it is the shell API's own Card style selection, not the host's chrome. A mid-session
   flip repaints a message already on screen, because the design is asked again on every pass.
-- **The whole closed box wears one role.** Both cards are informational, and both name `accent` for the
+- **The whole closed box wears one role.** All three cards are informational, and each names `accent` for the
   frame AND the name, so `floatRows` is given that role and paints every frame cell in it — the top rule,
   each body row's two sides and the closing rule, in `neon` and in `float` alike. Handing the role to the
   heading alone would leave the sides and the closing rule the theme's plain `border`, a frame that changes
@@ -1832,7 +1834,7 @@ It gates the [user prompt card](#the-user-prompt-card) and the
 [`## User identity` block](#the--user-identity-block-in-the-system-prompt). **The assistant's
 answer is never a card**: a frame around output puts its gutter and its rails in the way of copying
 a command, so this package does not patch `AssistantMessageComponent` at all. `Card tool`, the
-file cards, the jobs card, the CodeGraph card and the two advisory message cards are untouched by it.
+file cards, the jobs card, the CodeGraph card and the advisory message cards are untouched by it.
 
 - **Read live, never cached.** The cards ask `cardMessageOn()` inside their own paint, on every
   frame: one `api.resolveToolDesignSelection` call with the coverage tool, `true` only for a `design`
@@ -1885,7 +1887,7 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   ([above](#the-card-message-switch)), asked INSIDE the patched `render` on every paint and never
   cached — that is what repaints a prompt already on screen when the line changes. The shell API's
   `Card tool` line no longer decides it: that line keeps the file cards, the jobs card, the
-  CodeGraph card and the two advisory message cards.
+  CodeGraph card and the advisory message cards.
 - **The heading is the name you stored.** `/identity <name>` keeps it in the shell API's own store and
   the card reads that document on every paint, never cached, so a name set or cleared while the
   transcript is on screen heads the prompts already on it too; after a write or a clear that
@@ -2088,8 +2090,12 @@ skill's own `SKILL.md`, inside a `hooks` folder, and it is the only file read:
 ```
 
 The five keys are the tools a rule can ride, and there are no others: `bash` matches the whole command text,
-`read`/`write`/`edit` match the PATH the call names, and `prompt` matches the user's prompt. A `bash` or `prompt`
-entry is literal and case-insensitive; neither is a regular expression, because an author-supplied pattern runs
+`read`/`write`/`edit` match the PATH the call names, and `prompt` matches a PHRASE of the user's prompt. A `bash`
+entry is a literal substring of the command, and a `prompt` entry is a literal phrase whose two edges must fall on a
+word boundary — `pr` is never read inside `chained-pr`, while `chained pr` is, so a fragment that names nothing but an
+abbreviation cannot fire on the name of a skill. Fragment and text are compared **case- and accent-insensitively** on
+both sides — `armá la cadena` finds `arma la cadena` and the reverse — because an accent a person skipped must never
+cost them the reminder. Neither is a regular expression, because an author-supplied pattern runs
 synchronously inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
 time. A path entry is a GLOB this package compiles: `**` spans any depth, `*` and `?` stay inside one segment, and
 everything else is literal — so `**/auth/**` is that folder wherever it is, and `login.*` is a file called that with
@@ -2113,11 +2119,16 @@ never be. The decision is made on ONE open descriptor — a non-blocking open, `
 that stops one byte past the cap — so the file cannot be swapped for a FIFO or grown past the limit between a check
 and the read.
 
-The reminder is user-facing text, not a tool, and it reaches the model by the seam the moment needs. A `before`
-match rides the refusal itself, since a `tool_call` preflight is the one seam the host lets refuse: the reason is
-exactly ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``. An `after` match sends one
+The reminder is user-facing text, not a tool, and it says one thing: read the skill and follow it. For one skill it
+is ``Read and follow the skill `<name>`: `<path>` ``; for several, ``Read and follow the skills `<name>`, `<name>`:
+`<path>`, `<path>` ``. It is English, it names the exact `SKILL.md` path, and it carries no condition to weigh,
+because it only fires for a skill this session never read. Skills matched by the SAME moment are ONE reminder
+naming all of them — one instruction, never one message each. It reaches the model by the seam the moment needs. A
+`before` match rides the refusal itself, since a `tool_call` preflight is the one seam the host lets refuse: the
+reason is exactly that sentence. An `after` match sends ONE
 `pi.sendMessage({ customType: "odd-worktree.skill-trigger", content, display: true }, { deliverAs: "steer" })`
-with the same text. A `prompt` match is judged ONLY in `before_agent_start`, once the run's skill list is known —
+with it, drawn in the transcript as a `✦ Skill trigger` card in whichever style the shell has chosen
+([the message cards](#the-message-cards)). A `prompt` match is judged ONLY in `before_agent_start`, once the run's skill list is known —
 which is what lets the first prompt of a session count, since `input` fires before a turn exists, and what keeps a
 later prompt on the same seam — and it rides as that handler's own `message` for the run it starts. An `input` never
 consumes a prompt match, because a steered message from there can land after the model's first step.

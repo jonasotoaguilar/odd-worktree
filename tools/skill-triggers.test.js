@@ -1,7 +1,8 @@
 'use strict';
 // S1-S9 (skill-triggers): a skill declares, next to its `SKILL.md`, the tool calls that should
 // remind the model to read it, and the plugin turns that declaration into ONE reminder per
-// session, only while the skill is still unread. The pure half is exercised directly; the wiring
+// session per skill, only while the skill is still unread, and ONE message naming all the skills a
+// single moment matched. The pure half is exercised directly; the wiring
 // half loads the extension and drives the registered handlers with the events the host sends,
 // which is the only way to prove the reminder reaches `pi.sendMessage` — or that nothing does
 // while `Skills+` is off, its default.
@@ -33,8 +34,11 @@ function writeSkill({ name, manifest, disableModelInvocation = false }) {
   return { name, filePath, baseDir, disableModelInvocation };
 }
 
-/** S4: the shipped reminder text, character for character. */
-const reminder = (name, filePath) => `Leé la skill \`${name}\` si todavía no la leíste en esta sesión: \`${filePath}\``;
+/** S4: the shipped reminder text for one skill, character for character. */
+const reminder = (name, filePath) => `Read and follow the skill \`${name}\`: \`${filePath}\``;
+
+/** S4: the shipped reminder text for several skills at one moment — ONE sentence, plural. */
+const remindersText = (...skills) => `Read and follow the skills ${skills.map((skill) => `\`${skill.name}\``).join(', ')}: ${skills.map((skill) => `\`${skill.path ?? skill.filePath}\``).join(', ')}`;
 
 /** One session that already knows the skills handed in, exactly like the first `before_agent_start`. */
 function sessionFor(skills) {
@@ -100,14 +104,37 @@ describe('the manifest is data (S2, S8)', () => {
   });
 });
 
+describe('the reminder text (S4)', () => {
+  test('names one skill and its exact SKILL.md path, in English, with no condition left to read', () => {
+    assert.equal(
+      triggers.reminderText([{ name: 'branch-pr', path: '/skills/branch-pr/SKILL.md' }]),
+      reminder('branch-pr', '/skills/branch-pr/SKILL.md'),
+    );
+    // It only fires for a skill this session never read, so a conditional would be noise to read.
+    assert.doesNotMatch(
+      triggers.reminderText([{ name: 'branch-pr', path: '/s/SKILL.md' }]),
+      /Leé|leíste|todavía|si no|if you|not read/iu,
+    );
+  });
+
+  test('names every skill of one moment in ONE plural sentence', () => {
+    const pair = [{ name: 'a', path: '/a/SKILL.md' }, { name: 'b', path: '/b/SKILL.md' }];
+    assert.equal(triggers.reminderText(pair), remindersText(...pair));
+  });
+
+  test('states nothing when there is no reminder at all', () => {
+    assert.equal(triggers.reminderText([]), '');
+    assert.equal(triggers.reminderText(undefined), '');
+  });
+});
+
 describe('what matches (S3)', () => {
   test('a bash fragment matches the whole command text, case-insensitively anywhere in it', () => {
     const skill = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'] } });
     const session = sessionFor([skill]);
-    assert.deepEqual(
-      triggers.noteBashCommand(session, 'cd repo && GH PR CREATE --draft --title "x"').map((hit) => hit.text),
-      [reminder('branch-pr', skill.filePath)],
-    );
+    const hits = triggers.noteBashCommand(session, 'cd repo && GH PR CREATE --draft --title "x"');
+    assert.deepEqual(hits.map((hit) => hit.name), ['branch-pr']);
+    assert.equal(triggers.reminderText(hits), reminder('branch-pr', skill.filePath), 'the sentence names the skill and its path');
   });
 
   test('a bash command without the fragment matches nothing', () => {
@@ -130,16 +157,54 @@ describe('what matches (S3)', () => {
   test('a prompt fragment matches the user prompt', () => {
     const skill = writeSkill({ name: 'release', manifest: { prompt: ['deploy'] } });
     const session = sessionFor([skill]);
-    assert.deepEqual(
-      triggers.notePrompt(session, 'deploy the release').map((hit) => hit.text),
-      [reminder('release', skill.filePath)],
-    );
+    const hits = triggers.notePrompt(session, 'deploy the release');
+    assert.deepEqual(hits.map((hit) => hit.name), ['release']);
+    assert.equal(triggers.reminderText(hits), reminder('release', skill.filePath));
   });
 
   test('a prompt that does not match the fragment matches nothing', () => {
     const skill = writeSkill({ name: 'release', manifest: { prompt: ['deploy'] } });
     const session = sessionFor([skill]);
     assert.deepEqual(triggers.notePrompt(session, 'fix the failing tests'), []);
+  });
+
+  test('a prompt fragment is a whole phrase: "pr" is never matched inside "chained-pr" (S3)', () => {
+    const skill = writeSkill({ name: 'chained-pr', manifest: { prompt: ['pr'] } });
+    const matched = (text) => triggers.notePrompt(sessionFor([skill]), text).length;
+    // The user's own case: `pr` shows up inside `chained-pr`, which names the skill and not a pull
+    // request, so it must not remind; `chained pr`, two words, must.
+    assert.equal(matched('la skill chained-pr menciona algo sobre las issues o la skill de issue?'), 0, 'a hyphen does not start a phrase');
+    assert.equal(matched('usá pr-merge y merge-pr'), 0, 'nor does one end there');
+    assert.equal(matched('chained pr please'), 1, 'a space does');
+    assert.equal(matched('abrí el pr'), 1);
+    assert.equal(matched('¿pr?'), 1, 'punctuation delimits a phrase');
+  });
+
+  test('a prompt fragment keeps the hyphens and the spaces its author wrote (S3)', () => {
+    const skill = writeSkill({ name: 'merge', manifest: { prompt: ['merge-pr', 'este pr es muy grande'] } });
+    const matched = (text) => triggers.notePrompt(sessionFor([skill]), text).length;
+    assert.equal(matched('usá merge-pr'), 1);
+    assert.equal(matched('xmerge-pr'), 0, 'a glued prefix is not the phrase');
+    assert.equal(matched('merge-prs'), 0, 'nor is a glued suffix');
+    assert.equal(matched('este pr es muy grande?'), 1, 'trailing punctuation never hides a phrase');
+  });
+
+  test('a prompt fragment ignores case and accents, on its own side and on the prompt\'s (S3)', () => {
+    const accented = writeSkill({ name: 'chain', manifest: { prompt: ['armá la cadena', 'este pr es muy grande'] } });
+    const plain = writeSkill({ name: 'plain', manifest: { prompt: ['arma la cadena', 'este pr es muy grandé'] } });
+    const matched = (skill, text) => triggers.notePrompt(sessionFor([skill]), text).length;
+    assert.equal(matched(accented, 'ARMA LA CADENA'), 1, 'a fragment written with accents matches a prompt without them');
+    assert.equal(matched(accented, 'armá la cadena'), 1);
+    assert.equal(matched(plain, 'armá la cadena'), 1, 'and a fragment without them matches a prompt with them');
+    assert.equal(matched(plain, 'este pr es muy grande'), 1, 'the two sides are folded the same way');
+    assert.equal(matched(plain, 'este pr es muy grande ahora'), 1);
+    assert.equal(matched(accented, 'arma-las'), 0, 'folding never makes a phrase match inside a word');
+  });
+
+  test('a bash fragment ignores case and accents too (S3)', () => {
+    const skill = writeSkill({ name: 'config', manifest: { bash: ['git configuración'] } });
+    const session = sessionFor([skill]);
+    assert.deepEqual(triggers.noteBashCommand(session, 'GIT CONFIGURACION --list').map((hit) => hit.name), ['config']);
   });
 
   test('a regular-expression-shaped fragment is matched as text, never compiled', () => {
@@ -348,6 +413,35 @@ describe('the wiring (S4, S7)', () => {
       { customType: 'odd-worktree.skill-trigger', display: true, content: reminder('branch-pr', skill.filePath) },
       { deliverAs: 'steer' },
     ]]);
+  });
+
+  test('two skills matched by one command are ONE steer naming both, never two messages (S4)', async () => {
+    const chained = writeSkill({ name: 'chained-pr', manifest: { bash: ['gh pr create'] } });
+    const branch = writeSkill({ name: 'branch-pr', manifest: { bash: ['gh pr create'] } });
+    const steered = [];
+    const loaded = await loadWithSkills(true, steered);
+    const ctx = { cwd: scratch };
+    await fire(loaded, 'before_agent_start', { systemPromptOptions: { skills: [chained, branch] } }, ctx);
+    await fire(loaded, 'tool_result', { toolName: 'bash', input: { command: 'gh pr create --draft' }, isError: false }, ctx);
+    assert.deepEqual(steered, [[
+      { customType: 'odd-worktree.skill-trigger', display: true, content: remindersText(chained, branch) },
+      { deliverAs: 'steer' },
+    ]], 'one message naming both skills');
+  });
+
+  test('two skills matched by one prompt are ONE run message naming both (S4)', async () => {
+    const deploy = writeSkill({ name: 'deploy', manifest: { prompt: ['deploy'] } });
+    const release = writeSkill({ name: 'release', manifest: { prompt: ['deploy'] } });
+    const steered = [];
+    const loaded = await loadWithSkills(true, steered);
+    const answers = await fireReturning(loaded, 'before_agent_start', {
+      messageType: 'user', prompt: 'deploy now', systemPromptOptions: { skills: [deploy, release] },
+    }, { cwd: scratch });
+    const sent = answers.filter((answer) => answer && answer.message && answer.message.customType === 'odd-worktree.skill-trigger');
+    assert.deepEqual(sent, [{
+      message: { customType: 'odd-worktree.skill-trigger', display: true, content: remindersText(deploy, release) },
+    }], 'one run message naming both skills');
+    assert.deepEqual(steered, []);
   });
 
   test('a first prompt reminds through the run it starts, before any bash (S3, S4)', async () => {

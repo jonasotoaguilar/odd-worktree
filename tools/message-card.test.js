@@ -1,11 +1,12 @@
 'use strict';
-// The two advisory message cards: `gentle-pi.exploration-budget` and
+// The three advisory message cards: `gentle-pi.exploration-budget` and
 // `gentle-pi.verifier-settle-reminder` are sent by Gentle Shell with no renderer registered
-// for either, so Pi draws its default box and no card style ever reaches them. This package
-// paints them on its own card substrate (`lib/shell-card.js`) through the shell API's
-// message-design surface, in whichever style the host has chosen and always in full.
+// for either, and `odd-worktree.skill-trigger` is sent by this package the same way, so Pi
+// draws its default box and no card style ever reaches them. This package paints all three on
+// its own card substrate (`lib/shell-card.js`) through the shell API's message-design surface,
+// in whichever style the host has chosen and always in full.
 //
-// Both designs FOLLOW the `Card tool` line this package's tool design is selected on, so the
+// Every design FOLLOWS the `Card tool` line this package's tool design is selected on, so the
 // human picks `activity` once and these paint with it — live, per pass, with no switch of their
 // own. Every case below goes through the public surface: `registerMessageCards` (the wire), the
 // designs it registers, and the rows `apply` answers for a width. The text seam and the themes
@@ -59,6 +60,7 @@ const unpaint = (value) => stripAnsi(value).replace(/<\/?[a-zA-Z][a-zA-Z0-9]*>/g
 const SHELL_API_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const EXPLORATION = 'gentle-pi.exploration-budget';
 const VERIFIER = 'gentle-pi.verifier-settle-reminder';
+const SKILL = 'odd-worktree.skill-trigger';
 const ACTIVITY = 'odd-worktree.bash-activity';
 const OTHER_DESIGN = 'acme.tools';
 
@@ -189,17 +191,19 @@ const STARTED = [
   'This is runtime context for the original task, not a new user request.',
 ].join('\n');
 const VERIFIER_TEXT = 'Verification reminder: your final message declares `Risk: item 3`, but no independent verifier was launched for this prompt. Now launch `gentle-ai-verify` with the `Risk: item 3` line in its `task`.';
+const SKILL_TEXT = 'Read and follow the skills `chained-pr`, `branch-pr`: `/s/chained-pr/SKILL.md`, `/s/branch-pr/SKILL.md`';
 const EXPLORATION_HEADING = '⌕ Exploration budget · 1,234 tracked lookups · 56,789 text bytes';
 const VERIFIER_HEADING = '⚑ Verifier reminder · Risk: item 3';
+const SKILL_HEADING = '✦ Skill trigger';
 
 // ---- the wire, and the one switch ----
 
-test('both alerts register on the message-design surface, one design per custom type', () => {
+test('every advisory message registers on the message-design surface, one design per custom type', () => {
   const outcome = registered();
   assert.equal(outcome.registered, true);
   assert.equal(outcome.shellApi.calls.length, 1, 'one all-or-nothing registration');
-  assert.equal(outcome.shellApi.designs.length, 2);
-  assert.deepEqual(outcome.shellApi.designs.map((design) => design.customType), [EXPLORATION, VERIFIER]);
+  assert.equal(outcome.shellApi.designs.length, 3);
+  assert.deepEqual(outcome.shellApi.designs.map((design) => design.customType), [EXPLORATION, VERIFIER, SKILL]);
   for (const design of outcome.shellApi.designs) {
     assert.equal(design.line, undefined, 'an ungrouped design, not a line');
     assert.equal(design.types, undefined);
@@ -210,8 +214,8 @@ test('both alerts register on the message-design surface, one design per custom 
     assert.ok(design.label !== 'default' && design.label !== 'native', 'a reserved label is refused by the shell API');
     assert.equal(typeof design.apply, 'function');
   }
-  assert.equal(new Set(outcome.shellApi.designs.map((design) => design.id)).size, 2, 'one id per design');
-  assert.deepEqual([...MESSAGE_TYPES], [EXPLORATION, VERIFIER]);
+  assert.equal(new Set(outcome.shellApi.designs.map((design) => design.id)).size, 3, 'one id per design');
+  assert.deepEqual([...MESSAGE_TYPES], [EXPLORATION, VERIFIER, SKILL]);
 });
 
 test('each design FOLLOWS the line and the design id this package already registers its tool design on', () => {
@@ -223,8 +227,9 @@ test('each design FOLLOWS the line and the design id this package already regist
     assert.equal(design.follows.id, toolDesign.id, 'and the id that line answers with');
   }
   // A card that follows contributes no value of its own: the menu gains no `Message …` row.
-  assert.deepEqual(outcome.shellApi.designs.map((design) => design.follows.id), [ACTIVITY, ACTIVITY]);
+  assert.deepEqual(outcome.shellApi.designs.map((design) => design.follows.id), [ACTIVITY, ACTIVITY, ACTIVITY]);
   assert.notEqual(outcome.shellApi.designs[0].follows, outcome.shellApi.designs[1].follows, 'one follow object per design');
+  assert.notEqual(outcome.shellApi.designs[1].follows, outcome.shellApi.designs[2].follows, 'every design owns its follow');
 });
 
 test('while Card tool answers activity the message is the card', () => {
@@ -243,8 +248,8 @@ test('the line answering native, another design or nothing hands the message bac
   ]) {
     const wire = registered({ toolLine });
     assert.equal(wire.registered, true, `${name}: the designs are registered whatever the line says`);
-    assert.equal(wire.shellApi.designs.length, 2);
-    for (const [customType, text] of [[EXPLORATION, STARTED], [VERIFIER, VERIFIER_TEXT]]) {
+    assert.equal(wire.shellApi.designs.length, 3);
+    for (const [customType, text] of [[EXPLORATION, STARTED], [VERIFIER, VERIFIER_TEXT], [SKILL, SKILL_TEXT]]) {
       const input = plainBody(customType, text);
       const rows = renderMessage(wire.shellApi, customType, input);
       assert.deepEqual(rows, input, `${name}: ${customType} keeps the host's rows, bytes included`);
@@ -401,10 +406,21 @@ test('a message that states no numbers is headed by its name alone, with no inve
   assert.equal(cards(outcome, VERIFIER, 'Verification reminder: launch the verifier.')[0], headOf('⚑ Verifier reminder', 70));
 });
 
-test('the marks are this package\'s own: ⌕ for the budget, ⚑ for the reminder', () => {
+test('the skill trigger is headed "Skill trigger" alone: never the custom type, never a detail', () => {
+  // The message's own custom type is an identity, not a title: the card heads with the name a
+  // person reads, and it states no number, so the heading ends there.
+  const rows = cards(registered(), SKILL, SKILL_TEXT).map(unpaint);
+  assert.equal(rows[0], headOf(SKILL_HEADING, 70));
+  assert.doesNotMatch(rows[0], /odd-worktree/u, 'the custom type is not the title');
+  assert.doesNotMatch(rows[0], /·/u, 'no separator without a detail');
+  assert.ok(bodyText(rows).includes(SKILL_TEXT), 'the body is the reminder itself');
+});
+
+test('the marks are this package\'s own: ⌕ for the budget, ⚑ for the reminder, ✦ for the skill trigger', () => {
   const outcome = registered();
   assert.match(unpaint(cards(outcome, EXPLORATION, STARTED)[0]), /^╭─ ⌕ Exploration budget/u);
   assert.match(unpaint(cards(outcome, VERIFIER, VERIFIER_TEXT)[0]), /^╭─ ⚑ Verifier reminder/u);
+  assert.match(unpaint(cards(outcome, SKILL, SKILL_TEXT)[0]), /^╭─ ✦ Skill trigger/u);
 });
 
 // ---- the body (S2) ----
@@ -413,12 +429,12 @@ test('every row of the message is drawn at every content level, and the shell AP
   const outcome = registered();
   for (const level of [CARD_CONTENT.DEFAULT, CARD_CONTENT.MINIMAL]) {
     globalThis[CARD_CONTENT_SLOT] = level;
-    for (const [customType, text] of [[EXPLORATION, STARTED], [VERIFIER, VERIFIER_TEXT]]) {
+    for (const [customType, text] of [[EXPLORATION, STARTED], [VERIFIER, VERIFIER_TEXT], [SKILL, SKILL_TEXT]]) {
       const rows = cards(outcome, customType, text, { content: level, keyHint: () => 'ctrl+o to expand' });
       const joined = rows.map(unpaint).join('\n');
       const body = bodyText(rows);
       assert.doesNotMatch(joined, new RegExp(`\\[${customType.replace(/\./gu, '\\.')}\\]`, 'u'), `${customType} at ${level}: no label row`);
-      assert.match(body, /^Exploration budget: 1,234 tracked lookups|^Verification reminder: your final message/u, `${customType} at ${level}: the body starts straight away`);
+      assert.match(body, /^Exploration budget: 1,234 tracked lookups|^Verification reminder: your final message|^Read and follow the skills/u, `${customType} at ${level}: the body starts straight away`);
       for (const line of text.split('\n')) {
         assert.ok(body.includes(line.replace(/\s+/gu, ' ')), `${customType} at ${level}: "${line}" is drawn`);
       }
@@ -488,7 +504,7 @@ test('a mid-session flip repaints a card already on screen, in both directions',
 
 // ---- the palette (S5) ----
 
-test('both cards are informational and wear the accent on the frame and the name', () => {
+test('every advisory card is informational and wears the accent on the frame and the name', () => {
   const outcome = registered();
   const budget = designFor(outcome, EXPLORATION).apply(plainBody(EXPLORATION, STARTED), { width: 70, customType: EXPLORATION, theme: taggedTheme, render: { expanded: false, outputPad: 1, message: {} } });
   // Both cards name ONE theme role for the frame and the name, so an informational card is never the
@@ -502,6 +518,11 @@ test('both cards are informational and wear the accent on the frame and the name
   assert.ok(reminder[0].includes('<accent>⚑</accent>'), reminder[0]);
   assert.ok(reminder[0].includes('<accent>╭'), 'the frame wears the identity role');
   assert.ok(!reminder[0].includes('<warning>'), 'nothing on a reminder card is painted as a warning');
+  const skill = designFor(outcome, SKILL).apply(plainBody(SKILL, SKILL_TEXT), { width: 70, customType: SKILL, theme: taggedTheme, render: { expanded: false, outputPad: 1, message: {} } });
+  // The skill reminder is instructional, not an alert: the same accent, no warning tone.
+  assert.ok(skill[0].includes('<accent>✦</accent>'), skill[0]);
+  assert.ok(skill[0].includes('<accent>╭'), 'the frame wears the identity role');
+  assert.ok(!skill.join('\n').includes('<warning>'), 'nothing on a skill reminder is painted as a warning');
 });
 
 test('the whole closed box wears the identity role: the sides and the closing rule too', () => {
@@ -537,7 +558,7 @@ test('every row fits the width the host asked for, at narrow and wide terminals,
   for (const style of [CARD_STYLE.NEON, CARD_STYLE.FLOAT]) {
     globalThis[CARD_STYLE_SLOT] = style;
     for (const width of [24, 40, 70, 120]) {
-      for (const [customType, text] of [[EXPLORATION, STARTED], [VERIFIER, VERIFIER_TEXT]]) {
+      for (const [customType, text] of [[EXPLORATION, STARTED], [VERIFIER, VERIFIER_TEXT], [SKILL, SKILL_TEXT]]) {
         const design = designFor(outcome, customType);
         const rows = design.apply(plainBody(customType, text), { width, customType, theme: bandTheme, render: { expanded: false, outputPad: 1, message: {} } });
         assertFramed(rows, width);

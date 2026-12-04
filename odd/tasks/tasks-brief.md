@@ -220,3 +220,9 @@ explorer first, the four questions, and one closing sentence. The review of the 
 only text the board dispatches (`taggedPrompt` is the sole `sendUserMessage` of the tasks code), the
 claim tag above it is a machine line, and a test now bounds the instruction to twelve lines and
 800 characters with no heading, so padding has to be argued for in a diff.
+
+L17. S2 is superseded: `odd/tasks/tasks-form-corrections.md` (S1) turns the guide into real prefilled
+text, which is what the person asked for after living with the placeholder. What still holds from S2
+is the four headings, their names and their order; what is gone is the guide being painted instead
+of typed, replaced by the first keystroke and never saved. The footer entry it printed,
+`tab/shift+tab field`, is `tab field` there too (its S4).

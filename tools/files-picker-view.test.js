@@ -22,7 +22,8 @@
 // — arrows move a line focus, `tab` chooses a fragment, typing edits that
 // fragment's comment — and none of the list's. The notes it stores are the view's
 // ephemeral state: they paint a mark in the list and in the pane and leave only
-// through the send payload.
+// through the send payload, one `{ paths, notes }` object (C-C) that a send holding no
+// note keeps today's `@` text with (D3).
 
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
@@ -167,9 +168,10 @@ function mount(options = {}) {
     highlight: options.highlight,
     languageForPath: options.languageForPath,
     now: options.now === undefined ? NOW : options.now,
-    onInsert: (paths) => {
-      calls.insert.push(paths);
-      if (typeof options.onInsert === 'function') options.onInsert(paths);
+    // C-C: `onInsert` receives ONE object — the paths and the notes they carry.
+    onInsert: (request) => {
+      calls.insert.push(request);
+      if (typeof options.onInsert === 'function') options.onInsert(request);
     },
     onOpen: (path) => {
       calls.open.push(path);
@@ -512,7 +514,7 @@ describe('the footer (S4)', () => {
     // S32: the flat order paints no group, so its footer names no fold key.
     const flat = footerOf(rowsOf(view, 200));
     for (const token of [
-      '↑/↓ move', 'tab select', '→ preview', 'ctrl+j/k scroll', 'ctrl+o order',
+      '↑/↓ move', 'tab select', '→ preview', 'ctrl+n note', 'ctrl+j/k scroll', 'ctrl+o order',
       'ctrl+u clear', 'ctrl+e edit', 'enter insert', 'esc close',
     ]) {
       assert.ok(flat.includes(token), `the footer names ${token}: ${flat}`);
@@ -903,11 +905,11 @@ describe('keys (S4)', () => {
     view.handleInput('tab');
     assert.deepEqual(calls.insert, [], 'Tab never inserts');
     view.handleInput('enter');
-    assert.deepEqual(calls.insert, [['b.ts', 'd.ts']], 'list order, not marking order');
+    assert.deepEqual(calls.insert, [{ paths: ['b.ts', 'd.ts'], notes: [] }], 'list order, not marking order');
     assert.equal(calls.close, 1);
     view.handleInput('enter');
     view.handleInput('escape');
-    assert.deepEqual(calls.insert, [['b.ts', 'd.ts']], 'a settled panel cannot fire again');
+    assert.deepEqual(calls.insert, [{ paths: ['b.ts', 'd.ts'], notes: [] }], 'a settled panel cannot fire again');
     assert.equal(calls.close, 1);
   });
 
@@ -916,14 +918,14 @@ describe('keys (S4)', () => {
     const once = await open({ entries });
     once.view.handleInput('tab');
     once.view.handleInput('enter');
-    assert.deepEqual(once.calls.insert, [['a.ts']], 'the highlighted file is not duplicated');
+    assert.deepEqual(once.calls.insert, [{ paths: ['a.ts'], notes: [] }], 'the highlighted file is not duplicated');
 
     const twice = await open({ entries });
     twice.view.handleInput('down');
     twice.view.handleInput('tab');
     twice.view.handleInput('down');
     twice.view.handleInput('enter');
-    assert.deepEqual(twice.calls.insert, [['b.ts', 'c.ts']]);
+    assert.deepEqual(twice.calls.insert, [{ paths: ['b.ts', 'c.ts'], notes: [] }]);
   });
 
   test('a selection a query hides is inserted after the visible ones', async () => {
@@ -934,7 +936,7 @@ describe('keys (S4)', () => {
     for (const character of 'al') view.handleInput(character);
     view.handleInput('tab');
     view.handleInput('enter');
-    assert.deepEqual(calls.insert, [['alpha.ts', 'beta.ts']], 'the hidden mark keeps its own order');
+    assert.deepEqual(calls.insert, [{ paths: ['alpha.ts', 'beta.ts'], notes: [] }], 'the hidden mark keeps its own order');
     assert.equal(calls.close, 1);
   });
 
@@ -1067,7 +1069,7 @@ describe('keys (S4)', () => {
     view.handleInput('\x1b[B');
     assert.match(selectedRow(rowsOf(view)), /cursor\.ts/);
     view.handleInput('\r');
-    assert.deepEqual(calls.insert, [['src/cursor.ts']]);
+    assert.deepEqual(calls.insert, [{ paths: ['src/cursor.ts'], notes: [] }]);
     assert.equal(calls.close, 1);
   });
 });
@@ -1237,6 +1239,23 @@ describe('the info row (S22)', () => {
     assert.equal(infoCell(rowsOf(view)).length, listWidth(rowsOf(view)), 'the order sits at the list pane edge');
   });
 
+  test('and the notes the panel holds, every stored fragment and comment (S5, S7)', async () => {
+    const entries = [{ path: 'a.ts', state: 'clean' }];
+    const { view } = await open({ entries, loadPreview: async () => preview(['one', 'two']) });
+    view.handleInput('tab'); // a.ts is the highlighted file, Tab-marked whole
+    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) ─+ files$/, 'no note, no note count');
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter'); // a fragment with an empty comment
+    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) · 1 notes ─+ files$/);
+    view.handleInput('left');
+    view.handleInput('ctrl+n');
+    for (const character of 'whole') view.handleInput(character);
+    view.handleInput('enter');
+    assert.match(infoCell(rowsOf(view)), /^1\/1 \(1\) · 2 notes ─+ files$/, 'a whole-file comment counts too');
+  });
+
   test('a pending or failed listing counts zero and still paints its own line', async () => {
     const pending = mount({ loadEntries: () => new Promise(() => {}) });
     const rows = pending.view.render(WIDTH).map(strip);
@@ -1350,7 +1369,7 @@ describe('every row of tree and ext takes the cursor (S38)', () => {
     view.handleInput('home');
     assert.equal(selectedName(rowsOf(view)), 'src', 'the cursor is back on the group row');
     view.handleInput('enter');
-    assert.deepEqual(calls.insert, [['src/a.ts']], 'the Tab selection alone is the payload');
+    assert.deepEqual(calls.insert, [{ paths: ['src/a.ts'], notes: [] }], 'the Tab selection alone is the payload');
     assert.equal(calls.close, 1, 'and the panel closes');
   });
 
@@ -2342,7 +2361,162 @@ describe('the notes are ephemeral (S9)', () => {
     assert.ok(!body.includes('gone'), 'and no comment either');
     assert.ok(!bodyText(rowsOf(fresh.view)).includes(SELECTION_MARK), 'the list paints no note mark');
     fresh.view.handleInput('enter');
-    assert.deepEqual(fresh.calls.insert, [['brand-new.ts']], 'and the send carries the plain selection');
+    assert.deepEqual(fresh.calls.insert, [{ paths: ['brand-new.ts'], notes: [] }], 'and the send carries the plain selection');
+  });
+});
+
+// S6: `ctrl+n` comments the whole-file mark under the cursor — and only that, because
+// a fragment is the only way to comment part of a file.
+describe('a whole-file note comments the marked file (S6)', () => {
+  const panel = () => open({ loadPreview: async () => preview(['alpha', 'beta']) });
+
+  test('ctrl+n is inert on a group row and on a file no Tab mark covers', async () => {
+    const { view, calls } = await panel();
+    const renders = calls.render;
+    const before = rowsOf(view);
+    view.handleInput('ctrl+n');
+    assert.deepEqual(rowsOf(view), before, 'an unmarked file takes no whole-file comment');
+    assert.equal(calls.render, renders, 'and nothing repaints');
+
+    view.handleInput('ctrl+o'); // tree, every group collapsed
+    view.handleInput('home'); // the src group row
+    assert.equal(selectedName(rowsOf(view)), 'src');
+    const group = rowsOf(view);
+    view.handleInput('ctrl+n');
+    assert.deepEqual(rowsOf(view), group, 'a group row holds no file to comment');
+  });
+
+  test('it opens the input above line 1, moves the focus into it, and enter stores the note', async () => {
+    const { view, calls } = await panel();
+    view.handleInput('tab'); // the highlighted file is Tab-marked whole
+    view.handleInput('ctrl+n');
+    const opened = previewBody(rowsOf(view));
+    assert.equal(opened.findIndex((line) => line.includes('▏ ^')), 0, 'the input paints above the first line');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('enter save'), 'the focus moved into the input');
+
+    for (const character of 'whole file') view.handleInput(character);
+    assert.match(previewBody(rowsOf(view)).join('\n'), /▏ whole file\^/);
+    assert.ok(rowsOf(view)[SEARCH_ROW].includes('Search'), 'the characters never reach the query');
+    view.handleInput('enter');
+
+    const rows = rowsOf(view);
+    const body = previewBody(rows).join('\n');
+    assert.match(body, /▏ whole file/, 'the stored note paints above line 1');
+    assert.ok(!body.includes('^'), 'the input is closed');
+    assert.match(body, /│ 1 alpha/, 'and the file still starts on its own line');
+    assert.deepEqual(calls.insert, [], 'storing a note sends nothing');
+    assert.equal(calls.close, 0);
+    assert.match(listCell(rows, 'brand-new.ts'), /^▸▏ brand-new\.ts/, 'the file keeps its Tab mark in that cell');
+    assert.match(infoCell(rows), /· 1 notes/, 'the info row counts the note');
+  });
+
+  test('an empty draft saves nothing at all — no note, no count — and just closes', async () => {
+    const { view } = await panel();
+    view.handleInput('tab');
+    view.handleInput('ctrl+n');
+    view.handleInput('enter');
+    const rows = rowsOf(view);
+    assert.ok(!previewBody(rows).join('\n').includes('▏'), 'no comment is stored');
+    assert.ok(footerOf(rows, 200).includes('esc back'), 'the draft closed and the preview focus stayed');
+    assert.ok(!infoCell(rows).includes('notes'), infoCell(rows));
+    view.handleInput('left');
+    view.handleInput('tab'); // the Tab mark was the only mark to begin with
+    assert.ok(!listCell(rowsOf(view), 'brand-new.ts').includes(SELECTION_MARK));
+  });
+
+  test('esc cancels the whole-file draft without storing it', async () => {
+    const { view, calls } = await panel();
+    view.handleInput('tab');
+    view.handleInput('ctrl+n');
+    for (const character of 'never mind') view.handleInput(character);
+    view.handleInput('escape');
+    assert.ok(!previewBody(rowsOf(view)).join('\n').includes('never mind'), 'the draft is cancelled');
+    assert.ok(footerOf(rowsOf(view, 200)).includes('esc back'), 'and the empty range level below it');
+    assert.equal(calls.close, 0);
+  });
+});
+
+// S7/C-C/D3: ONE object leaves the panel — the paths in the list order today's send
+// uses plus every path that holds a note, and the notes ascending by that order and
+// then by their start line. A send with no note at all carries an empty list, which is
+// what keeps today's `formatFileInsertion` text exactly.
+describe('the send payload carries the notes (S7, C-C, D3)', () => {
+  const ENTRIES = ['a.ts', 'b.ts', 'c.ts'].map((path) => ({ path, state: 'clean' }));
+  const LINES = ['one', 'two', 'three', 'four'];
+  const notedPanel = () => open({ entries: ENTRIES, loadPreview: async () => preview(LINES) });
+
+  test('a noted file with no Tab mark is listed, not selected, and carries its note', async () => {
+    const { view, calls } = await notedPanel();
+    view.handleInput('down'); // b.ts, never Tab-marked
+    rowsOf(view);
+    await tick();
+    view.handleInput('right');
+    view.handleInput('down'); // line 2
+    view.handleInput('tab');
+    view.handleInput('down'); // line 3
+    view.handleInput('tab'); // the comment input for 2-3
+    for (const character of 'second') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('left');
+    assert.match(infoCell(rowsOf(view)), /\(0\)/, 'choosing a fragment never marks the file whole');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['b.ts'],
+      notes: [{ path: 'b.ts', start: 2, end: 3, comment: 'second' }],
+    }], 'the file is listed for its note alone');
+    assert.equal(calls.close, 1);
+  });
+
+  test('the payload keeps list order, then a file whole-file note before its ascending fragments', async () => {
+    const { view, calls } = await notedPanel();
+    view.handleInput('down');
+    view.handleInput('down'); // c.ts
+    rowsOf(view);
+    await tick();
+    view.handleInput('tab'); // Tab mark: the whole-file note requires it
+    view.handleInput('right');
+    view.handleInput('down');
+    view.handleInput('down');
+    view.handleInput('down'); // line 4
+    view.handleInput('tab');
+    view.handleInput('up'); // the range 3-4
+    view.handleInput('tab');
+    for (const character of 'later') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('up'); // line 3
+    view.handleInput('tab');
+    view.handleInput('tab'); // a second fragment, 3-3
+    for (const character of 'first') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('left');
+    view.handleInput('ctrl+n');
+    for (const character of 'all of it') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('left');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['c.ts'],
+      notes: [
+        { path: 'c.ts', comment: 'all of it' },
+        { path: 'c.ts', start: 3, end: 3, comment: 'first' },
+        { path: 'c.ts', start: 3, end: 4, comment: 'later' },
+      ],
+    }], 'one path, then its whole-file note, then its fragments by start line');
+    assert.equal(calls.close, 1);
+  });
+
+  test('an empty fragment comment still lists the range, with no comment key', async () => {
+    const { view, calls } = await notedPanel();
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter'); // nothing was typed
+    view.handleInput('left');
+    view.handleInput('enter');
+    assert.deepEqual(calls.insert, [{
+      paths: ['a.ts'],
+      notes: [{ path: 'a.ts', start: 1, end: 1 }],
+    }]);
   });
 });
 

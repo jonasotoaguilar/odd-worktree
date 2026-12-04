@@ -848,6 +848,66 @@ describe('a fragment comment paints under its last line (S8, D1)', () => {
   });
 });
 
+describe('a whole-file note anchors its comment above the first line (S6)', () => {
+  const PREVIEW = { kind: 'text', lines: ['alpha', 'beta'] };
+
+  test('the note marks no line and its comment paints above line 1 with the same chrome', () => {
+    const out = render(PREVIEW, { width: 24, height: 8, fragments: [{ comment: 'the whole file' }] });
+
+    assert.deepEqual(plainRows(out), [
+      '╭────────────────── 1/2╮',
+      '│   ▏ the whole file   │',
+      '│ 1 alpha              │',
+      '│ 2 beta               │',
+      '│                      │',
+      '│                      │',
+      '│                      │',
+      '╰──────────────────────╯',
+    ]);
+    assert.deepEqual(out.rows[1].cells, [
+      { text: '│', role: 'border' },
+      { text: '   ', role: 'text' },
+      { text: MARK, role: FRAGMENT_MARK_ROLE },
+      { text: ' the whole file   ', role: 'muted' },
+      { text: '│', role: 'border' },
+    ], 'a whole-file comment is the same row a fragment comment paints');
+    assert.deepEqual(out.rows[2].cells[1], { text: ' ', role: 'text' }, 'and it marks no line at all');
+    assert.deepEqual(out.rows[3].cells[1], { text: ' ', role: 'text' });
+  });
+
+  test('the draft for a whole-file note paints in the same place, in the text role with its caret', () => {
+    const out = render(PREVIEW, { width: 24, height: 8, draftComment: { after: 0, text: 'draft' } });
+
+    assert.equal(plainRows(out)[1], '│   ▏ draft^           │');
+    assert.deepEqual(out.rows[1].cells, [
+      { text: '│', role: 'border' },
+      { text: '   ', role: 'text' },
+      { text: MARK, role: FRAGMENT_MARK_ROLE },
+      { text: ' draft^           ', role: 'text' },
+      { text: '│', role: 'border' },
+    ]);
+    assert.equal(plainRows(out)[2], '│ 1 alpha              │', 'the file still starts on its own line');
+  });
+
+  test('a long whole-file comment wraps inside the pane and counts as preview rows', () => {
+    const out = render({ kind: 'text', lines: ['a', 'b', 'c'] }, {
+      width: 16,
+      height: 5,
+      fragments: [{ comment: 'one two three four' }],
+    });
+
+    assert.deepEqual(plainRows(out), [
+      '╭────────── 1/3╮',
+      '│   ▏ one two t│',
+      '│   ▏ hree four│',
+      '│ 1 a          │',
+      '╰──────────────╯',
+    ]);
+    assert.equal(out.maxScroll, 2, 'the anchored rows are rows of the preview');
+    for (const row of out.rows) assert.equal([...plainOf(row)].length, 16);
+  });
+});
+
 describe('maxScroll counts the comment rows (S8)', () => {
   const lines = Array.from({ length: 8 }, (_, index) => `line${index + 1}`);
   const PREVIEW = { kind: 'text', lines };

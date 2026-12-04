@@ -165,9 +165,10 @@ appending a comment.
 
 | ID | Spec | Route | Surface | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1, S8, S10, S11 | worker | `lib/files-preview.js`, `tools/files-preview.test.js` | |
+| T1 | S1, S8, S10, S11 | worker | `lib/files-preview.js`, `tools/files-preview.test.js`, `tools/files-picker-view.test.js` (geometry-only repairs) | this commit feat(files-preview): mark fragments in a margin and colour the changed line's number |
 | T2 | S2, S3, S4, S5, S6, S11 | worker | `lib/files-picker-view.js`, `tools/files-picker-view.test.js` | |
-| T3 | S7 | worker | `lib/files-insert.js`, `tools/files-insert.test.js`, `extensions/odd-worktree-tools.ts`, `tools/files-command.test.js` | |
+| T3 | S7 | worker | `lib/files-insert.js`, `tools/files-insert.test.js` | `457aa78` feat(files): format a send with fragments as one ordered listing |
+| T3b | S7, D3 | parent | `extensions/odd-worktree-tools.ts`, `tools/files-command.test.js` | pending, same slice as T2's wiring |
 | T4 | S9 | parent | `lib/files-picker-view.js` (checked in T2's diff) | |
 | T5 | docs | parent | `docs/reference.md`, `docs/codebase/code-map.md` | |
 

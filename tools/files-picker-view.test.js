@@ -791,19 +791,19 @@ describe('keys (S4)', () => {
   test('ctrl+j/k and the ctrl+shift forms scroll the preview and never move the selection', async () => {
     const long = Array.from({ length: 60 }, (_, index) => `line ${index}`);
     const { view, calls } = await open({ loadPreview: async () => preview(long) });
-    assert.match(previewPane(rowsOf(view), 0), /^│ 1 line 0/, 'the box starts at line 1');
+    assert.match(previewPane(rowsOf(view), 0), /^│  1 line 0/, 'the box starts at line 1');
     view.handleInput('ctrl+j');
-    assert.match(previewPane(rowsOf(view), 0), /^│ 2 line 1/, 'ctrl+j scrolls one row');
+    assert.match(previewPane(rowsOf(view), 0), /^│  2 line 1/, 'ctrl+j scrolls one row');
     assert.match(selectedRow(rowsOf(view)), /brand-new\.ts/, 'a scroll never moves the selection');
     view.handleInput('ctrl+k');
-    assert.match(previewPane(rowsOf(view), 0), /^│ 1 line 0/);
+    assert.match(previewPane(rowsOf(view), 0), /^│  1 line 0/);
     view.handleInput('ctrl+shift+j');
-    assert.match(previewPane(rowsOf(view), 0), /^│ 2 line 1/, 'the ctrl+shift form scrolls too');
+    assert.match(previewPane(rowsOf(view), 0), /^│  2 line 1/, 'the ctrl+shift form scrolls too');
     view.handleInput('ctrl+shift+k');
-    assert.match(previewPane(rowsOf(view), 0), /^│ 1 line 0/);
+    assert.match(previewPane(rowsOf(view), 0), /^│  1 line 0/);
     for (let step = 0; step < 200; step += 1) view.handleInput('ctrl+j');
     const clamped = rowsOf(view);
-    assert.match(previewPane(clamped, 0), /^│51 line 50/, 'scrolling stops at the last full page');
+    assert.match(previewPane(clamped, 0), /^│ 51 line 50/, 'scrolling stops at the last full page');
     assert.ok(bodyText(clamped).includes('line 59'), 'the last line is painted on that page');
     const renders = calls.render;
     view.handleInput('ctrl+j');
@@ -828,11 +828,11 @@ describe('keys (S4)', () => {
     const long = Array.from({ length: 60 }, (_, index) => `line ${index}`);
     const { view } = await open({ loadPreview: async () => preview(long) });
     for (let step = 0; step < 5; step += 1) view.handleInput('ctrl+j');
-    assert.match(previewPane(rowsOf(view), 0), /^│ 6 line 5/);
+    assert.match(previewPane(rowsOf(view), 0), /^│  6 line 5/);
     view.handleInput('ctrl+home');
-    assert.match(previewPane(rowsOf(view), 0), /^│ 1 line 0/);
+    assert.match(previewPane(rowsOf(view), 0), /^│  1 line 0/);
     view.handleInput('ctrl+end');
-    assert.match(previewPane(rowsOf(view), 0), /^│51 line 50/, 'ctrl+end lands on the last page');
+    assert.match(previewPane(rowsOf(view), 0), /^│ 51 line 50/, 'ctrl+end lands on the last page');
   });
 
   test('tab marks the highlighted file in place, in one constant column, and toggles off', async () => {
@@ -1082,7 +1082,7 @@ describe('mouse (S5)', () => {
     const { view } = await open({ entries: [{ path: 'a.ts', state: 'clean' }], loadPreview: async () => preview(long) });
     for (let step = 0; step < 5; step += 1) view.handleInput('ctrl+j');
     let rows = rowsOf(view);
-    assert.match(previewPane(rows, 0), /^│ 6 line 5/);
+    assert.match(previewPane(rows, 0), /^│  6 line 5/);
 
     assert.deepEqual(
       view.handleMouse(mouse({ type: 'wheel', button: 'none', wheelDelta: 1, y: BODY_TOP })),
@@ -1090,7 +1090,7 @@ describe('mouse (S5)', () => {
       'a one-file list has nowhere to move',
     );
     rows = rowsOf(view);
-    assert.match(previewPane(rows, 0), /^│ 6 line 5/, 'the list wheel never scrolls the preview');
+    assert.match(previewPane(rows, 0), /^│  6 line 5/, 'the list wheel never scrolls the preview');
 
     const previewX = previewStart(rows) + 2;
     assert.deepEqual(
@@ -1098,14 +1098,14 @@ describe('mouse (S5)', () => {
       { handled: true, render: true },
     );
     rows = rowsOf(view);
-    assert.match(previewPane(rows, 0), /^│ 7 line 6/, 'the preview wheel scrolls the preview');
+    assert.match(previewPane(rows, 0), /^│  7 line 6/, 'the preview wheel scrolls the preview');
     assert.match(selectedRow(rows), /a\.ts/, 'and never moves the selection');
 
     for (let step = 0; step < 200; step += 1) {
       view.handleMouse(mouse({ type: 'wheel', button: 'none', wheelDelta: 1, x: previewX, y: BODY_TOP }));
     }
     rows = rowsOf(view);
-    assert.match(previewPane(rows, 0), /^│51 line 50/);
+    assert.match(previewPane(rows, 0), /^│ 51 line 50/);
     assert.deepEqual(
       view.handleMouse(mouse({ type: 'wheel', button: 'none', wheelDelta: 1, x: previewX, y: BODY_TOP })),
       { handled: true, render: false },
@@ -1767,7 +1767,7 @@ describe('the body geometry (S25)', () => {
     assert.ok(footerOf(rows).includes('esc'), 'the footer follows the rule');
     assert.equal(RULE_ROW + 2, rows.length - 1, 'the rule, the footer and the bottom rule are the last three rows');
     // The boxed pane keeps `bodyRows - 1` content rows.
-    assert.match(previewPane(rows, 0), /^│1 preview of brand-new\.ts/, 'the first content row is the file first line');
+    assert.match(previewPane(rows, 0), /^│ 1 preview of brand-new\.ts/, 'the first content row is the file first line');
     assert.match(previewPane(rows, BODY_ROWS - 2), /^│ +│$/, 'the last content row is an empty row inside the box');
     for (const row of rows) assert.equal(helpers.visibleWidth(row), WIDTH, 'every row still one terminal line');
     // Painting and hit-testing read one geometry: the click lands on the row it sees.
@@ -1783,7 +1783,7 @@ describe('the body geometry (S25)', () => {
     const top = previewTop(rows);
     assert.ok(!top.includes('╭'), `no box at this height: ${top}`);
     assert.ok(top.trimEnd().endsWith('1/2'), `the position still rides the info row: ${top}`);
-    assert.match(previewPane(rows, 0), /^1 preview of brand-new\.ts/, 'the one content row is the file first line');
+    assert.match(previewPane(rows, 0), /^ 1 preview of brand-new\.ts/, 'the one content row is the file first line');
     assert.ok(!previewPane(rows, 0).includes('╭'));
     const bodyRows = rows.length - 6;
     assert.equal(strip(rows[BODY_TOP + bodyRows]).startsWith('│ ─'), true, 'the rule still closes the body');
@@ -1799,13 +1799,13 @@ describe('the body geometry (S25)', () => {
       { handled: true, render: true },
       'the wheel over the box top scrolls the preview',
     );
-    assert.match(previewPane(rowsOf(view), 0), /^│ 2 line 1/);
+    assert.match(previewPane(rowsOf(view), 0), /^│  2 line 1/);
     assert.deepEqual(
       view.handleMouse(mouse({ x: previewX, y: INFO_ROW })),
       { handled: true, render: false },
       'a click on the box top is absorbed and moves nothing',
     );
-    assert.match(previewPane(rowsOf(view), 0), /^│ 2 line 1/);
+    assert.match(previewPane(rowsOf(view), 0), /^│  2 line 1/);
   });
 });
 
@@ -1849,8 +1849,8 @@ describe('the preview pane (S11, S12 as composed)', () => {
     const top = previewTop(rows);
     assert.ok(top.startsWith('╭'), top);
     assert.ok(top.endsWith('1/2╮'), top);
-    assert.match(previewPane(rows, 0), /^│1 preview of brand-new\.ts/, 'the gutter numbers the first line');
-    assert.match(previewPane(rows, 1), /^│2 second line/);
+    assert.match(previewPane(rows, 0), /^│ 1 preview of brand-new\.ts/, 'the gutter numbers the first line');
+    assert.match(previewPane(rows, 1), /^│ 2 second line/);
     assert.match(previewPane(rows, BODY_ROWS - 1), /^╰─+╯$/, 'the box closes on the list last body row (S25)');
     for (const row of rows) assert.equal(helpers.visibleWidth(row), WIDTH, 'the box never makes a row ragged');
   });
@@ -1955,13 +1955,14 @@ describe('the preview pane (S11, S12 as composed)', () => {
   });
 });
 
-// S4/S5: the preview paints what the focused file ADDS against the comparison the
-// footer names — the same read the badges are measured from — as one background
-// band, and asks for those ranges beside the preview it caches them with.
-describe('the preview paints the added lines (S4, S5)', () => {
-  const BAND = 'toolDiffAdded';
-  const bandText = (theme) => theme.calls
-    .filter((call) => call.role === `bg:${BAND}`)
+// S4/S5/S10: the preview marks what the focused file ADDS against the comparison
+// the footer names — the same read the badges are measured from — by painting that
+// line's NUMBER in the addition role, and asks for those ranges beside the preview
+// it caches them with. No cell of the pane wears an addition background.
+describe('the preview paints the added lines by their number (S4, S5, S10)', () => {
+  const ADDED = 'toolDiffAdded';
+  const addedNumbers = (theme) => theme.calls
+    .filter((call) => call.role === ADDED)
     .map((call) => strip(call.text))
     .join('');
 
@@ -1984,9 +1985,14 @@ describe('the preview paints the added lines (S4, S5)', () => {
     theme.calls.length = 0;
     let rows = rowsOf(view);
     assert.equal(
-      bandText(theme),
-      `${previewPane(rows, 0).slice(1, -1)}${previewPane(rows, 1).slice(1, -1)}`,
-      'every line of a new file wears the band over its gutter, gap, body and padding',
+      addedNumbers(theme),
+      '12',
+      'every line of a new file paints its number in the addition role',
+    );
+    assert.deepEqual(
+      theme.calls.filter((call) => call.role === `bg:${ADDED}`),
+      [],
+      'and no cell wears the addition as a background',
     );
 
     view.handleInput('down'); // the modified file
@@ -1997,17 +2003,13 @@ describe('the preview paints the added lines (S4, S5)', () => {
     theme.calls.length = 0;
     rows = rowsOf(view);
     assert.equal(
-      bandText(theme),
-      previewPane(rows, 0).slice(1, -1),
-      'only the line the comparison added wears the band, out to the pane width',
-    );
-    assert.ok(
-      theme.calls.some((call) => call.role === 'dim' && call.text === '1'),
-      'the band is a background: the gutter keeps its own paint',
+      addedNumbers(theme),
+      '1',
+      'only the line the comparison added paints its number',
     );
     assert.ok(
       theme.calls.some((call) => call.role === 'text' && strip(call.text).startsWith(' first src/cursor.ts')),
-      'and the body keeps its own paint',
+      'and the body keeps its own paint, only the number changes role',
     );
   });
 
@@ -2033,7 +2035,7 @@ describe('the preview paints the added lines (S4, S5)', () => {
     assert.deepEqual(reads, ['src/cursor.ts'], 'a clean file adds nothing, so it is never diffed');
     theme.calls.length = 0;
     const rows = rowsOf(view);
-    assert.equal(bandText(theme), '', 'a clean file paints no band');
+    assert.equal(addedNumbers(theme), '', 'a clean file paints no number in the addition role');
     assert.ok(bodyText(rows).includes('preview of README.md'), 'its preview still lands');
   });
 
@@ -2056,7 +2058,7 @@ describe('the preview paints the added lines (S4, S5)', () => {
     assert.deepEqual(reads, [], 'with no comparison there is nothing to read');
     theme.calls.length = 0;
     const rows = rowsOf(view);
-    assert.equal(bandText(theme), '', 'no comparison paints no band');
+    assert.equal(addedNumbers(theme), '', 'no comparison paints no number in the addition role');
     assert.ok(bodyText(rows).includes('preview of src/cursor.ts'), 'the preview still lands');
     assert.ok(!bodyText(rows).includes('Cannot'), 'and no error row is painted for it');
     assert.equal(rows.length, CARD_HEIGHT, 'the card keeps its height');
@@ -2102,7 +2104,7 @@ describe('degradations (S1, S15)', () => {
     assert.ok(bodyText(rowsOf(noListing)).includes('no listing reader'));
 
     const noPreview = await open({ loadPreview: null });
-    assert.ok(bodyText(rowsOf(noPreview.view)).includes('Cannot read brand-new.ts: no preview reader was supplied.'));
+    assert.ok(bodyText(rowsOf(noPreview.view)).includes('Cannot read brand-new'));
     assert.equal(noPreview.calls.close, 0);
   });
 });

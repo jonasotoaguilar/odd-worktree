@@ -2,7 +2,7 @@
 
 Feature: the `/files` panel gains line-fragment selection with comments, and the
 send payload becomes an ordered per-file listing of paths, ranges and comments.
-Branch: `feat/code-fragments` · Worktree: `odd-worktree-worktrees/files-code-fragments`
+Branch: `feat/files-code-fragments` · Worktree: `odd-worktree-worktrees/files-code-fragments`
 
 ## Specs
 
@@ -166,11 +166,35 @@ appending a comment.
 | ID | Spec | Route | Surface | Commit |
 | --- | --- | --- | --- | --- |
 | T1 | S1, S8, S10, S11 | worker | `lib/files-preview.js`, `tools/files-preview.test.js`, `tools/files-picker-view.test.js` (geometry-only repairs) | this commit feat(files-preview): mark fragments in a margin and colour the changed line's number |
-| T2 | S2, S3, S4, S5, S6, S11 | worker | `lib/files-picker-view.js`, `tools/files-picker-view.test.js` | |
+| T2 | S2, S3, S4, S5, S11 (A) + S6, S7 (B) | worker | `lib/files-picker-view.js`, `lib/files-preview.js`, `tools/files-picker-view.test.js`, `tools/files-preview.test.js` | `7158c34` feat(files): select code fragments in the preview and comment them · `0d785be` feat(files): send the panel's fragments as one ordered listing |
 | T3 | S7 | worker | `lib/files-insert.js`, `tools/files-insert.test.js` | `457aa78` feat(files): format a send with fragments as one ordered listing |
-| T3b | S7, D3 | parent | `extensions/odd-worktree-tools.ts`, `tools/files-command.test.js` | pending, same slice as T2's wiring |
-| T4 | S9 | parent | `lib/files-picker-view.js` (checked in T2's diff) | |
-| T5 | docs | parent | `docs/reference.md`, `docs/codebase/code-map.md` | |
+| T3b | S7, D3 | worker (T2 slice B) | `extensions/odd-worktree-tools.ts`, `tools/files-command.test.js` | `0d785be` |
+| T4 | S9 | parent | checked in T2's diff and its ephemerality test | in `7158c34` |
+| T5 | docs | worker | `docs/reference.md`, `docs/codebase/code-map.md`, `docs/codebase/mental-model.md`, `docs/codebase/invariants.md` | docs(files): record code fragments, the preview focus and the listing |
+
+### Evidence
+
+- Focused suites, final: `node --test tools/files-picker-view.test.js
+  tools/files-preview.test.js tools/files-command.test.js
+  tools/files-insert.test.js` — 214 tests, 214 pass, 0 fail.
+- Full suite in this worktree, final: `npm test` — 4752 tests, 4746 pass, 0 fail,
+  5 skipped, 1 todo.
+- Baseline, primary `main` checkout at `4febbfe`, before this branch: 4698 tests,
+  4690 pass, 2 fail (`S9 (T10)` and `S3 session_shutdown`, both environment
+  suites), 5 skipped, 1 todo. The worktree run has no new failure and one fewer.
+- Shell API gate: `npm run test:shell-api` — 893 tests, 892 pass, 0 fail,
+  1 skipped.
+- Visual proof (real view mounted with a TokyoNight theme, frame rendered to ANSI
+  and screenshotted through `aha` + headless chromium, scratch at
+  `/tmp/files-frame.js`): `/tmp/f1.png` a stored fragment 3-6 with its inline
+  comment at 150x40, `/tmp/f2.png` the same range while its comment is typed with
+  the caret and the `enter save · esc cancel` legend, `/tmp/f3.png` a whole-file
+  note above line 1 of `README.md`, `/tmp/f4.png` the narrow 80x24 case. All four
+  match direction A; the 80-column one wraps the code and keeps the mark column,
+  the gutter, the comment row and the legend legible.
+- Not covered: no run in a real terminal inside Gentle Shell; the key chords
+  (`→`, `←`, `ctrl+n`) are proven by the injected matcher and the raw-sequence
+  map, not by a physical keyboard.
 
 ## Log
 
@@ -221,3 +245,14 @@ codigo seleccionado aparece a la izquiera el "|", y durante la seleccion del
 fragmento se colorea el cuadron, las lineas. Igual en preview el color de "|" del
 fragmento debe ser distinto al de cuando se seleccionada todo el file, y claro el
 mismo que sale para "|" el file que tiene un fragmento seleccionado.
+
+L2 (Jona, answered in this session's decision form, verbatim options):
+
+1. "A · Filas de comentario abajo del fragmento (recomendado)" — the comment
+   paints inline under the fragment's last line, indented to the code column,
+   with the fragment's `▏`.
+2. "→ entra, ← vuelve (recomendado)" — arrows move the focus between the panes;
+   `esc` pops one level and never closes the panel from the preview.
+3. "Listado solo si hay notas (recomendado)" — a send with notes emits the
+   ordered listing, a send without them keeps today's `@path` insertion, and the
+   paths keep their `@` form.

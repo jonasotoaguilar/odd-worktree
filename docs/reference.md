@@ -131,14 +131,35 @@ time the key is pressed, not before the step opens) and `esc`.
 | --- | --- |
 | `↑`/`↓` | Move the selection |
 | `tab` | Select or unselect the highlighted file |
+| `→` | Move the focus into the preview, landing on line 1 |
+| `ctrl+n` | Comment the whole-file mark under the cursor; inert on a group row and on a file `tab` has not marked |
 | `ctrl+j`/`ctrl+k` | Scroll the preview one line |
 | `ctrl+o` | Cycle the order: `files`, `tree`, `ext` |
 | `space` | In `tree` and `ext`: fold or unfold the group holding the highlighted file |
 | `shift+space` | In `tree` and `ext`: collapse every group, or expand them all when they are already collapsed — the label states which |
 | `ctrl+u` | Clear the query |
 | `ctrl+e` | Open the highlighted file in `$VISUAL`/`$EDITOR` |
-| `enter` | Insert the selected files plus the highlighted file, and close |
+| `enter` | Insert the file set — the `tab` marks, the noted files and the highlighted file — and close |
 | `esc`, `ctrl+c` | Close the panel |
+
+**The preview is a second focus.** `→` moves the focus into the focused file's
+preview and lands it on line 1; `←` brings it back. While it is there the list's
+bindings are all inert, the search query included, and the footer swaps to the
+preview's own legend — `↑/↓ line · tab select · esc back`, and `enter save · esc
+cancel` while a comment is being typed.
+
+| Key | Action |
+| --- | --- |
+| `↑`/`↓` | Move the line focus, clamped to the file and kept in view; while a range is being chosen the same arrows move its end |
+| `tab` | Start a fragment on the focused line; press it again to confirm the end line and open that fragment's comment input |
+| printable characters, `backspace` | Edit the comment being typed — never the query |
+| `enter` | Save it: an empty fragment comment still stores the range, an empty whole-file comment stores nothing |
+| `←` | Back to the list |
+| `esc` | Pop one level — the comment being typed, then the range being chosen, then the list — and never close the panel from here |
+| `ctrl+c` | Close the panel, from either focus |
+
+`ctrl+n` in the list opens that same comment input, in the preview, for the
+whole-file mark under the cursor.
 
 `/issues` — the tab bar reads `My issues (<n>)`, `Assigned (<n>)` and
 `Involved (<n>)`; `All` is not a tab, it is the `g` shortcut's own view, and there
@@ -1232,8 +1253,10 @@ folder group paints before the files at the repository root) and `ext` (one grou
 per extension named with its dot, alphabetical by path inside, the extensionless
 group last). The active order is painted, once, at the right of the info row under the
 search row (the footer does not repeat it), which also carries the counts: how many files the query lists out of
-the whole listing and the Tab selection in parentheses (`202/202 (4)`). `tree` and
-`ext` are foldable and open folded: every group row paints `▸` when it is
+the whole listing, the Tab selection in parentheses and, once the panel holds one,
+the note count — `202/202 (4)` with no note, `202/202 (4) · 3 notes` after a
+fragment or a comment is stored. `tree` and `ext` are foldable and open folded:
+every group row paints `▸` when it is
 closed and `▾` when it is open, in the grey role so the structure reads apart
 from the files. Choosing an order (or cycling to the other tree) leaves open only
 the groups holding the highlighted file — `src` and `web` for `src/web/test.ts` in
@@ -1241,13 +1264,13 @@ the groups holding the highlighted file — `src` and `web` for `src/web/test.ts
 arrows, `home`/`end`, the wheel, a click and a query stop on a folder or extension
 row exactly as on a file row — but a group row is never marked, inserted or
 opened: `tab` on it marks nothing, and `enter` on it sends the `tab` selection
-alone, closing with those files when there is at least one and inserting nothing
-while the panel stays open when there is none. `space` folds the focused group, or
-the one holding the highlighted file when the cursor is on a file (its parent
-folder in `tree`, its extension group in `ext`), so a tree is reopened by focusing
-its group row and
-pressing `space`; a click on a group row focuses and folds it in one move, and the
-row the key folds is the row the cursor keeps. `shift+space` collapses every group, the ones holding the
+and the noted files alone, closing with those files when there is at least one
+and inserting nothing while the panel stays open when there is none. `space`
+folds the focused group, or the one holding the highlighted file when the cursor
+is on a file (its parent folder in `tree`, its extension group in `ext`), so a
+tree is reopened by focusing its group row and pressing `space`; a click on a
+group row focuses and folds it in one move, and the row the key folds is the row
+the cursor keeps. `shift+space` collapses every group, the ones holding the
 highlighted file included, and leaves the cursor on the group row that held it;
 pressed again with every group collapsed, it expands them all. The footer labels
 it `shift+space collapse all` or `shift+space expand all` to match what it will
@@ -1261,15 +1284,38 @@ folder.
 
 **What `enter` inserts.** `enter` is the insert key and nothing else: in every
 order it never folds a group, which stays on `space`, `shift+space` and the
-click. Its payload is every file selected with `tab` plus the highlighted file,
-each once, in list order, space-separated — and nothing is sent: the panel
-closes, focus stays in the input and the message still waits for you. A group
-row adds no file of its own, so `enter` on a folder or extension row sends only
-what `tab` marked. A file below the session's cwd is inserted as `@` plus its
-path from that cwd (`@AGENTS.md`, `@lib/view-layout.js`); any other file — one of
-another checkout,
-or one outside the cwd — is inserted as its real absolute path, because `@`
-resolves against the current directory and would name the wrong file.
+click. Its file set is every file selected with `tab`, every file that holds a
+note and the highlighted file, each once, in list order — and nothing is sent:
+the panel closes, focus stays in the input and the message still waits for you. A
+group row adds no file of its own, so `enter` on a folder or extension row sends
+only what `tab` marked and what the notes name. A file below the session's cwd is
+inserted as `@` plus its path from that cwd (`@AGENTS.md`,
+`@lib/view-layout.js`); any other file — one of another checkout, or one outside
+the cwd — is inserted as its real absolute path, because `@` resolves against the
+current directory and would name the wrong file.
+
+**A send with notes is one listing.** With no note stored, the payload stays that
+space-separated run of references. As soon as the panel holds one fragment or one
+whole-file comment, the same `enter` inserts an ordered listing instead: the files
+of the set in that same order, one `- ` row each and one more for every fragment
+or comment it carries, the reference in the same `@` form, and ` · ` (space,
+middle dot, space) before every comment.
+
+```text
+- @AGENTS.md
+- @lib/files-preview.js:76-89 · the margin, the added number and the comment chrome
+- @lib/files-picker-view.js · the send carries the notes out, nothing else does
+```
+
+A file's own lines keep the panel's order: its whole-file comment first, as
+`- @path · comment`, then its fragments ascending by start line, as
+`- @path:start-end · comment`, and a fragment stored with an empty comment lists
+its range alone. A marked file with no note is its bare `- @path`.
+
+**The notes are ephemeral.** Fragments, their comments and the whole-file
+comments live in the panel's own state and nowhere else: closing without sending
+loses them, and nothing is written to disk or to a session document. The send is
+the one way out.
 
 **The layout.** The search row takes the list pane's width, the info row sits
 directly under it, and the preview's box top border rides that info row while its
@@ -1291,29 +1337,47 @@ carries a `+` and no `… preview truncated.` row exists. A binary file paints
 bytes of it are decoded. The one bound left is per LINE and never per file: a line past 400 columns
 is clipped with its own trailing `…`, and the pane still wraps a line wider than the pane. The pane sits in its
 own rounded box, with the top visible line as `line/total` on that box's top
-border and a dim gutter numbering each line once; a line wider than the pane
+border and a gutter numbering each line once; a line wider than the pane
 wraps onto continuation rows aligned under the same text column instead of being
 cut with an ellipsis, and when the body is too short for the box plus one content
 row the preview paints unbordered rather than squeezing its content.
 
 **Coloured, from your theme.** The preview paints the file's syntax through the
 host's own `highlightCode` / `getLanguageFromPath`, so the colours are the active
-theme's and never a foreign palette; the gutter keeps its dim tone and is never
-highlighted. An unknown language, a grammar the host has not loaded, an absent
+theme's and never a foreign palette; the gutter is painted by the pane and never
+by the highlighter. An unknown language, a grammar the host has not loaded, an absent
 highlighter and a highlighter that throws all degrade to plain text — never
 blank, never an error, never a partial line — and highlighting runs once per
 preview load, never per repaint.
 
-**The change wears a band.** The lines the focused file ADDED against main are
-painted on the background of their whole row — the number gutter, the gap and the
-body out to the pane's width — in `toolDiffAdded`, the same role the `edit` card
-uses for an addition, so the preview of a changed file reads like the diff that
-produced it. It is the final state, so a removed line is never painted: a line
-outside the change keeps today's drawing. The ranges come from the same
-comparison the badge and the footer name: the merge base of that branch and
+**The margin, and what a fragment paints in it.** Between the box's left border
+and the line-number gutter sits ONE mark cell, painted on every line whether it is
+marked or not, so marking a line never moves its number or its code. A line a
+stored fragment covers, and every line of the range being chosen, paints `▏`
+there in `customMessageLabel`; every other line leaves the cell blank. The same
+role is what tells the two LIST marks apart: a `tab`-marked row keeps its `▏` in
+the theme's `accent`, a file holding a note paints that cell in
+`customMessageLabel`, and a row that is both keeps the `tab` mark in the cell while
+the note still counts. A stored fragment's comment paints as an inline row under
+the fragment's last line, indented to the code column and shaped `▏ <text>` — the
+mark in `customMessageLabel`, the text `muted`, wrapped inside the pane — and the
+comment being typed paints the same row in the theme's plain `text` with a
+trailing `^`. A whole-file comment has no range, so it marks no line and paints
+above line 1. The focused line and the range being chosen wear the theme's
+`selectedBg` band on every cell, the same band every focused row of this repo
+wears, and nothing else in the pane carries a background.
+
+**The change colours the number, not the row.** A line the focused file ADDED
+against main paints its LINE-NUMBER cell in `toolDiffAdded` — the role the `edit`
+card paints an addition with — and nothing else: no cell of the pane carries a
+background for the diff any more, so a change can never be read as a selected
+fragment, and a changed line inside a fragment carries the `▏` beside its coloured
+number. It is the final state, so a removed line is never painted, and a line
+outside the change keeps the dim number it always had. The ranges come from the
+same comparison the badge and the footer name: the merge base of that branch and
 `HEAD`, read against the working tree, so uncommitted work counts. A file the
-comparison marks as all new paints every line, a `clean` file paints no band and
-is not read for one, and a panel with no comparison to read paints none.
+comparison marks as all new colours every number, a `clean` file paints none and is
+not read for one, and a panel with no comparison to read paints none.
 
 **Read-only, and one key.** The panel reads and paints: it writes nothing,
 stages nothing and opens no network, and every child is a fixed argv with a

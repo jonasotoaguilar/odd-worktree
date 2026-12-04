@@ -1340,8 +1340,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     whatever the session's own cwd is, once a relative input has been resolved against it. The match falls
     on a segment boundary and never inside a segment: `docs/*.md` does not match `mydocs/a.md`. The
     pattern's own slashes set the depth, so `docs/*.md` is one level and `docs/**/*.md` is one or more
-    levels below it, and `**` alone may consume nothing. The session relative form is tried as well, so a
-    pattern an author writes with `..` still fits. Every tool
+    levels below it, and `**` alone may consume nothing. A pattern is therefore not confined to a
+    checkout's root either: `src/*.ts` also fits a vendored copy's `src/a.ts`, and an author who means
+    that root alone anchors the pattern with a leading `/`. The session relative form is tried as well,
+    so a pattern naming a LITERAL `..` segment still fits. Every tool
     entry declares its moment: `after` (the default, and what a bare string means) rides the result,
     `before` rides the preflight and refuses the call once. An unknown key — at the top level or inside
     an entry — or a value that is not a list of entries rejects the WHOLE file,

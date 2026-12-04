@@ -2107,8 +2107,9 @@ repository — whatever the session's own cwd is, once a relative input has been
 name is simply the last of those suffixes. The match
 falls on a segment boundary and never inside a segment: `docs/*.md` does not match `mydocs/a.md`. The pattern's
 own slashes set the depth, so `docs/*.md` is one level and `docs/**/*.md` is one or more levels below it, while
-`**` alone may consume nothing. The path relative to the session is tried too, so a pattern written with `..`
-still fits.
+`**` alone may consume nothing. A pattern is therefore not confined to a checkout's root either: `src/*.ts` also
+fits a vendored copy's `src/a.ts`, and an author who means that root alone anchors the pattern with a leading `/`.
+The path relative to the session is tried too, so a pattern naming a LITERAL `..` segment still fits.
 
 Every tool entry declares WHEN it acts. `after` — the default, and what a bare string means — rides the result and
 sends the reminder. `before` rides the call's preflight and REFUSES it once, with the reminder as the reason, so the

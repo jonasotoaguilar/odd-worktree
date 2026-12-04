@@ -305,7 +305,7 @@ describe('a path rule is checkout-independent (S11)', () => {
     );
   });
 
-  test('`docs/*.md` is depth one and `docs/**/*.md` is depth two, never one rule for both', () => {
+  test('`docs/*.md` is depth one and `docs/**/*.md` is one or more levels below it, never one rule for both', () => {
     const flat = writeSkill({ name: 'docs-flat', manifest: { write: ['docs/*.md'] } });
     const deep = writeSkill({ name: 'docs-deep', manifest: { write: ['docs/**/*.md'] } });
     assert.deepEqual(
@@ -378,6 +378,28 @@ describe('a path rule is checkout-independent (S11)', () => {
         `${pattern} fits ${input} from ${cwd}`,
       );
     }
+  });
+  test('empty and absent paths neither trigger nor settle a rule that would match anything', () => {
+    const skill = writeSkill({ name: 'all-paths', manifest: { write: [{ match: ['**'], when: 'before' }, '**'] } });
+    const session = sessionFor([skill]);
+    for (const input of ['', undefined]) {
+      assert.deepEqual(triggers.noteToolCall(session, 'write', input, '/repo'), []);
+      assert.deepEqual(triggers.noteToolResult(session, 'write', input, '/repo'), []);
+    }
+    assert.deepEqual(
+      triggers.noteToolCall(session, 'write', '/repo/a.md', '/repo').map((hit) => hit.name),
+      ['all-paths'],
+      'an empty input settles nothing, so the real path still gets its one reminder',
+    );
+  });
+
+  test('a deep suffix matches more than one intermediate directory', () => {
+    const skill = writeSkill({ name: 'deep-docs', manifest: { write: ['docs/**/*.md'] } });
+    assert.deepEqual(
+      triggers.noteToolResult(sessionFor([skill]), 'write', '/x/vendor/docs/a/b/c.md', '/repo').map((hit) => hit.name),
+      ['deep-docs'],
+      '`**` spans every directory between the folder and the file',
+    );
   });
 });
 

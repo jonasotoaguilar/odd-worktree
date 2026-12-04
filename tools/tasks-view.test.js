@@ -36,6 +36,11 @@ const helpers = {
   isKeyRelease: (data) => data === 'release',
 };
 const plainTheme = { fg: (_role, text) => String(text), bg: (_role, text) => String(text), bold: (text) => String(text) };
+// tasks-form-corrections S1: a NEW task's Description opens holding these four headings as REAL
+// text — the whole description until the person edits or deletes them — so a save that leaves
+// them alone persists them verbatim.
+const GUIDE_HEADINGS = ['# Problem Statement', '# Proposed Solution', '# Alternatives Considered', '# Additional Context'];
+const GUIDE = GUIDE_HEADINGS.join('\n');
 
 // backlog: #1 "Write docs" (with description), #2 "Second"
 // in_progress: #3 "Ship it" (named session), #4 "Orphan" (session gone)
@@ -180,26 +185,30 @@ describe('what sits under each card', () => {
 describe('the footer lists only the keys the focused task can use (S13, D16, S15, S16)', () => {
   const footer = (m) => footerOf(m.screen(170));
 
-  test('a backlog task offers edit, send and the move to in progress, never a claim', () => {
+  // tasks-form-corrections S6/S7: the move into `In progress` is `s started` — a related letter,
+  // and neither `<` nor `>` is printed any more.
+  test('a backlog task offers edit, send and s started, never a claim', () => {
     const line = footer(mount());
     assert.match(line, /e edit/);
     assert.match(line, /x send/);
-    assert.match(line, /> in progress/);
-    assert.doesNotMatch(line, /c claim|< backlog/);
+    assert.match(line, /s started/);
+    assert.doesNotMatch(line, /c claim|> in progress/);
+    assert.doesNotMatch(line, /[<>]/, `no footer prints the old move glyph: ${line}`);
   });
 
-  test('an in-progress task this session owns offers back-to-backlog, done and a PR link', () => {
+  test('an in-progress task this session owns offers s stop, f done and a PR link', () => {
     const m = mount();
     m.press('right');
     const line = footer(m);
-    assert.match(line, /< backlog/);
-    assert.match(line, /> done/);
+    assert.match(line, /s stop/);
+    assert.match(line, /f done/);
     assert.match(line, /p pr/);
-    assert.doesNotMatch(line, /e edit|x send|c claim/);
+    assert.doesNotMatch(line, /[<>]|e edit|x send|c claim/);
   });
 
-  // S15: the manual moves belong to every session, so a backlog card offers `>` and an
-  // in-progress one offers `<` and `>` to the owner, to a `/warp` fork and to a stranger.
+  // S15: the manual moves belong to every session, so a backlog card offers `s started` and an
+  // in-progress one offers `s stop` and `f done` to the owner, to a `/warp` fork and to a
+  // stranger.
   test('the move keys are offered to EVERY session (S15)', () => {
     for (const [name, options] of [
       ['the owner', {}],
@@ -208,20 +217,20 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     ]) {
       const inProgress = mount(options);
       inProgress.press('right');
-      assert.match(footer(inProgress), /< backlog/, name);
-      assert.match(footer(inProgress), /> done/, name);
-      assert.match(footer(mount(options)), /> in progress/, name);
+      assert.match(footer(inProgress), /s stop/, name);
+      assert.match(footer(inProgress), /f done/, name);
+      assert.match(footer(mount(options)), /s started/, name);
     }
   });
 
   test('a /warp fork moves its ancestor\'s card by hand, after the confirmation (S15)', () => {
     const m = mount({ sessionId: 'sess-child', sessionIds: ['sess-child', OWNER] });
     m.press('right');
-    assert.match(footer(m), /< backlog/);
+    assert.match(footer(m), /s stop/);
     // Asking first: the key alone writes nothing and hands nothing over.
-    m.press('<');
+    m.press('s');
     assert.deepEqual(m.actions, []);
-    assert.match(footer(m), /enter backlog #3/);
+    assert.match(footer(m), /enter stop #3/);
     m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
     assert.equal(m.actions[0].task.id, 3, 'the card the confirmation belonged to');
@@ -233,8 +242,8 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     const m = mount();
     m.press('right', 'down');
     const line = footer(m);
-    assert.match(line, /< backlog/);
-    assert.match(line, /> done/);
+    assert.match(line, /s stop/);
+    assert.match(line, /f done/);
     assert.match(line, /d delete/);
     assert.doesNotMatch(line, /p pr|e edit|x send|c claim/);
     // The PR key is refused too, not merely hidden: linking one is still the owner's.
@@ -242,18 +251,18 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     assert.deepEqual(m.actions, []);
   });
 
-  test('an in-progress card the exact session owns offers `<` unconditionally', () => {
+  test('an in-progress card the exact session owns offers `s stop` unconditionally', () => {
     const m = mount();
     m.press('right');
     const line = footer(m);
-    assert.match(line, /< backlog/);
-    assert.match(line, /> done/);
+    assert.match(line, /s stop/);
+    assert.match(line, /f done/);
     assert.match(line, /p pr/);
     // The key asks first, then hands the intent over so the wiring decides and can say
     // why it refused.
-    m.press('<');
+    m.press('s');
     assert.deepEqual(m.actions, []);
-    assert.match(footer(m), /enter backlog #3/);
+    assert.match(footer(m), /enter stop #3/);
     m.press('y');
     assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'backlog']]);
   });
@@ -265,7 +274,7 @@ describe('the footer lists only the keys the focused task can use (S13, D16, S15
     assert.match(line, /r reopen/);
     assert.match(line, /d delete/);
     assert.match(line, /o open pr/);
-    assert.doesNotMatch(line, /< in progress|> done|p pr|e edit|x send|c claim/);
+    assert.doesNotMatch(line, /s started|s stop|f done|[<>]|p pr|e edit|x send|c claim/);
   });
 
   test('open PR appears only when the focused task has one', () => {
@@ -568,16 +577,46 @@ describe('intents', () => {
     assert.deepEqual(m.actions, []);
   });
 
-  test('> moves a backlog task to in progress; < returns an owned one to backlog; > makes it done', () => {
+  // tasks-form-corrections S4/S7: `<` and `>` are SILENT compatibility alternates — they still
+  // make the same three manual moves, and no footer, plain or confirming, prints either glyph.
+  test('the silent < and > make the same moves, and no footer prints either glyph (S4, S7)', () => {
     const m = mount();
+    assert.doesNotMatch(footerOf(m.screen(170)), /[<>]/);
     m.press('>');
     assert.deepEqual(m.actions, [], 'the move asks first (S15)');
+    assert.match(footerOf(m.screen(170)), /enter started #1/, 'the confirmation names the move');
+    assert.doesNotMatch(footerOf(m.screen(170)), /[<>]/, 'and never a glyph');
     m.press('y');
     assert.deepEqual(m.actions[0], { type: 'move', to: 'in_progress', task: m.actions[0].task });
     m.press('right', '<', 'y');
     assert.equal(m.actions[1].to, 'backlog');
     m.press('>', 'y');
     assert.equal(m.actions[2].to, 'done');
+    assert.doesNotMatch(footerOf(m.screen(170)), /[<>]/);
+  });
+
+  // tasks-form-corrections S6/S7: the advertised keys are RELATED LETTERS — `s` starts a backlog
+  // card, `s` stops an in-progress one and `f` finishes it — and each one still asks first.
+  test('s starts a backlog card, and s and f stop and finish an in-progress one (S6, S7)', () => {
+    const m = mount();
+    assert.match(footerOf(m.screen(170)), /s started/);
+    m.press('s');
+    assert.deepEqual(m.actions, [], 'starting asks first');
+    assert.match(footerOf(m.screen(170)), /enter started #1/);
+    m.press('y');
+    assert.deepEqual(m.actions[0], { type: 'move', to: 'in_progress', task: m.actions[0].task });
+    m.press('right');
+    assert.match(footerOf(m.screen(170)), /s stop/);
+    assert.match(footerOf(m.screen(170)), /f done/);
+    m.press('s');
+    assert.equal(m.actions.length, 1, 'stopping asks first too');
+    assert.match(footerOf(m.screen(170)), /enter stop #3/);
+    m.press('escape');
+    m.press('f');
+    assert.equal(m.actions.length, 1, 'finishing asks first as well');
+    assert.match(footerOf(m.screen(170)), /enter done #3/);
+    m.press('enter');
+    assert.deepEqual(m.actions.map((a) => [a.type, a.to]), [['move', 'in_progress'], ['move', 'done']]);
   });
 
   test('p opens the PR picker on an owned in-progress task, for MY open pull requests, and o opens one wherever it is', () => {
@@ -620,9 +659,9 @@ describe('every manual move asks first, and any session may make it (S15)', () =
   const footer = (m) => footerOf(m.screen(170));
   const stranger = { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] };
   const cases = [
-    ['backlog to in progress', null, '>', 'enter in progress #1', { to: 'in_progress', id: 1 }],
-    ['in progress to backlog', 'right', '<', 'enter backlog #3', { to: 'backlog', id: 3 }],
-    ['in progress to done', 'right', '>', 'enter done #3', { to: 'done', id: 3 }],
+    ['backlog to in progress', null, 's', 'enter started #1', { to: 'in_progress', id: 1 }],
+    ['in progress to backlog', 'right', 's', 'enter stop #3', { to: 'backlog', id: 3 }],
+    ['in progress to done', 'right', 'f', 'enter done #3', { to: 'done', id: 3 }],
   ];
 
   for (const [name, focus, key, confirmation, expected] of cases) {
@@ -657,21 +696,21 @@ describe('every manual move asks first, and any session may make it (S15)', () =
 
   test('the confirmation names its own move and card, never another one', () => {
     const back = mount();
-    back.press('right', '<');
-    assert.match(footer(back), /enter backlog #3/);
+    back.press('right', 's');
+    assert.match(footer(back), /enter stop #3/);
     assert.match(footer(back), /esc cancel/);
     assert.doesNotMatch(footer(back), /delete|reopen/);
     const forward = mount();
-    forward.press('>');
-    assert.match(footer(forward), /enter in progress #1/);
+    forward.press('s');
+    assert.match(footer(forward), /enter started #1/);
     const done = mount();
-    done.press('right', '>');
+    done.press('right', 'f');
     assert.match(footer(done), /enter done #3/);
   });
 
   test('a confirmation dies with its card: the next one is never moved by the same y', () => {
     const m = mount();
-    m.press('>');
+    m.press('s');
     m.view.setBoard(board.deleteTask(sample(), 1).board);
     m.press('y');
     assert.deepEqual(m.actions, []);
@@ -680,14 +719,14 @@ describe('every manual move asks first, and any session may make it (S15)', () =
 
 // S3: ONE confirmation key for every ask of the panel — `enter`. `y` still confirms, and the
 // footer never prints it: the entry names the key the person is offered and what it will do
-// (`enter delete #3`, `enter in progress #3`, `enter save #3`).
+// (`enter delete #3`, `enter started #3`, `enter save #3`).
 describe('enter is the confirmation key of every ask (S3)', () => {
   const footer = (m) => footerOf(m.screen(170));
   const cases = [
     ['delete', (m) => m.press('d'), 'enter delete #1', ['delete', 1]],
-    ['backlog to in progress', (m) => m.press('>'), 'enter in progress #1', ['move', 1]],
-    ['in progress to backlog', (m) => m.press('right', '<'), 'enter backlog #3', ['move', 3]],
-    ['in progress to done', (m) => m.press('right', '>'), 'enter done #3', ['move', 3]],
+    ['backlog to in progress', (m) => m.press('s'), 'enter started #1', ['move', 1]],
+    ['in progress to backlog', (m) => m.press('right', 's'), 'enter stop #3', ['move', 3]],
+    ['in progress to done', (m) => m.press('right', 'f'), 'enter done #3', ['move', 3]],
     ['reopen', (m) => m.press('right', 'right', 'r'), 'enter reopen #6', ['reopen', 6]],
   ];
 
@@ -829,11 +868,31 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.match(row('Description'), /^│ {3}Description/);
   });
 
+  // tasks-form-corrections S4: one footer entry names ONE key — the base one. The alternate keeps
+  // working, because other operating systems send it, but no row anywhere prints it.
+  test('the field entry names tab alone, and shift+tab still switches the field (S4)', () => {
+    const m = mount();
+    const boardFooter = footerOf(m.screen(170));
+    m.press('n');
+    const footer = footerOf(m.screen(170));
+    assert.match(footer, /tab field/);
+    assert.doesNotMatch(footer, /shift\+tab/, `one key per entry: ${footer}`);
+    assert.doesNotMatch(m.text(170), /shift\+tab/, 'and no other row of the view prints it');
+    m.press('shift+tab');
+    assert.match(m.screen().find((line) => line.includes('Description')), /^│ › Description/, 'the alternate still works');
+    assert.match(m.screen().find((line) => line.includes('Title')), /^│ {3}Title/, 'and it moved the focus back');
+    // The board's own footer is untouched by the rule and still lists the keys it always did.
+    m.press('escape');
+    assert.equal(footerOf(m.screen(170)), boardFooter);
+  });
+
   test('enter breaks a line inside the description, and the title takes it as nothing at all (S5)', () => {
     const typed = mount();
     typed.press('n');
     typed.press('B', 'u', 'y');
     typed.press('tab');
+    // S1: the prefill ends on a blank line, so the first keystroke starts a line of its own under
+    // the last heading — the text is the field's own and no keystroke replaces it.
     typed.press('I', 't');
     typed.press('enter');
     assert.deepEqual(typed.actions, [], 'a line, never a save');
@@ -846,115 +905,148 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const saved = typed.actions.at(-1);
     assert.equal(saved.type, 'save');
     assert.equal(saved.id, null);
-    assert.deepEqual(controller.parseTaskText(saved.text), { title: 'Buy', description: 'It\nbr' });
+    assert.deepEqual(controller.parseTaskText(saved.text), {
+      title: 'Buy',
+      description: '# Problem Statement\n# Proposed Solution\n# Alternatives Considered\n# Additional Context\nIt\nbr',
+    });
 
     // S6: `ctrl+s` from either field asks first, and the confirmed save writes it.
     const fromTitle = mount();
     fromTitle.press('n', 'T', 'ctrl+s', 'enter');
     assert.equal(fromTitle.actions.at(-1).type, 'save');
-    assert.deepEqual(controller.parseTaskText(fromTitle.actions.at(-1).text), { title: 'T', description: '' });
+    assert.deepEqual(controller.parseTaskText(fromTitle.actions.at(-1).text), { title: 'T', description: GUIDE });
 
     const fromDescription = mount();
     fromDescription.press('n', 'T', 'tab', 'D', 'ctrl+s', 'enter');
-    assert.deepEqual(controller.parseTaskText(fromDescription.actions.at(-1).text), { title: 'T', description: 'D' });
+    assert.deepEqual(controller.parseTaskText(fromDescription.actions.at(-1).text), {
+      title: 'T',
+      description: '# Problem Statement\n# Proposed Solution\n# Alternatives Considered\n# Additional Context\nD',
+    });
   });
 
-  test('a new task\'s empty Description shows the proposal guide in the dim role (S2)', () => {
-    // The two roles are named here so the assertion reads without the colour constants the
-    // detail's tests use: the guide must be the dim one, never the body one.
-    const DIM = '\x1b[2m';
+  // tasks-form-corrections S1: the headings are REAL text in the field, never a placeholder
+  // painted in its place.
+  test('a new task\'s Description opens holding the four headings as real text (S1)', () => {
     const TEXT = '\x1b[97m';
+    const DIM = '\x1b[2m';
     const m = mount({ theme: roleTheme({ dim: DIM, text: TEXT }) });
     m.press('n');
     const painted = m.view.render(110);
     const lines = painted.map(strip);
-    for (const heading of ['# Problem Statement', '# Proposed Solution', '# Alternatives Considered', '# Additional Context']) {
+    let previous = -1;
+    for (const heading of GUIDE_HEADINGS) {
       const at = lines.findIndex((line) => line.includes(heading));
-      assert.ok(at > 0, `the guide is missing ${heading}:\n${lines.join('\n')}`);
-      // A guide is a place to type over, never the description itself: it wears the dim role
-      // and never the body one the typed text wears.
-      assert.ok(painted[at].includes(DIM), `${heading} is not dim: ${painted[at]}`);
-      assert.ok(!painted[at].includes(TEXT), `${heading} is painted as text: ${painted[at]}`);
+      assert.ok(at > previous, `the description is missing ${heading}, in order:\n${lines.join('\n')}`);
+      // A value like any other, never the dim placeholder role: the field HOLDS it.
+      assert.ok(painted[at].includes(TEXT), `${heading} is not painted as text: ${painted[at]}`);
+      assert.ok(!painted[at].includes(DIM), `${heading} is painted dim, as a placeholder: ${painted[at]}`);
+      previous = at;
     }
-    // The caret sits at the head of the guide while the description is the focused field,
-    // where the first keystroke lands; on the title it belongs to the title.
-    assert.doesNotMatch(lines.find((line) => line.includes('# Problem')), /▏/, 'no caret on a field that does not have it');
+    // The caret belongs to the field that has the focus and sits on the blank line the prefill
+    // ends with, so it never leads a heading the way a placeholder's caret did.
+    assert.equal(painted.some((line) => line.includes('▏# Problem')), false, 'no caret stands in front of a heading');
     m.press('tab');
-    assert.match(m.screen().find((line) => line.includes('# Problem')), /^│ {3}▏# Problem Statement/, 'the caret leads the guide');
+    const after = m.screen();
+    const at = after.findIndex((line) => line.includes('# Additional Context'));
+    assert.match(after[at], /# Additional Context +│$/, 'the last heading holds no caret of its own');
+    assert.match(after[at + 1], /^│ {3}▏ +│$/, 'the caret sits on a line of its own under it');
   });
 
-  test('the compact new-task guide opens at its first line (S2)', () => {
-    // A short card leaves room for less than the whole guide, and the guide is a fixed place to
-    // start typing: the window must NOT follow a caret that sits at its end, which would open the
-    // form on the last section and hide `# Problem Statement` behind the scroll.
-    const m = mount({ rows: 10 });
-    m.press('n');
-    m.screen(40);
-    m.press('tab');
-    assert.match(m.text(40), /▏# Problem/, 'the head of the guide and its caret are on screen');
-    // Nothing scrolls a guide, so the key is not offered for it.
-    assert.doesNotMatch(footerOf(m.screen(40)), /↑\/↓ scroll/);
-  });
-
-  test('the compact guide keeps an exact frame, ignores the arrows and comes back when the field empties (S2)', () => {
-    for (const width of [40, 60]) {
-      const m = mount({ rows: 10 });
-      m.press('n', 'tab');
-      const frame = m.screen(width);
-      assert.equal(frame.length, 10, `${width}: the card keeps its height`);
-      for (const row of frame) assert.equal(helpers.visibleWidth(row), width, `${width}: |${row}|`);
-      assert.match(frame.join('\n'), /▏# Problem Statement/);
-      // A pinned window is not a scroll: the arrows change nothing.
-      for (const key of ['down', 'down', 'up']) {
-        m.press(key);
-        assert.deepEqual(m.screen(width), frame, `${width}: ${key} moved a guide`);
-      }
-      // One keystroke replaces it, and clearing that keystroke brings it back: the guide is
-      // what the EMPTY field shows, never a value the field holds.
-      m.press('z');
-      assert.match(m.text(width), /z▏/);
-      assert.doesNotMatch(m.text(width), /# Problem/);
-      m.press('backspace');
-      assert.deepEqual(m.screen(width), frame, `${width}: the empty field is a guide again`);
-    }
-  });
-
-  test('the first keystroke replaces the guide, so none of it is ever saved (S2)', () => {
-    const m = mount();
-    m.press('n', 'B', 'u', 'y', 'tab', 'i', 't');
-    assert.doesNotMatch(m.text(), /# Proposed Solution/, 'the guide went with the first keystroke');
-    assert.match(m.text(), /it▏/, 'and the typed text is what stays');
-    m.press('ctrl+s', 'enter');
-    assert.deepEqual(controller.parseTaskText(m.actions.at(-1).text), { title: 'Buy', description: 'it' });
-    // A form nobody typed into saves no description at all: the guide is never picked up by a
-    // save, exactly as an empty field never was.
+  test('an untouched new task saves the four headings verbatim, the trailing blank line trimmed (S1)', () => {
     const untouched = mount();
     untouched.press('n', 'T', 'ctrl+s', 'enter');
-    assert.deepEqual(controller.parseTaskText(untouched.actions.at(-1).text), { title: 'T', description: '' });
-    // The guide belongs to a NEW task: an existing card with an EMPTY description keeps the empty
-    // field it always had, so its detail still says `(no description)`. Card #2 is the one with no
-    // description at all (#1 has one), which is the case the rule is about.
+    const saved = untouched.actions.at(-1);
+    assert.equal(saved.type, 'save');
+    // What the field held is what is written: no keystroke was needed to "keep" it. The blank
+    // line the prefill ends with is dropped on the way out — the form's own text format trims
+    // both fields (`controller.taskText`), so the saved description is the four headings.
+    assert.deepEqual(controller.parseTaskText(saved.text), { title: 'T', description: GUIDE });
+    // The prefill belongs to the CREATE flow: an existing card with an EMPTY description keeps the
+    // empty field it always had, so nothing is ever prefilled onto somebody else's task. Card #2 is
+    // the one with no description at all (#1 has one), which is the case the rule is about.
     const editing = mount();
     editing.press('down', 'e', 'tab');
     assert.match(editing.text(), /Edit task #2/);
-    assert.doesNotMatch(editing.text(), /# Problem Statement|# Proposed Solution|# Alternatives Considered|# Additional Context/, 'an edit form has no guide');
+    assert.doesNotMatch(editing.text(), new RegExp(GUIDE_HEADINGS.join('|')), 'an edit is never prefilled');
+  });
+
+  test('the prefilled text scrolls and follows the caret like typed text (S1)', () => {
+    // A short card leaves room for less than the prefill, and there is no placeholder path left to
+    // pin a window: the field follows its caret to the END of its text, and `↑` walks back.
+    const m = mount({ rows: 10 });
+    m.press('n', 'tab');
+    const head = m.text(60);
+    assert.ok(m.screen(60).some((line) => /^│ {3}▏ +│$/.test(line)), 'the caret and the end of the text are on screen');
+    assert.doesNotMatch(head, /# Problem Statement/, 'the first heading is behind the scroll, as at the end of any long text');
+    assert.match(footerOf(m.screen(60)), /↑\/↓ scroll/, 'the description really scrolls, so the key is offered');
+    const frame = m.screen(60);
+    assert.equal(frame.length, 10, 'the card keeps its height');
+    for (const row of frame) assert.equal(helpers.visibleWidth(row), 60, `|${row}|`);
+    m.press('up', 'up', 'up');
+    assert.match(m.text(60), /# Problem Statement/, 'the arrows walk the window back through the text');
+    m.press('down', 'down', 'down');
+    m.press('z');
+    assert.ok(m.screen(60).some((line) => /^│ {3}z▏/.test(line)), 'a keystroke appends to it, on a line of its own');
   });
 
   test('the footer lists exactly the view\'s keys, and a scroll key only while the description scrolls', () => {
     const m = mount();
     m.press('n');
     const footer = footerOf(m.screen(170));
-    assert.match(footer, /tab\/shift\+tab field/);
+    assert.match(footer, /tab field/);
     assert.match(footer, /ctrl\+s save/);
+    assert.match(footer, /alt\+c clear/);
     assert.match(footer, /alt\+i issue/);
     assert.match(footer, /esc cancel/);
     assert.doesNotMatch(footer, /enter/, `the title offers no enter (S5): ${footer}`);
-    assert.doesNotMatch(footer, /↑\/↓/, 'nothing scrolls on an empty form');
-    assert.equal(footer.split(' · ').length, 4, `exactly four entries: ${footer}`);
+    assert.doesNotMatch(footer, /↑\/↓/, 'the prefilled description still fits, so there is nothing to scroll');
+    assert.equal(footer.split(' · ').length, 5, `exactly five entries: ${footer}`);
     m.press('tab');
     assert.match(footerOf(m.screen(170)), /enter newline/, 'enter says what it does on the focused field');
     m.press(Array.from({ length: 40 }, (_, at) => `line ${at}`).join('\n'));
     assert.match(footerOf(m.screen(170)), /↑\/↓ scroll/, 'the description really scrolls now');
+  });
+
+  // tasks-form-corrections S2: ONE chord empties BOTH fields of the form, and only them.
+  test('alt+c empties both fields, and the issue it holds survives (S2)', () => {
+    const issues = { loading: false, rows: [{ number: 12, title: 'Broken pane' }], error: null };
+    const m = mount({ issues });
+    const before = m.screen();
+    m.press('n', 'B', 'u', 'y');
+    m.press('alt+i', 'enter');
+    m.press('tab', 'n', 'o', 't', 'e');
+    assert.ok(m.screen().some((line) => /^│ {3}note▏/.test(line)), 'the typed text starts on its own line');
+    assert.match(m.text(), /issue: #12/);
+    m.press('alt+c');
+    assert.match(m.screen().find((line) => line.includes('Title')), /^│ {3}Title +│$/, 'the title is empty');
+    assert.ok(m.screen().some((line) => /^│ {3}▏ +│$/.test(line)), 'the description is empty, with its caret alone');
+    assert.doesNotMatch(m.text(), /Buy|note|# Problem Statement|# Additional Context/, 'the description is empty too');
+    assert.match(m.text(), /issue: #12/, 'the related issue is not a field and is never cleared');
+    assert.doesNotMatch(boxFooter(m.screen(170)), /alt\+c clear/, 'nothing left to clear, so no key');
+    // A bare `c` is still a letter: the clear is an ALT chord, for the same reason `alt+i` is.
+    m.press('tab', 'c');
+    assert.match(m.screen().find((line) => line.includes('Title')), /^│ › Title +c▏/);
+    m.press('ctrl+s', 'enter');
+    const saved = m.actions.at(-1);
+    assert.equal(saved.type, 'save');
+    assert.equal(saved.id, null);
+    assert.equal(saved.issue, 12, 'the pick alt+i made survives the chord and the save');
+    assert.deepEqual(controller.parseTaskText(saved.text), { title: 'c', description: '' });
+    // The card is not touched either: the same chord plus a discard writes nothing at all.
+    const cancelling = mount({ issues });
+    cancelling.press('n', 'a', 'alt+c', 'escape');
+    assert.deepEqual(cancelling.actions, []);
+    assert.deepEqual(cancelling.screen(), before);
+  });
+
+  test('the clear key is offered only while there is something to clear (S2)', () => {
+    const m = mount();
+    m.press('n');
+    assert.match(boxFooter(m.screen(170)), /alt\+c clear/, 'the prefilled description is something to clear');
+    m.press('alt+c');
+    assert.doesNotMatch(boxFooter(m.screen(170)), /alt\+c clear/);
+    m.press('x');
+    assert.match(boxFooter(m.screen(170)), /alt\+c clear/, 'one letter and there is something again');
   });
 
   test('a long description keeps the caret in view, and the arrows walk the window', () => {
@@ -1087,7 +1179,7 @@ describe('saving asks first, and the title ignores enter (S5, S6)', () => {
     m.press('enter');
     assert.equal(m.actions.at(-1).type, 'save');
     assert.equal(m.actions.at(-1).id, null);
-    assert.deepEqual(controller.parseTaskText(m.actions.at(-1).text), { title: 'Buy', description: '' });
+    assert.deepEqual(controller.parseTaskText(m.actions.at(-1).text), { title: 'Buy', description: GUIDE });
   });
 
   test('editing asks exactly like creating, under `save #<id>` (S6)', () => {
@@ -1490,35 +1582,37 @@ describe('the title row carries the id, the meta row the creation age (S17, S18)
 });
 
 // S2: a panel mounted with no session at all — Pi opened on an empty chat, before one
-// exists — offers neither `x` nor `>` on a backlog card, and the keys themselves do nothing,
-// so a card can never reach `In progress` without a session and `⚠ no session` can never
-// first appear there.
+// exists — offers neither `x` nor `s started` on a backlog card, and the keys themselves do
+// nothing (`>` is the silent alternate of that same move, and needs a session too), so a card
+// can never reach `In progress` without a session and `⚠ no session` can never first appear
+// there.
 describe('a panel with no session (S2)', () => {
   const noSession = () => mount({ sessionId: '', sessionIds: [] });
 
-  test('a backlog card offers neither x nor >, and the keys change nothing', () => {
+  test('a backlog card offers neither x nor s, and the keys change nothing', () => {
     const m = noSession();
     const footer = footerOf(m.screen(170));
     assert.match(footer, /e edit/, 'the keys that need no session stay');
     assert.doesNotMatch(footer, /x send/);
-    assert.doesNotMatch(footer, /> in progress/);
+    assert.doesNotMatch(footer, /s started/);
     m.press('x');
     m.press('>');
+    m.press('s');
     assert.deepEqual(m.actions, [], 'neither a send nor a move');
-    assert.doesNotMatch(m.text(), /y in progress/, 'and no confirmation was even asked');
+    assert.doesNotMatch(m.text(), /started/, 'and no confirmation was even asked');
   });
 
   test('the canAssign seam cannot grant it: no session means no key that needs one', () => {
     const m = mount({ sessionId: '', sessionIds: [], canAssign: true });
-    assert.doesNotMatch(footerOf(m.screen(170)), /x send|> in progress/);
-    m.press('x', '>');
+    assert.doesNotMatch(footerOf(m.screen(170)), /x send|s started/);
+    m.press('x', '>', 's');
     assert.deepEqual(m.actions, []);
   });
 
   test('a session with an id keeps both keys, so the session is the whole gate', () => {
     const footer = footerOf(mount().screen(170));
     assert.match(footer, /x send/);
-    assert.match(footer, /> in progress/);
+    assert.match(footer, /s started/);
   });
 });
 
@@ -1586,12 +1680,12 @@ describe('the card age follows its column (S9)', () => {
 // S1/S4/S14: the two marks a card can carry, ONE PER ROW — the live-status circle ends the
 // TITLE row and the pin of this session's own card ends the META row, so the two are never
 // adjacent and never share a line. The glyphs are spelled out here on purpose: what a reader
-// sees is the contract, not a constant name. tasks-panel-refine S1: the pin is U+25E6 WHITE
-// BULLET `◦`, ONE column of thin hollow ink — not a nerd-font icon that paints at icon size
-// (the thumbtack `\uf08d` it replaces did) and not another filled disc like the circle — and
-// S2: both marks keep ONE blank column between themselves and the card's right edge, so
-// neither stands against the focused card's border.
-const PIN = '\u25e6';
+// sees is the contract, not a constant name. tasks-form-corrections S5: the pin is the Nerd
+// Fonts/Font Awesome thumbtack `\uF08D` again — the size complaint was answered by changing the
+// SHAPE to a white bullet, which was never asked for — and it is still ONE column of ink, so
+// the row never pays for two. S2: both marks keep ONE blank column between themselves and the
+// card's right edge, so neither stands against the focused card's border.
+const PIN = '\uF08D';
 const CIRCLE = '●';
 // A theme whose roles are visible in real escapes, so "painted with the warning role" and
 // "painted with the gray one" are observable without depending on a colour, and the width
@@ -1665,7 +1759,7 @@ describe('this session\'s cards come first, with a pin (S4)', () => {
     // Neither of their two rows carries a mark: the circle and the pin are `In progress`'s.
     for (const line of lines) {
       const cells = rawCells(line);
-      for (const column of [0, 2]) assert.ok(!/[●\u25e6]/.test(cells[column] || ''), line);
+      for (const column of [0, 2]) assert.ok(!/[●\uF08D]/.test(cells[column] || ''), line);
     }
   });
 
@@ -1684,15 +1778,16 @@ describe('this session\'s cards come first, with a pin (S4)', () => {
     const title = rawCells(lines[at])[1];
     const meta = rawCells(lines[at + 1])[1];
     assert.match(title, /^«#\d+ · .*● »$/, `the band closes after the circle: ${title}`);
-    assert.match(meta, /^«.*\u25e6 »$/, `and the meta row's band after the pin: ${meta}`);
+    assert.match(meta, /^«.*\uF08D »$/, `and the meta row's band after the pin: ${meta}`);
   });
 });
 
-// S1/S2 (tasks-panel-refine): the rendered frame of the focused `In progress` card of THIS
-// session — the one card that carries both marks. Its TITLE row still ends with the live
-// circle and its META row still ends with the pin (the meaning and the row are untouched),
-// the pin is ONE column of ink visibly smaller than that circle, and each mark is followed by
-// exactly ONE blank column before the card's right edge.
+// S1/S2 (tasks-panel-refine) and S5 (tasks-form-corrections): the rendered frame of the focused
+// `In progress` card of THIS session — the one card that carries both marks. Its TITLE row still
+// ends with the live circle and its META row still ends with the pin (the meaning and the row are
+// untouched), the pin is ONE column of ink — the thumbtack again, not the white bullet the size
+// complaint was answered with — and each mark is followed by exactly ONE blank column before the
+// card's right edge.
 describe('the two marks and the card\'s right edge (S1, S2)', () => {
   // This session's card first (the ordering puts it there), another session's after it, so the
   // focused card carries BOTH marks and a mark-less row sits right below it to compare.
@@ -1709,11 +1804,15 @@ describe('the two marks and the card\'s right edge (S1, S2)', () => {
   };
   const cellOf = (lines, needle) => rawCells(lines.find((line) => line.includes(needle)))[1];
 
-  test('the pin is one column of small ink and not another filled circle (S1)', () => {
+  // tasks-form-corrections S5: the mark is the pin again — the thumbtack the size complaint never
+  // asked to have replaced — and everything about where it sits stays as it was.
+  test('the own-session mark is the pin again, one column wide (S5)', () => {
     const [, meta] = focusedCard().rows;
-    assert.ok(meta.includes(PIN), `the pin still ends the meta row of this session's card: |${meta}|`);
+    assert.equal(PIN, '\uF08D', 'the mark is U+F08D, the Nerd Fonts thumbtack');
+    assert.ok(meta.endsWith(`${PIN} `), `the pin ends the meta row of this session's card: |${meta}|`);
     assert.equal(helpers.visibleWidth(PIN), 1, 'the pin is ONE column, so the row never pays for two');
     assert.notEqual(PIN, CIRCLE, 'the pin is not the status circle');
+    assert.notEqual(PIN, '\u25e6', 'and it is not the white bullet the size complaint was answered with');
     assert.doesNotMatch(PIN, /[●◉⏺⦿•⊙◍⬤]/u, `the pin is no filled disc of the status circle's family: ${PIN}`);
   });
 
@@ -2006,7 +2105,7 @@ describe('the issue view (S7)', () => {
     assert.equal(save.length, 1);
     assert.equal(save[0].id, null);
     assert.equal(save[0].issue, 7);
-    assert.deepEqual(controller.parseTaskText(save[0].text), { title: 'Buy', description: '' });
+    assert.deepEqual(controller.parseTaskText(save[0].text), { title: 'Buy', description: GUIDE });
   });
 
   test('the issue keys are alt chords, so an ordinary letter is still text', () => {
@@ -2073,7 +2172,7 @@ describe('the issue view (S7)', () => {
     assert.equal(action.type, 'save');
     assert.equal(action.id, null);
     assert.equal(action.issue, 7);
-    assert.deepEqual(controller.parseTaskText(action.text), { title: 'Keep', description: 'body' });
+    assert.deepEqual(controller.parseTaskText(action.text), { title: 'Keep', description: `${GUIDE}\nbody` });
   });
 
   test('c ASSIGNS it and copies its own title and body over the fields, then returns to the form (S7)', () => {
@@ -2159,6 +2258,28 @@ describe('the issue view (S7)', () => {
     assert.equal(action.type, 'save');
     assert.equal(action.id, 1);
     assert.equal(action.issue, null);
+  });
+
+  // tasks-form-corrections S3: the CREATE flow offers the same unassign, so a pick `alt+i` made
+  // wrongly is undone there — offered only while the form holds an issue, and it touches nothing
+  // but that issue.
+  test('alt+u undoes an issue picked while creating, exactly as on a backlog card (S3)', () => {
+    const m = mount({ issues: ready });
+    m.press('n', 'B', 'u', 'y');
+    assert.doesNotMatch(boxFooter(m.screen()), /unassign/, 'a create form with no issue offers no unassign');
+    m.press(OPEN, 'enter');
+    assert.match(m.text(), /issue: #12/);
+    assert.match(boxFooter(m.screen()), /alt\+u unassign/);
+    m.press(CLEAR);
+    assert.doesNotMatch(m.text(), /issue: #12/);
+    assert.match(m.text(), /New task/, 'the create view is still the view on screen');
+    assert.doesNotMatch(boxFooter(m.screen()), /alt\+u unassign/, 'nothing left to unassign, so no key');
+    m.press('ctrl+s', 'enter');
+    const save = m.actions.at(-1);
+    assert.equal(save.type, 'save');
+    assert.equal(save.id, null);
+    assert.equal(save.issue, null, 'the undone pick is written as no issue');
+    assert.deepEqual(controller.parseTaskText(save.text), { title: 'Buy', description: GUIDE });
   });
 
   test('esc after clearing writes nothing at all', () => {

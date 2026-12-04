@@ -393,6 +393,54 @@ test("a collapsed heading truncates an over-wide detail with an ellipsis and kee
 	assert.match(measured, /· \d+ files/, "a caller that measures its own detail receives the room left on the row");
 });
 
+test("a card that fits its own detail keeps its tail whole and gives the field way", () => {
+	// The clip runs head-first, so a card whose parenthetical must ALWAYS be read hands the
+	// substrate the room it has (`subtitleFit(room)`) and decides itself what gives way: the
+	// field is what is truncated, and the tail survives whole. A card that supplies no fit is
+	// drawn exactly as before, so every existing card keeps its rows byte for byte.
+	const segments = [
+		{ text: "explore · createWorktree listWorktrees", role: "muted" },
+		{ text: " (maxFiles 10)", role: "muted" },
+	];
+	const value = {
+		title: "codegraph",
+		subtitle: segments.map((segment) => segment.text).join(""),
+		subtitleSegments: segments,
+		subtitleFit(room) {
+			const tail = segments[1].text;
+			const field = segments[0].text;
+			const roomForField = room - metrics.visibleWidth(tail);
+			const shown = metrics.visibleWidth(field) <= roomForField ? field : `${metrics.truncateToWidth(field, Math.max(0, roomForField - 1), "")}…`;
+			return [{ text: shown, role: "muted" }, segments[1]];
+		},
+		body: [],
+		tone: CARD_TONE.INFO,
+	};
+	const row = cardTopLine(value, plainTheme, 60, undefined, undefined, metrics);
+	assert.equal(metrics.visibleWidth(row), 60, "the row is exactly the width it was given");
+	assert.match(row, /\(maxFiles 10\) ─*╮$/, "the parenthetical survives whole, at the end of the row");
+	assert.match(row, /… \(maxFiles 10\)/, "the field is what the narrow row truncates, and it ends in the one-row mark");
+	assert.doesNotMatch(row, /listWorktrees/, "only what fits stays visible");
+
+	// Wide enough for everything: the same card draws its whole detail.
+	assert.match(cardTopLine(value, plainTheme, 120, undefined, undefined, metrics), /createWorktree listWorktrees \(maxFiles 10\)/);
+
+	// The seam is inert: a card that supplies no fit is clipped head-first and loses the tail,
+	// which is the one thing it may not do.
+	const clipped = cardTopLine(card({ title: "codegraph", subtitle: value.subtitle }), plainTheme, 60, undefined, undefined, metrics);
+	assert.match(clipped, /…/);
+	assert.doesNotMatch(clipped, /\(maxFiles 10\)/);
+
+	// An answer that throws, names nothing or is not a list of segments is no answer: the
+	// ordinary clip draws the row instead of losing it.
+	for (const subtitleFit of [() => { throw new Error("no fit"); }, () => undefined, () => "nope"]) {
+		assert.equal(cardTopLine({ ...value, subtitleFit }, plainTheme, 60, undefined, undefined, metrics), clipped, "an unusable answer falls back to the ordinary clip");
+	}
+
+	// Each fitted segment keeps the role the card named, painted after it was measured.
+	assert.match(cardTopLine(value, taggedTheme, 60, undefined, undefined, metrics), /<muted> \(maxFiles 10\)<\/muted>/);
+});
+
 test("an expanded heading wraps onto body rows instead of losing the detail", () => {
 	const detail = "printf alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa";
 	const value = { title: "bash", subtitle: detail, body: [], tone: CARD_TONE.WARNING };

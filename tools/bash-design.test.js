@@ -14,9 +14,20 @@ const {
 // The second line this package registers. Its own suite owns its drawing; the release rule below is
 // here because one `VERSION` decides both lines at once.
 const { registerDiffDesign } = require('../lib/diff-design.js');
-// modular-tools S11: the two CodeGraph tools are declared on the `Card tool` line too, because the
-// CodeGraph card is a DESIGN of that line and `not-covered` would be a card nobody could switch on.
-const CODEGRAPH_TOOLS = ['codegraph', 'codegraph_explore', 'mcp__codegraph__codegraph_explore'];
+// modular-tools S11: the CodeGraph card is a DESIGN of the `Card tool` line, and `not-covered` would
+// be a card nobody could switch on — so the line declares the native tool AND the four MCP tools the
+// entry exposes, in both spellings the host reports (S3 of codegraph-card-tools).
+const CODEGRAPH_TOOLS = [
+  'codegraph',
+  'codegraph_explore',
+  'mcp__codegraph__codegraph_explore',
+  'codegraph_search',
+  'mcp__codegraph__codegraph_search',
+  'codegraph_callers',
+  'mcp__codegraph__codegraph_callers',
+  'codegraph_impact',
+  'mcp__codegraph__codegraph_impact',
+];
 
 const CALL = { tool: 'bash', part: 'call', width: 90 };
 const strip = (row) => row.replace(/\u001b\[[0-9;]*m/g, '');
@@ -820,6 +831,20 @@ const designFor = (version) => {
 };
 
 describe('the Card tool line', () => {
+  test('the line covers every tool the CodeGraph card draws, so the card\'s question answers `design`', () => {
+    // S3: the shell API derives coverage from the line's own `tools`, so a tool missing here is a
+    // card nobody could ever switch on. The native tool and all four MCP tools — bare and
+    // prefixed — are covered; a tool the card does not draw never is.
+    const design = designFor('0.6.0');
+    const answer = (tool) => (design.tools.includes(tool) ? { kind: 'design', design } : { kind: 'not-covered' });
+    for (const tool of CODEGRAPH_TOOLS) {
+      assert.equal(answer(tool).kind, 'design', `${tool} is covered`);
+      assert.equal(answer(tool).design.id, BASH_DESIGN_ID, tool);
+    }
+    for (const tool of ['codegraph_node', 'mcp__codegraph__codegraph_node', 'mcp__other__codegraph_search', 'mcp__codegraph__search']) {
+      assert.equal(answer(tool).kind, 'not-covered', `${tool} is no tool the card draws`);
+    }
+  });
   test('the line declares `read` and `write` so the file card can be asked about them, and the design paints nothing for either', () => {
     // S1: the file card is painted only while this line resolves to the activity design
     // for the tool being drawn, and a shell API resolves coverage from the line's own

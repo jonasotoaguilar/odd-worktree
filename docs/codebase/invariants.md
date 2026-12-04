@@ -545,6 +545,19 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     painted string, and none that a painted string is never painted twice: both
     would be false.
 
+    **A heading that must keep its tail fits itself, and the seam is additive.**
+    The one-row clip runs head-first, so a parenthetical appended to a detail would
+    be the first thing lost. A card whose tail must ALWAYS be read (the CodeGraph
+    heading's knobs, invariant 19's card) therefore supplies OPTIONAL
+    `subtitleFit(room)` on the card object: it answers the
+    `[{ text, role }]` segments to draw in the room the rule leaves, the substrate
+    still clips that answer to `room` with no ellipsis, and every segment is
+    painted afterwards in the role it names. It is consulted before the ordinary
+    segment clip, an answer that throws or is not a list of segments falls back to
+    that same clip, and a card that supplies none — every other card in this
+    package — is drawn byte for byte as before. No card hands the seam a painted
+    string: the answer is composed from plain text, like every other heading.
+
 18. **The `## Code exploration` section is advice, selected by the session's own facts.**
     It rides `systemPromptOptions.appendSystemPrompt` like invariant 14: appended,
     idempotent by heading, never a returned `systemPrompt`, suppressed by
@@ -797,6 +810,31 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     — on every answer. One row of difference is expected and is the host's own: a
     self-framed tool gets the host's separator blank row above it, exactly as the
     file card's forwarded rows already do.
+
+    **The CodeGraph card owns the native tool and the four MCP tools, and heads
+    them all with one combined heading.** `lib/codegraph-card.js` claims `codegraph`
+    and the four tools the entry exposes — `codegraph_explore`, `codegraph_search`,
+    `codegraph_callers`, `codegraph_impact` — each under its bare name AND its
+    `mcp__codegraph__`-prefixed spelling (`CODEGRAPH_MCP_TOOL_NAMES`,
+    `lib/codegraph-card-preview.js`). No other name is claimed: another server's tool,
+    `codegraph_node` (dropped from the entry), the native `codegraph_status` and every
+    ordinary tool keep their own rows. `lib/codegraph-mcp-config.js` keeps its
+    four-tool allowlist, because the card's task changes the drawing, never the
+    configuration, while `lib/bash-design.js` builds the `Card tool` line's
+    `CODEGRAPH_TOOLS` from that same list — so the line can never cover fewer tools than
+    the card draws, and a name added to the card reaches the line in the same edit. Every one of them, and a `bash` call whose command word is
+    `codegraph`, wears the one heading `codegraph · <tool> · <field> (knobs)`: the tool
+    the call reached (a `bash` card names the command itself instead, S1), the
+    argument that names what it asked about (`query` for `explore`/`search`, `symbol`
+    for `callers`/`impact`), the explored checkout's last segment when `projectPath`
+    names another one (S4 of the earlier feature, still a trailing ` · <segment>`; a
+    `file` argument is a knob, never a segment), and the knobs the call ITSELF set —
+    `explore`: `maxFiles`; `search`: `kind`, `limit`; `callers`: `file`, `limit`,
+    `offset`; `impact`: `file`, `depth`; the native tool and `bash`: none — in that
+    declared order, in one parenthetical, in the subtitle's `muted` role. A knob
+    nobody passed is never invented, and the parenthetical is kept whole while the
+    FIELD is what the one-row clip truncates (the `subtitleFit` seam of invariant 17),
+    in both styles the shell offers and at both content levels the substrate reads.
 
     **The API's design selection is the one switch, and this card owns none of
     it.** The card is painted while — and only while — the API's published

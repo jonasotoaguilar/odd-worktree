@@ -2663,7 +2663,9 @@ CodeGraph, so it belongs with the other cards of the `activity` design: with `ac
 paints, and with `native` (or a line that no longer covers these tools) every row is handed back to
 the chain exactly as it resolved — asked on every paint, inside the component the host already
 mounted, so flipping the line repaints the cards already on screen. The host resolves a tool's
-renderers once and never asks again, so the card claims the native tool and both MCP spellings on
+renderers once and never asks again, so the card claims the native tool and all four MCP tools
+(`codegraph_explore`, `codegraph_search`, `codegraph_callers`, `codegraph_impact`, each bare and
+`mcp__codegraph__`-prefixed) on
 every answer and the chain's own renderers, captured when it was built, draw the row while the line
 says anything else — including a renderer that throws, which falls back to the host's own fallback
 row exactly as the host catches it. When the chain resolved none (Pi's own `codegraph` ships a
@@ -2678,22 +2680,42 @@ every answer. `Codegraph+` off removes the CodeGraph wiring and its prompt text
 and leaves this card alone, and a shell API with no such reader at all paints nothing of it.
 
 With the CLI installed the package also draws CodeGraph's tool rows as a card on the same card
-substrate as the worktree tools: the native `codegraph` tool, the MCP `codegraph_explore` tool
-(bare or `mcp__codegraph__codegraph_explore`) and a `bash` call that runs CodeGraph: any
+substrate as the worktree tools: the native `codegraph` tool, the four MCP tools the entry
+exposes — `codegraph_explore`, `codegraph_search`, `codegraph_callers` and
+`codegraph_impact`, each under its bare name and under its `mcp__codegraph__`-prefixed
+spelling (`mcp__codegraph__codegraph_search`, …) and no other server's tool — and a `bash`
+call that runs CodeGraph: any
 command in which `codegraph` is the command word of some segment, with or without a launcher
 such as `npx`, `pnpm exec`, `yarn` or `bunx`, in any pipeline or `;`/`&&`/`|`/`||`
 sequence, with or without arguments after the subcommand. A command that only
 mentions it (`echo codegraph init`, `git -C codegraph status`, `cat codegraph.json`,
 `grep -r codegraph src`) stays the host's own `bash` row. A `bash` card names the
 input after its program word (`codegraph status .` reads `· status .`), on one line
-collapsed and whole when expanded, with no operation label. The MCP explore card's
-heading is `codegraph · explore <query>` and continues ` · <last path segment>` only
-when its `projectPath` names a checkout other than the session's cwd; the full path
+collapsed and whole when expanded, with no operation label and no knobs: the command
+itself is its field.
+
+The native and MCP cards share one combined heading:
+`codegraph · <tool> · <field> (knobs)`. `<tool>` is the tool the call reached (`explore`,
+`search`, `callers`, `impact`)
+and `<field>` is the argument that names what it asked about — its `query` for `explore`
+and `search`, its `symbol` for `callers` and `impact` — so a call reads
+`codegraph · search · worktree (kind function · limit 5)`. The parenthetical states only
+the knobs the call ITSELF set, in the order its own definition declares them (`explore`:
+`maxFiles`; `search`: `kind`, `limit`; `callers`: `file`, `limit`, `offset`; `impact`:
+`file`, `depth`), separated by ` · ` inside the one pair of parentheses and painted in the
+subtitle's `muted` role. A default nobody passed is never invented, and the native tool
+declares no knob. Those knobs are ALWAYS read whole: when the heading does not fit the row,
+the field is what is truncated (with the shell's `…`) and the parenthetical survives
+entire — never the other way round. The MCP card continues ` · <last path segment>` only
+when its `projectPath` names a checkout other than the session's cwd, after the field and
+before that parenthetical (`codegraph · impact · listWorktrees · gentle-shell (depth 2)`);
+the full path
 never appears, and an absent, empty or same-checkout argument adds nothing. The
 comparison resolves `.` and `..` lexically and reads a relative argument against the
 session cwd, so `/work/repo/../repo`, `/work/repo/.` and `../repo` from `/work/repo`
 are all that same checkout and add no segment, while a resolved sibling still names
-its own last segment. No filesystem is read to decide it. It is
+its own last segment. A `file` argument is a knob, never one of those segments. No
+filesystem is read to decide it. It is
 registered through the host's tool-renderer hook, adds no tool or command, and
 hands every other tool back exactly as the host resolved it; a `bash` command that is not
 CodeGraph's is forwarded to the host's own renderer. A host without that hook draws nothing of

@@ -1513,9 +1513,12 @@ tool-renderer resolver, builds the host's own card (whatever `Card style` and
 `Card content` are chosen), reads its line in `/gentle:customize` → `Cards`
 (`default` | `activity`; the shell API stores `default` as `native`) on every render pass, and hands the design the rows the host
 drew. On a shell API that can put several tools on one line (`0.6.0` and later) that is ONE
-`Card tool` row covering `bash`, the three read-only shell tools `grep`, `find`, `ls`, and
-`read`, `write` and `edit`; on an older shell API the same design is registered for `bash` alone, the row is
-`Card bash` and those six are drawn by the host (or, for a read, a write or an edit on a skill or an ODD
+`Card tool` row covering `bash`, the three read-only shell tools `grep`, `find`, `ls`, `read`, `write` and
+`edit`, the four background-job tools (`bash_background`, `monitor`, `job_stop` and `job_list`) and the five
+CodeGraph tools — the `codegraph` tool and the four native ones this package registers (`explore_code`,
+`symbol_search`, `callers_of`, `impact_of`), which have cards of their own and are declared here so those cards can be
+asked about them; on an older shell API the same design is registered for `bash` alone, the row is
+`Card bash` and the rest are drawn by the host (or, for a read, a write or an edit on a skill or an ODD
 artifact, by the file card). `write` and `edit` are on that line through a SCOPE rather than a bare
 claim (shell API `0.9.0` and later): the line claims those two tools' calls only when
 `args.path` is a skill or an ODD artifact, which is the file card's own rule (`fileCardIdentity`,
@@ -2145,7 +2148,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (index, daemon, MCP entry, edit sync). The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (the four native tools, index, daemon, the MCP-entry removal, edit sync), and the native names it had added to the agents' `tools.json` are taken back out. The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
 
@@ -2159,10 +2162,10 @@ when it is exactly `true`.
 **`Codegraph+` needs the CLI.** Choosing On while no `codegraph` file is on `PATH` (a local walk, never a
 child process, asked at that moment) saves nothing and says one line instead —
 `Codegraph+ needs the codegraph CLI on PATH · install it first`. Choosing On with the CLI there saves the
-value, says the restart line, and wires what the next `/reload` needs: the `codegraph` server in
-`<agent dir>/mcp.json` and the CodeGraph agents in `<config home>/tools.json`
-([the agents' `tools.json`](#the-agents-toolsjson)). Choosing Off takes the agents out of `tools.json` and
-leaves the user's MCP entry alone. `Worktrees+` needs nothing and wires nothing.
+value, says the restart line, and wires what the next `/reload` needs: this package's `codegraph` entry is taken out
+of `<agent dir>/mcp.json`, so the native tools replace it, and the CodeGraph agents get their native names in
+`<config home>/tools.json` ([the agents' `tools.json`](#the-agents-toolsjson)). Choosing Off takes those names out of
+`tools.json` and leaves the user's MCP configuration alone. `Worktrees+` needs nothing and wires nothing.
 
 ## Skill triggers
 
@@ -2447,7 +2450,8 @@ shell API's `Card tool` choice, which belongs to the shell API and lives in its 
 store ([the cards](#the-cards-the-activity-design-paints)), and
 [the file cards](#the-file-cards) own no switch, no document and no customize
 row. Nothing else in user configuration is written by this package, except — with
-the `codegraph` CLI installed — the one `codegraph` entry of
+the `codegraph` CLI installed — the native names it adds to the agents in
+`<config home>/tools.json` and the one `codegraph` entry it takes out of
 `<agent dir>/mcp.json` (see [CodeGraph:
 index, daemon and MCP entry](#codegraph-index-daemon-and-mcp-entry)); Gentle
 Shell's own `card-style.json` is read here, never written.
@@ -2630,32 +2634,32 @@ short hint; it can never land inside or in place of another extension's text.
 
 ## The `## Code exploration` block in the system prompt
 
-A session holding `mcp__codegraph__codegraph_explore` gets the rule for its role, read from
+A session holding `explore_code` gets the rule for its role, read from
 `lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project
 (`.codegraph/codegraph.db` at or above it) or a git checkout (looking upward; anywhere else the text
 would only cost context). A text never names a tool its session does not hold: a numbered step naming
-an absent `mcp__codegraph__codegraph_*` tool is dropped and the rest renumbered from 1, `explore` being
+an absent native tool is dropped and the rest renumbered from 1, `explore_code` being
 the gate so its step always stays; a step or line whose action is the native `ls` is dropped the same
 way when the session does not hold `ls` (named explicitly, no wildcard standing in), and `ls` follows the
 session's own selection: a non-empty `selectedTools` decides it, only an empty one lets the requested
 list add it. The orchestrator's rule is added everywhere,
-because it may point `projectPath` at another checkout; the omission is the child roles' alone. The MCP
-server already
-declares what each tool does, so a rule says when to use which one, never what it does: `explore`
+because it may point `projectPath` at another checkout; the omission is the child roles' alone. Each tool's
+own declaration
+already says what it does, so a rule says when to use which one, never what it does: `explore`
 first, with known symbols or a focused question; `search` when only part of a name is known;
 `callers`, confirmed with `explore` when the call may go through an injected object or a callback;
 `impact` before sizing, handing off or editing shared code; `read` for the file text the graph
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
-are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text and in
-`explore`'s, the two roles handed no paths — the other children receive the files they must read — and the real tool
-name `bash` appears in no text at all. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text alone,
+the one role handed no paths — the other children receive the files they must read — and `bash` is named only
+where a role runs commands: the orchestrator's text, the worker's and the fix's. The three exploration menus (orchestrator, explore, generic) match each need to its step;
 verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
 work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
 | orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
-| explore | the same four plus `read`, `ls` for a directory's entries, listing what a change reaches in the handoff |
+| explore | the same four plus `read`, listing what a change reaches in the handoff |
 | worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest); batching independent edits is its own base rule |
 | fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
 | verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for text the graph omitted |
@@ -2703,7 +2707,7 @@ children, and none of it can fail or wait for the host.
 
 | When | What happens |
 | --- | --- |
-| Session start (new, resume, fork; not `/reload`, not a subagent child) | The global MCP entry is ensured once per process. Then the checkout's index is created (`init`) or synced, and its daemon is warmed. A linked worktree without an index is seeded from the main checkout's index and synced once; it never shares it. |
+| Session start (new, resume, fork; not `/reload`, not a subagent child) | This package's MCP entry is taken out of the global configuration once per process. Then the checkout's index is created (`init`) or synced, and its daemon is warmed. A linked worktree without an index is seeded from the main checkout's index and synced once; it never shares it. |
 | A subagent child on a checkout of its own | The same decision for the checkout it was given, never a wider one: a linked worktree with no index is seeded from the main checkout's, any other git checkout with no `.codegraph` is initialised, and a path that already has an index is left alone. |
 | After a compaction | One background sync of an existing index, never an `init`. |
 | After a successful native `codegraph init` | One coordinated sync, in the background. A completed sync appends nothing to the tool result; a sync that did not complete appends one short line naming that failure. A failed init keeps its error and starts no sync. |
@@ -2716,9 +2720,10 @@ recorded and served later; a queued, coalesced or failed run is never reported a
 **Read-only roles.** Verify and the judges (a command tool and no file-writing tool) never
 start an index write.
 
-**The MCP entry.** In a primary session, once per process, the package makes sure
-`mcpServers.codegraph` of `<agent dir>/mcp.json` (`~/.pi/agent` unless `PI_CODING_AGENT_DIR`
-names another) has these fields:
+**The MCP entry.** In a primary session, once per process, the package takes its own entry
+back out of `mcpServers.codegraph` of `<agent dir>/mcp.json` (`~/.pi/agent` unless
+`PI_CODING_AGENT_DIR` names another), because the native tools replace it. The entry it removes is
+exactly the one it used to write, field for field:
 
 ```json
 {
@@ -2729,19 +2734,17 @@ names another) has these fields:
 }
 ```
 
-`CODEGRAPH_MCP_TOOLS` is the server's own allowlist: it lists exactly those four tools, and
-`exposure: "direct"` declares each of them to the model like a built-in tool. Other CodeGraph
-tools (`callees`, `files`, `status`) stay unlisted. The values yield to the user: a server
-set to `hidden` stays hidden, and a `CODEGRAPH_MCP_TOOLS` value that is already there and not blank
-is kept — a blank or whitespace-only one is replaced with the four, because it would list nothing.
-An entry an earlier version wrote (with `toolExposure.codegraph_explore`) gains the two fields
-and keeps its per-tool entry.
+`CODEGRAPH_MCP_TOOLS` is the server's own allowlist and `exposure: "direct"` declares each of the
+four like a built-in tool. Pi's own `enabled: true` default is allowed on that entry and changes
+nothing. Every other entry is the user's and stays: a server set to `hidden`, an env key or a value of
+their own, a per-tool `toolExposure`, a field of their own, `enabled: false`.
 
-It adds the entry when it is missing, fixes only the fields that differ, and keeps every
-other server and field. The file is rewritten only when something changed, atomically and
-with its permission bits; the formatting is not preserved beyond its indentation. An
-invalid file is left untouched and reported. After a change Pi must be reloaded for the MCP
-tools to appear. A project-level MCP file is never edited.
+It removes the entry and keeps every other server and field; a file with no such entry is not
+rewritten at all. When it does write, it does so atomically, with the file's permission bits and its
+indentation. An invalid or unreadable file is left untouched and reported. A removal says
+`reload Pi so the native tools replace it`; an entry that stayed says the same tools will appear
+twice until the user removes it, and no entry says nothing. After the removal Pi must be reloaded for
+the native tools to take that place. A project-level MCP file is never edited.
 
 **Creating, rebuilding or syncing it.** A session's first `session_start` (not `/reload`) prepares
 one index for its checkout, off the host's path, and a search that arrives while it runs joins it for
@@ -2784,16 +2787,19 @@ which is what the suite uses so a scratch checkout never spawns the CLI.
 ### The agents' `tools.json`
 
 Gentle Shell's `tools.json` overlays an agent's own tools: the union by name of its `add` list with the
-agent's tools, minus its `remove` list, and a child reaches an MCP tool only through the server name.
-While `Codegraph+` is On and the CLI is installed, `lib/codegraph-agent-tools.js` puts `mcp__codegraph` in the
+agent's tools, minus its `remove` list.
+While `Codegraph+` is On and the CLI is installed, `lib/codegraph-agent-tools.js` puts the native names in the
 `add` list of the same six agents (`gentle-ai-explore`, `gentle-ai-verify`, `gentle-ai-worker`,
-`jd-fix-agent`, `jd-judge-a`, `jd-judge-b`), and the native `ls` in `gentle-ai-explore` alone, which is the one agent
-handed no paths; a run also takes back a `ls` an earlier version added to the other five. No `review-*` agent is ever
+`jd-fix-agent`, `jd-judge-a`, `jd-judge-b`): `explore_code`, `symbol_search`, `callers_of` and `impact_of` in
+`gentle-ai-explore` and `gentle-ai-worker`, the two whose texts search a name; `explore_code`, `callers_of`
+and `impact_of` in the other four, whose texts never search a symbol by name. A run also takes back what an
+earlier version of this package wrote there — the `mcp__codegraph` server name in all six, and the native `ls` it had
+added to `gentle-ai-explore`, from whichever of the six still carries it — because the native tools replace both. No `review-*` agent is ever
 touched. Each direction touches nothing else — another agent, another tool name, an unknown key, the indentation and the
 permission bits stay — a file already right is not rewritten, and an invalid one is left alone. A
-`remove` naming a name this package owns keeps the user's decision for that name only, and the other one is still
-added. Choosing Off takes both out, and with them a `ls` the user had put there themselves: the file
-carries no marker saying who wrote it.
+`remove` naming a name this package owns keeps the user's decision for that name only. Choosing Off takes every
+name this package owns out — the native names, the server and every `mcp__codegraph__*` spelling of it, and `ls` —
+and with them a `ls` the user had put there themselves: the file carries no marker saying who wrote it.
 
 ## The CodeGraph card
 
@@ -2802,9 +2808,8 @@ CodeGraph, so it belongs with the other cards of the `activity` design: with `ac
 paints, and with `native` (or a line that no longer covers these tools) every row is handed back to
 the chain exactly as it resolved — asked on every paint, inside the component the host already
 mounted, so flipping the line repaints the cards already on screen. The host resolves a tool's
-renderers once and never asks again, so the card claims the native tool and all four MCP tools
-(`codegraph_explore`, `codegraph_search`, `codegraph_callers`, `codegraph_impact`, each bare and
-`mcp__codegraph__`-prefixed) on
+renderers once and never asks again, so the card claims the `codegraph` tool and the four native tools this
+package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`) on
 every answer and the chain's own renderers, captured when it was built, draw the row while the line
 says anything else — including a renderer that throws, which falls back to the host's own fallback
 row exactly as the host catches it. When the chain resolved none (Pi's own `codegraph` ships a
@@ -2819,10 +2824,9 @@ every answer. `Codegraph+` off removes the CodeGraph wiring and its prompt text
 and leaves this card alone, and a shell API with no such reader at all paints nothing of it.
 
 With the CLI installed the package also draws CodeGraph's tool rows as a card on the same card
-substrate as the worktree tools: the native `codegraph` tool, the four MCP tools the entry
-exposes — `codegraph_explore`, `codegraph_search`, `codegraph_callers` and
-`codegraph_impact`, each under its bare name and under its `mcp__codegraph__`-prefixed
-spelling (`mcp__codegraph__codegraph_search`, …) and no other server's tool — and a `bash`
+substrate as the worktree tools: the `codegraph` tool, the four native tools this package
+registers — `explore_code`, `symbol_search`, `callers_of` and `impact_of`, whose registered
+names are the only spellings this card claims — and a `bash`
 call that runs CodeGraph: any
 command in which `codegraph` is the command word of some segment, with or without a launcher
 such as `npx`, `pnpm exec`, `yarn` or `bunx`, in any pipeline or `;`/`&&`/`|`/`||`
@@ -2833,22 +2837,20 @@ input after its program word (`codegraph status .` reads `· status .`), on one 
 collapsed and whole when expanded, with no operation label and no knobs: the command
 itself is its field.
 
-The native and MCP cards share one combined heading:
-`codegraph · <tool> · <field> (knobs)`. `<tool>` is the tool the call reached (`explore`,
-`search`, `callers`, `impact`)
-and `<field>` is the argument that names what it asked about — its `query` for `explore`
-and `search`, its `symbol` for `callers` and `impact` — so a call reads
-`codegraph · search · worktree (kind function · limit 5)`. The parenthetical states only
+The `codegraph` tool and the four native tools share one heading shape. A native call reads
+`<mark> <short name> · <field> (knobs)`: the short name the card paints (`explore`, `search`,
+`callers`, `impact` — never the registered one), and the argument the call's own definition names — its `query`
+for `explore` and `search`, its `symbol` for `callers` and `impact` — so a call reads
+`󰆼 search · worktree (kind function · limit 5)`. The `codegraph` tool wears its own name instead and
+names the operation and the query it ran (`codegraph · explore · <query>`). The parenthetical states only
 the knobs the call ITSELF set, in the order its own definition declares them (`explore`:
 `maxFiles`; `search`: `kind`, `limit`; `callers`: `file`, `limit`, `offset`; `impact`:
 `file`, `depth`), separated by ` · ` inside the one pair of parentheses and painted in the
-subtitle's `muted` role. A default nobody passed is never invented, and the native tool
-declares no knob. Those knobs are ALWAYS read whole: when the heading does not fit the row,
+subtitle's `muted` role. A default nobody passed is never invented, and the `codegraph` tool
+and a `bash` call declare no knob. Those knobs are ALWAYS read whole: when the heading does not fit the row,
 the field is what is truncated (with the shell's `…`) and the parenthetical survives
-entire — never the other way round. The MCP card continues ` · <last path segment>` only
-when its `projectPath` names a checkout other than the session's cwd, after the field and
-before that parenthetical (`codegraph · impact · listWorktrees · gentle-shell (depth 2)`);
-the full path
+entire — never the other way round. A native tool's card continues ` · <last path segment>` only when its `projectPath` names a checkout other than the session's cwd, after the field and
+before that parenthetical (`callers · listWorktrees · gentle-shell (limit 5)`); the full path
 never appears, and an absent, empty or same-checkout argument adds nothing. The
 comparison resolves `.` and `..` lexically and reads a relative argument against the
 session cwd, so `/work/repo/../repo`, `/work/repo/.` and `../repo` from `/work/repo`

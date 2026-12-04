@@ -675,12 +675,12 @@ describe('what the words say', () => {
     assert.match(prose('worker'), /Use `read` for the files you will edit/);
   });
 
-  test('the reference states the index-file rule, the renumbering, the orchestrator exemption and the blank list (S8, S9c)', () => {
+  test('the reference states the index-file rule, the renumbering, the orchestrator exemption and the entry it takes back out (S8, S9c)', () => {
     const text = doc('docs/reference.md').replace(/\s+/g, ' ');
     assert.match(text, /indexed project \(`.codegraph\/codegraph\.db` at or above it\)/);
     assert.match(text, /renumbered from 1/);
     assert.match(text, /orchestrator's rule is added everywhere/);
-    assert.match(text, /blank or whitespace-only/);
+    assert.match(text, /takes its own entry back out of `mcpServers\.codegraph`/);
   });
 
   // S11d: the worker row says what the worker text says.
@@ -714,12 +714,12 @@ describe('what the words say', () => {
 
   // S13, S14 and S25: the docs cite the new heading, say `grep` and `find` are steps of the workflow, and record that
   // no text carries a prohibition; no doc quotes the old heading as the block's own.
-  test('the reference, the invariant and the README cite the new heading and the new steps (S13, S14)', () => {
+  test('the reference, the invariant and the README cite the new heading, the new steps and where `bash` is named (S13, S14)', () => {
     const reference = doc('docs/reference.md').replace(/\s+/g, ' ');
     assert.match(reference, /## Code exploration` block in the system prompt/);
     assert.doesNotMatch(reference, /`## CodeGraph`/);
     assert.match(reference, /are steps of the same workflow/);
-    assert.match(reference, /name `bash` appears in no text at all/);
+    assert.match(reference, /`bash` is named only where a role runs commands/);
     assert.doesNotMatch(reference, /prohibition/);
     const invariant = doc('docs/codebase/invariants.md').replace(/\s+/g, ' ');
     assert.match(invariant, /\*\*The `## Code exploration` section is advice/);
@@ -730,17 +730,19 @@ describe('what the words say', () => {
     const readme = doc('README.md').replace(/\s+/g, ' ');
     assert.match(readme, /`## Code exploration` tells a session/);
     assert.match(readme, /`grep` for literal text and `find` for file names or patterns are steps of it/);
-    assert.match(readme, /a directory's entries with `ls` in the explore text alone/);
+    assert.match(readme, /a directory's entries with `ls` only in the orchestrator's text/);
   });
 
   // S19b: the citations S14 and S15 left behind. The code map names the block the hook appends by its current
-  // heading, and the reference says a blank `CODEGRAPH_MCP_TOOLS` is replaced with the four the entry lists.
-  test('the docs cite the current heading and the four tools (S19b)', () => {
+  // heading, and the reference says the entry the package takes back out is exactly the one it used to write,
+  // field for field, and names the four native tools that replaced it.
+  test('the docs cite the current heading, the entry the package takes back out and the four native names (S19b)', () => {
     const map = doc('docs/codebase/code-map.md').replace(/\s+/g, ' ');
     assert.doesNotMatch(map, /`## CodeGraph`/, 'the code map cites no old heading');
     assert.match(map, /`## Code exploration`/);
     const reference = doc('docs/reference.md').replace(/\s+/g, ' ');
-    assert.match(reference, /replaced with the four/);
+    assert.match(reference, /exactly the one it used to write, field for field/);
+    assert.match(reference, /`explore_code`, `symbol_search`, `callers_of`, `impact_of`/);
     assert.doesNotMatch(reference, /replaced with the five/);
   });
 });

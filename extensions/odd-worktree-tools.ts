@@ -8069,9 +8069,20 @@ async function filesAgentSeam() {
  * (`@` plus the path from the session cwd for a file of this checkout, the real
  * absolute path for any other checkout), it goes into the editor through the
  * host's own paste seam, and NOTHING is sent: the message stays unsent.
+ *
+ * C-C/D3: the picker hands over ONE object — `{ paths, notes }`. A send that carries
+ * no note at all keeps today's `@path @path` insertion exactly; one that carries a
+ * fragment or a comment emits S7's ordered per-file listing instead, formatted by
+ * `formatFileNotes`.
  */
-function filesInsert(ctx, insertLib, scope, cwd, paths, notify) {
-  const text = insertLib.formatFileInsertion(paths, { root: scope.root, kind: scope.kind, cwd });
+function filesInsert(ctx, insertLib, scope, cwd, request, notify) {
+  const payload = request !== null && typeof request === 'object' ? request : {};
+  const paths = Array.isArray(payload.paths) ? payload.paths : [];
+  const notes = Array.isArray(payload.notes) ? payload.notes : [];
+  const scopeInfo = { root: scope.root, kind: scope.kind, cwd };
+  const text = notes.length > 0
+    ? insertLib.formatFileNotes(paths, notes, scopeInfo)
+    : insertLib.formatFileInsertion(paths, scopeInfo);
   if (text.length === 0) return;
   try {
     if (ctx.ui && typeof ctx.ui.pasteToEditor === 'function') {
@@ -8165,7 +8176,9 @@ async function mountFilesPicker(ctx, input) {
           loadAddedRanges: index.createAddedLineRanges({ run, cwd: scope.root, comparison: scopeComparison }),
           ...(agent.highlight === undefined ? {} : { highlight: agent.highlight }),
           ...(agent.languageForPath === undefined ? {} : { languageForPath: agent.languageForPath }),
-          onInsert: (paths) => filesInsert(ctx, insertLib, scope, input.cwd, paths, input.notify),
+          // C-C: the picker answers one `{ paths, notes }` object, never a bare path
+          // list, so a send that holds a fragment or a comment becomes S7's listing.
+          onInsert: (request) => filesInsert(ctx, insertLib, scope, input.cwd, request, input.notify),
           // S27: record only. Spawning here would stop the terminal before the
           // overlay settled, which is exactly the order the reference does not use.
           onOpen: (relative) => {

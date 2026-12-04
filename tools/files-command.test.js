@@ -231,8 +231,10 @@ const helpers = {
   // becomes a name. Without it the panels only see the names themselves.
   matchesKey: (data, name) => {
     const RAW = {
-      '\u001b[A': 'up', '\u001b[B': 'down', '\r': 'enter', '\n': 'enter',
+      '\u001b[A': 'up', '\u001b[B': 'down', '\u001b[C': 'right', '\u001b[D': 'left',
+      '\r': 'enter', '\n': 'enter',
       '\u001b': 'escape', '\t': 'tab', '\u0005': 'ctrl+e', '\u000f': 'ctrl+o',
+      '\u000e': 'ctrl+n',
       '\u0015': 'ctrl+u', '\u000a': 'ctrl+j',
     };
     return data === name || RAW[data] === name;
@@ -361,6 +363,65 @@ describe('one checkout: the scope step still opens (S20, S7/S8)', () => {
     assert.deepEqual(host.pasted, ['@README.md'], 'the session checkout keeps the `@` form');
     assert.deepEqual(host.notifications, [], 'inserting never notifies');
     await running;
+  });
+});
+
+describe('a send that carries notes (S7, C-C, D3)', () => {
+  // The same driven command as above, up to a picker painting the README preview, so a
+  // test can choose a fragment with the real view and read the text the extension pasted.
+  async function openPicker() {
+    const repo = makeRepo();
+    const { mod, commands } = await loadFilesExtension();
+    mod.setFilesTuiLoader(async () => helpers);
+    const host = mountHost();
+    const running = commands.get('files').handler('', ctxFor(repo, host.ui));
+    await waitFor(() => host.mounts.length >= 1, 'the scope mount');
+    host.mounts[0].component.handleInput('enter');
+    await waitFor(() => host.mounts.length >= 2, 'the picker mount');
+    const picker = host.mounts[1].component;
+    await waitFor(() => textOf(picker).includes('a.js'), 'the listing');
+    return { host, picker, running };
+  }
+
+  test('a fragment and its comment become the ordered listing (S7)', async () => {
+    const { host, picker, running } = await openPicker();
+    // The highlight opens on README.md, whose whole file is one line: `→` enters the
+    // preview, `tab` twice chooses 1-1 and asks for its comment.
+    await waitFor(() => textOf(picker).includes('# fixture'), 'the preview of README.md');
+    picker.handleInput('\u001b[C');
+    picker.handleInput('\t');
+    picker.handleInput('\t');
+    for (const character of 'check this') picker.handleInput(character);
+    picker.handleInput('\r');
+    assert.deepEqual(host.pasted, [], 'storing a fragment sends nothing');
+    assert.ok(textOf(picker).includes('▏ check this'), 'the note paints in the preview');
+    picker.handleInput('\u001b[D');
+    picker.handleInput('\r');
+    assert.deepEqual(host.pasted, ['- @README.md:1-1 · check this'], 'S7: one row per fragment, in the `@` form');
+    assert.deepEqual(host.notifications, []);
+    await running;
+  });
+
+  test('a whole-file comment lists the file with it, and a Tab mark alone keeps today\u2019s `@` text (S6, D3)', async () => {
+    const noted = await openPicker();
+    await waitFor(() => textOf(noted.picker).includes('# fixture'), 'the preview of README.md');
+    noted.picker.handleInput('\t'); // Tab marks README.md whole
+    noted.picker.handleInput('\u000e'); // ctrl+n comments that whole-file mark
+    for (const character of 'whole file') noted.picker.handleInput(character);
+    noted.picker.handleInput('\r');
+    noted.picker.handleInput('\u001b[D');
+    noted.picker.handleInput('\r');
+    assert.deepEqual(noted.host.pasted, ['- @README.md · whole file']);
+    await noted.running;
+
+    // D3: with no note in the panel the same send is exactly today's reference list.
+    const plain = await openPicker();
+    plain.picker.handleInput('\t'); // README.md
+    plain.picker.handleInput('\u001b[B'); // a.js
+    plain.picker.handleInput('\t');
+    plain.picker.handleInput('\r');
+    assert.deepEqual(plain.host.pasted, ['@README.md @a.js'], 'no note at all keeps `formatFileInsertion`');
+    await plain.running;
   });
 });
 

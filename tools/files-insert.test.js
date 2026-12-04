@@ -7,7 +7,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { fileReference, formatFileInsertion } = require('../lib/files-insert.js');
+const { fileReference, formatFileInsertion, formatFileNotes } = require('../lib/files-insert.js');
 
 const MAIN = { root: '/repo', kind: 'main', cwd: '/repo' };
 const WORKTREE = { root: '/home/dev/odd-worktrees/feature', kind: 'worktree', cwd: '/repo' };
@@ -134,6 +134,115 @@ describe('the file picker inserts the chosen files as references (S8)', () => {
     assert.equal(
       formatFileInsertion(['src/index.js'], inWorktree),
       '/home/dev/odd-worktrees/feature/src/index.js'
+    );
+  });
+});
+
+describe('sending with fragments inserts one ordered listing (S7)', () => {
+  test('a fully marked file with no comment is its reference alone', () => {
+    assert.equal(formatFileNotes(['AGENTS.md'], [], MAIN), '- @AGENTS.md');
+    assert.equal(
+      formatFileNotes(['AGENTS.md'], [{ path: 'AGENTS.md' }], MAIN),
+      '- @AGENTS.md',
+      'a whole-file note with an empty comment adds nothing'
+    );
+  });
+
+  test('a fragment appends its range and its comment', () => {
+    assert.equal(
+      formatFileNotes(
+        ['src/auth.js'],
+        [{ path: 'src/auth.js', start: 172, end: 183, comment: 'Falta comprobar no esté ya logeado' }],
+        MAIN
+      ),
+      '- @src/auth.js:172-183 · Falta comprobar no esté ya logeado'
+    );
+  });
+
+  test('a fully marked file with a comment is the reference plus the comment', () => {
+    assert.equal(
+      formatFileNotes(
+        ['src/register.js'],
+        [{ path: 'src/register.js', comment: 'Falta refactorizar el archivo' }],
+        MAIN
+      ),
+      '- @src/register.js · Falta refactorizar el archivo'
+    );
+  });
+
+  test('a file is listed once and its fragments follow it, ascending by start', () => {
+    const paths = ['src/index.js', 'src/auth.js', 'src/register.js'];
+    const notes = [
+      { path: 'src/auth.js', start: 200, end: 242, comment: 'Falta refactorizar esta funcion, muy extensa' },
+      { path: 'src/register.js', comment: 'Falta refactorizar el archivo' },
+      { path: 'src/auth.js', start: 172, end: 183, comment: 'Falta comprobar no esté ya logeado' },
+    ];
+    assert.equal(
+      formatFileNotes(paths, notes, MAIN),
+      [
+        '- @src/index.js',
+        '- @src/auth.js:172-183 · Falta comprobar no esté ya logeado',
+        '- @src/auth.js:200-242 · Falta refactorizar esta funcion, muy extensa',
+        '- @src/register.js · Falta refactorizar el archivo',
+      ].join('\n')
+    );
+  });
+
+  test('a file with no note of its own is its reference alone, in the given order', () => {
+    assert.equal(
+      formatFileNotes(
+        ['b.js', 'a.js', 'dir/c.js'],
+        [{ path: 'a.js', start: 2, end: 4 }],
+        MAIN
+      ),
+      ['- @b.js', '- @a.js:2-4', '- @dir/c.js'].join('\n')
+    );
+  });
+
+  test('a file from another checkout keeps its absolute path', () => {
+    assert.equal(
+      formatFileNotes(
+        ['src/auth.js'],
+        [{ path: 'src/auth.js', start: 10, end: 12, comment: 'revisar' }],
+        WORKTREE
+      ),
+      '- /home/dev/odd-worktrees/feature/src/auth.js:10-12 · revisar'
+    );
+    assert.equal(
+      formatFileNotes(['src/auth.js'], [{ path: 'src/auth.js', comment: 'revisar' }], WORKTREE),
+      '- /home/dev/odd-worktrees/feature/src/auth.js · revisar'
+    );
+  });
+
+  test('a comment spelling several lines is reduced to one row', () => {
+    const text = formatFileNotes(
+      ['src/auth.js'],
+      [
+        {
+          path: 'src/auth.js',
+          start: 200,
+          end: 242,
+          comment: '  Falta refactorizar\n\nesta   funcion\tmuy extensa  ',
+        },
+      ],
+      MAIN
+    );
+    assert.equal(text, '- @src/auth.js:200-242 · Falta refactorizar esta funcion muy extensa');
+    assert.equal(text.split('\n').length, 1, 'the listing keeps one row per note');
+  });
+
+  test('a note for a path outside the selection is ignored', () => {
+    assert.equal(
+      formatFileNotes(
+        ['AGENTS.md'],
+        [
+          { path: 'src/other.js', comment: 'fuera de la seleccion' },
+          { path: 'src/other.js', start: 1, end: 3 },
+          { path: 'AGENTS.md' },
+        ],
+        MAIN
+      ),
+      '- @AGENTS.md'
     );
   });
 });

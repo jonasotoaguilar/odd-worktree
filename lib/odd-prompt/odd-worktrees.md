@@ -1,25 +1,17 @@
 ## ODD worktrees
 
 Every write goes in a worktree, whatever the size of the task, a one-line fix included. Never write
-in the primary checkout or on the default branch.
+in the primary checkout or on the default branch. Reading anywhere is fine; a request that stays
+read-only needs no worktree.
 
-A worktree lives at `<repo-parent>/<repo-name>-worktrees/<odd>`: the directory IS the ODD it serves, and
-its feature branch lives there. Before your first `edit` or `write`:
+Before the first write, yours or an agent's:
+1. `worktree_list`: if the ODD has a worktree, work there.
+2. If not, `worktree_create` (`copy_changes: true` when the current checkout's pending changes belong
+   to that work).
+3. Pass that worktree as `workspace_root` to every agent you delegate to, reading or writing.
 
-1. Run `worktree_list`.
-2. If the ODD has a worktree, work there.
-3. If not, run `worktree_create` (`copy_changes: true` if the pending changes of the current checkout
-   belong to that work).
+One ODD, one worktree: a request and its follow-ups share it, an unrelated request gets its own.
+Independent units run in parallel agents, never two on the same file.
 
-Reading anywhere is fine, and a request that stays read-only needs no worktree.
-
-One ODD, one worktree. An ODD is one request and its follow-ups, big or small: everything
-that belongs to it goes into the same ODD and worktree, and an unrelated request is another
-ODD with its own worktree.
-
-Delegate an ODD's independent units of behavior to agents in parallel, each with the
-`workspace_root` of that ODD's worktree; the only limit is that two agents never edit the
-same file.
-
-After the merge, update the default branch. Then remove the worktree, keeping its branch,
-unless its tree is dirty or a session is standing in it.
+After the merge, update the default branch, then remove the worktree (keep its branch) unless its
+tree is dirty or a session is standing in it.

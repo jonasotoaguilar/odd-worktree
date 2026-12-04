@@ -2354,16 +2354,18 @@ Shell's own `card-style.json` is read here, never written.
 
 ## The `bash` guards
 
-The extension watches every `bash` tool call and refuses three things before the command
+The extension watches every `bash` tool call and refuses four things before the command
 runs. The refusal is the call's result: it says the command did not run and names the
-single tool that replaces it, `worktree_create` for
-a creation, the ODD's checkout for a branch switch, and `read` for a skill file. The prompt block above is what is meant to keep the agent from ever
+tool that replaces it — `worktree_create` for
+a creation, the ODD's checkout for a branch switch, `worktree_list` / `worktree_create`
+for a commit — and `read` for a skill file. The prompt block above is what is meant to keep the agent from ever
 reaching them.
 
 | Refused | Where |
 | --- | --- |
 | `git worktree add` | any cwd |
 | a command that leaves the branch the checkout is on (`checkout`/`switch <other>`, `-`, a detached checkout, `checkout -b/-B/--orphan`, `switch -c/-C/--create/--force-create`) | the principal checkout only, and only while that branch is the repository's default |
+| a command that writes a commit (`commit`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, and a `pull` that is not `--ff-only`) | the primary checkout of the session's own repository only, and only while that checkout is on the repository's default branch. A `commit --dry-run`, a `merge --ff-only`, a `rebase --abort` / `--quit` and a `pull --ff-only` write no commit and always pass; `git commit -n` is git's `--no-verify`, which writes one, so it is refused |
 
 - **Text only.** The guard reads the command string and nothing else: it finds the
   `git` … `worktree` … `add` sequence anywhere in it, also after `&&`, `||`, `;`,
@@ -2373,15 +2375,17 @@ reaching them.
   runs `git worktree add` inside passes. A string that only prints the sequence
   (`echo git worktree add`) is refused too: what surrounds it never matters.
 - **Principal checkout.** A linked worktree shares the principal's git common dir, so
-  its root is never that dir's parent and the branch guards do nothing there. A cwd that
-  is not a repository, or an identity that cannot be read, blocks nothing.
+  its root is never that dir's parent and the branch and commit rules below do nothing
+  there. A cwd that is not a repository, or an identity that cannot be read, blocks
+  nothing.
 - **Default branch, and the branch the checkout is on.** The default is resolved like
   the create's base: the local `main`, else the branch `origin/HEAD` names, else
   `init.defaultBranch`, once per checkout. There is no `main`/`master` list. The branch
   the checkout is ON is read from the checkout itself (`git symbolic-ref --quiet
   --short HEAD`), fresh at each judgement and never cached, because it changes outside
-  this process; a detached HEAD is not the default branch, so a switch there is allowed,
-  and with no resolvable default no switch is refused.
+  this process; a detached HEAD is not the default branch, so a switch there is allowed
+  and no commit is refused there, and with no resolvable default branch neither rule
+  refuses.
 - **The command's own `cd` decides.** Segments are walked in order and a `cd <literal
   path>` moves the effective cwd for the segments after it, so `cd <worktree> && git
   switch x` is judged against that worktree and refused by nothing. Only a `cd` a shell
@@ -2394,6 +2398,40 @@ reaching them.
   is how Git settles the ambiguity; `feat/x`, `origin/main` and a bare `develop` are refs.
   `git checkout <ref> -- <path>` and `git checkout -- <path>` are always restores. Every
   segment of a compound command counts, so an allowed switch never hides a later one.
+- **A commit is never written onto the primary checkout's default branch.** A `bash`
+  command that would write a commit onto the branch — `git commit`, `git merge`,
+  `git rebase`, `git cherry-pick`, `git revert`, `git am`, and a `git pull` that is not
+  `--ff-only`, since a fast-forward writes no commit — is refused before it runs while
+  that checkout is on the repository's default branch, with one fixed sentence:
+
+  ```text
+  The commit did not run: <root> is the primary checkout on `<branch>`. Work in a worktree (`worktree_list` / `worktree_create`).
+  ```
+
+  It names the checkout root and the branch the guard READ, and nothing it did not. The
+  rule protects exactly that one checkout on exactly that one branch: a linked worktree
+  is never a primary checkout, a commit in another repository is not this session's own,
+  a cwd outside version control places no primary checkout, and a primary checkout on any
+  other branch commits freely — a feature branch checked out there is legitimate work,
+  not a violation. The command's own `cd` and every `git -C` are judged in the cwd in
+  force, exactly as the branch-switch rule above, so `cd <primary> && git commit` from a
+  linked worktree is refused too. `git add`, `git reset`, `git restore`, `git stash`,
+  `git fetch`, `git push`, `git tag` and every `git branch` form write no commit and are
+  untouched by it.
+- **The forms that write no commit pass, in every checkout and on every branch.** A guard
+  that refused a command writing nothing would teach its reader to bypass it, so each
+  commit-creating verb's own no-commit form is allowed: `git commit --dry-run`,
+  `git merge --ff-only`, `git rebase --abort`, `git rebase --quit` and
+  `git pull --ff-only`. They are settled from the text alone, with no repository read, in
+  the primary checkout, in a linked worktree and everywhere else. Everything else in each
+  family stays refused — `git commit -n` and `--no-verify` (`-n` is git's spelling of
+  `--no-verify`, which writes the commit; it is not a dry run), `git merge --no-ff`,
+  `git merge --no-edit`, `git rebase --continue`, `--skip`, `-i`, `--autosquash`, and a
+  `pull` that is not `--ff-only` — so an allowance can never widen its family. Only a flag
+  git READS as an option counts: the value of `-m`, `--message`, `-F`, `--file`, `-x`,
+  `--exec` and the other value-taking options is argument text, and so is every token
+  after `--`, so `git commit -m "--dry-run"` and `git commit -- --dry-run` still commit
+  and are refused.
 - **Everything else passes**: `git status`, every `git branch` form — creating, moving,
   copying, deleting or listing a branch changes no checkout — `git restore`,
   `git worktree remove|prune|move`, and every tool but `bash`.
@@ -2406,10 +2444,11 @@ reaching them.
   skills, writes (`sed -i`, `cat >`, `tee`) and `ls skills/`. The worktree guard decides first. It
   follows the `Skills+` switch, not `Worktrees+`: the two read rules are their own half, and that half is
   Off until it is turned on.
-- **They judge the orchestrator, not a subagent child.** Creating a worktree and leaving the default
-  branch are the primary session's actions (a child is handed the worktree it works in), so a session
-  started as a child (`GENTLE_PI_AGENTS_CHILD=1`) is judged by neither this guard nor the `edit` and
-  `write` guard below. The skill-read guard still applies to every session.
+- **They judge the orchestrator, not a subagent child.** Creating a worktree, leaving the default
+  branch and committing in the primary checkout are the primary session's actions (a child is handed
+  the worktree it works in), so a session started as a child (`GENTLE_PI_AGENTS_CHILD=1`) is judged by
+  none of this guard's refusals and not by the `edit` and `write` guard below. The skill-read guard
+  still applies to every session.
 - `ODD_WORKTREE_GUARD=0` turns them off for the process, like `ODD_WORKTREE_PROMPT=0`
   for the prompt blocks and `ODD_WORKTREE_CODEGRAPH_INDEX=0` for the automatic index
   below. No other value does, and nothing else configures them.

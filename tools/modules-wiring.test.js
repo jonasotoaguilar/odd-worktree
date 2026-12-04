@@ -120,7 +120,7 @@ describe('Worktrees+', () => {
 
   test('off keeps the CodeGraph text and the issues surface', async () => {
     const off = await load({ ...BOTH, worktrees: false });
-    assert.match(await promptOf(off, ['codegraph']), /## Code exploration/);
+    assert.match(await promptOf(off, ['explore_code']), /## Code exploration/);
     assert.ok(off.commands.has('issues'));
   });
 });
@@ -148,12 +148,12 @@ describe('Skills+', () => {
 
 describe('Codegraph+', () => {
   test('on: the role text rides the prompt of a session holding a CodeGraph tool', async () => {
-    assert.match(await promptOf(await load(BOTH), ['codegraph']), /## Code exploration/);
+    assert.match(await promptOf(await load(BOTH), ['explore_code']), /## Code exploration/);
   });
 
   test('off: no CodeGraph text, and the worktrees half is untouched', async () => {
     const off = await load({ ...BOTH, codegraph: false });
-    const prompt = await promptOf(off, ['codegraph']);
+    const prompt = await promptOf(off, ['explore_code']);
     assert.doesNotMatch(prompt, /## Code exploration/);
     assert.match(prompt, /## ODD worktrees/);
     assert.ok(off.tools.has('worktree_create'));
@@ -208,7 +208,7 @@ describe('both off', () => {
   test('is the default: nothing stored leaves both halves out', async () => {
     for (const modules of [undefined, {}, { codegraph: 'yes', worktrees: 1 }]) {
       const loaded = await load(modules);
-      assert.equal(await promptOf(loaded, ['codegraph']), '', JSON.stringify(modules));
+      assert.equal(await promptOf(loaded, ['explore_code']), '', JSON.stringify(modules));
       assert.equal([...loaded.tools.keys()].some((name) => name.startsWith('worktree_')), false, JSON.stringify(modules));
       assert.equal(loaded.commands.has('warp'), false, JSON.stringify(modules));
     }
@@ -216,7 +216,7 @@ describe('both off', () => {
 
   test('the package keeps its transversal surface and adds neither half', async () => {
     const off = await load({ codegraph: false, worktrees: false });
-    assert.equal(await promptOf(off, ['codegraph']), '');
+    assert.equal(await promptOf(off, ['explore_code']), '');
     assert.deepEqual([...off.tools.keys()], ['image_generate'], 'neither half is wired: no worktree tool, and only the image tool, which is not a worktree surface');
     for (const name of ['odd', 'files', 'issues']) assert.ok(off.commands.has(name), `${name} stays`);
   });

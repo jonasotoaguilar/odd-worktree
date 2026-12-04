@@ -1334,8 +1334,16 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     regular expression, because an author-supplied pattern runs synchronously
     inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
     time. A path entry is a GLOB compiled here from a grammar this package owns (`**` any depth, `*` and
-    `?` inside one segment, everything else literal), matched against the absolute path, the session
-    relative path or the file NAME, so `login.*` means that name with any extension, anywhere. Every tool
+    `?` inside one segment, everything else literal), matched against the absolute path and EVERY SUFFIX of
+    it that starts at a path-segment boundary, so `login.*` means that name with any extension, anywhere,
+    and `docs/*.md` means that folder in this checkout or in any other — a worktree, a sibling repository —
+    whatever the session's own cwd is, once a relative input has been resolved against it. The match falls
+    on a segment boundary and never inside a segment: `docs/*.md` does not match `mydocs/a.md`. The
+    pattern's own slashes set the depth, so `docs/*.md` is one level and `docs/**/*.md` is one or more
+    levels below it, and `**` alone may consume nothing. A pattern is therefore not confined to a
+    checkout's root either: `src/*.ts` also fits a vendored copy's `src/a.ts`, and an author who means
+    that root alone anchors the pattern with a leading `/`. The session relative form is tried as well,
+    so a pattern naming a LITERAL `..` segment still fits. Every tool
     entry declares its moment: `after` (the default, and what a bare string means) rides the result,
     `before` rides the preflight and refuses the call once. An unknown key — at the top level or inside
     an entry — or a value that is not a list of entries rejects the WHOLE file,

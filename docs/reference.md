@@ -2112,8 +2112,15 @@ expression, because an author-supplied pattern runs
 synchronously inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
 time. A path entry is a GLOB this package compiles: `**` spans any depth, `*` and `?` stay inside one segment, and
 everything else is literal — so `**/auth/**` is that folder wherever it is, and `login.*` is a file called that with
-any extension, at any depth. A path entry matches the absolute path, the path relative to the session, or the file
-name.
+any extension, at any depth. A path entry matches the absolute path and EVERY SUFFIX of it that starts at a
+path-segment boundary, so `docs/*.md` is that folder in this checkout or in any other — a worktree, a sibling
+repository — whatever the session's own cwd is, once a relative input has been resolved against it, and the file
+name is simply the last of those suffixes. The match
+falls on a segment boundary and never inside a segment: `docs/*.md` does not match `mydocs/a.md`. The pattern's
+own slashes set the depth, so `docs/*.md` is one level and `docs/**/*.md` is one or more levels below it, while
+`**` alone may consume nothing. A pattern is therefore not confined to a checkout's root either: `src/*.ts` also
+fits a vendored copy's `src/a.ts`, and an author who means that root alone anchors the pattern with a leading `/`.
+The path relative to the session is tried too, so a pattern naming a LITERAL `..` segment still fits.
 
 Every tool entry declares WHEN it acts. `after` — the default, and what a bare string means — rides the result and
 sends the reminder. `before` rides the call's preflight and REFUSES it once, with the reminder as the reason, so the

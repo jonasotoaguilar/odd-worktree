@@ -532,7 +532,7 @@ describe('removed surface', () => {
     const allowed = [
       'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-compaction.js', 'codegraph-daemon.js',
       'codegraph-edit-sync.js', 'codegraph-index.js',
-      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-paths.js', 'codegraph-prompt',
+      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-paths.js', 'codegraph-prompt', 'codegraph-proxy.js',
       'codegraph-role.js', 'codegraph-rules.js', 'codegraph-session.js', 'codegraph-status.js', 'codegraph-warmup.js',
       'codegraph-worktree.js',
     ];

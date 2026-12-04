@@ -15,9 +15,12 @@ title in the title role, exactly as the card's own title row reads. It replaces 
 (`#<id>` alone, then the title). Chosen layout: A (`#1 · testf` on one row).
 S2. "en new task, venga como con una template, la descripcion no venga vacia sino con seccion como
 base para guia, que se puede borrar claro, algo como `# Propose` `# Specs`" -- a new task's
-Description shows a guide while the field is empty: `# Problem`, `# Specs`, `# Out of scope`,
-`# Checks`, one hint line each, in the dim role. The first keystroke replaces it, so it is never
-typed over and never saved; an existing task's empty description shows nothing.
+Description shows a guide while the field is empty: FOUR BARE headings, `# Problem Statement`,
+`# Specs`, `# Alternatives Considered`, `# Additional Context`, in the dim role, with nothing after
+them (L6: a heading is a title). The four come from the ci-cd skill's `feature_request.yml`, with
+`Specs` in place of `Proposed Solution` (L8) and neither `Checks` nor `Out of scope`, which are the
+details the person writes (L7). The first keystroke replaces the guide, so it is never typed over
+and never saved; an existing task's empty description shows nothing.
 S3. "Con send task en vez de mandar solo copy/paste de la task manda un prompt optimizado" -- `x`
 dispatches the deep brief: the task's own text stays VERBATIM inside it (title, blank line,
 description), so the person's words are never rewritten by the board.
@@ -109,3 +112,15 @@ gets created" where the ISSUE is what gets created. Its three durable regression
 kept and adapted in `tools/tasks-view.test.js` (exact compact frame, arrows move no guide, the
 guide returns when the field empties), `tools/tasks-brief.test.js` (the seed's trim scoping) and
 `tools/tasks-controller.test.js` (a sent card refuses an issue assignment and writes nothing).
+
+L6. "Problem - what is wrong today, and the evidence / pusiste liteal eso o me explicaste? porqeu no
+tiene sentido ponerlo en titulo seccion considero" -- the guide had been written literally as
+`# Problem - what is wrong today, and the evidence`, an explanation riding on a heading. From here
+a section heading carries nothing after it.
+L7. "checks diria que esta demas, como dije esa task la hace el humano, eso son detalels especifcos.
+Diria que seria las seccion Problem Statement, Proposed Solution, Proposed Solution, Additional
+Context. me base en /home/jona/.agents/skills/ci-cd-and-automation/assets/github/ISSUE_TEMPLATE/feature_request.yml.
+Aunque Specs diria que si va, nose si seria un 5 seccion o cambiar algna" -- `Checks` and
+`Out of scope` are out; the guide follows that template's four sections.
+L8. "en ves de proposed solution serian specs quizas" -- the second section is `# Specs`, which is
+also the board's own vocabulary (S1, S2 numbered specs).

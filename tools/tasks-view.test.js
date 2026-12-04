@@ -868,7 +868,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     m.press('n');
     const painted = m.view.render(110);
     const lines = painted.map(strip);
-    for (const heading of ['# Problem', '# Specs', '# Out of scope', '# Checks']) {
+    for (const heading of ['# Problem Statement', '# Specs', '# Alternatives Considered', '# Additional Context']) {
       const at = lines.findIndex((line) => line.includes(heading));
       assert.ok(at > 0, `the guide is missing ${heading}:\n${lines.join('\n')}`);
       // A guide is a place to type over, never the description itself: it wears the dim role
@@ -880,13 +880,13 @@ describe('the create/edit view (S3, S4, S8)', () => {
     // where the first keystroke lands; on the title it belongs to the title.
     assert.doesNotMatch(lines.find((line) => line.includes('# Problem')), /▏/, 'no caret on a field that does not have it');
     m.press('tab');
-    assert.match(m.screen().find((line) => line.includes('# Problem')), /^│ {3}▏# Problem/, 'the caret leads the guide');
+    assert.match(m.screen().find((line) => line.includes('# Problem')), /^│ {3}▏# Problem Statement/, 'the caret leads the guide');
   });
 
   test('the compact new-task guide opens at its first line (S2)', () => {
     // A short card leaves room for less than the whole guide, and the guide is a fixed place to
     // start typing: the window must NOT follow a caret that sits at its end, which would open the
-    // form on `# Checks` and hide `# Problem` behind the scroll.
+    // form on the last section and hide `# Problem Statement` behind the scroll.
     const m = mount({ rows: 10 });
     m.press('n');
     m.screen(40);
@@ -903,7 +903,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
       const frame = m.screen(width);
       assert.equal(frame.length, 10, `${width}: the card keeps its height`);
       for (const row of frame) assert.equal(helpers.visibleWidth(row), width, `${width}: |${row}|`);
-      assert.match(frame.join('\n'), /▏# Problem/);
+      assert.match(frame.join('\n'), /▏# Problem Statement/);
       // A pinned window is not a scroll: the arrows change nothing.
       for (const key of ['down', 'down', 'up']) {
         m.press(key);
@@ -937,7 +937,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const editing = mount();
     editing.press('down', 'e', 'tab');
     assert.match(editing.text(), /Edit task #2/);
-    assert.doesNotMatch(editing.text(), /# Problem|# Specs|# Out of scope|# Checks/, 'an edit form has no guide');
+    assert.doesNotMatch(editing.text(), /# Problem Statement|# Specs|# Alternatives Considered|# Additional Context/, 'an edit form has no guide');
   });
 
   test('the footer lists exactly the view\'s keys, and a scroll key only while the description scrolls', () => {

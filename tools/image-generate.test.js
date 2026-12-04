@@ -15,7 +15,7 @@ const path = require('node:path');
 const TOOL = require('../lib/image-generation/tool.js');
 const TOOL_FILE = require.resolve('../lib/image-generation/tool.js');
 const AUTH = require('../lib/image-generation/auth.js');
-const { loadExtension, defaultShellApi, SHELL_SLOT } = require('./fixtures/load-extension.js');
+const { loadExtension, defaultShellApi, expectedAgentTools, SHELL_SLOT } = require('./fixtures/load-extension.js');
 const { assertSameText, assertTextMatches, assertTextOmits } = require('./_support/redaction.js');
 
 const scratch = [];
@@ -1594,8 +1594,8 @@ describe('the extension registers it inside the shell API gate, outside the swit
   test('a host without a provider registry still gets the image tool', async () => {
     delete globalThis[SHELL_SLOT];
     const { tools } = await loadExtension({});
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
-      'the tool needs no provider registration to load');
+    assert.deepEqual([...tools.keys()].sort(), expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']),
+      'the tool needs no provider registration to load, beside the four native CodeGraph tools wherever the CLI is installed');
   });
 
   // image-generation T17 (S14), amended for the CONFIRMED Pi 1.8 contract: the factory has no
@@ -1659,8 +1659,8 @@ describe('the extension registers it inside the shell API gate, outside the swit
     const { tools, commands } = await loadExtension({
       registerProvider: (provider) => providers.push(provider.id),
     });
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
-      'the tool is registered at the factory, exactly once');
+    assert.deepEqual([...tools.keys()].sort(), expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']),
+      'the tool is registered at the factory, exactly once, beside the four native CodeGraph tools wherever the CLI is installed');
     assert.deepEqual(providers, [], 'and no provider is: a queued factory write would land blind');
     assert.equal(commands.has('login'), false, 'this package adds no command');
     // A separate load: the count below needs a host whose writes it can observe per handler.

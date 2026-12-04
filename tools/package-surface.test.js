@@ -26,16 +26,13 @@ const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, loadExtension, stubbedSource } = require('./fixtures/load-extension.js');
+const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, loadExtension, stubbedSource } = require('./fixtures/load-extension.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 // T3: the one CodeGraph registration also registers the four native tools, and only where the CLI is installed (its own
-// gate). The fixture settles the scratch install from the same fact, so the expected tool list follows it here.
-const NATIVE_TOOLS = require('../lib/which-command.js').whichCommand('codegraph', { env: process.env }) === null
-  ? []
-  : ['callers_of', 'explore_code', 'impact_of', 'symbol_search'];
-const AGENT_TOOLS = [...NATIVE_TOOLS, 'image_generate', 'worktree_create', 'worktree_list'].sort();
+// gate). The expected list comes from the fixture's one helper, which settles the same fact for every suite.
+const AGENT_TOOLS = expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']);
 
 const savedEnv = { ...process.env };
 after(() => {

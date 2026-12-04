@@ -62,7 +62,7 @@ describe('the deep brief a send dispatches', () => {
     assert.match(text, /## What the exploration must answer, from the repository itself/);
     // (1) the deeper version, never a bigger one; (2) the rawest material; (3) the methods and
     // tools; (4) a check that does not come from the agent or the person.
-    assert.match(text, /1\. What a top professional in this field would do here that this task does not ask for\./);
+    assert.match(text, /1\. What a top professional in this field would do here that this proposal does not ask for\./);
     assert.match(text, /2\. The rawest material they would start from/);
     assert.match(text, /`path:line` evidence/);
     assert.match(text, /3\. The specific methods and tools they would use, named as this repository names them\./);
@@ -93,15 +93,18 @@ describe('the deep brief a send dispatches', () => {
   test('it closes at the ODD document, after the questions are settled, never at a rewrite (S6)', () => {
     const text = brief.briefPrompt(task({ issue: 77 }));
     assert.match(text, /## Then/);
-    assert.match(text, /Settle the open questions the exploration raised with me\s+before you write any code/);
-    assert.match(text, /do not rewrite this task: the deeper version is the ODD document/);
+    assert.match(text, /Settle the open questions the exploration raised with me\./);
+    assert.match(text, /write the ODD\s+document of this proposal/);
     assert.match(text, /`odd\/tasks\/<name>\.md`/);
-    assert.match(text, /start implementing it task by task/);
-    // Nothing asks for an issue and nothing rewrites the seed.
+    assert.match(text, /start working on it/);
+    // Nothing asks for an issue, nothing rewrites the seed and no plan is spelled out: a session
+    // that reads ODD knows how one is worked, and the text never calls the proposal a task.
     assert.doesNotMatch(text, /gh issue create|Rewrite this task as the deeper version/);
+    assert.doesNotMatch(text, /task by task/, 'how an ODD is worked is not this prompt\'s business');
+    assert.doesNotMatch(text, /\btask\b/i, 'the text never calls the proposal a task');
     // The closing half is LAST, and the exploration is still ordered before it.
     assert.ok(text.indexOf('## What the exploration must answer') < text.indexOf('## Then'));
-    assert.ok(text.trimEnd().endsWith('then start implementing it task by task.'), 'the brief ends on the ODD');
+    assert.ok(text.trimEnd().endsWith('and start working on it.'), 'the brief ends on the ODD');
   });
 
   test('the seed trims a description\'s edges but preserves its interior bytes (S3)', () => {

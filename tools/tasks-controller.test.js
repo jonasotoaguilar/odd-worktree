@@ -142,7 +142,7 @@ describe('send', () => {
     assert.doesNotMatch(linked, /gh issue (view|create)/);
     assert.doesNotMatch(unlinked, /ISSUE #|## The issue/, 'no marker and no issue half on an unlinked card');
     assert.doesNotMatch(unlinked, /alt\+i/, 'no form is offered for a card that is already in progress');
-    assert.match(unlinked, /the deeper version is the ODD document/);
+    assert.match(unlinked, /write the ODD\s+document of this proposal/);
   });
 
   test('when the agent refuses the message the task goes back to backlog', async () => {

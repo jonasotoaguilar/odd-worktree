@@ -48,8 +48,8 @@ heading, ` (ISSUE #<n>)`, and only when the card carries one; there is no issue 
 never reads an issue and never asks for one to be created, and nothing about the board appears in
 the text (L11). The brief's LAST half is `## Then`: settle the open questions the exploration raised
 with the person before any code, and then — instead of rewriting the task — write the deeper version
-as the ODD document (`odd/tasks/<name>.md`, in this repository's shape) and start implementing it,
-task by task (L12).
+as the ODD document (`odd/tasks/<name>.md`, in this repository's shape) and start working on it
+(L12), with no plan spelled out and the proposal never called a task (L15).
 
 ## Tasks
 
@@ -181,7 +181,7 @@ archivo ODD correspondiente y comenzar su implementacion" — the issue half is 
 is the whole contract: `# Proposal #<id> · <title> (ISSUE #<n>)` when the card carries one, the plain
 heading when it does not, and no ask to create anything. `## Then` becomes the last half and stops
 being a rewrite: the open questions settle with the person first, and the deeper version is the ODD
-document that is then implemented task by task.
+document the work then starts from (L15).
 
 L13. "y mejor cambia en templated lo de specs por  Proposed Solution, cambiale el nombre" — the
 guide's second heading takes the ci-cd template's own name back: `# Proposed Solution` in place of
@@ -194,3 +194,13 @@ seria solo para el promt y entendimiento del agente" — the heading the agent r
 the agent is reading while `Propose` would read as an order to propose something new. `Proposal`
 and the id stay so the agent can point back at the card it came from. The rename is the PROMPT's
 alone: the kanban, the panel, the journal and every doc surface keep saying task.
+
+L15. "igual como dije no seria task, eso de poner no la rescribas esta demas, es porner luego de
+exploracion y resolver question redactas el odd document de la proporsal y comienza a implementarlo
+(lo de task por task esta demas, sabe como implementar odd, es solo decir que en base a ello lo cree
+y comieze a trabajarlo" — `## Then` is now three lines and nothing else: settle the open questions,
+write the ODD document of the proposal (`odd/tasks/<name>.md`) from what the exploration found, and
+start working on it. The "do not rewrite this task" warning is gone (there is nothing to warn
+about once the closing half never mentions a rewrite), `task by task` is gone (a session that reads
+ODD knows how one is worked), and the word `task` left the whole prompt — intro, delegation,
+questions and closing — because the proposal is not a task; `odd/tasks/` stays as the path it is.

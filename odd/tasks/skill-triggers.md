@@ -16,18 +16,26 @@ ever executed. The user left the choice open ("quizas en vez de eso algunos .jso
 a skill directory can arrive from an npm or git package, another repository or a project, so executing discovered code at
 session start would run third-party code with the session's privileges on every start.
 
-S3. The manifest is keyed by tool, one key per tool: `bash` (literal command fragments matched case-insensitively against
-the whole `bash` command text), `read`/`write`/`edit` (S11, path patterns) and `prompt` (literal fragments matched
-against the user's prompt). `bash` and `prompt` fragments are not regular expressions: an author-supplied pattern would
+S3. The manifest is keyed by tool, one key per tool: `bash` (literal command fragments matched against
+the whole `bash` command text), `read`/`write`/`edit` (S11, path patterns) and `prompt` (literal PHRASES matched
+against the user's prompt, both edges on a word boundary: `pr` is never read inside `chained-pr` and `chained pr`
+is). `bash` and `prompt` fragments are not regular expressions: an author-supplied pattern would
 run synchronously inside an awaited handler, where one catastrophic backtrack stalls the run and no length cap bounds
 the time. The user said: "crea esos hooks para revisar en las tools del .json, por ejemplo skill branch-pr se lanza
-recordatorio cuando hace tool bash, comando \"gh pr create\", \"git bracnh\"".
+recordatorio cuando hace tool bash, comando \"gh pr create\", \"git bracnh\"". A phrase, not a substring, is
+what the user asked for later: `"pr"` must not fire on `chained-pr`, which names the skill. The two text kinds are
+compared case- AND accent-insensitively, on the fragment's side and on the text's: `armá la cadena` finds
+`arma la cadena` and the reverse, because a skipped accent must never cost the reminder. A path entry is never
+folded: a path matches as the file system spells it.
 
-S4. The reminder is user-facing text, not a tool: one message whose content names the skill and the exact `SKILL.md` path,
-"Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>`". A `bash` match leaves as
+S4. The reminder is user-facing text, not a tool: ONE message per moment, in English, whose content names every skill
+that moment matched and each exact `SKILL.md` path — "Read and follow the skill `<name>`: `<path>`" for one, "Read
+and follow the skills `<name>`, `<name>`: `<path>`, `<path>`" for several — with no condition to weigh, because it
+only fires for a skill the session never read. A `bash` match leaves as
 `pi.sendMessage({ customType, display: true, content }, { deliverAs: "steer" })`; a `prompt` match is judged in
 `before_agent_start` — the only place the first prompt of a session can count — and leaves as that handler's own
-`message` for the run. Neither is a tool call.
+`message` for the run. Neither is a tool call. In the transcript it is drawn as a `✦ Skill trigger` card in
+whichever card style the shell has chosen (`lib/message-card.js`, S12).
 
 S5. The reminder fires AT MOST ONCE per skill per session, and is silenced for a skill the session already read. The user
 said: "el recordatorio seria 1 vez por sesion y solo en caso de que no haya leido esa skill en la sesion actual claro" and
@@ -66,6 +74,13 @@ session, or the file NAME — so `**/auth/**` is that folder wherever it is and 
 extension. Each tool is matched against its own key. The user said: "**/auth/** eso, que pueda ser por ruta o por
 arhivo para read/write/edit que agregue el recordatorio".
 
+S12. The reminder is drawn, not left to Pi's default box: `odd-worktree.skill-trigger` is a design in
+`lib/message-card.js` like the two Gentle Shell alerts, headed `✦ Skill trigger` — the title a person reads, never
+the custom type — with no detail, in the `info` tone, following the same `Card tool` → `activity` switch, the whole
+body at every content level, in whichever of `float`/`neon` the shell has chosen. The user said: "le falta el diseno
+de neon/float lo siga, como lo hicimos para los budget exploration" and "el titulo esta mal deberi ser solo \"Skill
+trigger\", nada mas, sin eso de odd".
+
 ## Non-goals
 
 - `path`/glob triggers on `write`/`edit` and any trigger kind beyond `bash` and `prompt`.
@@ -80,6 +95,7 @@ arhivo para read/write/edit que agregue el recordatorio".
 | T1 | S1, S2, S3, S8 | RED test then `lib/skill-triggers.js`: manifest parse/validate, trigger index | 6b541a3 |
 | T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
 | T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
+| T4 | S3, S4, S12 | English grouped reminder, `✦ Skill trigger` card design, and `prompt` fragments matched as phrases | feat/skill-trigger-card, uncommitted |
 
 **Fifth round, the user's own correction:** `before` (S10) refuses a command once so the skill is read before it
 runs — the existing kinds could only speak after the call, which is what "debe leerla previo a crear la pr" rules out.
@@ -114,6 +130,14 @@ file be swapped for a directory or a FIFO, or grown to 20,023 bytes past the 16 
 on the first prompt, an `input`-sent steer later, which can land after the model first step. Every prompt is now judged
 in `before_agent_start` and rides the message of the run it starts; `input` decides invocations only.
 
+**Follow-up round, the user's own two messages (L5, L6), applied here:** the reminder is English and grouped — one
+sentence naming every skill the same moment matched, one `pi.sendMessage` for all of them, and no condition to weigh —
+it is drawn as a `✦ Skill trigger` card (`lib/message-card.js`, S12) instead of Pi's default box titled with the
+custom type, and a `prompt` fragment is a PHRASE: both edges fall on a word boundary, so a manifest's `pr` no longer
+fires on `chained-pr` (L6's own case) and `chained pr` still does; both text kinds fold to lowercase without
+accents (L7, L8). `bash` fragments keep their substring rule: a
+command line is a command and its arguments, not prose.
+
 ## Log
 
 L1 (verbatim): "o sea, lo de 1 vez por sesion, tras mandarse en esa deberia apagarse ahi, para esa skill, es posible?
@@ -125,3 +149,19 @@ L3 (verbatim): "debe leerla previo a crear la pr"
 
 L4 (verbatim): "**/auth/** eso, que pueda ser por ruta o por arhivo para read/write/edit que agregue el
 recordatorio."
+
+L5 (verbatim): "el budget de skills funciona pero 2 detalles. el pirmero es que le falta el diseno de neon/float lo
+siga, como lo hicimos para los budget exploration. Lo otro es que el recordatorio debe ser en ingles nose porque lo
+hiciste en espanol, terrible. y debe ser mas simple, es solo \"lee y sigue la skill <name>\" porque si salta es
+porque no la leyo. Ademas esta la posibilidad de que salten mas de uno juntos, ahi no deberia saltar 2 o mas budget
+sino que juntarse en 1 budge/recordatorio \"lee y sigue las skills <name1>, <name2>. Ademas el titulo esta mal
+deberi ser solo \"Skill trigger\", nada mas, sin eso de odd."
+
+L6 (verbatim): "igual revisa como funciona, ahi nose porque me salto. /home/jona/.agents/skills/chained-pr/hooks/
+triggers.json pues es el trigger es ese, deberia saltar en caso de prompt para frase exacta, por ejemplo puse ahi
+\"pr\" o sea que \"chained-pr\" no deberia activarlo pero si \"chained pr\" ahi si estan separadas."
+
+L7 (verbatim): "igual no debe distinguir entre minuscula, mayuscula o tildes, eso los omites"
+
+L8 (verbatim): "o sea, revision con o sin tilde en el hook lo comprueba para ambos en el prompt, son lo mismo, con
+y sin tilde"

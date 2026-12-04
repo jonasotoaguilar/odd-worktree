@@ -1222,8 +1222,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     repository or a project, so running discovered code at session start would run third-party code
     with the session's privileges on every start. The manifest is keyed by TOOL and there are five keys,
     no more: `bash` matches the whole command text, `read`/`write`/`edit` match the PATTERN of the path
-    the call names, and `prompt` matches the user's prompt. A `bash` or `prompt` fragment is literal and
-    case-insensitive — never a regular expression, because an author-supplied pattern runs synchronously
+    the call names, and `prompt` matches a PHRASE of the user's prompt. A `bash` fragment is a literal
+    substring of the command and a `prompt` fragment is a literal phrase whose two edges must fall on a word
+    boundary, so `pr` is never read inside `chained-pr` and `chained pr` is. Both sides are compared case- and
+    accent-insensitively: `armá la cadena` finds `arma la cadena` and the reverse. Neither is a
+    regular expression, because an author-supplied pattern runs synchronously
     inside an awaited handler where one catastrophic backtrack stalls the run and no length cap bounds the
     time. A path entry is a GLOB compiled here from a grammar this package owns (`**` any depth, `*` and
     `?` inside one segment, everything else literal), matched against the absolute path, the session
@@ -1239,9 +1242,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     pathname read lets the file be replaced or grown in between. A rejected file contributes no trigger at
     all, and the reminder is advisory — it never obstructs a tool call, blocks one, or throws.
 
-    **The reminder is user-facing text, not a tool** (S4): it always names the skill and its
-    exact `SKILL.md` path, ``Leé la skill `<name>` si todavía no la leíste en esta sesión: `<path>` ``, and
-    it reaches the model by the seam its moment needs. An `after` match sends one `pi.sendMessage({
+    **The reminder is user-facing text, not a tool** (S4): it says one thing — read the skill and follow
+    it — and it is English: ``Read and follow the skill `<name>`: `<path>` `` for one skill, ``Read and
+    follow the skills `<name>`, `<name>`: `<path>`, `<path>` `` for several. It always names the exact
+    `SKILL.md` path and carries no condition to weigh, because it only fires for a skill this session never
+    read, and every skill the SAME moment matched rides ONE reminder naming all of them, never one message
+    each. It reaches the model by the seam its moment needs, and in the transcript it is a `✦ Skill
+    trigger` card in whichever style the shell has chosen. An `after` match sends one `pi.sendMessage({
     customType, display: true, content }, { deliverAs: "steer" })`. A `before` match rides as a
     `tool_call` refusal — `{ block: true, reason }` with the reminder as the reason — because 'read it
     before you create the PR' cannot be true of a message delivered after the call; one skill per attempt,

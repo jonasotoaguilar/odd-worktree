@@ -345,7 +345,7 @@ describe('navigation and detail', () => {
     assert.match(m.text(), /Odd dedupe/);
   });
 
-  // S13/S14: the detail leads with the card's own number and the description gets its own
+  // S13/S14 and tasks-brief S1: the detail leads with the card's own identity, ONE row, and the description gets its own
   // coloured heading. The heading wears the same role the panel paints its headings with and
   // the description body stays in the value role; both are made visible here, so which role a
   // row was painted with is observable without depending on a colour.
@@ -355,26 +355,37 @@ describe('navigation and detail', () => {
   // A detail row as plain text: the frame's sides and the padding dropped.
   const bare = (line) => strip(line).replace(/│/g, '').trim();
 
-  test('its first row is the card\'s own `#<id>`, and the title follows it (S13)', () => {
+  test('its first row is the card\'s own `#<id> · <title>`, and the stamps follow it (S13, S1)', () => {
     const first = mount();
     first.press('enter');
     const lines = first.screen();
-    // The row under the top rule is the detail's own blank margin, so the content starts on
-    // the next one: the number, then the title on its own row.
-    assert.equal(bare(lines[2]), '#1', `first detail row: |${lines[2]}|`);
-    assert.equal(bare(lines[3]), 'Write docs', `the title follows: |${lines[3]}|`);
+    // The row under the top rule is the detail's own blank margin, so the identity is the
+    // next one: the number and the title share it, exactly as the card prints them, and the
+    // title never gets a row of its own.
+    assert.equal(bare(lines[2]), '#1 · Write docs', `the identity row: |${lines[2]}|`);
+    assert.equal(bare(lines[3]), '', `one blank row under it: |${lines[3]}|`);
     // The number is the task's own, never a fixed `#1`: the next card leads with its own.
     const second = mount();
     second.press('down', 'enter');
-    assert.equal(bare(second.screen()[2]), '#2', `|${second.screen()[2]}|`);
-    assert.equal(bare(second.screen()[3]), 'Second', `|${second.screen()[3]}|`);
-    // The stamps keep their order under the title, and the description stays last.
+    assert.equal(bare(second.screen()[2]), '#2 · Second', `|${second.screen()[2]}|`);
+    // The stamps keep their order under the identity, and the description stays last.
     const rows = lines.slice(2, -2);
     const at = (needle) => rows.findIndex((line) => bare(line).startsWith(needle));
-    assert.ok(at('Status') > 2, `the stamps come after the title: |${rows[at('Status')]}|`);
+    assert.ok(at('Status') > 1, `the stamps come after the identity: |${rows[at('Status')]}|`);
     assert.ok(at('Status') < at('Created'), 'Status before Created');
     assert.ok(at('Created') < at('Description'), 'every stamp before the description');
     assert.ok(at('Description') < at('Document the board'), 'and the body after its heading');
+  });
+
+  test('the identity row paints the number dim and the title in the title role (S1)', () => {
+    const m = roleRows();
+    m.press('enter');
+    const row = m.view.render(110).find((line) => strip(line).includes('#1 · Write docs'));
+    assert.ok(row !== undefined, 'no identity row');
+    // The number and its separator are one dim run, the title another in the panel's title
+    // role: the two halves of the card's own line, told apart by colour and never by a row.
+    assert.ok(row.includes(`${GRAY}#1 · \x1b[0m`), row);
+    assert.ok(row.includes(`${HEADING}Write docs`), row);
   });
 
   test('the description has its own coloured `Description` heading, one blank row under the stamps (S14)', () => {
@@ -846,6 +857,49 @@ describe('the create/edit view (S3, S4, S8)', () => {
     const fromDescription = mount();
     fromDescription.press('n', 'T', 'tab', 'D', 'ctrl+s', 'enter');
     assert.deepEqual(controller.parseTaskText(fromDescription.actions.at(-1).text), { title: 'T', description: 'D' });
+  });
+
+  test('a new task\'s empty Description shows the proposal guide in the dim role (S2)', () => {
+    // The two roles are named here so the assertion reads without the colour constants the
+    // detail's tests use: the guide must be the dim one, never the body one.
+    const DIM = '\x1b[2m';
+    const TEXT = '\x1b[97m';
+    const m = mount({ theme: roleTheme({ dim: DIM, text: TEXT }) });
+    m.press('n');
+    const painted = m.view.render(110);
+    const lines = painted.map(strip);
+    for (const heading of ['# Problem', '# Specs', '# Out of scope', '# Checks']) {
+      const at = lines.findIndex((line) => line.includes(heading));
+      assert.ok(at > 0, `the guide is missing ${heading}:\n${lines.join('\n')}`);
+      // A guide is a place to type over, never the description itself: it wears the dim role
+      // and never the body one the typed text wears.
+      assert.ok(painted[at].includes(DIM), `${heading} is not dim: ${painted[at]}`);
+      assert.ok(!painted[at].includes(TEXT), `${heading} is painted as text: ${painted[at]}`);
+    }
+    // The caret sits at the head of the guide while the description is the focused field,
+    // where the first keystroke lands; on the title it belongs to the title.
+    assert.doesNotMatch(lines.find((line) => line.includes('# Problem')), /▏/, 'no caret on a field that does not have it');
+    m.press('tab');
+    assert.match(m.screen().find((line) => line.includes('# Problem')), /^│ {3}▏# Problem/, 'the caret leads the guide');
+  });
+
+  test('the first keystroke replaces the guide, so none of it is ever saved (S2)', () => {
+    const m = mount();
+    m.press('n', 'B', 'u', 'y', 'tab', 'i', 't');
+    assert.doesNotMatch(m.text(), /# Specs/, 'the guide went with the first keystroke');
+    assert.match(m.text(), /it▏/, 'and the typed text is what stays');
+    m.press('ctrl+s', 'enter');
+    assert.deepEqual(controller.parseTaskText(m.actions.at(-1).text), { title: 'Buy', description: 'it' });
+    // A form nobody typed into saves no description at all: the guide is never picked up by a
+    // save, exactly as an empty field never was.
+    const untouched = mount();
+    untouched.press('n', 'T', 'ctrl+s', 'enter');
+    assert.deepEqual(controller.parseTaskText(untouched.actions.at(-1).text), { title: 'T', description: '' });
+    // The guide belongs to a NEW task: an existing card with an empty description keeps the
+    // empty field it always had, so its detail still says `(no description)`.
+    const editing = mount();
+    editing.press('e');
+    assert.doesNotMatch(editing.text(), /# Specs/, 'an edit form has no guide');
   });
 
   test('the footer lists exactly the view\'s keys, and a scroll key only while the description scrolls', () => {
@@ -1745,8 +1799,8 @@ describe('the silent scroll aliases (S3)', () => {
   });
 
   test('they scroll the detail instead of opening it', () => {
-    // Nine rows leave a five-row window for a nine-row detail, so the offset has room to move
-    // and the head of the detail falls out of it.
+    // Nine rows leave a five-row window for a detail whose head is `#1 · Write docs`, so the
+    // offset has room to move and that head falls out of it.
     const m = mount({ rows: 9 });
     m.press('enter');
     const before = m.text();
@@ -1756,7 +1810,9 @@ describe('the silent scroll aliases (S3)', () => {
     assert.doesNotMatch(after, /Backlog \(2\)/, 'still the detail, never the board');
     assert.doesNotMatch(after, /Write docs/, 'the detail scrolled');
     assert.match(after, /Status/);
-    m.press('ctrl+k');
+    // Two rows up: the identity is ONE row now (S1), so walking back to it takes one press
+    // per row the window moved, exactly as `↑` does.
+    m.press('ctrl+k', 'ctrl+k');
     assert.match(m.text(), /Write docs/, 'and ↑ walks back');
   });
 

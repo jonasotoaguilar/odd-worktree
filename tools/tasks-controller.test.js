@@ -99,7 +99,7 @@ describe('send', () => {
     const [tag, blank] = calls.sent[0].split('\n');
     assert.equal(tag, claimOf(1));
     assert.equal(blank, '');
-    assert.match(calls.sent[0], /# Task #1 · T\n\ndo the thing/, 'the card\'s own text rides in the brief');
+    assert.match(calls.sent[0], /# Proposal #1 · T\n\ndo the thing/, 'the card\'s own text rides in the brief');
     assert.match(calls.sent[0], /## Delegate the exploration first/);
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
@@ -111,7 +111,7 @@ describe('send', () => {
     const { env, calls } = envOf();
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
     assert.equal(calls.sent[0].split('\n')[0], claimOf(1));
-    assert.match(calls.sent[0], /# Task #1 · Only title\n\n---\n/, 'the heading, then the brief and no description');
+    assert.match(calls.sent[0], /# Proposal #1 · Only title\n\n---\n/, 'the heading, then the brief and no description');
   });
 
   test('a sent card refuses an issue assignment and leaves the journal untouched (S6)', async () => {
@@ -137,7 +137,7 @@ describe('send', () => {
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
     await controller.apply({ type: 'send', task: taskOf(2) }, env);
     const [linked, unlinked] = calls.sent;
-    assert.match(linked, /# Task #1 · Linked \(ISSUE #77\)/);
+    assert.match(linked, /# Proposal #1 · Linked \(ISSUE #77\)/);
     assert.doesNotMatch(linked, /## The issue/);
     assert.doesNotMatch(linked, /gh issue (view|create)/);
     assert.doesNotMatch(unlinked, /ISSUE #|## The issue/, 'no marker and no issue half on an unlinked card');

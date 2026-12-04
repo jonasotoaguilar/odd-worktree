@@ -25,7 +25,10 @@ first keystroke replaces the guide, so it is never typed over and never saved; a
 empty description shows nothing.
 S3. "Con send task en vez de mandar solo copy/paste de la task manda un prompt optimizado" -- `x`
 dispatches the deep brief: the task's own text stays VERBATIM inside it (title, blank line,
-description), so the person's words are never rewritten by the board.
+description), so the person's words are never rewritten by the board. The heading in front of it
+names the PROPOSAL — `# Proposal #<id> · <title>` — never a task: the tasks are the steps inside
+the ODD this send is asking for, while the board, the panel and every journal record keep calling
+the card a task (L14).
 S4. "que exiga en el prompt delega esta exploracion/investigacion a explore para que no la haga
 directo orchestrator sino que lo delegue de inmediato" -- the brief orders the exploration to be
 delegated, first, to the read-only explorer subagent, and rules out exploring inline.
@@ -175,7 +178,7 @@ lo de parte de the issue sacalo mejor y no le pidas crear la issue, sino que lle
 cerrar preguntras con el humano y luego de esas preguntas seria reescribi la terea como una version
 profunda, pero esta reescritura no seria una reescritura como tal sino en base a ello crear el
 archivo ODD correspondiente y comenzar su implementacion" — the issue half is deleted and the marker
-is the whole contract: `# Task #<id> · <title> (ISSUE #<n>)` when the card carries one, the plain
+is the whole contract: `# Proposal #<id> · <title> (ISSUE #<n>)` when the card carries one, the plain
 heading when it does not, and no ask to create anything. `## Then` becomes the last half and stops
 being a rewrite: the open questions settle with the person first, and the deeper version is the ODD
 document that is then implemented task by task.
@@ -183,3 +186,11 @@ document that is then implemented task by task.
 L13. "y mejor cambia en templated lo de specs por  Proposed Solution, cambiale el nombre" — the
 guide's second heading takes the ci-cd template's own name back: `# Proposed Solution` in place of
 `# Specs` (the L8 choice, reverted), so the four headings are the template's verbatim.
+
+L14. "sera correcto llamarla Task? porque las task serian los pasos, estan dentro del odd. Quizas
+seria correcto al menos para el prompt que se titule #Propose. Y en kanban y panel sigue como task,
+seria solo para el promt y entendimiento del agente" — the heading the agent reads is
+`# Proposal #<id> · <title>`: `Proposal`, not the `#Propose` of the message, because it names what
+the agent is reading while `Propose` would read as an order to propose something new. `Proposal`
+and the id stay so the agent can point back at the card it came from. The rename is the PROMPT's
+alone: the kanban, the panel, the journal and every doc surface keep saying task.

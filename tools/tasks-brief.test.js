@@ -30,14 +30,14 @@ describe('the deep brief a send dispatches', () => {
   test('the task\'s own words are the seed, verbatim, under a heading that names the card (S3)', () => {
     const text = brief.briefPrompt(task());
     const lines = text.split('\n');
-    assert.equal(lines[0], '# Task #12 · Fix login');
+    assert.equal(lines[0], '# Proposal #12 · Fix login');
     assert.equal(lines[1], '');
     assert.equal(lines[2], 'It fails on Safari.', 'the description is untouched, right under the heading');
     // The card's own number is in the brief, so the agent can reference the card in its work.
-    assert.match(text, /# Task #12/u);
+    assert.match(text, /# Proposal #12/u);
     // A task with no description still carries its title and its heading.
     const bare = brief.briefPrompt(task({ description: '' }));
-    assert.ok(bare.startsWith('# Task #12 · Fix login\n'), bare.slice(0, 80));
+    assert.ok(bare.startsWith('# Proposal #12 · Fix login\n'), bare.slice(0, 80));
     assert.doesNotMatch(bare, /It fails on Safari/);
   });
 
@@ -71,7 +71,7 @@ describe('the deep brief a send dispatches', () => {
 
   test('the card\'s issue is ONE marker in the heading, and nothing more (S6)', () => {
     const text = brief.briefPrompt(task({ issue: 77 }));
-    assert.equal(text.split('\n')[0], '# Task #12 · Fix login (ISSUE #77)');
+    assert.equal(text.split('\n')[0], '# Proposal #12 · Fix login (ISSUE #77)');
     // No issue section, no read of the issue and no issue to create: the marker is the whole
     // issue contract of the prompt, and the prompt names no board state either.
     assert.doesNotMatch(text, /## The issue/);
@@ -79,14 +79,14 @@ describe('the deep brief a send dispatches', () => {
     assert.doesNotMatch(text, /board|kanban|popup|the card\b|in progress/i, 'the brief names no board state');
     // A card without an issue carries no marker at all.
     const none = brief.briefPrompt(task());
-    assert.equal(none.split('\n')[0], '# Task #12 · Fix login');
+    assert.equal(none.split('\n')[0], '# Proposal #12 · Fix login');
     assert.doesNotMatch(none, /ISSUE #/);
   });
 
   test('an issue the board cannot trust is no marker at all (S6)', () => {
     for (const issue of [0, -3, 1.5, '77', undefined, null, NaN]) {
       const text = brief.briefPrompt(task({ issue }));
-      assert.equal(text.split('\n')[0], '# Task #12 · Fix login', JSON.stringify(issue));
+      assert.equal(text.split('\n')[0], '# Proposal #12 · Fix login', JSON.stringify(issue));
     }
   });
 
@@ -108,7 +108,7 @@ describe('the deep brief a send dispatches', () => {
     // "Verbatim" is scoped to what `agentPrompt` returns: it has always trimmed the edges of a
     // description, and the brief keeps everything it did not trim, tab included.
     const text = brief.briefPrompt(task({ title: 'T', description: ' \t\n First line\t\n  second line  \n\t ' }));
-    assert.equal(text.split('\n\n---\n\n')[0], '# Task #12 · T\n\nFirst line\t\n  second line');
+    assert.equal(text.split('\n\n---\n\n')[0], '# Proposal #12 · T\n\nFirst line\t\n  second line');
   });
 
   test('the seed is the board\'s own text, so the two can never drift (S3)', () => {

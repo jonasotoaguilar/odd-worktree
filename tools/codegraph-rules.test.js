@@ -799,3 +799,16 @@ describe('extension wiring', () => {
     }
   });
 });
+
+test('a child with an explicit selection does not get a section for a requested-only explore tool', () => {
+  const event = { systemPromptOptions: { selectedTools: ['bash', 'read', 'grep', 'find'] } };
+  rules.appendCodegraphSection(event, {
+    env: { GENTLE_PI_AGENTS_CHILD: '1', GENTLE_PI_AGENTS_REQUESTED_TOOLS: 'explore_code' },
+    argv: ['/tmp/gentle-pi-subagent-gentle-ai-verify-abc/prompt'],
+  });
+  assert.equal(event.systemPromptOptions.appendSystemPrompt, undefined);
+});
+
+test('the fix workflow routes builds to bash', () => {
+  assert.match(rules.sectionText('fix'), /builds[^.\n]*`bash`|`bash`[^.\n]*builds/);
+});

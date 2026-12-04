@@ -157,3 +157,38 @@ test('smoke: the real CLI answers a search through the proxy', { skip: NO_REAL_I
     proxy.dispose();
   }
 });
+
+test('a directory inside the indexed checkout reuses its stdio client', { skip: NO_REAL_INDEX }, async () => {
+  const { spawn } = require('node:child_process');
+  let launches = 0;
+  const proxy = createCodegraphProxy({
+    spawn(...args) {
+      launches++;
+      return spawn(...args);
+    },
+  });
+  try {
+    for (const root of [REPO, path.join(REPO, 'lib')]) {
+      const answer = await proxy.call({ root, tool: 'codegraph_search', args: { query: 'createCodegraphProxy', limit: 1 } });
+      assert.equal(answer.ok, true);
+      assert.match(answer.text, /createCodegraphProxy/);
+    }
+    assert.equal(launches, 1);
+  } finally {
+    proxy.dispose();
+  }
+});
+
+test('a cold warm-up launches with the same allowlist as the native proxy', async () => {
+  const { warmUpDaemon } = require('../lib/codegraph-warmup.js');
+  let allowlist;
+  await warmUpDaemon(REPO, 100, {
+    status: () => 'missing',
+    project: REPO,
+    spawn(_command, options) {
+      allowlist = options.env.CODEGRAPH_MCP_TOOLS;
+      throw new Error('stop after observing the launch environment');
+    },
+  });
+  assert.equal(allowlist, 'explore,search,callers,impact');
+});

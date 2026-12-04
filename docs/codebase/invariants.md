@@ -32,11 +32,53 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `tools/package-surface.test.js` asserts the loaded surface, the one-line
    registration in the extension, the closed list of `lib/codegraph-*` modules and
    what each may do.
-3. **The shipped surface is exactly seven commands, two tools, TWO sidebar
+3. **The shipped surface is exactly eight commands, three tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/issues`, `/prs`, `/tasks` — seven, with no diagnostics command among
+   `/files`, `/identity`, `/image-model`, `/issues`, `/prs`, `/tasks` — eight, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
-   its own surfaces raise, and nothing else; `worktree_create`, `worktree_list`; the one fourth kind of
+   its own surfaces raise, and nothing else; `worktree_create` and `worktree_list`, the
+   worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
+   NOT a worktree surface: `lib/image-generation/tool.js` registers it inside the shell API
+   gate like every other surface (nothing registers without a compatible published object) and
+   outside every module switch, so `Worktrees+` Off keeps it. It registers no provider and runs
+   no login command of its own, so a host with no `registerProvider` gets it too: the credential
+   it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
+   on invocation. Its enum holds the model `/image-model` stored, PROVIDER-QUALIFIED
+   (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`), beside the
+   always-available `chatgpt-subscription`, and no value this build cannot dispatch: the enum and
+   its description are fixed at
+   registration — no per-turn refresh, model listing tool, status command, background probe or
+   local model; the picker that chooses a model is `/image-model`, its own command, which writes
+   that pick provider-qualified into Pi's own settings document so the tool offers exactly it, and
+   `codex:<routing id>` is dispatched through the subscription transport asking for THAT routing
+   model — and it accepts only an `OAuth`
+   credential from `openai-codex` and never falls back
+   to the chat login, an API key, an `openai` plan-sharing token or another provider, refuses a
+   token with no `chatgpt_account_id` claim before dispatch, sends the prompt verbatim, and
+   returns the accepted PNG
+   inline beside the path of the original it saved once in a fresh private OS-temp
+   directory (never project storage, never overwritten, never retried); `/image-model` is the
+   image model picker (T12) and not a tool: one command whose picker lists, in this order, the
+   external providers Pi knows plus the `codex` routing ids with their readiness (`ready`,
+   `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
+   installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
+   the publisher's own file metadata rather than measured here, so a shipped install is decided by
+   the digest — whose chosen model and `effort` are written one key at a time into Pi's own
+   settings document through the byte-preserving splice of `lib/image-generation/settings.js`
+   and never by reserializing it, and whose local install states size, estimated memory, format,
+   family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
+   downloads in ONE `https:` attempt through `lib/image-generation/local/download.js` — resuming
+   from the `.partial` file it appends to and deleting nothing, bounded by the catalog's size plus
+   the store's own 2% window, refusing a non-`https` scheme, a host that is not the catalog entry's
+   own `source`, every redirect except the one bounded publisher hop a digest-pinned Hugging Face
+   entry needs (at most two explicit redirects, each to an exact hostname pinned from the
+   publisher's own `meta.json`, decided before the next request, never retried and never followed
+   by `fetch` itself), a declared length past the cap before any file exists, a resumed file
+   already past it and a `200` answering its `Range` request (`resume_refused`), and leaving the
+   digest to the store, so a `hash_mismatch` keeps the `.partial` for a resume — reporting bytes
+   always and a percentage only when a total is known (`image-model: downloading
+   <label> <n> downloaded` when it has none), and cancelling at `Escape` while installing
+   nothing; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a
    tool and each registering no name the host or the agent can call: the issues rail
    (`lib/issues-section.js`, id `odd-worktree.issues`, headed `GITHUB`, `rowLabel`
@@ -94,7 +136,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `/gentle:customize` (`lib/modules.js`, a plain `registerRows` provider) holds the
    `Codegraph+`, `Worktrees+` and `Skills+` Off/On lines. They are read once, when the surface
    registers, from the package's own store; `Worktrees+` Off leaves out `/warp`, its
-   card, the two tools, the worktree guards (the active-session guard a removal runs included)
+   card, the two worktree tools, the worktree guards (the active-session guard a removal runs included)
    and prompt text, `Skills+` Off leaves out the two read rules, and `Codegraph+` Off leaves
    out the CodeGraph wiring and prompt text. The CodeGraph CARD is not one of
    these: it is a design of the `Card tool` line and follows that switch. A change lands on
@@ -319,12 +361,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    true for a pull request that is not a draft in a repository that allows at least
    one merge method, with the merge form's chosen method re-checked against the freshly read `mergeMethods` before the seam. A refused key paints no hint and reaches no seam;
    `tools/prs-view.test.js` pins every refusal sentence and that no seam is called.
-8. **The package ships `extensions`, `lib`, `tools` and `README.md`.** `files[]` is exactly
-   `["extensions", "lib", "tools", "README.md"]`. Adding a
+8. **The package ships `extensions`, `lib`, `skills`, `tools` and `README.md`.** `files[]` is exactly
+   `["extensions", "lib", "skills", "tools", "README.md"]`. Adding a
    shipped path means changing `files[]` and the package-surface test together.
    `docs/` is repo-only — it is not in the tarball — so a plugin author reads
    `docs/shell-api/` in the repository (the README links those GitHub paths), while
-   the suites ship beside the code they test, under `tools/`.
+   the suites ship beside the code they test, under `tools/`. `skills/` ships its ONE skill and
+   nothing else — `skills/image-generation/SKILL.md`, declared once through `pi.skills` — because
+   the image tool's contract is reused across sessions; it adds no `assets/` and no
+   `references/` directory.
 9. **Fixed argv, never a shell string.** Every child (`git`, `gh`, package
    managers) gets a binary plus an argument array with a bounded timeout. Both
    `gh` seams — `lib/gh-issues.js` and `lib/gh-prs.js` — spawn through the same

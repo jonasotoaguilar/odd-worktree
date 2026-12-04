@@ -12458,6 +12458,106 @@ function oddSessionStillCurrent(ctx) {
 // twice, whichever moment arrives first.
 let oddSurfaceRegistered = false;
 
+// image-generation (S1, S3, S4, S14): image generation is NOT a worktree surface, but it
+// is still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing
+// registers without a compatible published object) and outside the `Worktrees+` block,
+// which is what makes `Worktrees+` Off keep it. Its login is Pi’s own `/login` entry —
+// the auth-only provider `codex-images` — so the person signs in from Pi’s menu and no
+// command of this package exists. The TOOL reads that existing login; it never signs in.
+//
+// WHY THE TWO WRITES HAPPEN AT DIFFERENT MOMENTS (Pi 1.8, confirmed from its public source and
+// docs): `pi.registerProvider` called in the FACTORY is only QUEUED and applied blindly once the
+// runner initialises — a duplicate id silently merges/overwrites whichever extension registered it
+// first — `ExtensionAPI` exposes no registry to ask, a deferred flush failure is not observable from
+// the factory, and `pi.unregisterProvider` deletes another extension’s entry without any owner
+// check. So the factory must NOT write a provider, and must not try to undo one either. What Pi does
+// offer is `ctx.modelRegistry.getProvider(id)` in a session_start context, and a
+// `registerProvider` called after the initial load “ takes effect immediately”.
+//
+// So:
+// - THE TOOL REGISTERS AT THE FACTORY, exactly once, and it is the half a host refusal removes.
+// - THE LOGIN ENTRY REGISTERS FROM ONE session_start EVENT, and only when the factory actually left
+//   a tool behind: an entry with no surface is the half-state worth avoiding. The handler asks the
+//   REAL registry first and writes only when that lookup positively shows the id is absent —
+//   synchronously, with no await between the check and the write. A composed provider or another
+//   extension’s registration is left exactly as it is, and a lookup that cannot establish absence
+//   (throwing, no `getProvider`, no registry) registers nothing rather than guess.
+// - NOTHING IS EVER REMOVED. If the host lacks the lifecycle or the provider API, if the tool was
+//   refused, or if the registration throws, the tool keeps serving from the ChatGPT/Codex account
+//   login Pi already stores (S14), which is the behaviour before this change.
+// - This is NOT a transaction: Pi 1.8 cannot offer one, so nothing here claims atomicity, and
+//   nothing here can protect the entry from a third-party write that lands later.
+//
+// Nothing here is per turn: the model enum and the description are fixed by the tool module when it
+// registers, the login is resolved only when the tool is invoked (invariant 3), and the one
+// lifecycle hook registers a provider and nothing else.
+const IMAGE_LOGIN_EVENT = "session_start";
+
+// The one session-start registration. Synchronous from the lookup to the write: an `await` here
+// would open the window this whole design exists to keep shut, so there is none.
+function registerImageLoginOnce(pi, ctx) {
+  let providerId = "codex-images";
+  let provider = null;
+  try {
+    const authModule = libRequire("image-generation/auth.js");
+    if (authModule === null || typeof authModule !== "object") return;
+    if (typeof authModule.PROVIDER_ID === "string" && authModule.PROVIDER_ID !== "") providerId = authModule.PROVIDER_ID;
+    if (typeof authModule.createImageAuthProvider !== "function") return;
+    provider = authModule.createImageAuthProvider();
+  } catch {
+    // An unloadable auth module registers nothing; the stored account login still serves the tool.
+    return;
+  }
+  if (provider === null || typeof provider !== "object") return;
+  const registry = ctx === null || typeof ctx !== "object" ? null : ctx.modelRegistry;
+  if (registry === null || typeof registry !== "object" || typeof registry.getProvider !== "function") return;
+  let existing;
+  try {
+    existing = registry.getProvider(providerId);
+  } catch {
+    // Fail closed: a lookup that cannot establish absence never overwrites what it cannot see.
+    return;
+  }
+  // A composed provider, or another extension’s registration, is served as it is. The resolver asks
+  // the REGISTRY for this id, so either registrant serves the tool.
+  if (existing !== undefined && existing !== null) return;
+  try {
+    pi.registerProvider(provider);
+  } catch {
+    // A refused write leaves the tool on the account login Pi already stores (S14); nothing is removed.
+  }
+}
+
+function registerImageGeneration(pi) {
+  // T12 (S9, S10, S13): `/image-model` is its own surface beside the tool — the picker that
+  // writes the chosen model and its effort into Pi’s own settings document, and the local model
+  // catalog with its install and remove. It registers first and on its own, because it needs no
+  // provider registration and no host tool: a host that refuses the tool still gets the picker.
+  try {
+    libRequire("image-generation/command.js").registerImageModelCommand(pi);
+  } catch {
+    // An unloadable command module leaves the tool and the login exactly as they were.
+  }
+  // THE TOOL: the only registration that happens before a session exists, and the only one whose
+  // refusal makes the login entry pointless.
+  let toolRegistered = false;
+  try {
+    toolRegistered = libRequire("image-generation/tool.js").registerImageGenerateTool(pi) === true;
+  } catch {
+    // An unloadable tool module leaves the package exactly as it was.
+  }
+  // A refused tool never attaches the login event: an entry nothing can use is exactly the
+  // half-state to avoid. A host without the lifecycle or the provider API keeps the tool, which then
+  // serves from the account login Pi already stores.
+  if (!toolRegistered) return;
+  if (typeof pi.on !== "function" || typeof pi.registerProvider !== "function") return;
+  try {
+    pi.on(IMAGE_LOGIN_EVENT, (_event, ctx) => registerImageLoginOnce(pi, ctx));
+  } catch {
+    // A host that refuses the hook keeps the tool on the stored account login; nothing is removed.
+  }
+}
+
 // ONE registration per factory call. The flag is set FIRST, so a path that fails
 // half way can never re-register the parts that did land.
 function registerOddWorktreeSurface(pi) {
@@ -12489,6 +12589,9 @@ export default function (pi) {
   } catch {
     // The shell API is this package's own code, but its failure still leaves the rest alone.
   }
+  // image-generation T3 (S1, S3, S4): NOT registered here. It is a surface, so it waits for
+  // the slot check below like every other one; what makes it transversal is that it sits
+  // outside the module switches once inside.
   // S18 (T14): the slot check. The object is read after its own schema and version
   // gate; an absent or INCOMPATIBLE slot (another plugin published first) leaves this
   // package's surface unregistered. Nothing is said here: the shell API records the foreign
@@ -12517,6 +12620,10 @@ function registerOddWorktreeSurfaceEntries(pi) {
   } catch {
     oddModules = { codegraph: false, worktrees: false, skills: false };
   }
+  // image-generation T3 (S1, S3, S4): inside the slot gate and outside the `Worktrees+`
+  // block below, because image generation is transversal to the switches and still a
+  // surface that needs a compatible published object.
+  registerImageGeneration(pi);
   // opencode-usage-alert: the OpenCode Go source registers at load AND at every
   // session start, so either load order works and a session switch re-targets the
   // same provider. `registerAlertRows` below carries the `Deepseek peak` switch.

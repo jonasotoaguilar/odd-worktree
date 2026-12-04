@@ -453,9 +453,9 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
       },
     },
   });
-  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'],
-    'the seven commands arrive with the published shell API');
-  assert.deepEqual([...reloaded.tools.keys()].sort(), ['worktree_create', 'worktree_list'], 'the two tools');
+  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'image-model', 'issues', 'odd', 'prs', 'tasks', 'warp'],
+    'the eight commands arrive with the published shell API');
+  assert.deepEqual([...reloaded.tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'the three tools');
   assert.deepEqual([...reloaded.messageRenderers.keys()], ['worktree-warp'], 'the message renderer');
   assert.deepEqual([...reloaded.entryRenderers.keys()].sort(),
     ['odd-worktree-issues-refusal', 'odd-worktree-warp-queue'], 'both entry renderers');
@@ -478,7 +478,7 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
 
   // A second announcement is a no-op: nothing registers twice, and no second key.
   for (const entry of nextSubscriptions) entry.handler();
-  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'issues', 'odd', 'prs', 'tasks', 'warp'],
+  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'image-model', 'issues', 'odd', 'prs', 'tasks', 'warp'],
     'a repeated announcement registers no second command');
   assert.equal(nextHost.shortcuts.length, 3, 'and binds no second key');
   assert.deepEqual(shellApi.keymaps, [], 'and no second keymap action');

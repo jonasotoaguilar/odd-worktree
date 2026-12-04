@@ -5,8 +5,8 @@ starts, which rule each change must preserve, and where to begin.
 
 ## What This Codebase Owns
 
-One Pi extension package, `pi-odd-worktree`: two agent tools (`worktree_create`,
-`worktree_list`), six panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`, `/tasks`), the
+One Pi extension package, `pi-odd-worktree`: three agent tools (`worktree_create`,
+`worktree_list` and `image_generate`), six panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`, `/tasks`), the
 `/identity` command, two
 optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — and two tool designs on the shell API — the `activity`
 value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
@@ -72,14 +72,19 @@ never added — every other surface keeps working.
    factory calls the shell API's factory first (`lib/shell-api/`, imported as
    `../lib/shell-api/extension.ts`, which published the API slot at module load), so
    the API is published before anything here looks for its object; then, if the slot
-   holds a compatible object, it registers the seven commands this package owns
+   holds a compatible object, it registers the eight commands this package owns
    (`/issues` and `/prs`
    only when the
-   local `gh` probe finds the CLI), the two tools, the message renderer, the file
+   local `gh` probe finds the CLI), the two worktree tools, the message renderer, the file
    card, the two rail sections (`GITHUB`, also `gh` only, and `ODD`, scoped to the
    ODDs the session is associated with inside its registered worktrees and therefore
    outside `Worktrees+`), the two tool
-   designs and the hooks. An ABSENT or INCOMPATIBLE object on the slot leaves this
+   designs and the hooks. The THIRD tool, `image_generate`, is a surface too — it registers
+   inside that slot check, like every other one — but it sits OUTSIDE the module switches,
+   because image generation is not a worktree surface: `lib/image-generation/`'s one tool loads
+   whatever the switches say, on every host — it registers no provider of its own and resolves
+   the Codex OAuth login Pi already holds when it runs. It adds no hook, probe or per-turn model
+   refresh. An ABSENT or INCOMPATIBLE object on the slot leaves this
    package's own surface unregistered, and the package says so once in its own words
    (invariant 32). Nothing else is deferred.
    Its `gh` gate is dispatched startup work under the generation the
@@ -130,12 +135,12 @@ for each is in [`invariants.md`](invariants.md).
 | --- | --- |
 | [1](invariants.md) | One extension entry point: `pi.extensions` is exactly `["./extensions/odd-worktree-tools.ts"]` and `extensions/` holds no other file. |
 | [2](invariants.md) | No customize command, plugin-tools toggle or Herdr panel surface; CodeGraph only as 18 and 19 allow. |
-| [3](invariants.md) | The shipped surface is exactly seven commands (`/warp`, `/odd`, `/files`, `/identity`, `/issues`, `/prs` and `/tasks`), two tools, two sidebar sections and two tool designs. |
+| [3](invariants.md) | The shipped surface is exactly eight commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
 | [4](invariants.md) | Deletion refuses on a live session and discloses every caveat it could not resolve. |
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
 | [7](invariants.md) | `/issues` capabilities fail closed: anything but a literal `true` means no mutation. |
-| [8](invariants.md) | The package ships `extensions`, `lib`, `tools` and `README.md` only. |
+| [8](invariants.md) | The package ships `extensions`, `lib`, `skills`, `tools` and `README.md` only. |
 | [9](invariants.md) | Fixed argv, never a shell string, with a bounded timeout. |
 | [10](invariants.md) | There is no worktree document: the path is the whole record. |
 | [11](invariants.md) | The listing is read-only and has no state. |
@@ -174,6 +179,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | Change | Start here |
 | --- | --- |
 | Add or change a command, a tool or a hook | `extensions/odd-worktree-tools.ts`, then the `lib/` module behind it |
+| The image tool, its login, its PNG acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
 | A create, its refusals or its output lines | `lib/worktree-create.js`, `lib/worktree-hooks.js`, `lib/worktree-setup.js` |
 | A listing's rows, order or footer | `lib/worktree-list.js` |
 | Removal, or the deletion guard | `lib/worktree-remove.js`, `lib/worktree-session-guard.js` |

@@ -1,0 +1,878 @@
+'use strict';
+// T12 (S9, S10, S13 — image-generation): `/image-model`, one command with two sections.
+//
+// Every seam is synthetic and nothing here reaches the network, downloads a model or reads a
+// real credential: a scripted picker, a fake Pi registry, a settings document and a local model
+// directory inside a scratch OS temp directory, an injected catalog and an injected transport.
+//
+// The tests assert what a person observes — the picker lines in order, the confirmations, the
+// notifications, the status lines — plus the two things the command must never do: write when
+// it was cancelled, and download before the confirmation said what would be downloaded.
+
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const command = require('../lib/image-generation/command.js');
+const settings = require('../lib/image-generation/settings.js');
+const catalog = require('../lib/image-generation/local/catalog.js');
+const store = require('../lib/image-generation/local/store.js');
+
+// The routing ids measured on this machine for `openai-codex` (S13). They are supplied by the
+// test as Pi's catalog; the command itself never hardcodes one except the astra default.
+const CODEX_ROUTING = [
+  'gpt-5.6-luna',
+  'gpt-5.6-sol',
+  'gpt-5.6-terra',
+  'gpt-6-astra',
+  'gpt-6-luna',
+  'gpt-6-sol',
+  'gpt-6.1-sol',
+  'gpt-6.1-terra',
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
+];
+
+const scratch = [];
+
+after(() => {
+  for (const dir of scratch) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // The OS temp directory owns what it cannot remove.
+    }
+  }
+});
+
+function scratchDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-image-model-'));
+  scratch.push(dir);
+  return dir;
+}
+
+// One fixture per test: a scratch agent directory (the global settings document and the local
+// model directory live under it) and a scratch project directory nothing is trusted from.
+function fixture() {
+  const root = scratchDir();
+  const agent = path.join(root, 'agent');
+  const project = path.join(root, 'project');
+  fs.mkdirSync(agent, { recursive: true });
+  fs.mkdirSync(project, { recursive: true });
+  return {
+    root,
+    agent,
+    project,
+    env: { PI_CODING_AGENT_DIR: agent },
+    ctx: { cwd: project, isProjectTrusted: () => false },
+    settingsFile: path.join(agent, 'settings.json'),
+    modelsRoot: path.join(agent, 'image-models'),
+  };
+}
+
+function readBlock(file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'))[settings.NAMESPACE];
+}
+
+// The picker the host offers, scripted: `selects` and `confirms` are answered in order, either
+// with a value or with a function that receives the options (or the message) and picks one.
+function picker(script = {}) {
+  const selects = Array.isArray(script.selects) ? [...script.selects] : [];
+  const confirms = Array.isArray(script.confirms) ? [...script.confirms] : [];
+  const inputs = [];
+  const selectCalls = [];
+  const confirmCalls = [];
+  const notifications = [];
+  const statuses = [];
+  return {
+    selectCalls,
+    confirmCalls,
+    notifications,
+    statuses,
+    notify(text, level) {
+      notifications.push({ text, level });
+    },
+    setStatus(key, text) {
+      statuses.push({ key, text });
+    },
+    async select(title, options) {
+      selectCalls.push({ title, options: [...options] });
+      const next = selects.shift();
+      return typeof next === 'function' ? next([...options]) : next;
+    },
+    async confirm(title, message) {
+      confirmCalls.push({ title, message });
+      const next = confirms.shift();
+      return typeof next === 'function' ? next(message) : next;
+    },
+    onTerminalInput(handler) {
+      inputs.push(handler);
+      return () => {
+        const index = inputs.indexOf(handler);
+        if (index >= 0) inputs.splice(index, 1);
+      };
+    },
+    pressEscape() {
+      for (const handler of [...inputs]) handler('\u001b');
+    },
+    inputCount() {
+      return inputs.length;
+    },
+  };
+}
+
+function registry(options = {}) {
+  const statuses = options.statuses || {};
+  const chat = options.chat || {};
+  const image = options.image || [];
+  return {
+    statusReads: [],
+    getProviderAuthStatus(provider) {
+      this.statusReads.push(provider);
+      return Object.prototype.hasOwnProperty.call(statuses, provider)
+        ? statuses[provider]
+        : { configured: false };
+    },
+    getModels(provider) {
+      if (provider === undefined) return Object.values(chat).flat();
+      return chat[provider] || [];
+    },
+    getModelsOfType(type) {
+      return type === 'image' ? image : [];
+    },
+    // A status surface never resolves a credential, and this command must not either.
+    getProviderAuth() {
+      throw new Error('the command must not resolve a credential');
+    },
+  };
+}
+
+async function run(f, extra = {}) {
+  return command.runImageModelCommand({
+    ctx: f.ctx,
+    env: f.env,
+    modelsRoot: f.modelsRoot,
+    ...extra,
+  });
+}
+
+function texts(p) {
+  return p.notifications.map((entry) => entry.text);
+}
+
+function assertNoHostText(p, f) {
+  for (const entry of p.notifications) {
+    assert.equal(entry.text.includes(f.root), false, 'no notification carries a raw path');
+    assert.equal(/at .*:[0-9]+:[0-9]+/.test(entry.text), false, 'no notification carries a stack');
+  }
+}
+
+// A catalog whose weights are a few bytes, so a transport can write them for real. The sizes,
+// the licence and the RAM basis are the fields the confirmation must state.
+function tinyCatalog() {
+  return [
+    {
+      id: 'tiny',
+      label: 'Tiny Model',
+      family: 'stable-diffusion',
+      license: 'Apache-2.0',
+      format: 'safetensors',
+      downloadBytes: 4096,
+      minRamBytes: 2000000000,
+      ramBasis: 'estimate',
+      source: 'https://example.invalid/tiny.safetensors',
+    },
+    {
+      id: 'tiny-nc',
+      label: 'Tiny Non-Commercial',
+      family: 'flux',
+      license: 'Tiny Research License (NON-COMMERCIAL)',
+      format: 'gguf',
+      downloadBytes: 8192,
+      minRamBytes: 8000000000,
+      ramBasis: 'estimate',
+      source: 'https://example.invalid/tiny-nc.gguf',
+    },
+  ];
+}
+
+function transportWriting(bytes, hooks = {}) {
+  const calls = [];
+  const transport = async (request) => {
+    calls.push(request);
+    if (typeof request.onProgress === 'function') request.onProgress({ receivedBytes: 0, totalBytes: bytes });
+    if (typeof hooks.beforeWrite === 'function') hooks.beforeWrite(request);
+    fs.writeFileSync(request.target, Buffer.alloc(bytes));
+    if (typeof request.onProgress === 'function') request.onProgress({ receivedBytes: bytes, totalBytes: bytes });
+  };
+  transport.calls = calls;
+  return transport;
+}
+
+// --- 1. the two sections and their order ------------------------------------------------
+
+test('1. one picker: external providers first, with their readiness, then the local models', async () => {
+  const f = fixture();
+  const ui = picker({ selects: [undefined] });
+  const result = await run(f, {
+    ui,
+    registry: registry({
+      statuses: {
+        openai: { configured: true, source: 'env' },
+        google: { configured: false, source: 'env' },
+        openrouter: { configured: false, source: 'oauth' },
+      },
+      chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id, type: 'chat' })) },
+    }),
+  });
+
+  assert.equal(ui.selectCalls.length, 1, 'the command opens once and stops on cancel');
+  const options = ui.selectCalls[0].options;
+  assert.equal(options[0], 'External providers', 'the external section comes first');
+  const localAt = options.indexOf('Local models');
+  assert.ok(localAt > 0, 'the local section comes after it');
+  assert.equal(options[localAt + 1].startsWith('local · '), true, 'and it starts with a local model');
+
+  const providerLines = options.slice(1, localAt);
+  assert.equal(providerLines.length, 4, 'codex plus the three providers Pi knows');
+  assert.match(providerLines[0], /^Codex \(ChatGPT subscription\) · /, 'codex is the subscription provider');
+  assert.match(providerLines[1], /^OpenAI · /);
+  assert.match(providerLines[2], /^Google Gemini · /);
+  assert.match(providerLines[3], /^OpenRouter · /);
+
+  const localLines = options.slice(localAt + 1, options.length - 1);
+  assert.equal(localLines.length, catalog.LOCAL_MODELS.length, 'every catalog entry has a row');
+  for (const line of localLines) {
+    assert.match(line, /^local · .+ · (installed|not installed) · .+$/, 'each row says local and whether it is installed');
+  }
+  assert.equal(options[options.length - 1], 'Cancel', 'the one cancel line is last');
+
+  assert.equal(result.cancelled, true);
+  assert.equal(fs.existsSync(f.settingsFile), false, 'a cancelled command writes no settings document');
+  assertNoHostText(ui, f);
+});
+
+// --- 2. the four statuses --------------------------------------------------------------
+
+test('2. every provider row renders its readiness: ready, no key, no login, unconfigured', async () => {
+  const f = fixture();
+  const ui = picker({ selects: [undefined] });
+  await run(f, {
+    ui,
+    registry: registry({
+      statuses: {
+        openai: { configured: true, source: 'env' },
+        google: { configured: false, source: 'env' },
+        openrouter: { configured: false, source: 'oauth' },
+      },
+      chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
+    }),
+  });
+  const options = ui.selectCalls[0].options;
+  const localAt = options.indexOf('Local models');
+  const labels = options.slice(1, localAt).map((line) => line.split(' · ')[1]);
+  assert.deepEqual(labels, ['unconfigured', 'ready', 'no key', 'no login'], 'the four readiness labels, once each');
+});
+
+// --- 3. the codex routing list and its default ------------------------------------------
+
+test('3. codex offers the routing ids Pi lists, and defaults to the astra id when it is listed', async () => {
+  const f = fixture();
+  const ui = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+      'Cancel',
+    ],
+  });
+  await run(f, {
+    ui,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id, type: 'chat' })) },
+    }),
+  });
+
+  assert.equal(ui.selectCalls[1].title, 'Codex (ChatGPT subscription) model', 'the provider opens its model list');
+  const modelOptions = ui.selectCalls[1].options;
+  assert.deepEqual(modelOptions.slice(0, -1), [
+    'gpt-5.6-luna',
+    'gpt-5.6-sol',
+    'gpt-5.6-terra',
+    'gpt-6-astra · default',
+    'gpt-6-luna',
+    'gpt-6-sol',
+    'gpt-6.1-sol',
+    'gpt-6.1-terra',
+    'gpt-6.2-astra',
+    'gpt-6.2-sol',
+  ], 'exactly the ids Pi lists, with the astra default marked');
+  assert.equal(modelOptions[modelOptions.length - 1], 'Cancel');
+});
+
+test('3b. without the astra id the default is the newest listed, then the session model', async () => {
+  const f = fixture();
+  const newestFirst = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+      'Cancel',
+    ],
+  });
+  await run(f, {
+    ui: newestFirst,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': ['gpt-5.6-sol', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.2-sol'].map((id) => ({ id })) },
+    }),
+  });
+  assert.deepEqual(
+    newestFirst.selectCalls[1].options.slice(0, -1),
+    ['gpt-5.6-sol', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.2-sol · default'],
+    'no astra listed, so the newest version is the default',
+  );
+
+  const sessionFirst = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+      'Cancel',
+    ],
+  });
+  await run(f, {
+    ui: sessionFirst,
+    ctx: {
+      cwd: f.project,
+      isProjectTrusted: () => false,
+      model: { provider: 'openai-codex', id: 'gpt-6-sol' },
+    },
+    registry: registry({ statuses: { 'openai-codex': { configured: true, source: 'oauth' } } }),
+  });
+  assert.deepEqual(
+    sessionFirst.selectCalls[1].options.slice(0, -1),
+    ['gpt-6-sol · default'],
+    'nothing listed, so the session\'s own codex model is the only entry and the default',
+  );
+});
+
+// --- 4. the stored model is marked as current -------------------------------------------
+
+test('4. the stored model is marked as current, in the provider row and in its model list', async () => {
+  const f = fixture();
+  fs.writeFileSync(f.settingsFile, `{"imageGeneration": {"model": "codex:gpt-6-sol"}, "other": 1}\n`);
+  const ui = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+      'Cancel',
+    ],
+  });
+  await run(f, {
+    ui,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
+    }),
+  });
+  const providerLine = ui.selectCalls[0].options.find((line) => line.startsWith('Codex (ChatGPT subscription)'));
+  assert.equal(providerLine, 'Codex (ChatGPT subscription) · ready · current: gpt-6-sol');
+  assert.ok(ui.selectCalls[1].options.includes('gpt-6-sol · current'), 'the model list marks the stored model');
+
+  // A bare id belongs to no provider here: guessing one would be the lie this command closes.
+  const bare = fixture();
+  fs.writeFileSync(bare.settingsFile, '{"imageGeneration": {"model": "gpt-6-sol"}}\n');
+  const bareUi = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+      'Cancel',
+    ],
+  });
+  await run(bare, {
+    ui: bareUi,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': [{ id: 'gpt-6-sol', type: 'chat' }] },
+    }),
+  });
+  assert.equal(
+    bareUi.selectCalls[0].options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+    'Codex (ChatGPT subscription) · ready · default: gpt-6-sol',
+    'a bare stored id is not shown as this provider\'s current model',
+  );
+  assert.equal(bareUi.selectCalls[1].options.includes('gpt-6-sol · current'), false, 'and its model list marks nothing current');
+});
+
+// --- 5. effort only when the model reports values ----------------------------------------
+
+test('5. effort is offered only for a model that reports values, and only a level is stored', async () => {
+  const f = fixture();
+  const reporting = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+      'gpt-6-astra · default',
+      'high',
+    ],
+  });
+  await run(f, {
+    ui: reporting,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: {
+        'openai-codex': [
+          { id: 'gpt-6-astra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
+        ],
+      },
+    }),
+  });
+  assert.equal(reporting.selectCalls[2].title, 'Codex (ChatGPT subscription) · gpt-6-astra effort', 'the model, then its effort');
+  assert.deepEqual(reporting.selectCalls[2].options, ['low', 'medium', 'high', 'Cancel'], 'only the values the model reports');
+  assert.deepEqual(readBlock(f.settingsFile), { model: 'codex:gpt-6-astra', effort: 'high' });
+  assert.deepEqual(texts(reporting), ['Image model: codex:gpt-6-astra · effort high · saved in Pi\'s global image settings.']);
+
+  const plain = fixture();
+  const silent = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'gpt-image-1 · default',
+      'default',
+    ],
+  });
+  await run(plain, {
+    ui: silent,
+    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+  });
+  assert.deepEqual(silent.selectCalls[2].options, ['default', 'Cancel'], 'a model that reports none offers only the default');
+  assert.deepEqual(readBlock(plain.settingsFile), { model: 'openai:gpt-image-1' }, 'the default is never stored as a level');
+});
+
+// --- 5c. every pick is written provider-qualified ----------------------------------------
+
+test('5c. every picker selection is stored provider-qualified, one spelling per provider', async () => {
+  const openrouterModel = { provider: 'openrouter', id: 'black-forest-labs/flux.2-pro', name: 'FLUX 2 Pro', type: 'image', input: ['text'] };
+  const cases = [
+    {
+      row: 'Codex (ChatGPT subscription)',
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': [{ id: 'gpt-6.2-sol', type: 'chat' }] },
+      modelLine: 'gpt-6.2-sol · default',
+      stored: 'codex:gpt-6.2-sol',
+    },
+    {
+      row: 'OpenAI · ',
+      statuses: { openai: { configured: true, source: 'env' } },
+      modelLine: 'gpt-image-1-mini',
+      stored: 'openai:gpt-image-1-mini',
+    },
+    {
+      row: 'Google Gemini · ',
+      statuses: { google: { configured: true, source: 'env' } },
+      modelLine: 'gemini-3-pro-image-preview',
+      stored: 'google:gemini-3-pro-image-preview',
+    },
+    {
+      row: 'OpenRouter · ',
+      statuses: { openrouter: { configured: true, source: 'oauth' } },
+      image: [openrouterModel],
+      modelLine: 'black-forest-labs/flux.2-pro · default',
+      stored: 'openrouter:black-forest-labs/flux.2-pro',
+    },
+  ];
+  for (const entry of cases) {
+    const f = fixture();
+    const ui = picker({ selects: [(options) => options.find((line) => line.startsWith(entry.row)), entry.modelLine, 'default'] });
+    await run(f, {
+      ui,
+      registry: registry({ statuses: entry.statuses, chat: entry.chat, image: entry.image }),
+    });
+    assert.deepEqual(readBlock(f.settingsFile), { model: entry.stored }, `${entry.row} stores ${entry.stored}`);
+    assert.deepEqual(texts(ui), [`Image model: ${entry.stored} · saved in Pi's global image settings.`]);
+  }
+});
+
+// --- 6. every cancel writes nothing and downloads nothing --------------------------------
+
+test('6. cancelling anywhere writes nothing and downloads nothing', async () => {
+  // The top picker.
+  const top = fixture();
+  const topUi = picker({ selects: [undefined] });
+  const topTransport = transportWriting(4096);
+  await run(top, { ui: topUi, registry: registry(), transport: topTransport });
+  assert.equal(fs.existsSync(top.settingsFile), false);
+  assert.equal(topTransport.calls.length, 0);
+
+  // The model list.
+  const model = fixture();
+  const modelUi = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'Cancel',
+    ],
+  });
+  await run(model, {
+    ui: modelUi,
+    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+  });
+  assert.equal(fs.existsSync(model.settingsFile), false, 'a cancelled model list writes nothing');
+
+  // The effort list: the model was already chosen, and still nothing is written.
+  const effort = fixture();
+  const effortUi = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'gpt-image-1 · default',
+      undefined,
+    ],
+  });
+  await run(effort, {
+    ui: effortUi,
+    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+  });
+  assert.equal(fs.existsSync(effort.settingsFile), false, 'a cancelled effort writes nothing, not even the model');
+
+  // The install confirmation.
+  const install = fixture();
+  const installUi = picker({
+    selects: [(options) => options.find((line) => line.includes('Tiny Model'))],
+    confirms: [false],
+  });
+  const installTransport = transportWriting(4096);
+  await run(install, {
+    ui: installUi,
+    registry: registry(),
+    catalog: tinyCatalog(),
+    transport: installTransport,
+  });
+  assert.equal(installUi.confirmCalls.length, 1, 'the install asks first');
+  assert.equal(installTransport.calls.length, 0, 'and refuses without a single byte downloaded');
+  assert.deepEqual(store.listInstalled(install.modelsRoot, tinyCatalog()), []);
+});
+
+// --- 7. the confirmation says what is downloaded, before anything is ---------------------
+
+test('7. the install confirmation states size, estimated RAM, format, family and licence first', async () => {
+  const f = fixture();
+  const ui = picker({
+    selects: [(options) => options.find((line) => line.includes('SD-Turbo'))],
+    confirms: [false],
+  });
+  const transport = transportWriting(5214561328);
+  await run(f, { ui, registry: registry(), catalog: catalog.LOCAL_MODELS, transport });
+
+  assert.equal(ui.confirmCalls.length, 1);
+  const message = ui.confirmCalls[0].message;
+  assert.equal(ui.confirmCalls[0].title, 'Install SD-Turbo?');
+  // The publisher's exact byte count, rendered. The old 2.57 GB was a rounded figure that would have
+  // refused the real 5,214,561,328-byte download before a single byte arrived.
+  assert.equal(catalog.confirmationData(catalog.localModel('sd-turbo')).downloadBytes, 5214561328,
+    'the confirmation is built from the file\'s own byte length');
+  assert.match(message, /^Download: 5\.21 GB$/m, 'the download size');
+  assert.match(message, /^Memory: 4 GB of RAM \(estimated, not a measured minimum\)$/m, 'the memory figure, as an estimate');
+  assert.match(message, /^Format: safetensors$/m);
+  assert.match(message, /^Family: stable-diffusion$/m);
+  assert.match(message, /^Licence: .+$/m);
+
+  // The non-commercial licence is stated as such, before the download is even accepted.
+  assert.match(message, /^Commercial use: not allowed; this licence is NON-COMMERCIAL\.$/m);
+  assert.equal(transport.calls.length, 0, 'declining the confirmation downloads nothing');
+
+  const commercial = fixture();
+  const commercialUi = picker({
+    selects: [(options) => options.find((line) => line.includes('Stable Diffusion 1.5'))],
+    confirms: [false],
+  });
+  await run(commercial, { ui: commercialUi, registry: registry(), catalog: catalog.LOCAL_MODELS });
+  const commercialMessage = commercialUi.confirmCalls[0].message;
+  assert.match(commercialMessage, /^Download: 4\.27 GB$/m);
+  assert.equal(/NON-COMMERCIAL/.test(commercialMessage), false, 'a commercial licence is never called non-commercial');
+  assertNoHostText(ui, f);
+});
+
+// --- 8. install progress, one cancel path, and the installed row ------------------------
+
+test('8. install reports progress, installs on success, and one escape cancels it', async () => {
+  const f = fixture();
+  const ui = picker({
+    selects: [
+      (options) => options.find((line) => line.includes('Tiny Model')),
+      (options) => options.find((line) => line.includes('Tiny Model') && line.includes('installed')),
+    ],
+    confirms: [true],
+  });
+  const transport = transportWriting(4096);
+  await run(f, { ui, registry: registry(), catalog: tinyCatalog(), transport });
+
+  assert.equal(transport.calls.length, 1);
+  assert.match(transport.calls[0].source, /^https:\/\/example\.invalid\//, 'the catalog states the source');
+  assert.equal(transport.calls[0].expectedBytes, 4096);
+  const progress = ui.statuses.filter((entry) => entry.text !== undefined);
+  assert.ok(progress.length >= 2, 'progress is reported while the bytes arrive');
+  assert.match(progress[0].text, /^image-model: downloading Tiny Model 0%$/);
+  assert.match(progress[progress.length - 1].text, /^image-model: downloading Tiny Model 100%$/);
+  assert.equal(ui.statuses[ui.statuses.length - 1].text, undefined, 'the status is cleared afterwards');
+  assert.deepEqual(texts(ui), ['Tiny Model is installed.']);
+  assert.equal(ui.inputCount(), 0, 'the cancel listener is released');
+  assert.deepEqual(store.listInstalled(f.modelsRoot, tinyCatalog()).map((item) => item.id), ['tiny']);
+  assert.ok(ui.selectCalls[1].options.some((line) => /^local · Tiny Model · installed · 4096 B on disk$/.test(line)),
+    'the row now reads installed with the size on disk');
+
+  // ONE cancel path: escape while the download runs.
+  const cancelled = fixture();
+  const cancelUi = picker({ selects: [(options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
+  const aborting = async (request) => {
+    cancelUi.pressEscape();
+    request.onProgress({ receivedBytes: 1024, totalBytes: 4096 });
+    throw new Error('transport aborted');
+  };
+  await run(cancelled, { ui: cancelUi, registry: registry(), catalog: tinyCatalog(), transport: aborting });
+  assert.deepEqual(texts(cancelUi), ['The download was cancelled; nothing was installed.']);
+  assert.deepEqual(store.listInstalled(cancelled.modelsRoot, tinyCatalog()), [], 'nothing was installed');
+  assert.equal(cancelUi.inputCount(), 0, 'the cancel listener is released on the way out');
+
+  // A transport failure that is not a cancel is one fixed sentence from the store that owns it.
+  const broken = fixture();
+  const brokenUi = picker({ selects: [(options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
+  const short = transportWriting(10);
+  await run(broken, { ui: brokenUi, registry: registry(), catalog: tinyCatalog(), transport: short });
+  assert.equal(texts(brokenUi).length, 1);
+  assert.match(texts(brokenUi)[0], /does not match the size the catalog states|bytes, not the 4096/);
+  assert.deepEqual(store.listInstalled(broken.modelsRoot, tinyCatalog()), []);
+  assertNoHostText(brokenUi, broken);
+});
+
+// --- 9. removal names the file and its size ---------------------------------------------
+
+test('9. removal asks with the file name and its size, and removes only that file', async () => {
+  const f = fixture();
+  await store.installModel({ root: f.modelsRoot, id: 'tiny', catalog: tinyCatalog(), transport: transportWriting(4096) });
+  assert.equal(fs.existsSync(path.join(f.modelsRoot, 'tiny.safetensors')), true);
+
+  const ui = picker({
+    selects: [(options) => options.find((line) => line.includes('Tiny Model'))],
+    confirms: [true],
+  });
+  await run(f, { ui, registry: registry(), catalog: tinyCatalog() });
+
+  assert.equal(ui.confirmCalls.length, 1);
+  assert.equal(ui.confirmCalls[0].title, 'Remove Tiny Model?');
+  assert.match(ui.confirmCalls[0].message, /^File: tiny\.safetensors$/m, 'the file it deletes');
+  assert.match(ui.confirmCalls[0].message, /^Size: 4096 B$/m, 'and its size');
+  assert.deepEqual(texts(ui), ['Tiny Model was removed.']);
+  assert.equal(fs.existsSync(path.join(f.modelsRoot, 'tiny.safetensors')), false);
+});
+
+// --- 10. the refusal sentences ----------------------------------------------------------
+
+test('10. a refused provider, a missing transport and a failed write each say one fixed sentence', async () => {
+  const f = fixture();
+  const declined = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      undefined,
+    ],
+  });
+  const declinedRegistry = registry({ statuses: { openai: { configured: false, source: 'env' } } });
+  await run(f, { ui: declined, registry: declinedRegistry });
+  assert.deepEqual(texts(declined), [
+    'OpenAI is no key: Pi holds no usable credential for it, so this provider cannot generate images. Nothing was changed.',
+  ]);
+  assert.equal(declined.notifications[0].level, 'error');
+  assert.equal(fs.existsSync(f.settingsFile), false, 'a refused provider writes nothing');
+
+  // A model can still be chosen for a ready provider, but not for a refused one: the row is
+  // shown (asserted in test 1) and choosing it never reaches a model list.
+  assert.equal(declined.selectCalls.length, 2, 'the picker is shown again, not a model list');
+
+  const noTransport = fixture();
+  const noTransportUi = picker({ selects: [(options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
+  await run(noTransport, { ui: noTransportUi, registry: registry(), catalog: tinyCatalog() });
+  assert.deepEqual(texts(noTransportUi), [
+    'image-model cannot download that model: this build has no download transport. Nothing was downloaded.',
+  ]);
+  assert.deepEqual(store.listInstalled(noTransport.modelsRoot, tinyCatalog()), []);
+
+  const blocked = fixture();
+  const blocker = path.join(blocked.root, 'blocked-agent');
+  fs.writeFileSync(blocker, 'not a directory');
+  const writeUi = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'gpt-image-1 · default',
+      'default',
+    ],
+  });
+  await run(blocked, {
+    ui: writeUi,
+    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    env: { PI_CODING_AGENT_DIR: blocker },
+  });
+  assert.deepEqual(texts(writeUi), ['The choice could not be saved in Pi\'s image settings document.']);
+  assertNoHostText(writeUi, blocked);
+});
+
+// --- 11. the settings write stays byte preserving ---------------------------------------
+
+test('11. the stored choice splices one key and leaves the rest of Pi\'s document alone', async () => {
+  const f = fixture();
+  const document = [
+    '{',
+    '    "theme": {"name": "dark"},',
+    '    "imageGeneration": {',
+    '        "outputFormat": "webp",',
+    '        "model": "openai:gpt-image-1"',
+    '    },',
+    '    "tail": {"keep": true}',
+    '}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(f.settingsFile, document);
+
+  const ui = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'gpt-image-1-mini',
+      'default',
+    ],
+  });
+  await run(f, {
+    ui,
+    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+  });
+
+  const after = fs.readFileSync(f.settingsFile, 'utf8');
+  assert.equal(
+    after,
+    document.replace('"model": "openai:gpt-image-1"', '"model": "openai:gpt-image-1-mini"'),
+    'only the model value changed; indentation, the other keys and the tail are byte identical',
+  );
+});
+
+// --- 12. the shipped surface --------------------------------------------------------------
+
+test('12. the extension registers /image-model with one fixed description, and the handler runs the flow', async () => {
+  const { loadExtension } = require('./fixtures/load-extension.js');
+  const loaded = await loadExtension({});
+  const registered = loaded.commands.get('image-model');
+  assert.ok(registered, 'the command is registered beside /warp, /odd and the image tool');
+  assert.equal(
+    registered.description,
+    "Choose the image model: Pi's external providers with their readiness and model, or a local model to install or remove; the choice is saved in Pi's global image settings",
+  );
+  assert.equal(typeof registered.handler, 'function');
+
+  const ui = picker({ selects: [undefined] });
+  await registered.handler('', {
+    ui,
+    cwd: process.cwd(),
+    isProjectTrusted: () => false,
+    modelRegistry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+  });
+  assert.equal(ui.selectCalls.length, 1, 'the registered handler opens the same picker');
+  assert.equal(ui.selectCalls[0].title, 'Image model');
+
+  // Without the published shell API nothing registers at all, so no picker is left behind.
+  const { SHELL_SLOT } = require('./fixtures/load-extension.js');
+  const published = globalThis[SHELL_SLOT];
+  delete globalThis[SHELL_SLOT];
+  try {
+    const bare = await loadExtension({}, { shellApi: false });
+    assert.equal(bare.commands.has('image-model'), false);
+  } finally {
+    globalThis[SHELL_SLOT] = published;
+  }
+});
+
+// --- 13. a picker the host cannot draw is never silent ------------------------------------
+
+// T25: the one fixed sentence a host that cannot draw the dialog reports. It names the picker and
+// says nothing was changed; it never carries the host's own message, a path or a stack.
+const PICKER_FAILED = 'image-model could not show its picker: the host failed to draw the dialog. Nothing was changed.';
+
+async function registeredHandler(f, ctxOverrides = {}) {
+  const { loadExtension } = require('./fixtures/load-extension.js');
+  const loaded = await loadExtension({});
+  const registered = loaded.commands.get('image-model');
+  assert.ok(registered, 'the command is registered');
+  return (ctx) => registered.handler('', {
+    cwd: f.project,
+    isProjectTrusted: () => false,
+    modelRegistry: registry(),
+    ...ctxOverrides,
+    ...ctx,
+  });
+}
+
+test('13. a picker the host fails to draw becomes one fixed error sentence, never a stack', async () => {
+  const f = fixture();
+  const handler = await registeredHandler(f);
+  const notifications = [];
+  const failing = {
+    select() {
+      throw new Error(`the dialog could not open (${f.root}/host.js:12:3)`);
+    },
+    notify(text, level) {
+      notifications.push({ text, level });
+    },
+  };
+
+  await assert.doesNotReject(handler({ ui: failing }), 'a host that cannot draw the picker does not take the session down');
+  assert.deepEqual(notifications, [{ text: PICKER_FAILED, level: 'error' }], 'exactly one error notification, the fixed sentence');
+  for (const entry of notifications) {
+    assert.equal(entry.text.includes(f.root), false, 'no raw path');
+    assert.equal(/could not open/.test(entry.text), false, 'never the host\'s own message');
+    assert.equal(/at .*:[0-9]+:[0-9]+/.test(entry.text), false, 'no stack');
+  }
+  assert.equal(fs.existsSync(f.settingsFile), false, 'a failed picker writes nothing');
+});
+
+test('13b. a broken UI is the only silent path: no notify, no ui, and a notify that throws', async () => {
+  const f = fixture();
+  const handler = await registeredHandler(f);
+
+  // A UI with a picker but no notifications channel: nothing can be reported, and nothing throws.
+  const withoutNotify = { select() { throw new Error('dialog exploded'); } };
+  await assert.doesNotReject(handler({ ui: withoutNotify }), 'a UI without notify does not throw out of the handler');
+
+  // A UI whose notify itself throws is the same case: the session survives it.
+  const throwingNotify = {
+    select() { throw new Error('dialog exploded'); },
+    notify() { throw new Error('no notifications channel'); },
+  };
+  await assert.doesNotReject(handler({ ui: throwingNotify }), 'a notify that throws does not throw out of the handler');
+
+  // No UI at all.
+  await assert.doesNotReject(handler({}), 'a host with no ui does not throw out of the handler');
+  await assert.doesNotReject(handler({ ui: undefined }), 'an undefined ui does not throw out of the handler');
+});
+
+test('13c. the run function keeps its own no-ui result, and its handler adds no notification', async () => {
+  const f = fixture();
+  assert.deepEqual(
+    await run(f, {}),
+    { ok: false, cancelled: false, changed: false, reason: 'no-ui' },
+    'the pure function keeps its no-ui shape; the sentence belongs to the registered handler',
+  );
+});
+
+test('13d. a run that draws its picker is unchanged: a cancel reports nothing, success its own sentence', async () => {
+  const f = fixture();
+  const handler = await registeredHandler(f);
+  const notifications = [];
+  const cancelling = picker({ selects: [undefined] });
+  cancelling.notify = (text, level) => notifications.push({ text, level });
+  await handler({ ui: cancelling });
+  assert.deepEqual(notifications, [], 'a plain cancel adds no failure notification');
+
+  // Success keeps exactly the notification it already had, with no level.
+  const succeeded = picker({
+    selects: [
+      (options) => options.find((line) => line.startsWith('OpenAI · ')),
+      'gpt-image-1 · default',
+      'default',
+    ],
+  });
+  await run(f, {
+    ui: succeeded,
+    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+  });
+  assert.deepEqual(succeeded.notifications, [
+    { text: "Image model: openai:gpt-image-1 · saved in Pi's global image settings.", level: undefined },
+  ], 'only the existing success sentence');
+});

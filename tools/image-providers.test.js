@@ -1,0 +1,749 @@
+'use strict';
+// T11 (S8 — image-generation): the three-provider roster, its Pi-owned readiness, the
+// openai/google adapters and the Pi-hosted openrouter route. Every credential is a
+// synthetic value injected through Pi's provider registry; this suite never reads a
+// credential file, calls a provider or starts a timer. It also covers T6/T11's settings
+// read precedence and the one atomic, neighbour-preserving write `/image-model` uses.
+
+const { test, describe, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const settings = require('../lib/image-generation/settings.js');
+const providers = require('../lib/image-generation/providers/index.js');
+
+const SYNTHETIC_KEY = 'synthetic-key-value-that-must-never-be-printed';
+const OAUTH_TOKEN = 'synthetic-oauth-token-that-must-never-be-printed';
+const OPENROUTER_MODELS = [
+  {
+    provider: 'openrouter',
+    id: 'google/gemini-2.5-flash-image',
+    name: 'Gemini 2.5 Flash Image',
+    type: 'image',
+    input: ['text', 'image'],
+  },
+  {
+    provider: 'openrouter',
+    id: 'black-forest-labs/flux.2-pro',
+    name: 'FLUX 2 Pro',
+    type: 'image',
+    input: ['text'],
+  },
+  {
+    provider: 'radius',
+    id: 'gemini-3-pro-image',
+    name: 'Nano Banana Pro',
+    type: 'image',
+    input: ['text', 'image'],
+  },
+];
+
+const scratch = [];
+function scratchDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-image-providers-'));
+  scratch.push(dir);
+  return dir;
+}
+
+after(() => {
+  for (const dir of scratch) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* the OS temp directory owns what it cannot remove */
+    }
+  }
+});
+
+function registry({ statuses = {}, auths = {}, models = [] } = {}) {
+  const calls = { status: [], auth: [], list: 0, generate: [] };
+  return {
+    calls,
+    getProviderAuthStatus(provider) {
+      calls.status.push(provider);
+      const value = statuses[provider];
+      if (value instanceof Error) throw value;
+      return value === undefined ? { configured: false } : value;
+    },
+    getProviderAuth(provider) {
+      calls.auth.push(provider);
+      const value = auths[provider];
+      if (value instanceof Error) throw value;
+      return value;
+    },
+    getModelsOfType(type) {
+      calls.list += 1;
+      return type === 'image' ? models : [];
+    },
+    async generateImages(model, context, options) {
+      calls.generate.push({ model, context, options });
+      return {
+        stopReason: 'stop',
+        output: [{ type: 'image', data: Buffer.from('hosted-image').toString('base64'), mimeType: 'image/png' }],
+      };
+    },
+  };
+}
+
+function readyRegistry(overrides = {}) {
+  return registry({
+    statuses: {
+      openai: { configured: true, source: 'env' },
+      google: { configured: true, source: 'stored' },
+      openrouter: { configured: true, source: 'oauth' },
+      ...(overrides.statuses ?? {}),
+    },
+    auths: {
+      openai: { source: 'apiKey', auth: { apiKey: SYNTHETIC_KEY } },
+      google: { source: 'stored', auth: { apiKey: SYNTHETIC_KEY } },
+      openrouter: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
+      ...(overrides.auths ?? {}),
+    },
+    models: overrides.models ?? OPENROUTER_MODELS,
+  });
+}
+
+function response(body, { status = 200, text } = {}) {
+  const payload = text ?? JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => payload,
+    body: { cancel() {} },
+  };
+}
+
+function statusOf(roster, id) {
+  return roster.find((entry) => entry.id === id)?.status;
+}
+
+describe('the roster is exactly the three providers Pi knows', () => {
+  test('openai, google and openrouter, with openrouter hosted by Pi', () => {
+    const roster = providers.buildRoster({ registry: readyRegistry() });
+    assert.deepEqual(roster.map((entry) => entry.id), ['openai', 'google', 'openrouter']);
+    assert.equal(roster.find((entry) => entry.id === 'openrouter').hosted, true);
+    assert.equal(roster.find((entry) => entry.id === 'openai').hosted, false);
+    assert.equal(roster.find((entry) => entry.id === 'google').hosted, false);
+    for (const gone of ['dashscope', 'seedream', 'bytedance', 'radius']) {
+      assert.equal(roster.some((entry) => entry.id === gone), false, `${gone} is not in this roster`);
+    }
+  });
+
+  test('each entry declares its Pi credential, models, capabilities and parameters', () => {
+    const roster = providers.buildRoster({ registry: readyRegistry() });
+    const byId = Object.fromEntries(roster.map((entry) => [entry.id, entry]));
+
+    assert.equal(byId.openai.credential.kind, 'api-key');
+    assert.equal(byId.openai.credential.name, 'openai');
+    assert.equal(byId.openai.defaultModel, 'gpt-image-1');
+    assert.ok(byId.openai.parameters.includes('quality'));
+    assert.ok(byId.openai.models.every((model) => model.id.startsWith('gpt-image-')));
+    assert.ok(byId.openai.models[0].capabilities.includes('image-edit'));
+
+    assert.equal(byId.google.credential.kind, 'api-key');
+    assert.equal(byId.google.credential.name, 'google');
+    assert.deepEqual(byId.google.parameters, ['prompt', 'aspectRatio', 'imageSize', 'n']);
+    assert.ok(byId.google.models.length > 0);
+    assert.ok(byId.google.models[0].capabilities.includes('text-to-image'));
+
+    assert.equal(byId.openrouter.credential.kind, 'pi');
+    assert.equal(byId.openrouter.credential.name, 'openrouter');
+    assert.deepEqual(byId.openrouter.models.map((model) => model.id), [
+      'google/gemini-2.5-flash-image',
+      'black-forest-labs/flux.2-pro',
+    ]);
+    assert.deepEqual(byId.openrouter.models[0].capabilities, ['text-to-image', 'image-edit']);
+  });
+
+  test('openrouter models are whichever ids Pi lists, never a hard-coded copy', () => {
+    const roster = providers.buildRoster({
+      registry: readyRegistry({
+        models: [{ provider: 'openrouter', id: 'someone/new-image-model', name: 'New Image', input: ['text'] }],
+      }),
+    });
+    const openrouter = roster.find((entry) => entry.id === 'openrouter');
+    assert.deepEqual(openrouter.models.map((model) => model.id), ['someone/new-image-model']);
+    assert.equal(openrouter.defaultModel, 'someone/new-image-model');
+  });
+});
+
+describe('the stored pick is attributed only when it is provider-qualified', () => {
+  test('a qualified id of any of the four providers is accepted as it is', () => {
+    const cases = [
+      'codex:gpt-6.2-sol',
+      'openai:gpt-image-1',
+      'google:gemini-2.5-flash-image',
+      'openrouter:black-forest-labs/flux.2-pro',
+    ];
+    for (const stored of cases) assert.equal(providers.qualifySelection(stored), stored, stored);
+    assert.equal(providers.qualifySelection('  codex:gpt-6.2-sol  '), 'codex:gpt-6.2-sol', 'surrounding space is not part of the value');
+  });
+
+  test('a bare id is attributed from a static list, and refused when it cannot be', () => {
+    assert.equal(providers.qualifySelection('gpt-image-1'), 'openai:gpt-image-1');
+    assert.equal(providers.qualifySelection('gemini-2.5-flash-image'), 'google:gemini-2.5-flash-image');
+    // A codex routing id lives in Pi's catalog at selection time, so a bare one is never guessed at.
+    for (const stored of ['gpt-6.2-sol', 'gpt-6-astra', 'dall-e-9', 'chatgpt-subscription']) {
+      assert.equal(providers.qualifySelection(stored), '', stored);
+    }
+  });
+
+  test('a qualified id this build cannot dispatch is not advertised', () => {
+    for (const stored of ['codex:', 'openai:', 'openai:   ', 'openai:gpt-image-9', 'google:gemini-9', 'nowhere:model', ':gpt-image-1', '']) {
+      assert.equal(providers.qualifySelection(stored), '', JSON.stringify(stored));
+    }
+    for (const stored of [undefined, null, 42, {}]) {
+      assert.equal(providers.qualifySelection(stored), '', JSON.stringify(stored));
+    }
+  });
+});
+
+describe('readiness comes only from Pi provider auth', () => {
+  test('ready, no key, no login and unconfigured are reported per provider', () => {
+    const roster = providers.buildRoster({
+      registry: registry({
+        statuses: {
+          openai: { configured: true, source: 'env' },
+          google: { configured: false, source: 'stored' },
+          openrouter: { configured: false, source: 'oauth' },
+        },
+        auths: { openai: { source: 'apiKey', auth: { apiKey: SYNTHETIC_KEY } } },
+        models: OPENROUTER_MODELS,
+      }),
+    });
+    assert.equal(statusOf(roster, 'openai'), 'ready');
+    assert.equal(statusOf(roster, 'google'), 'no-key');
+    assert.equal(statusOf(roster, 'openrouter'), 'no-login');
+    assert.equal(roster.find((entry) => entry.id === 'google').statusLabel, 'no key');
+    assert.equal(roster.find((entry) => entry.id === 'openrouter').statusLabel, 'no login');
+  });
+
+  test('an OAuth-only openai login is no-key: the plan-sharing login has no images', () => {
+    const roster = providers.buildRoster({
+      registry: registry({
+        statuses: {
+          openai: { configured: true, source: 'oauth' },
+          google: { configured: true, source: 'env' },
+          openrouter: { configured: true, source: 'oauth' },
+        },
+        auths: {
+          openai: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
+          google: { source: 'env', auth: { apiKey: SYNTHETIC_KEY } },
+          openrouter: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
+        },
+        models: OPENROUTER_MODELS,
+      }),
+    });
+    assert.equal(statusOf(roster, 'openai'), 'no-key');
+    assert.equal(statusOf(roster, 'google'), 'ready');
+    assert.equal(statusOf(roster, 'openrouter'), 'ready');
+  });
+
+  test('each provider reports no-key when Pi has no usable key for it', () => {
+    const roster = providers.buildRoster({
+      registry: registry({
+        statuses: {
+          openai: { configured: false, source: 'env' },
+          google: { configured: true, source: 'oauth' },
+          openrouter: { configured: false, source: 'env' },
+        },
+        auths: {
+          google: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
+        },
+        models: OPENROUTER_MODELS,
+      }),
+    });
+    assert.equal(statusOf(roster, 'openai'), 'no-key');
+    assert.equal(statusOf(roster, 'google'), 'no-key');
+    assert.equal(statusOf(roster, 'openrouter'), 'no-key');
+  });
+
+  test('a provider Pi cannot describe is unconfigured rather than guessed', () => {
+    const noRegistry = providers.buildRoster();
+    assert.deepEqual(noRegistry.map((entry) => entry.status), [
+      'unconfigured',
+      'unconfigured',
+      'unconfigured',
+    ]);
+
+    const throwing = registry({
+      statuses: {
+        openai: new Error('host failure'),
+        google: { configured: true },
+        openrouter: { configured: false },
+      },
+    });
+    const roster = providers.buildRoster({ registry: throwing });
+    assert.equal(statusOf(roster, 'openai'), 'unconfigured');
+    assert.equal(statusOf(roster, 'google'), 'unconfigured');
+    assert.equal(statusOf(roster, 'openrouter'), 'unconfigured');
+  });
+
+  test('a key value is never in an entry: only the provider name and its status', () => {
+    const roster = providers.buildRoster({ registry: readyRegistry() });
+    const serialized = JSON.stringify(roster);
+    assert.equal(serialized.includes(SYNTHETIC_KEY), false);
+    assert.equal(serialized.includes(OAUTH_TOKEN), false);
+    for (const entry of roster) {
+      assert.equal(Object.prototype.hasOwnProperty.call(entry.credential, 'key'), false);
+      assert.equal(Object.prototype.hasOwnProperty.call(entry.credential, 'apiKey'), false);
+    }
+  });
+
+  test('no status path reaches the network', () => {
+    const original = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = () => {
+      calls += 1;
+      throw new Error('network must not be used for status');
+    };
+    try {
+      providers.buildRoster({ registry: readyRegistry() });
+      providers.buildRoster();
+      providers.statusFor(providers.DEFINITIONS[0], readyRegistry());
+      providers.statusFor(providers.DEFINITIONS[2], readyRegistry());
+    } finally {
+      if (original === undefined) delete globalThis.fetch;
+      else globalThis.fetch = original;
+    }
+    assert.equal(calls, 0);
+  });
+
+  test('status never resolves a credential and never calls getProviderAuth', () => {
+    let resolutions = 0;
+    const statusOnly = {
+      getProviderAuthStatus() {
+        return { configured: true, source: 'env' };
+      },
+      getProviderAuth() {
+        resolutions += 1;
+        return { source: 'env', auth: { apiKey: SYNTHETIC_KEY } };
+      },
+    };
+    const roster = providers.buildRoster({ registry: statusOnly });
+    assert.equal(statusOf(roster, 'openai'), 'ready');
+    assert.equal(resolutions, 0, 'status must not resolve a credential');
+
+    const noStatus = {
+      getProviderAuth() {
+        resolutions += 1;
+        return { source: 'env', auth: { apiKey: SYNTHETIC_KEY } };
+      },
+    };
+    assert.deepEqual(providers.buildRoster({ registry: noStatus }).map((entry) => entry.status), [
+      'unconfigured',
+      'unconfigured',
+      'unconfigured',
+    ]);
+    assert.equal(resolutions, 0, 'a host without a local status is unconfigured, never resolved');
+  });
+});
+
+describe('a parameter the provider cannot honour is refused before any request', () => {
+  const cases = [
+    ['openai', 'gpt-image-1', 'aspectRatio', '16:9'],
+    ['google', 'gemini-2.5-flash-image', 'quality', 'high'],
+    ['openrouter', 'google/gemini-2.5-flash-image', 'quality', 'high'],
+  ];
+
+  for (const [providerId, model, parameter, value] of cases) {
+    test(`${providerId} refuses ${parameter} without a request`, async () => {
+      const registryStub = readyRegistry();
+      let fetchCalls = 0;
+      await assert.rejects(
+        providers.generate(providerId, {
+          registry: registryStub,
+          model,
+          params: { prompt: 'a fox', [parameter]: value },
+          fetchImpl: () => {
+            fetchCalls += 1;
+            return response({ data: [] });
+          },
+        }),
+        (error) => {
+          assert.equal(error.code, 'unsupported_parameter');
+          assert.equal(error.name, 'UnsupportedParameterError');
+          assert.match(error.message, new RegExp(parameter));
+          assert.equal(error.message.includes(String(value)), false, 'the refused value is not echoed');
+          return true;
+        },
+      );
+      assert.equal(fetchCalls, 0);
+      assert.equal(registryStub.calls.generate.length, 0);
+    });
+  }
+
+  test('an unknown parameter is refused too, and a non-ready provider sends nothing', async () => {
+    await assert.rejects(
+      providers.generate('openai', {
+        registry: readyRegistry(),
+        params: { prompt: 'a fox', seed: 42 },
+      }),
+      (error) => error.code === 'unsupported_parameter' && /seed/.test(error.message),
+    );
+
+    await assert.rejects(
+      providers.generate('openai', {
+        registry: registry({ statuses: { openai: { configured: false, source: 'env' } } }),
+        params: { prompt: 'a fox' },
+      }),
+      (error) => error.code === 'provider_not_ready' && /no key/.test(error.message),
+    );
+  });
+
+  test('google refuses a size other than 1K, 2K or 4K before the request', async () => {
+    let fetchCalls = 0;
+    await assert.rejects(
+      providers.generate('google', {
+        registry: readyRegistry(),
+        params: { prompt: 'a fox', imageSize: '3K' },
+        fetchImpl: () => {
+          fetchCalls += 1;
+          return response({ generatedImages: [] });
+        },
+      }),
+      (error) => error.code === 'invalid_parameter',
+    );
+    assert.equal(fetchCalls, 0);
+  });
+});
+
+describe('the openai images wire', () => {
+  test('text generation posts JSON to /images/generations with the Pi key', async () => {
+    const calls = [];
+    const result = await providers.generate('openai', {
+      registry: readyRegistry(),
+      model: 'gpt-image-1',
+      params: { prompt: 'a red fox', quality: 'high', size: '1024x1024', n: 2, outputFormat: 'webp' },
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return response({ data: [{ b64_json: 'aW1hZ2U=', revised_prompt: 'a fox' }] });
+      },
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://api.openai.com/v1/images/generations');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.headers.authorization, `Bearer ${SYNTHETIC_KEY}`);
+    assert.equal(calls[0].init.redirect, 'error');
+    const sent = JSON.parse(calls[0].init.body);
+    assert.deepEqual(sent, {
+      model: 'gpt-image-1',
+      prompt: 'a red fox',
+      n: 2,
+      size: '1024x1024',
+      quality: 'high',
+      output_format: 'webp',
+    });
+    assert.equal(Object.prototype.hasOwnProperty.call(sent, 'response_format'), false);
+    assert.deepEqual(result.images, [
+      { base64: 'aW1hZ2U=', mimeType: 'image/webp', revisedPrompt: 'a fox' },
+    ]);
+  });
+
+  test('input images post multipart to /images/edits', async () => {
+    const calls = [];
+    await providers.generate('openai', {
+      registry: readyRegistry(),
+      model: 'gpt-image-1',
+      params: {
+        prompt: 'make it blue',
+        quality: 'high',
+        images: [{ bytes: Buffer.from('input-image'), mimeType: 'image/png' }],
+      },
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return response({ data: [{ b64_json: 'ZWRpdGVk' }] });
+      },
+    });
+
+    assert.equal(calls[0].url, 'https://api.openai.com/v1/images/edits');
+    assert.ok(calls[0].init.body instanceof FormData);
+    assert.equal(calls[0].init.body.get('model'), 'gpt-image-1');
+    assert.equal(calls[0].init.body.get('prompt'), 'make it blue');
+    assert.equal(calls[0].init.body.get('quality'), 'high');
+    assert.equal(calls[0].init.body.get('response_format'), null);
+    assert.equal(calls[0].init.redirect, 'error');
+    assert.equal(calls[0].init.body.get('image').name, 'input-1.png');
+    assert.equal(calls[0].init.headers.authorization, `Bearer ${SYNTHETIC_KEY}`);
+  });
+
+  test('a refused answer is one fixed code and never its body', async () => {
+    const secretBody = 'provider-secret-body-must-not-be-printed';
+    await assert.rejects(
+      providers.generate('openai', {
+        registry: readyRegistry(),
+        params: { prompt: 'a fox' },
+        fetchImpl: async () => response(undefined, { status: 500, text: secretBody }),
+      }),
+      (error) => {
+        assert.equal(error.code, 'backend_rejected');
+        assert.equal(error.message.includes(secretBody), false);
+        assert.equal(error.message.includes(SYNTHETIC_KEY), false);
+        return true;
+      },
+    );
+  });
+});
+
+describe('the google Gemini images wire', () => {
+  test('posts aspectRatio and 1K/2K/4K to models/<id>:generateImages with the key in a header', async () => {
+    const calls = [];
+    const result = await providers.generate('google', {
+      registry: readyRegistry(),
+      model: 'gemini-2.5-flash-image',
+      params: { prompt: 'a red fox', aspectRatio: '16:9', imageSize: '2K', n: 2 },
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return response({ generatedImages: [{ image: { imageBytes: 'Z29vZ2xl', mimeType: 'image/png' } }] });
+      },
+    });
+
+    assert.equal(
+      calls[0].url,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateImages',
+    );
+    assert.equal(calls[0].init.headers['x-goog-api-key'], SYNTHETIC_KEY);
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      prompt: 'a red fox',
+      imageGenerationConfig: { numberOfImages: 2, aspectRatio: '16:9', imageSize: '2K' },
+    });
+    assert.deepEqual(result.images, [{ base64: 'Z29vZ2xl', mimeType: 'image/png' }]);
+  });
+});
+
+describe('openrouter is delegated to Pi image models', () => {
+  test('uses the id Pi lists and passes only the supported image options', async () => {
+    const registryStub = readyRegistry();
+    const result = await providers.generate('openrouter', {
+      registry: registryStub,
+      model: 'google/gemini-2.5-flash-image',
+      params: { prompt: 'a red fox', aspectRatio: '16:9', imageSize: '2K' },
+    });
+
+    assert.equal(registryStub.calls.generate.length, 1);
+    assert.deepEqual(registryStub.calls.generate[0], {
+      model: { provider: 'openrouter', id: 'google/gemini-2.5-flash-image' },
+      context: { input: [{ type: 'text', text: 'a red fox' }] },
+      options: { aspectRatio: '16:9', size: '2K' },
+    });
+    assert.deepEqual(result.images, [{ base64: Buffer.from('hosted-image').toString('base64'), mimeType: 'image/png' }]);
+  });
+
+  test('carries input images as Pi image blocks', async () => {
+    const registryStub = readyRegistry();
+    await providers.generate('openrouter', {
+      registry: registryStub,
+      model: 'google/gemini-2.5-flash-image',
+      params: {
+        prompt: 'make it blue',
+        images: [{ bytes: Buffer.from('reference'), mimeType: 'image/jpeg' }],
+      },
+    });
+    assert.deepEqual(registryStub.calls.generate[0].context.input, [
+      { type: 'text', text: 'make it blue' },
+      { type: 'image', data: Buffer.from('reference').toString('base64'), mimeType: 'image/jpeg' },
+    ]);
+  });
+});
+
+describe('image settings read Pi documents and write one key atomically', () => {
+  function settingsFixture() {
+    const root = scratchDir();
+    const agent = path.join(root, 'agent');
+    const cwd = path.join(root, 'project');
+    fs.mkdirSync(agent, { recursive: true });
+    fs.mkdirSync(cwd, { recursive: true });
+    return {
+      root,
+      agent,
+      cwd,
+      env: { PI_CODING_AGENT_DIR: agent },
+      trusted: { cwd, isProjectTrusted: () => true },
+      untrusted: { cwd, isProjectTrusted: () => false },
+      globalFile: path.join(agent, 'settings.json'),
+      projectFile: path.join(cwd, '.pi', 'settings.json'),
+    };
+  }
+
+  function writeDocument(file, value) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  }
+
+  function readDocument(file) {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  }
+
+  test('project over global, never an untrusted project, and a per-call value wins last', () => {
+    const fixture = settingsFixture();
+    writeDocument(fixture.globalFile, {
+      theme: 'dark',
+      [settings.NAMESPACE]: { saveDir: '/global', model: 'global-model', outputFormat: 'png' },
+    });
+    writeDocument(fixture.projectFile, {
+      [settings.NAMESPACE]: { saveDir: '/project', outputFormat: 'jpeg' },
+    });
+
+    assert.deepEqual(
+      settings.readImageSettings({ ctx: fixture.trusted, env: fixture.env }),
+      { saveDir: '/project', model: 'global-model', outputFormat: 'jpeg' },
+    );
+    assert.deepEqual(
+      settings.readImageSettings({ ctx: fixture.untrusted, env: fixture.env }),
+      { saveDir: '/global', model: 'global-model', outputFormat: 'png' },
+    );
+
+    const effective = settings.effectiveImageSettings({
+      ctx: fixture.trusted,
+      env: fixture.env,
+      overrides: { saveDir: '/call', background: 'transparent' },
+    });
+    assert.deepEqual(effective, {
+      saveDir: '/call',
+      model: 'global-model',
+      outputFormat: 'jpeg',
+      background: 'transparent',
+    });
+    assert.equal(settings.SETTING_KEYS.includes('save'), false, 'S7 has a destination, not a save-mode matrix');
+  });
+
+  test('pi.getSettings() is the effective block when the host offers it', () => {
+    const fixture = settingsFixture();
+    writeDocument(fixture.globalFile, {
+      [settings.NAMESPACE]: { saveDir: '/documents', model: 'document-model' },
+    });
+    const pi = {
+      getSettings: () => ({
+        [settings.NAMESPACE]: {
+          saveDir: '/tmp/pi',
+          model: 'pi-model',
+          transport: 'images',
+          outputFormat: 'webp',
+          background: 'auto',
+          unknownKey: 'ignored',
+        },
+      }),
+    };
+    assert.deepEqual(settings.readImageSettings({ pi, ctx: fixture.untrusted, env: fixture.env }), {
+      saveDir: '/tmp/pi',
+      model: 'pi-model',
+      transport: 'images',
+      outputFormat: 'webp',
+      background: 'auto',
+    });
+  });
+
+  test('a throwing host settings API falls back to the documents', () => {
+    const fixture = settingsFixture();
+    writeDocument(fixture.globalFile, { [settings.NAMESPACE]: { model: 'document-model' } });
+    const pi = {
+      getSettings() {
+        throw new Error('host settings unavailable');
+      },
+    };
+    assert.deepEqual(settings.readImageSettings({ pi, ctx: fixture.untrusted, env: fixture.env }), {
+      model: 'document-model',
+    });
+  });
+
+  test('a global write preserves a neighbouring top-level key and unknown block keys', () => {
+    const fixture = settingsFixture();
+    writeDocument(fixture.globalFile, {
+      theme: 'dark',
+      packages: ['one'],
+      [settings.NAMESPACE]: { model: 'old-model', saveDir: '/old', future: { keep: true } },
+    });
+
+    const result = settings.writeImageSetting({
+      document: 'global',
+      key: 'model',
+      value: 'gpt-image-1',
+      ctx: fixture.untrusted,
+      env: fixture.env,
+    });
+    assert.deepEqual(result, {
+      document: 'global',
+      path: fixture.globalFile,
+      key: 'model',
+      value: 'gpt-image-1',
+    });
+
+    assert.deepEqual(readDocument(fixture.globalFile), {
+      theme: 'dark',
+      packages: ['one'],
+      [settings.NAMESPACE]: { model: 'gpt-image-1', saveDir: '/old', future: { keep: true } },
+    });
+  });
+
+  test('an untrusted project write is refused and creates nothing', () => {
+    const fixture = settingsFixture();
+    assert.throws(
+      () => settings.writeImageSetting({
+        document: 'project',
+        key: 'model',
+        value: 'gpt-image-1',
+        ctx: fixture.untrusted,
+        env: fixture.env,
+      }),
+      (error) => error.code === 'untrusted_project',
+    );
+    assert.equal(fs.existsSync(fixture.projectFile), false);
+  });
+
+  test('an unknown key or invalid value is refused before the document is touched', () => {
+    const fixture = settingsFixture();
+    const before = `${JSON.stringify({ theme: 'dark', [settings.NAMESPACE]: { model: 'old-model' } }, null, 2)}\n`;
+    fs.writeFileSync(fixture.globalFile, before, 'utf8');
+
+    assert.throws(
+      () => settings.writeImageSetting({ key: 'bogus', value: 'x', env: fixture.env }),
+      (error) => error.code === 'invalid_key',
+    );
+    assert.throws(
+      () => settings.writeImageSetting({ key: 'save', value: 'project', env: fixture.env }),
+      (error) => error.code === 'invalid_key',
+    );
+    assert.throws(
+      () => settings.writeImageSetting({ key: 'outputFormat', value: 'gif', env: fixture.env }),
+      (error) => error.code === 'invalid_value',
+    );
+    assert.throws(
+      () => settings.writeImageSetting({ key: 'saveDir', value: '   ', env: fixture.env }),
+      (error) => error.code === 'invalid_value',
+    );
+    assert.equal(fs.readFileSync(fixture.globalFile, 'utf8'), before);
+  });
+
+  test('a failed rename leaves the previous document byte-for-byte and no temporary file', () => {
+    const fixture = settingsFixture();
+    const before = `${JSON.stringify({ theme: 'dark', [settings.NAMESPACE]: { model: 'old-model' } }, null, 2)}\n`;
+    fs.writeFileSync(fixture.globalFile, before, 'utf8');
+    const failingFs = {
+      ...fs,
+      renameSync() {
+        const error = new Error('injected rename failure');
+        error.code = 'EIO';
+        throw error;
+      },
+    };
+
+    assert.throws(
+      () => settings.writeImageSetting({
+        document: 'global',
+        key: 'model',
+        value: 'gpt-image-1',
+        env: fixture.env,
+        fs: failingFs,
+      }),
+      (error) => error.code === 'write_failed' && error.message !== 'injected rename failure',
+    );
+    assert.equal(fs.readFileSync(fixture.globalFile, 'utf8'), before);
+    assert.deepEqual(
+      fs.readdirSync(fixture.agent).filter((name) => name.endsWith('.tmp')),
+      [],
+    );
+  });
+});

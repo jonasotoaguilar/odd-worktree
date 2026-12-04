@@ -2042,7 +2042,8 @@ the row — `Card file` IS registered and nothing is selected, so the line opens
 
 `/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with two Off/On lines.
 Both are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
-`/identity`, every card, the skill-read guard) is transversal and has no switch.
+`/identity`, `/image-model`, the image tool, every card, the skill-read guard) is transversal and has
+no switch.
 
 The page sits right after the host's `Sections` page and before `Keymaps`: the provider asks for that
 position with `categoryPlacement: { after: "Sections" }`, because the shell API derives its page list from
@@ -2760,10 +2761,349 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
 
+## The image model command: `/image-model`
+
+One command, two sections, in this order. It is a COMMAND and not a tool (invariant 3): nothing here
+adds a name the agent can call, and what it changes about the image tool is the VALUE its `model`
+enum offers, never a new surface. It registers
+inside the shell API gate and outside every module switch, beside the login and the tool.
+
+**The first section is the external roster.** Every provider Pi knows is listed with its readiness —
+`ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
+(`current: <id>`) when it belongs to that provider, otherwise that provider's own default
+(`default: <id>`). `codex` comes first and is the ChatGPT subscription, NOT `openai`: it carries no
+image model of its own, so its readiness is the `openai-codex` account login's (OAuth only) and its
+list is the ROUTING ids Pi's catalog reports for `openai-codex`, never a hardcoded list. Its default
+is the astra id (`gpt-6-astra`, the routing model the subscription transport asks for when a caller
+names none) when
+Pi lists it, else the newest listed by id version, else the session's own `openai-codex` model.
+`openai` then offers the `gpt-image` family, `google` the Gemini image ids and `openrouter` whatever
+image models Pi lists for it. Choosing a ready provider opens its model list; a provider that is
+not ready is SHOWN with its reason and cannot be chosen, and answers one fixed sentence ending
+`Nothing was changed.`
+
+**Then the effort.** After the model, the command offers that model's effort values when Pi's own
+metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels that map to
+something), and only the single `default` entry when it does not: a model that reports nothing is
+never given an invented level. A chosen level is stored as `effort`; choosing `default` writes
+nothing, so the block never holds a level the provider does not accept.
+
+**The write is Pi's own document, one key at a time.** The choice goes through
+`settings.writeImageSetting` — the byte-preserving single-key splice — into the `imageGeneration`
+block of Pi's global settings document, `<agent dir>/settings.json`. The value written is
+PROVIDER-QUALIFIED — `codex:<routing id>`, `openai:<model>`, `google:<model>` or
+`openrouter:<model>` — so the tool can attribute the pick without a model registry; a bare id is
+never written, and a bare id already in the document is never attributed back to a provider.
+Nothing is reserialized:
+neighbouring keys, indentation, escapes and line endings stay byte-identical, and a document this
+command cannot splice is refused instead of rewritten. Both choices are collected BEFORE either
+write, so cancelling at any prompt writes nothing at all.
+
+**The second section is the local catalog.** Every entry of `lib/image-generation/local/catalog.js`
+is a row marked `local` with `installed` or `not installed` and its size — the exact byte count the
+publisher states before an install, the bytes on disk after it. Every entry states that file's own
+byte length AND its SHA-256, both read from the publisher's own metadata (`size` and `lfs.oid` of
+that one file) and not measured here, so a shipped model's install is decided by the digest
+(`check: 'hash'`) and the size window is never its only guard; a size that is merely rounded can be
+far enough off to refuse a real download, which is exactly what `/image-model` used to do. A
+not-installed row asks first, naming that byte count and digest, the memory requirement stated as
+`estimated, not a measured minimum`, the format, the
+family and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
+licence is one; only then does the transport run, offering ONE cancel path (`Escape`) that installs
+nothing. An installed row is removed after a confirmation naming the file and its
+size (`File: <name>`, `Size: <bytes>`), and only that file is removed.
+
+**The install is ONE HTTPS download, and it is the store's transport.**
+`lib/image-generation/local/download.js` moves the bytes into the entry's `.partial` file — the
+registered command hands it the platform `fetch` unless a suite injects its own transport — and it
+makes ONE attempt per install, never a retry, asking with `Range: bytes=<size>-` from the bytes
+already on disk and APPENDING each chunk as it arrives, so a multi-gigabyte model is never held in
+memory. A cancel REMOVES NOTHING: every byte received is a valid prefix, which is what makes the
+next install resume. The bound is the size the catalog states plus the store's own 2% window
+(`SIZE_TOLERANCE`), so the transport never writes a byte the store would refuse and never truncates
+a legitimate file down to a rounded figure; a declared length past that cap is refused before any
+file is created (`The model source declares more bytes than the catalog states; nothing was
+downloaded.`), and a stream that grows past it is stopped (`The download grew past the size the
+catalog states, so it was stopped.`). Only an `https:` source is fetched, and only when its host is
+the host of the catalog entry's own `source`: a non-`https` scheme is `Refused: that model source
+is not an https URL.`, a foreign host `Refused: that model source is not the host the catalog
+names.`, and a redirect is never followed (`The model source answered with a redirect; nothing was
+downloaded.`) — with ONE narrow exception, because every shipped model needs it. Every entry here
+is a Hugging Face LFS/Xet file, and the Hub answers `resolve/` with an HTTPS 302 to its operator
+CDN: measured on this tree's five entries, all five answered 302 to `us.aws.cdn.hf.co`, whose own
+answer was 200 — or 206 for a resumed `Range` — and never a second redirect. An entry whose own
+`source` is `https://huggingface.co` AND that states a pinned `sha256` may therefore reach at most
+TWO explicit redirects, each one an `https:` URL with no userinfo, no nondefault port and an EXACT
+hostname pinned in `download.js` from the publisher's own `https://huggingface.co/.well-known/
+meta.json` (`cdnDomains` and `lfsDomains`, minus the two bare `s3.<region>.amazonaws.com` LFS
+buckets, whose hostnames every AWS customer shares). That list is copied, never fetched at runtime,
+no wildcard or sibling domain matches, and the redirect is followed by this module rather than by
+`fetch` (`redirect: 'manual'`), which is kept for every request including the hop; a `fetch` that
+followed a redirect on its own is refused. Every other entry — no digest, another publisher, a
+digest that is not a whole SHA-256 — keeps the closed policy for every redirect, and the hop is
+never retried. Each hop's answer is checked BEFORE the next request is made: a destination outside
+the pinned set, a plain-`http` one, one with userinfo or a nondefault port and an unreadable or
+missing `Location` are all `The model source redirected somewhere this download never follows;
+nothing was downloaded.`; a destination already visited is `The model source redirected in a loop;
+nothing was downloaded.`; and a third redirect is `The model source redirected more often than this
+download follows; nothing was downloaded.` The signed `Location` — a bearer for that one object — is
+never formatted into a message, a code or a progress event, and the request carries nothing but the
+`Range` the partial needs: no credential, cookie, referer or other header.
+
+**Three answers exist for a resumed download that cannot continue.** A source that answers the
+`Range` request with the whole file would append it a second time, so it is refused with `The
+source did not resume the partial download, so nothing was written.`; a body shorter than the
+length it declared is `The download ended before the size the source declared, so it was stopped.`;
+and a `.partial` already past the cap is never extended (`The partial download is already larger
+than the catalog states; nothing was written.`). The abort is honoured at every await, so a stalled
+source wakes at once. With neither an injected transport nor a platform `fetch` there is nothing to
+download with, and the install answers `image-model cannot download that model: this build has no
+download transport. Nothing was downloaded.`
+
+**The footer reports bytes, and a percentage only when there is a total.** The line is
+`image-model: downloading <label> <percent>%` when a total is known — the length the source
+declares, or the catalog's stated size before the first byte arrives — and
+`image-model: downloading <label> <n> downloaded` when `percentOf` has none to divide by, so a
+source that declares no length never gets a percentage made up for it. The digest stays the STORE's
+check and never the transport's: a completed download whose bytes are not the one the entry's
+`sha256` names is refused with `The downloaded file is not the one the catalog states (sha256);
+nothing was installed.`, and the `.partial` is left exactly as it is, so the next install resumes
+it.
+
+**Every failure is one fixed sentence**, with no raw path, OS message or stack. A cancelled download
+says `The download was cancelled; nothing was installed.`; a settings write that cannot happen says
+`The choice could not be saved in Pi's image settings document.`; the local store's own fixed
+sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
+`/image-model` takes no argument: what it reports, it reports through the picker.
+
+The one image tool offers the value this command stored, provider-qualified, beside the
+`chatgpt-subscription` default: the pick is not inert, and the command and the tool agree on one
+spelling. A value this command never wrote — a bare id, or a provider this build cannot dispatch —
+is not offered, and the tool never swaps it for another.
+
+## The image tool: `image_generate`
+
+One tool, one skill. `image_generate` is a SURFACE, so it registers inside the shell
+API gate like every other one, and outside the module switches: it is there with `Worktrees+`,
+`Skills+` and `Codegraph+` off. Its login is Pi's OWN `/login` menu entry, never a command of this
+package: the extension registers the auth-only `codex-images` provider from one `session_start`
+handler, and only when `ctx.modelRegistry.getProvider` shows that id is absent — a factory
+`registerProvider` is queued and applied blind in Pi 1.8, so the factory writes the tool only — and
+the ChatGPT/Codex account login Pi already stores
+(`openai-codex`) serves as the fallback — so a host with no lifecycle or provider API, a refused
+registration, or one whose `codex-images` id another extension or a composed provider already owns,
+keeps the tool (invariant 3). Nothing is ever unregistered. No command, no
+`/login` of our own and no second account.
+
+**The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
+`model` is optional, and its values are the model `/image-model` stored — provider-qualified as
+`<provider>:<model>`, for `codex`, `openai`, `google` or `openrouter` — beside the always-available
+`chatgpt-subscription`; `saveDir` is optional and, when
+given, is the non-empty path of the directory to save the original in. `seed`, `size` and `steps` are
+optional and belong to the LOCAL route alone: `seed` is an integer from 0 to 4294967295, `size` one
+of the sizes the named local model states, and `steps` an integer in that model's own range. Those six
+are the ONLY parameters:
+the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
+so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key is refused
+before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
+`prompt`, `model`, `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality,
+count or aspect-ratio control.** The
+rejected value is
+never echoed and never silently dropped. A generation option on a route that cannot take it is
+refused with its own sentence, **image_generate takes `seed`, `size` and `steps` only with a local
+model: the subscription and provider routes take `prompt`, `model` and `saveDir`, and the image is
+produced by the backend, which takes none of them. Nothing was sent.** — a backend that produces the
+image has no sampler, size or seed of ours to set, so the value is never quietly dropped. The enum
+and the description are fixed when the tool
+registers — no per-turn
+refresh, no model listing tool, no status command and no background probe. Registration makes
+exactly two reads: the settings block `/image-model` wrote, and one `require` in a `try` that asks
+whether the local runtime binding resolves. No CLI and no proxy exists in this build. The enum holds
+the stored pick only when this build can dispatch it: `codex:<routing id>` is the subscription
+transport asking for THAT routing model, `chatgpt-subscription` is that same transport on its own
+default, and a bare id `/image-model` never writes is not offered at all. An explicit `null` or any
+other type for `model` is refused rather than treated as absent, and a `saveDir` that is not a
+non-empty string is refused with **image_generate takes `saveDir` as a non-empty string: omit it to
+save under Pi's generated-images directory, or name the directory to save in.**
+
+**Local models are the last values in the enum, and only the ones this build can really run.**
+`lib/image-generation/local/runtime.js` owns ONE local generation through an INJECTED binding — the
+N-API bindings of stable-diffusion.cpp, aligned to the npm package **`stable-diffusion-cpp-node-api`
+0.15.0**, whose name `BINDING_MODULE` holds and which is NEVER a dependency of `package.json`.
+`probeBinding()` is one `require` in a `try`, so a build without it has
+no local model at all: `local:<id>` enters the enum only when that binding resolves AND
+`local/store.js` lists the model as installed, in catalog order and after the external values. The
+binding's real shape, read from its published types rather than guessed, is
+`StableDiffusionContext.create({ modelPath, signal })` resolving a context (an asynchronous load, on a
+background thread), `context.generateImage({ prompt, negativePrompt, width, height, sampleParams: {
+ sampleSteps }, seed, signal })` resolving an ARRAY of `{ width, height, channel, data }` with RAW
+interleaved RGB(A) pixels, `context.abort()` and `context.close()` — and `close()` is always called,
+so no loaded model outlives one call. Nothing else of it is read, and no native error message ever
+reaches an answer.
+
+**Two things that binding cannot express are stated, not pretended.** It answers raw pixels and ships
+no encoder, so the PNG is encoded in `runtime.js` with Node's own `node:zlib` — eight-bit RGB or RGBA,
+filter 0 per scanline, default deflate level, no timestamp — which is what makes the file a function
+of the pixels alone. Its progress callback is PROCESS-GLOBAL (`setProgressCallback`), not a per-call
+argument, so a local generation reports no progress instead of taking over the host's callback. The
+seed, the size and the step count ARE per-call options of that API, so the three tool parameters reach
+the sampler exactly as given, and nothing is refused for want of them.
+
+**Determinism is the contract.** The runtime always runs with an explicit seed: an integer the
+caller supplies is passed
+through exactly as given — `0` included — and an omitted one is derived ONCE (`crypto.randomInt`,
+never a rounded or silently defaulted value) and echoed in the answer — the result carries
+`details.seed` and the line
+`seed: <n> — the same prompt, size, steps and seed reproduce this image.` The same prompt, size,
+steps and seed therefore produce identical bytes, and a different seed produces different ones. The
+size and the step count come from the catalog entry's own `sizes` and `steps` when a call names
+neither; they are never borrowed from another family.
+
+**Validation runs before the binding is touched, and every refusal names what that model accepts.**
+The runtime is asked only after the request passed, and each of these is one fixed sentence:
+
+- a size the entry cannot render: **The <label> local model renders <sizes>; that size cannot be
+  rendered, so nothing was generated.**
+- steps outside the entry's range: **The <label> local model takes `steps` as an integer from <min>
+  to <max>; that value was not generated.**
+- a seed that is not an integer from 0 to 4294967295: **The local runtime takes `seed` as an integer
+  from 0 to 4294967295; nothing was generated.**
+- a blank prompt: **The local runtime needs a nonblank prompt; nothing was generated.**
+
+Nothing is loaded and no directory is created for any of them. A model the store does not list answers `That local model is not installed,
+so nothing was generated; install it with /image-model and retry.`, and at the tool level an
+undeclared `local:<id>` is either that sentence or, with no binding at all, **image_generate cannot
+generate locally: the local image runtime is not installed, so no generated image was produced.**
+
+**One attempt, one stop path, and the subscription route's own rules.** A binding that throws, or
+answers nothing usable, is ONE fixed sentence — `The local runtime did not return a usable image;
+nothing was saved and nothing is retried.` — and is never called a second time. A cancel calls the
+context's own `abort()` once, stops waiting, releases the context, and answers the tool's own
+cancellation sentence with
+nothing left on disk. The destination, the exclusive reservation, the no-overwrite rule and the
+bounded PNG header check are the SAME code the subscription route runs, so `saveDir`, the session
+folder and the `no-session` fallback behave identically; the runtime returns PNG bytes and the tool
+still refuses anything the header check rejects. A local generation is bound by `LOCAL_DEADLINE_MS`
+(900,000 ms) rather than the network routes' 180,000 ms, because the catalog's measured figure is
+about 9.3 s per iteration at 512x512 — around 280 s for 30 steps on an i5-12400 — and a timeout saves
+nothing and retries nothing.
+
+**The login is Pi's, and it is resolved only on invocation.** `image_generate` reads the login Pi's
+own `/login` menu holds: this package registers ONE auth-only provider, `codex-images`, displayed as
+`Codex Images (ChatGPT subscription)`, whose only useful surface is its OAuth login — it declares no
+chat model and its streaming entry points throw, so a chat request can never be served with these
+credentials. Pi 1.8 queues a factory `registerProvider` and applies it blind, and `ExtensionAPI` has
+no registry to check, so the factory writes the TOOL only and ONE `session_start` handler registers
+the provider, synchronously, after `ctx.modelRegistry.getProvider("codex-images")` shows that id is
+absent. A composed provider or another extension's registration is left exactly as it is, and a
+lookup that cannot establish absence (throwing, no `getProvider`, no registry) registers nothing
+rather than guess. Nothing is ever unregistered: `pi.unregisterProvider` removes another extension's
+entry without an owner check, so this package never calls it. Registration is fail-closed and
+independent of the tool: a host with no lifecycle or provider API, a refused registration, or an id
+someone else already serves still gets the tool, and the resolver asks the REGISTRY for that id, so
+either registrant serves it. This is one registration per session and not a transaction — nothing
+here claims atomicity, and a third-party write that lands later is beyond this package's control.
+
+The resolution is closed and runs when the tool is invoked: `codex-images` first, and
+the ChatGPT/Codex account login Pi already stores (`openai-codex`) ONLY when the first holds no
+credential at all. A login that is present but unusable — another source such as an API key, a blank
+access token, a token with no `https://api.openai.com/auth` → `chatgpt_account_id` claim — is a
+refusal **before dispatch**, not a reason to read the second one: nothing here switches accounts after
+a failure, retries, re-resolves after a rejection, or uses the chat login, an API key or an `openai`
+plan-sharing token. A login Pi reports but cannot resolve answers as a login to renew.
+
+**The prompt is sent verbatim.** It is not trimmed, translated, shortened or re-worded. A blank
+one is refused with `image_generate needs a prompt: pass the user's request in "prompt".`; one over
+the cap is refused before anything else runs with `image_generate takes at most 32000 characters in
+"prompt"; this one has 32001.` — and neither opens a directory or spends quota.
+
+**One deadline covers everything.** The whole call — login resolution, request and body — has
+180,000 ms. A call that runs out, or whose caller aborts, answers `image_generate timed out after
+180000 ms, the login included; nothing was saved and nothing is retried.` or `image_generate was
+cancelled before it finished; nothing was saved and nothing is retried.`, aborts the transport and
+leaves no file behind.
+
+**The default destination is Pi's own generated-images directory, scoped by session.** The original
+lands in `<agent dir>/generated-images/<session id>/`, where the agent dir is `PI_CODING_AGENT_DIR`
+when it is set and `~/.pi/agent` otherwise, and the session id is the host's own
+(`ctx.sessionManager.getSessionId()`), reduced to one path segment so a scope can never hold a
+separator or climb out of the generated-images directory. The file therefore survives the session
+and is findable, and it is never a temporary OS file. Pi reporting no usable session id is the ONE
+fallback: a single `no-session` folder under the same directory, and the answer says so. The
+optional `saveDir` per-call directory wins over that default — an absolute path, or one resolved
+against the call's cwd, with no `~` expansion — so an asset can be put inside the project; a call
+that names a directory is saved there or refused, never quietly saved somewhere else.
+
+**The storage is reserved before the request, and every storage step is one sanitized refusal.**
+The tool creates the destination directory (mode `0700`; a tree that already holds earlier
+originals of this session is created and never replaced), reserves 8 MiB in it under the original's
+own generated name, and only then sends the request. Creating that directory and reserving in it
+are the same kind of step: a directory that cannot be created — a permission refusal, a file in the
+way, a full disk — and a failed reservation both answer
+`image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was
+used.` — with the ERRNO CODE the OS reported and never its message, and with no error text, stack or
+`TypeError` reaching the caller. A refused request never creates anything: the destination is
+composed only after validation and the login have passed, so a refused prompt, model, `saveDir`, a generation option the chosen route cannot take, or
+login leaves the file system untouched. The cleanup removes only the placeholder THIS call created
+and never the directory, so the session folder and a directory the caller named keep every image
+they already hold, and a name that is already taken is refused instead of overwritten. A write that
+fails after the image already arrived is its own truthful sentence,
+`image generation could not keep the image it received (EIO). Nothing is saved and nothing is
+retried.`, because a request WAS made. A failure that happens AFTER the file landed — a verification
+that cannot settle, or a cleanup that cannot remove it — never denies the file: the answer says
+`image generation could not verify the image it saved (EIO). The file was kept at <absolute path>:
+check it before using it. Nothing is retried.` What decides the wording is what is really on disk
+once cleanup has run, so no answer claims a file was discarded when it was kept. Nothing is ever
+retried — one call, one request.
+
+**Acceptance is a bounded header check, not a decode.** The bytes must carry the PNG signature, a
+13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384 pixels a side. The tool does not
+decode, re-encode or re-compress an image, and it makes no claim about pixels it never read; the
+structural check — exactly one image with `IHDR`, `IDAT` and `IEND` — belongs to the transport. The
+8 MiB it holds is its DISPLAY AND STORAGE cap; because the transport's own default is 32 MiB, the
+tool forwards its lower bound as the request's `limits`, so nothing is downloaded only to be
+refused here. Anything outside those bounds is `image generation could not confirm an image: …`,
+the placeholder is removed, and the MIME is never claimed for bytes that do not carry it.
+
+**The result is the image and its original.** The answer carries the text with the model, the MIME,
+the byte count and `saved: <absolute path>`, then the line that says where the file really lives —
+`The original is saved at that path and is never overwritten. It lives in Pi's generated-images
+directory, in this session's own folder; pass "saveDir" to save it somewhere else.` — then the image
+itself as `{ type: "image", mimeType: "image/png", data }`, and details `{ path, mimeType, model,
+bytes }`. The absolute path is always the real one: a call that named a directory reads `It lives in
+the directory this call named in "saveDir".`, and the no-session fallback reads `Pi reported no
+session id, so it lives in Pi's generated-images directory under one shared folder; …`. The basename
+is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` — and the file is never overwritten: a second
+request takes its own name in the same folder.
+
+**Failures are different sentences, and none carries a secret.** The tool reads only a fixed code
+off an adapter failure — never its message, name or body — and answers with its OWN line, so the
+three classes the design requires stay distinguishable: a missing login
+(`image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use
+the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.`),
+a rejected login or backend (`… was rejected. Run /login codex-images again and retry; no other
+billing is used.`, `… Run /login openai-codex again and retry; no other billing is used.`, `… was
+refused by the backend.`), and
+a generation nobody can confirm (`image generation could not confirm an image. Nothing was saved and
+nothing is retried.`). A login that has to be renewed and a token that identifies no subscription
+account (`account_missing`) each get their own re-login line too — `image generation needs its image
+login renewed. …` for the image login, `image generation needs the account login renewed. …` for the
+stored account login, and `image generation cannot use the stored token: it carries no subscription
+account. …` — and the account case is refused **before dispatch**: never labelled a missing login,
+never attributed to a provider, and never routed to another account. Every login sentence names ONLY
+the remedy its state can reach: both logins when neither is stored (the `codex-images` login first,
+the account login second), the image login when it is present but unusable or was rejected, and the
+account login when the image login is absent and THAT one is the one that failed. No other billing.
+No token, header, URL or raw body is ever printed.
+
+**The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills`: when
+to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call
+without a silent rerun, and what to do with the saved original.
+
 ## Deliberately absent
 
-This package is the worktree / ODD / files / issues / pull requests surface only:
-two agent tools, six panels, one optional rail section and two tool designs on
+This package is the worktree / ODD / files / issues / pull requests surface plus the ONE image tool:
+three agent tools (`worktree_create`, `worktree_list` and `image_generate`), six panels, one optional rail section and two tool designs on
 the shell API,
 no preference of its own, no customize panel, no plugin-tools
 toggles, no CodeGraph command or tool (only the prompt advice above), no
@@ -2775,8 +3115,8 @@ third line of its own on that page, [`Card message`](#the-card-message-switch) (
 `chat`), which gates the user prompt card and the identity line. It adds no command or tool of its own, and the file
 picker's `alt+p` and the issues panel's `alt+i` are bound on the host directly
 rather than contributed to any shell surface. There is
-nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/issues`, `/prs` and `/tasks` are
-always on: seven commands, and no diagnostics command among them — what the shell API has to say
+nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks` are
+always on: eight commands, and no diagnostics command among them — what the shell API has to say
 it says as one notice, once per process (invariant 32). Paths,
 branches and arguments reach `git` and `gh` as fixed argv arrays,
 never as a shell string.

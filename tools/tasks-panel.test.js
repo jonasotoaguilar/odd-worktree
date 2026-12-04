@@ -494,11 +494,14 @@ describe('sessions (S17, D14)', () => {
   });
 });
 
-describe('the PR picker (S1)', () => {
+describe('the PR picker (S1, S8)', () => {
+  // S8: the read answers open pull requests and nothing else, and even a snapshot that
+  // carried more is never listed that way: the merged row is the one that must not paint.
   const PRS = [
     { number: 12, title: 'Add the board', state: 'MERGED' },
     { number: 14, title: 'Fix the card', state: 'OPEN' },
   ];
+  const MORE = { number: 21, title: 'Somebody else\'s fix', state: 'OPEN' };
   // `p` is offered on an in-progress task this session owns, so every case below
   // starts from one, with the focus already on it.
   const seedOwned = async () => {
@@ -509,7 +512,7 @@ describe('the PR picker (S1)', () => {
   const type = (view, text) => { for (const char of text) view.handleInput(char); };
   const screenOf = (view) => view.render(110).map(strip).join('\n');
 
-  test('p opens the picker inside the board with the project pull requests, never a host prompt', async () => {
+  test('p opens the picker inside the board with MY open pull requests, never a closed one and never a host prompt', async () => {
     await seedOwned();
     const { ctx, pi, seams, log } = harness({
       prs: PRS,
@@ -521,13 +524,49 @@ describe('the PR picker (S1)', () => {
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
-    assert.match(log.picker, /Link a PR to #1/);
-    assert.match(log.picker, /#12 \[merged\] Add the board/);
+    assert.match(log.picker, /Link a PR to #1 · my open prs/);
     assert.match(log.picker, /#14 \[open\] Fix the card/);
+    assert.doesNotMatch(log.picker, /#12/, 'a merged pull request is never listed');
     assert.doesNotMatch(log.picker, /ctrl\+/);
     assert.deepEqual(log.selects, [], 'the host select is never asked');
     assert.deepEqual(log.inputs, [], 'and neither is its input');
     assert.equal(log.mounts, 1, 'the board is repainted, never settled');
+  });
+
+  test('the picker asks the seam for my open PRs first, and g asks it for every open one (S8)', async () => {
+    await seedOwned();
+    const made = harness({
+      prs: PRS,
+      scripts: [async (view, done) => {
+        openPicker(view);
+        await sleep(20);
+        log.mine = screenOf(view);
+        view.handleInput('g');
+        await sleep(20);
+        log.all = screenOf(view);
+        view.handleInput('g');
+        await sleep(20);
+        log.back = screenOf(view);
+        done(null);
+      }],
+    });
+    const { ctx, pi, seams, log } = made;
+    log.prScopes = [];
+    seams.listPullRequests = async (cwd, scope) => {
+      log.prScopes.push(scope);
+      return { ok: true, rows: scope === 'all' ? [...PRS, MORE] : PRS };
+    };
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.prScopes, ['mine', 'all', 'mine'], 'the seam is asked for the list the box shows');
+    assert.match(log.mine, /my open prs/, 'the mine list names itself');
+    assert.match(log.mine, /#14 \[open\] Fix the card/);
+    assert.doesNotMatch(log.mine, /#21/, 'the narrower list is exactly what the first read answered');
+    assert.match(log.all, /all open prs/);
+    assert.match(log.all, /#21 \[open\] Somebody else's fix/);
+    assert.doesNotMatch(log.all, /#12/, 'and even the wider list never carries a closed one');
+    assert.match(log.back, /my open prs/);
+    assert.doesNotMatch(log.back, /#21/);
+    assert.equal(log.mounts, 1);
   });
 
   test('enter links the highlighted pull request and closes the task with it', async () => {
@@ -537,7 +576,6 @@ describe('the PR picker (S1)', () => {
       scripts: [async (view, done) => {
         openPicker(view);
         await sleep(20);
-        view.handleInput('down');
         view.handleInput('enter');
         await sleep(20);
         log.after = screenOf(view);
@@ -577,7 +615,7 @@ describe('the PR picker (S1)', () => {
 
   test('without gh the picker shows the error and a typed number still links', async () => {
     await seedOwned();
-    const { ctx, pi, seams, log } = harness({
+    const made = harness({
       prs: 'unavailable',
       scripts: [async (view, done) => {
         openPicker(view);
@@ -589,6 +627,7 @@ describe('the PR picker (S1)', () => {
         done(null);
       }],
     });
+    const { ctx, pi, seams, log } = made;
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.picker, /gh CLI not installed/);
     assert.match(log.picker, /Link a PR to #1/);
@@ -639,6 +678,31 @@ describe('the PR picker (S1)', () => {
     assert.equal(tasks()[0].status, 'done');
     assert.deepEqual(log.selects, []);
     assert.deepEqual(log.inputs, []);
+  });
+
+  test('a closed task never asks for a PR read: p on a done card with no PR requests nothing (S9)', async () => {
+    await seed({ title: 'T' });
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'sess-current', now: 5 }));
+    await store.updateBoard(file, (current) => board.moveTask(current, 1, 'done', { sessionId: 'sess-current', now: 6 }));
+    const before = fs.readFileSync(file, 'utf8');
+    const made = harness({ prs: PRS, scripts: [async (view, done) => {
+      view.handleInput('right');
+      view.handleInput('right');
+      view.handleInput('p');
+      await sleep(20);
+      made.log.picker = screenOf(view);
+      done(null);
+    }] });
+    made.log.prReads = 0;
+    made.seams.listPullRequests = async () => {
+      made.log.prReads += 1;
+      return { ok: true, rows: PRS };
+    };
+    await openTasksPanel({ ctx: made.ctx, pi: made.pi, seams: made.seams });
+    assert.equal(made.log.prReads, 0, 'the PR list is never read for a closed task');
+    assert.doesNotMatch(made.log.picker, /Link a PR to/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before, 'and nothing was written');
+    assert.equal(made.log.mounts, 1);
   });
 
   test('o opens the task\'s PR through the seam and keeps the card open', async () => {

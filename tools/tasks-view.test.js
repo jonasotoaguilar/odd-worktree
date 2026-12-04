@@ -410,34 +410,37 @@ describe('a done card (S7, S8)', () => {
     assert.doesNotMatch(m.text(), /· now/);
   });
 
-  test('p is offered only while it has no PR, and opens the one picker that links it (S8)', () => {
+  test('a done card offers no PR key at all, and p asks for no read and opens nothing (S9)', () => {
     const m = mount({ board: closedAt(RENDER_NOW - DAY) });
     doneFocus(m);
-    assert.match(footer(m), /p pr/);
+    assert.match(footer(m), /r reopen/);
+    assert.doesNotMatch(footer(m), /p pr/);
     m.press('p');
-    assert.deepEqual(m.actions.map((a) => a.type), ['load-prs']);
-    assert.match(m.text(), /Link a PR to #1/);
-    m.press('9', 'enter');
-    assert.deepEqual(m.actions.map((a) => a.type), ['load-prs', 'link-pr']);
-    assert.equal(m.actions.at(-1).task.id, 1);
-    assert.equal(m.actions.at(-1).prNumber, 9);
+    assert.deepEqual(m.actions, [], 'the PR read is never requested for a closed task');
+    assert.doesNotMatch(m.text(), /Link a PR to/);
   });
 
-  test('any session may link a PR to it, because it belongs to none (S8)', () => {
-    const stranger = mount({ board: closedAt(RENDER_NOW - DAY), sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] });
-    doneFocus(stranger);
-    assert.match(footer(stranger), /p pr/);
-    stranger.press('p');
-    assert.deepEqual(stranger.actions.map((a) => a.type), ['load-prs']);
+  test('no session can link a PR to a closed task: the key is offered to none of them (S9)', () => {
+    for (const [name, options] of [
+      ['its old owner', {}],
+      ['a /warp fork', { sessionId: 'sess-child', sessionIds: ['sess-child', OWNER] }],
+      ['a stranger', { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] }],
+    ]) {
+      const m = mount({ board: closedAt(RENDER_NOW - DAY), ...options });
+      doneFocus(m);
+      assert.doesNotMatch(footer(m), /p pr/, name);
+      m.press('p');
+      assert.deepEqual(m.actions, [], name);
+    }
   });
 
-  test('a done card that already has a PR offers no p and refuses it, while o still opens it (S8)', () => {
+  test('a done card that already has a PR offers no p and refuses it, while o still opens it (S9)', () => {
     const m = mount();
     doneFocus(m);
     assert.doesNotMatch(footer(m), /p pr/);
     assert.match(footer(m), /o open pr/);
     m.press('p');
-    assert.deepEqual(m.actions, []);
+    assert.deepEqual(m.actions, [], 'no selector and no read');
     assert.doesNotMatch(m.text(), /Link a PR to/);
     m.press('o');
     assert.deepEqual(m.actions.map((a) => a.type), ['open-pr']);
@@ -498,10 +501,10 @@ describe('intents', () => {
     assert.equal(m.actions[2].to, 'done');
   });
 
-  test('p opens the PR picker on an owned in-progress task, o opens one wherever it is', () => {
+  test('p opens the PR picker on an owned in-progress task, for MY open pull requests, and o opens one wherever it is', () => {
     const m = mount();
     m.press('right', 'p');
-    assert.deepEqual(m.actions.map((a) => a.type), ['load-prs']);
+    assert.deepEqual(m.actions.map((a) => [a.type, a.scope]), [['load-prs', 'mine']]);
     assert.match(m.text(), /Link a PR to #3/);
     m.press('escape');
     m.press('right', 'o');
@@ -668,15 +671,16 @@ describe('a done card reopens (S16)', () => {
     assert.deepEqual(m.screen(170), before);
   });
 
-  test('reopen coexists with the PR keys a done card already has (S8, S16)', () => {
+  test('reopen coexists with the PR key a done card already has, and a done card takes no new PR (S9, S16)', () => {
     const withPr = mount();
     withPr.press('right', 'right');
     assert.match(footer(withPr), /r reopen/);
     assert.match(footer(withPr), /o open pr/);
+    assert.doesNotMatch(footer(withPr), /p pr/);
     const noPr = mount({ board: closedByHand() });
     noPr.press('right', 'right');
     assert.match(footer(noPr), /r reopen/);
-    assert.match(footer(noPr), /p pr/);
+    assert.doesNotMatch(footer(noPr), /p pr/);
   });
 
   test('the detail shows a Reopened row with its exact date, and nothing without the field', () => {
@@ -963,23 +967,34 @@ describe('saving asks first, and the title ignores enter (S5, S6)', () => {
   });
 });
 
-describe('the PR view (S3)', () => {
+describe('the PR view (S3, S8)', () => {
+  // S8: the list is OPEN pull requests only. The snapshot below is a read that carried
+  // more than that, so the merged and the closed row are the ones the view must never
+  // paint; the mine list is the order the read answered in.
   const ROWS = [
-    { number: 12, title: 'Add the board', state: 'MERGED' },
     { number: 14, title: 'Fix the card', state: 'OPEN' },
+    { number: 12, title: 'Add the board', state: 'MERGED' },
+    { number: 16, title: 'Ship the docs', state: 'CLOSED' },
+    { number: 18, title: 'Keep it green', state: 'OPEN' },
   ];
+  // The other list `g` switches to: every open pull request, mine first and the rest after.
+  const ALL_ROWS = [...ROWS, { number: 21, title: 'Somebody else\'s fix', state: 'OPEN' }];
   const ready = { loading: false, rows: ROWS, error: null };
+  const readyAll = { loading: false, rows: ALL_ROWS, error: null };
   // The selection is a background band: a theme that marks it makes it observable
   // without depending on a colour.
   const bandTheme = {
     ...plainTheme,
     bg: (role, text) => (role === 'selectedBg' ? `[${text}]` : String(text)),
   };
+  // The one intent this view hands over by itself is the read of the list it shows (S8);
+  // every other key stays here, which is what the assertions below check.
+  const beyondTheRead = (m) => m.actions.filter((action) => action.type !== 'load-prs');
 
   test('p opens the PR view in the panel body, never a host prompt and never a second box', () => {
     const m = mount({ pullRequests: ready });
     m.press('right', 'p');
-    assert.deepEqual(m.actions, [], 'no intent leaves the board');
+    assert.deepEqual(beyondTheRead(m), [], 'no other intent leaves the board');
     const lines = m.screen();
     assert.equal(lines.filter((line) => line.includes('╭')).length, 1, 'one frame, the panel\'s');
     assert.equal(lines.filter((line) => line.includes('╰')).length, 1, 'one bottom rule');
@@ -990,37 +1005,88 @@ describe('the PR view (S3)', () => {
     assert.equal(m.closed(), 0);
   });
 
-  test('its rows are the pull requests the board read, one per line, and its own footer lists scroll, link and cancel', () => {
+  test('its rows are the pull requests the board read, one per line, and its own footer lists scroll, link, the list switch and cancel', () => {
     const m = mount({ pullRequests: ready });
     m.press('right', 'p');
     const text = m.text();
-    assert.match(text, /#12 \[merged\] Add the board/);
     assert.match(text, /#14 \[open\] Fix the card/);
+    assert.match(text, /#18 \[open\] Keep it green/);
     const footer = boxFooter(m.screen());
     assert.match(footer, /↑\/↓ scroll/);
     assert.match(footer, /enter link/);
     assert.match(footer, /esc back/);
-    assert.equal((footer.match(/·/g) || []).length, 2, 'exactly three entries');
+    assert.equal((footer.match(/·/g) || []).length, 3, 'exactly four entries');
     assert.doesNotMatch(text, /ctrl\+/);
+  });
+
+  test('it lists only open pull requests: a merged or a closed one is never a row (S8)', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p');
+    const text = m.text();
+    assert.doesNotMatch(text, /#12/, 'a merged pull request is never listed');
+    assert.doesNotMatch(text, /#16/, 'a closed one is never listed');
+    assert.doesNotMatch(text, /\[merged\]|\[closed\]/);
+    // The rows that ARE open are all there, in the order the read answered them.
+    assert.ok(text.indexOf('#14') < text.indexOf('#18'));
+    // And the highlight walks only the rows on screen: down from the first open one
+    // reaches the second open one, not the merged row in between.
+    m.press('down');
+    assert.match(boxFooter(m.screen()), /enter link/);
+  });
+
+  test('its heading names the list on screen, and g asks for the other one (S8)', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p');
+    assert.match(m.text(), /Link a PR to #3 · my open prs/, 'it opens on MY open pull requests');
+    assert.match(boxFooter(m.screen()), /g all open prs/, 'and the key names the list it would switch to');
+    m.press('g');
+    assert.deepEqual(m.actions, [
+      { type: 'load-prs', scope: 'mine' },
+      { type: 'load-prs', scope: 'all' },
+    ], 'the switch is a read of that list');
+    assert.match(m.text(), /Link a PR to #3 · all open prs/, 'the heading follows the list');
+    assert.match(m.text(), /loading…/);
+    assert.doesNotMatch(m.text(), /#14/, 'the rows of the other list are dropped, not painted under this heading');
+    assert.match(boxFooter(m.screen()), /g my open prs/);
+    m.view.setPullRequests(readyAll, 'all');
+    assert.match(m.text(), /#21 \[open\] Somebody else's fix/);
+    m.press('g');
+    assert.deepEqual(m.actions, [
+      { type: 'load-prs', scope: 'mine' },
+      { type: 'load-prs', scope: 'all' },
+      { type: 'load-prs', scope: 'mine' },
+    ]);
+    assert.match(m.text(), /Link a PR to #3 · my open prs/);
+    m.view.setPullRequests(ready, 'mine');
+    assert.doesNotMatch(m.text(), /#21/, 'the mine list is exactly what its own read answered');
+  });
+
+  test('an answer for the list that is no longer on screen changes nothing (S8)', () => {
+    const m = mount({ pullRequests: ready });
+    m.press('right', 'p', 'g');
+    m.view.setPullRequests(ready, 'mine');
+    assert.match(m.text(), /Link a PR to #3 · all open prs/, 'the late mine answer never repaints the all list');
+    assert.doesNotMatch(m.text(), /#14/);
+    assert.match(m.text(), /loading…/);
   });
 
   test('the highlighted row is the selection, and ↑/↓ (and ctrl+j/k, silently) move it', () => {
     const m = mount({ pullRequests: ready, theme: bandTheme });
     m.press('right', 'p');
-    assert.match(m.text(), /\[#12 \[merged\] Add the board/);
+    assert.match(m.text(), /\[#14 \[open\] Fix the card/);
     m.press('down');
-    assert.match(m.text(), /\[#14 \[open\] Fix the card/);
+    assert.match(m.text(), /\[#18 \[open\] Keep it green/);
     m.press('ctrl+k');
-    assert.match(m.text(), /\[#12 \[merged\] Add the board/);
-    m.press('ctrl+j');
     assert.match(m.text(), /\[#14 \[open\] Fix the card/);
+    m.press('ctrl+j');
+    assert.match(m.text(), /\[#18 \[open\] Keep it green/);
     assert.doesNotMatch(m.text(), /ctrl\+/);
   });
 
   test('enter hands over the highlighted number, and the picker closes', () => {
     const m = mount({ pullRequests: ready });
-    m.press('right', 'p', 'down', 'enter');
-    assert.deepEqual(m.actions.map((a) => [a.type, a.task.id, a.prNumber]), [['link-pr', 3, 14]]);
+    m.press('right', 'p', 'enter');
+    assert.deepEqual(beyondTheRead(m).map((a) => [a.type, a.task.id, a.prNumber]), [['link-pr', 3, 14]]);
     assert.doesNotMatch(m.text(), /Link a PR to/);
     assert.match(m.text(), /In progress \(2\)/);
   });
@@ -1046,14 +1112,14 @@ describe('the PR view (S3)', () => {
   test('enter over text that is no pull request links nothing and stays open', () => {
     const m = mount({ pullRequests: ready });
     m.press('right', 'p', 'b', 'a', 'n', 'enter');
-    assert.deepEqual(m.actions, []);
+    assert.deepEqual(beyondTheRead(m), []);
     assert.match(m.text(), /Link a PR to #3/);
   });
 
   test('esc closes the picker and writes nothing', () => {
     const m = mount({ pullRequests: ready });
     m.press('right', 'p', 'escape');
-    assert.deepEqual(m.actions, []);
+    assert.deepEqual(beyondTheRead(m), []);
     assert.equal(m.closed(), 0);
     assert.doesNotMatch(m.text(), /Link a PR to/);
     assert.match(m.text(), /In progress \(2\)/);
@@ -1065,34 +1131,37 @@ describe('the PR view (S3)', () => {
     assert.match(m.text(), /Link a PR to #3/);
     assert.match(m.text(), /gh CLI not installed/);
     m.press('enter');
-    assert.deepEqual(m.actions, [], 'enter links nothing over a failed read');
+    assert.deepEqual(beyondTheRead(m), [], 'enter links nothing over a failed read');
     m.press('escape');
-    assert.deepEqual(m.actions, []);
+    assert.deepEqual(beyondTheRead(m), []);
     assert.doesNotMatch(m.text(), /Link a PR to/);
     assert.equal(m.closed(), 0);
   });
 
-  test('a missing snapshot asks the wiring once, shows loading, and lists the answer', () => {
+  test('a missing snapshot asks the wiring for the list it shows, shows loading, and lists the answer', () => {
     const m = mount();
     m.press('right', 'p');
-    assert.deepEqual(m.actions, [{ type: 'load-prs' }]);
+    assert.deepEqual(m.actions, [{ type: 'load-prs', scope: 'mine' }], 'mine is the list it opens on');
     assert.match(m.text(), /loading…/);
     m.view.setPullRequests(ready);
     assert.match(m.text(), /#14 \[open\] Fix the card/);
     assert.doesNotMatch(m.text(), /loading…/);
     m.press('escape', 'p');
-    assert.deepEqual(m.actions, [{ type: 'load-prs' }], 'the snapshot is read once');
+    assert.deepEqual(m.actions, [
+      { type: 'load-prs', scope: 'mine' },
+      { type: 'load-prs', scope: 'mine' },
+    ], 'every open asks for the list it shows once, as the issue view does');
   });
 
   test('no board key and no click reaches the board while the picker is open', () => {
     const m = mount({ pullRequests: ready });
     m.press('right', 'p');
     for (const key of ['left', 'x', '>', '<', 'd', 'y', 'o', 'e', 'n', 'tab', 'home']) m.press(key);
-    assert.deepEqual(m.actions, []);
+    assert.deepEqual(beyondTheRead(m), []);
     const frame = m.screen();
     assert.equal(m.view.handleMouse({ type: 'click', button: 'left', x: 2, y: 3, width: 110, height: frame.length }), undefined);
     m.press('escape', '<', 'y');
-    assert.deepEqual(m.actions.map((a) => [a.type, a.task.id, a.to]), [['move', 3, 'backlog']], 'the focus never moved');
+    assert.deepEqual(beyondTheRead(m).map((a) => [a.type, a.task.id, a.to]), [['move', 3, 'backlog']], 'the focus never moved');
   });
 
   test('it truncates at 60 or a short terminal like the create/edit view, and never throws', () => {

@@ -415,7 +415,7 @@ describe('the rows the rail draws (S5, S12, S13)', () => {
     assert.equal(rows.length, 5, 'four ODDs and the elision line');
     assert.equal(rows[4].label, '2 more');
     assert.equal(rows[4].tone, 'dim');
-    assert.equal(rows[4].onClick, null, 'the elision row is inert');
+    assert.equal('onClick' in rows[4], false, 'the elision row is inert: no click key at all, which is what the shell API accepts');
   });
 });
 

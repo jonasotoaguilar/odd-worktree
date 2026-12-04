@@ -95,7 +95,7 @@ trigger\", nada mas, sin eso de odd".
 | T1 | S1, S2, S3, S8 | RED test then `lib/skill-triggers.js`: manifest parse/validate, trigger index | 6b541a3 |
 | T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
 | T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
-| T4 | S3, S4, S12 | English grouped reminder, `✦ Skill trigger` card design, and `prompt` fragments matched as phrases | feat/skill-trigger-card, uncommitted |
+| T4 | S3, S4, S12 | English grouped reminder, `✦ Skill trigger` card design, and `prompt` fragments matched as phrases | b426515 |
 
 **Fifth round, the user's own correction:** `before` (S10) refuses a command once so the skill is read before it
 runs — the existing kinds could only speak after the call, which is what "debe leerla previo a crear la pr" rules out.
@@ -137,6 +137,11 @@ custom type, and a `prompt` fragment is a PHRASE: both edges fall on a word boun
 fires on `chained-pr` (L6's own case) and `chained pr` still does; both text kinds fold to lowercase without
 accents (L7, L8). `bash` fragments keep their substring rule: a
 command line is a command and its arguments, not prose.
+
+**Slice boundary.** 439 authored lines in one commit (`b426515`), past the usual ~400: the reminder sentence, the
+card design and the matcher rule share `tools/skill-triggers.test.js`, `tools/message-card.test.js` and the same two
+paragraphs of `docs/reference.md`, so a mid-file split would leave a commit whose own tests are red — a failing
+bisect point, not a smaller review. The three changes are one round of one feature and are reviewed together.
 
 ## Log
 

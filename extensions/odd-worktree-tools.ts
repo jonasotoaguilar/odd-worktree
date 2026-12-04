@@ -13030,10 +13030,12 @@ function registerOddWorktreeSurfaceEntries(pi) {
       }
     }
     // The role's CodeGraph text rides the same append-only channel. It only
-    // advises a session that already holds a CodeGraph tool.
+    // advises a session that already holds a CodeGraph tool. Beside it, the `bash` line and rule:
+    // the declared tools are the session's own, asked through the same `sessionTools` the section uses.
     if (oddModules.codegraph) {
       try {
         libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });
+        libRequire("bash-description.js").applyBashPrompt(event, libRequire("codegraph-rules.js").sessionTools(event.systemPromptOptions.selectedTools, process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS, oddChildSession()));
       } catch {
         // The prompt block is best effort.
       }

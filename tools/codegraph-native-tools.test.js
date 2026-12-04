@@ -7,6 +7,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { registerNativeTools } = require('../lib/codegraph-native-tools.js');
+const { bashDescription } = require('../lib/bash-description.js');
 
 function fakePi() {
   const tools = new Map();
@@ -66,6 +67,25 @@ test('the four tools declare their names, fields, exposure and prompt lines', ()
     for (const text of [tool.description, tool.promptSnippet, ...tool.promptGuidelines]) assert.doesNotMatch(text, /codegraph/i, `${name} never names the backend`);
   }
   assert.deepEqual(pi.tools.get('symbol_search').parameters.properties.kind.enum, ['function', 'method', 'class', 'interface', 'type', 'variable', 'route', 'component']);
+});
+
+// T6 (S7, S9): the declaration description of `bash` is owned by the one native tool the model always holds for
+// exploring, and it is built from the tools this session really declares — so a session without `bash` gets no
+// change at all, and a session without `edit` never reads the name of an editing tool it lacks.
+test('explore_code owns the bash description, and only while bash is declared', () => {
+  const { pi } = setup();
+  const loadout = (names) => ({ declared: names.map((name) => ({ name })) });
+  for (const name of ['symbol_search', 'callers_of', 'impact_of']) {
+    assert.equal(pi.tools.get(name).prepareLoadout, undefined, `${name} owns no loadout change`);
+  }
+  const explore = pi.tools.get('explore_code');
+  assert.equal(typeof explore.prepareLoadout, 'function', 'explore_code owns the loadout change');
+  const declared = ['bash', 'read', 'grep', 'find', 'explore_code', 'symbol_search', 'callers_of', 'impact_of', 'edit', 'codemode'];
+  assert.deepEqual(explore.prepareLoadout(loadout(declared)), {
+    descriptions: { bash: bashDescription(declared) },
+  });
+  assert.deepEqual(explore.prepareLoadout(loadout(['read', 'edit', 'explore_code'])), {},
+    'no bash declared, no description');
 });
 
 test('each tool calls its own remote tool with only the declared arguments', async () => {

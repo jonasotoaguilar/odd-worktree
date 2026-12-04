@@ -9,7 +9,6 @@ const { test } = require('node:test');
 
 const {
   CODEGRAPH_MARK,
-  CODEGRAPH_MCP_TOOL_NAMES,
   CODEGRAPH_TITLE_ROLE,
   CODEGRAPH_TOOL,
   codeGraphCollapsedRows,
@@ -20,7 +19,7 @@ const {
   codegraphCallFromCommand,
   codegraphHeading,
   codegraphKnobs,
-  codegraphMcpOperation,
+  codegraphNativeTool,
   projectPathSegment,
   cardText,
 } = require('../lib/codegraph-card-preview.js');
@@ -256,84 +255,75 @@ test('tool output reaches the card as text, without the terminal sequences aroun
 
 // ---- S1, S2: the combined heading of every CodeGraph tool ----
 
-test('S3: the four MCP tools are named, bare and prefixed, and no other server is one', () => {
-  for (const operation of ['explore', 'search', 'callers', 'impact']) {
-    for (const name of [`codegraph_${operation}`, `mcp__codegraph__codegraph_${operation}`]) {
-      assert.equal(codegraphMcpOperation(name), operation, name);
-    }
+test('S8: the four native tools are the only names this card claims, with their short name and field', () => {
+  // One table decides what the heading paints (L10): the registered name the agent calls, the short
+  // name it reads, the argument that names the call and the knobs its own definition declares.
+  for (const [tool, short, field, knobs] of [['explore_code', 'explore', 'query', ['maxFiles']], ['symbol_search', 'search', 'query', ['kind', 'limit']], ['callers_of', 'callers', 'symbol', ['file', 'limit', 'offset']], ['impact_of', 'impact', 'symbol', ['file', 'depth']]]) {
+    assert.deepEqual(codegraphNativeTool(tool), { heading: short, field, knobs }, tool);
   }
-  // `node` was dropped from the entry (S15 of the earlier feature), and another server's tool
-  // is never this program's, whatever it is called.
-  for (const name of ['codegraph', 'codegraph_status', 'codegraph_node', 'mcp__codegraph__codegraph_node', 'mcp__other__codegraph_search', 'mcp__codegraph__search', 'codegraph_search_x', 'search', 'bash', undefined, 42]) {
-    assert.equal(codegraphMcpOperation(name), undefined, String(name));
+  // The four MCP tools the entry used to expose are none of this card's any more, under either
+  // spelling the host reports, and another server's tool never was.
+  for (const name of ['codegraph_explore', 'mcp__codegraph__codegraph_explore', 'codegraph_search', 'mcp__codegraph__codegraph_search', 'codegraph_callers', 'mcp__codegraph__codegraph_callers', 'codegraph_impact', 'mcp__codegraph__codegraph_impact', 'codegraph', 'codegraph_status', 'codegraph_node', 'mcp__other__codegraph_search', 'mcp__codegraph__search', 'codegraph_search_x', 'search', 'bash', undefined, 42]) {
+    assert.equal(codegraphNativeTool(name), undefined, String(name));
   }
-  assert.deepEqual(
-    [...CODEGRAPH_MCP_TOOL_NAMES],
-    [
-      'codegraph_explore',
-      'mcp__codegraph__codegraph_explore',
-      'codegraph_search',
-      'mcp__codegraph__codegraph_search',
-      'codegraph_callers',
-      'mcp__codegraph__codegraph_callers',
-      'codegraph_impact',
-      'mcp__codegraph__codegraph_impact',
-    ],
-    'one list of the names the card claims, in the order the entry lists them',
-  );
 });
 
 test('S2: the knobs are the ones the call set, in its tool\'s declared order', () => {
-  assert.deepEqual(codegraphKnobs({ query: 'x', maxFiles: 10 }, 'explore'), [{ name: 'maxFiles', value: '10' }]);
-  assert.deepEqual(codegraphKnobs({ query: 'x', offset: 10, limit: 5, kind: 'function' }, 'search'), [
+  assert.deepEqual(codegraphKnobs({ query: 'x', maxFiles: 10 }, 'explore_code'), [{ name: 'maxFiles', value: '10' }]);
+  assert.deepEqual(codegraphKnobs({ query: 'x', offset: 10, limit: 5, kind: 'function' }, 'symbol_search'), [
     { name: 'kind', value: 'function' },
     { name: 'limit', value: '5' },
   ], 'the declared order, never the order the arguments arrived in');
-  assert.deepEqual(codegraphKnobs({ symbol: 'x', offset: 10, limit: 5, file: 'src/a.js' }, 'callers'), [
+  assert.deepEqual(codegraphKnobs({ symbol: 'x', offset: 10, limit: 5, file: 'src/a.js' }, 'callers_of'), [
     { name: 'file', value: 'src/a.js' },
     { name: 'limit', value: '5' },
     { name: 'offset', value: '10' },
   ]);
-  assert.deepEqual(codegraphKnobs({ symbol: 'x', depth: 2, file: 'src/a.js' }, 'impact'), [
+  assert.deepEqual(codegraphKnobs({ symbol: 'x', depth: 2, file: 'src/a.js' }, 'impact_of'), [
     { name: 'file', value: 'src/a.js' },
     { name: 'depth', value: '2' },
   ]);
   // Only a knob the call itself passed: a default the caller never sent is never invented,
   // an argument the tool does not declare is no knob, and an unusable value is none either.
-  assert.deepEqual(codegraphKnobs({ query: 'x' }, 'search'), []);
-  assert.deepEqual(codegraphKnobs({ query: 'x', limit: 10, depth: 2 }, 'explore'), [], 'explore declares maxFiles alone');
-  assert.deepEqual(codegraphKnobs({ query: 'x', kind: '', limit: Number.NaN, offset: null }, 'search'), [], 'no empty, unreadable or null knob');
-  assert.deepEqual(codegraphKnobs({ query: 'x', kind: '  function  ' }, 'search'), [{ name: 'kind', value: 'function' }], 'a value is read as text');
-  assert.deepEqual(codegraphKnobs(undefined, 'search'), [], 'an unreadable call sets no knobs');
-  assert.deepEqual(codegraphKnobs(42, 'search'), []);
-  // A tool that declares none — the native tool's own subcommands, and `bash` — draws none.
+  assert.deepEqual(codegraphKnobs({ query: 'x' }, 'symbol_search'), []);
+  assert.deepEqual(codegraphKnobs({ query: 'x', limit: 10, depth: 2 }, 'explore_code'), [], 'explore_code declares maxFiles alone');
+  assert.deepEqual(codegraphKnobs({ query: 'x', kind: '', limit: Number.NaN, offset: null }, 'symbol_search'), [], 'no empty, unreadable or null knob');
+  assert.deepEqual(codegraphKnobs({ query: 'x', kind: '  function  ' }, 'symbol_search'), [{ name: 'kind', value: 'function' }], 'a value is read as text');
+  assert.deepEqual(codegraphKnobs(undefined, 'symbol_search'), [], 'an unreadable call sets no knobs');
+  assert.deepEqual(codegraphKnobs(42, 'symbol_search'), []);
+  // A tool that declares none — the `codegraph` tool's own subcommands, and `bash` — draws none.
   assert.deepEqual(codegraphKnobs({ maxFiles: 5, query: 'x' }, 'status'), []);
   assert.deepEqual(codegraphKnobs({ maxFiles: 5 }, undefined), []);
 });
 
-test('S1: the heading is the tool, the field it named, the checkout and the knobs', () => {
-  assert.deepEqual(codegraphHeading({ surface: 'mcp', operation: 'explore', query: 'createWorktree listWorktrees', knobs: [{ name: 'maxFiles', value: '10' }] }), {
-    lead: 'explore · createWorktree listWorktrees',
+test('S1, S8: the heading is the short name, the field it named, the checkout and the knobs', () => {
+  // A native tool contributes its own short name and the argument its definition names (L10).
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'explore_code', operation: 'explore', query: 'createWorktree listWorktrees', knobs: [{ name: 'maxFiles', value: '10' }] }), {
+    title: 'explore',
+    lead: 'createWorktree listWorktrees',
     project: undefined,
     knobs: 'maxFiles 10',
   });
-  assert.deepEqual(codegraphHeading({ surface: 'mcp', operation: 'search', query: 'worktree', knobs: [{ name: 'kind', value: 'function' }, { name: 'limit', value: '5' }] }), {
-    lead: 'search · worktree',
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'symbol_search', operation: 'search', query: 'worktree', knobs: [{ name: 'kind', value: 'function' }, { name: 'limit', value: '5' }] }), {
+    title: 'search',
+    lead: 'worktree',
     project: undefined,
     knobs: 'kind function · limit 5',
   });
-  assert.deepEqual(codegraphHeading({ surface: 'mcp', operation: 'callers', symbol: 'listWorktrees' }), { lead: 'callers · listWorktrees', project: undefined, knobs: undefined });
-  assert.deepEqual(codegraphHeading({ surface: 'mcp', operation: 'impact', symbol: 'listWorktrees', project: 'gentle-shell', knobs: [{ name: 'depth', value: '2' }] }), {
-    lead: 'impact · listWorktrees',
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'callers_of', operation: 'callers', symbol: 'listWorktrees' }), { title: 'callers', lead: 'listWorktrees', project: undefined, knobs: undefined });
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'impact_of', operation: 'impact', symbol: 'listWorktrees', project: 'gentle-shell', knobs: [{ name: 'depth', value: '2' }] }), {
+    title: 'impact',
+    lead: 'listWorktrees',
     project: 'gentle-shell',
     knobs: 'depth 2',
   });
-  // The native tool names its input `query` whatever subcommand it ran; a call that named
-  // none, like one whose operation has not streamed in yet, still states the tool alone.
-  assert.deepEqual(codegraphHeading({ surface: 'tool', operation: 'explore', query: 'auth login' }), { lead: 'explore · auth login', project: undefined, knobs: undefined });
-  assert.deepEqual(codegraphHeading({ surface: 'tool', operation: 'status' }), { lead: 'status', project: undefined, knobs: undefined });
-  assert.deepEqual(codegraphHeading({ surface: 'tool', operation: '...' }), { lead: '...', project: undefined, knobs: undefined });
+  // The `codegraph` tool still names its subcommand, and its input is the `query` it ran; a call
+  // that named none, like one whose operation has not streamed in yet, states the tool alone.
+  assert.deepEqual(codegraphHeading({ surface: 'tool', operation: 'explore', query: 'auth login' }), { title: 'codegraph', lead: 'explore · auth login', project: undefined, knobs: undefined });
+  assert.deepEqual(codegraphHeading({ surface: 'tool', operation: 'status' }), { title: 'codegraph', lead: 'status', project: undefined, knobs: undefined });
+  assert.deepEqual(codegraphHeading({ surface: 'tool', operation: '...' }), { title: 'codegraph', lead: '...', project: undefined, knobs: undefined });
   // An unreadable call draws the tool alone instead of throwing.
   for (const value of [undefined, null, 42, {}, []]) assert.doesNotThrow(() => codegraphHeading(value));
   assert.equal(codegraphHeading({}).lead, '...');
+  assert.equal(codegraphHeading({}).title, CODEGRAPH_TOOL);
 });

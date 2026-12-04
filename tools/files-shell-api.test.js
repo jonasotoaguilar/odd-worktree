@@ -36,7 +36,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { loadExtension, withGhPath } = require('./fixtures/load-extension.js');
+const { expectedAgentTools, loadExtension, withGhPath } = require('./fixtures/load-extension.js');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 // The one line `/files` answers a host with no overlay: the proof that the bound
@@ -455,7 +455,8 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
   });
   assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'image-model', 'issues', 'odd', 'prs', 'tasks', 'warp'],
     'the eight commands arrive with the published shell API');
-  assert.deepEqual([...reloaded.tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'the three tools');
+  assert.deepEqual([...reloaded.tools.keys()].sort(), expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']),
+    'the three tools, plus the four native CodeGraph ones wherever the CLI is installed');
   assert.deepEqual([...reloaded.messageRenderers.keys()], ['worktree-warp'], 'the message renderer');
   assert.deepEqual([...reloaded.entryRenderers.keys()].sort(),
     ['odd-worktree-issues-refusal', 'odd-worktree-warp-queue'], 'both entry renderers');

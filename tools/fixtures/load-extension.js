@@ -34,6 +34,20 @@ const SRC = path.resolve(__dirname, '../../extensions/odd-worktree-tools.ts');
 // it: the one published object, never an import.
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 
+// T3/L12: the four native CodeGraph tool names the package registers. `expectedAgentTools(base)` is `base` plus those
+// four, sorted, exactly when the CodeGraph CLI resolves on this process's PATH — the same probe the extension's own
+// registration gate and `settleInstall` below use — and `base` (sorted) otherwise. Every suite that asserts a literal
+// tool list reads it from here, so none of them can drift from that gate: the list is the package's own tools with the
+// CLI absent, and the same list plus the four native ones with it installed.
+const NATIVE_TOOL_NAMES = Object.freeze(['explore_code', 'symbol_search', 'callers_of', 'impact_of']);
+
+function expectedAgentTools(base) {
+  const names = Array.isArray(base) ? [...base] : [];
+  const hasCli = require('../../lib/which-command.js').whichCommand('codegraph', { env: process.env }) !== null;
+  if (hasCli) names.push(...NATIVE_TOOL_NAMES);
+  return names.sort();
+}
+
 const TYPE_STUB = [
   'const Type = {',
   '  Object: (props) => ({ type: "object", properties: props }),',
@@ -211,8 +225,8 @@ async function loadExtension(pi, options = {}) {
 }
 
 // The scratch directories hold what a settled install leaves, for the PATH this load runs under, so a session start in a
-// suite that asserts silence has nothing to report: with the CodeGraph CLI on PATH the MCP entry and the agents' tools.json
-// are already right, without it there is nothing to add and nothing to take out.
+// suite that asserts silence has nothing to report: with the CodeGraph CLI on PATH the MCP configuration and the agents'
+// tools.json are already right, without it there is nothing to add and nothing to take out.
 function settleInstall() {
   const mcp = path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json');
   const tools = path.join(process.env.GENTLE_PI_CONFIG_HOME, 'tools.json');
@@ -221,11 +235,11 @@ function settleInstall() {
     fs.writeFileSync(tools, '{}');
     return;
   }
-  const { CODEGRAPH_SERVER } = require('../../lib/codegraph-mcp-config.js');
-  // S20: the settled state is what the package writes — the server in the six, `ls` where no paths are handed to the agent.
-  const { CODEGRAPH_AGENTS, CODEGRAPH_SERVER_TOOL, LS_AGENTS, NATIVE_LS_TOOL } = require('../../lib/codegraph-agent-tools.js');
-  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { codegraph: CODEGRAPH_SERVER } }));
-  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: LS_AGENTS.includes(name) ? [CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL] : [CODEGRAPH_SERVER_TOOL] }]))));
+  // T4: the settled state is what the package writes — no `codegraph` entry in `mcp.json`, because the native tools
+  // replace it, and per agent only the native names its role uses, read from the one table the package itself uses.
+  const { AGENT_NATIVE_TOOLS, CODEGRAPH_AGENTS } = require('../../lib/codegraph-agent-tools.js');
+  fs.writeFileSync(mcp, JSON.stringify({ mcpServers: {} }));
+  fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: [...AGENT_NATIVE_TOOLS[name]] }]))));
 }
 
 async function loadWithPath(pi) {
@@ -261,6 +275,7 @@ module.exports = {
   LIB_DIR,
   SRC,
   SHELL_SLOT,
+  expectedAgentTools,
   SHELL_API_IMPORT,
   SHELL_API_STUB,
   loadExtension,

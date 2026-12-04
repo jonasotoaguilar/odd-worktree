@@ -23,8 +23,6 @@ const { LIB_DIR, defaultShellApi, stubbedSource } = require('./fixtures/load-ext
 const {
   CARD_CONTENT,
   CODEGRAPH_MARK,
-  CODEGRAPH_MCP_TOOL,
-  CODEGRAPH_MCP_TOOL_NAMES,
   CODEGRAPH_TITLE_ROLE,
   CODEGRAPH_TOOL,
   cardContentLevel,
@@ -44,7 +42,9 @@ const {
   SYNC_CHANGED,
 } = require('./fixtures/card-codegraph-outputs.js');
 
-const MCP_PREFIXED_TOOL = 'mcp__codegraph__codegraph_explore';
+// S8 (L10): the card paints the four native tools this package registers, under the short name
+// each is painted as, and no MCP spelling any more.
+const NATIVE_TOOL = 'explore_code';
 
 // ---- the injected text seam (fakes: plain ASCII, each character one column) ----
 
@@ -263,8 +263,8 @@ test('the line is read on every paint for all three surfaces and a bash call tha
   // `activity`, repainted after the line is turned off and after it is turned back on.
   const surfaces = [
     [CODEGRAPH_TOOL, { operation: 'explore', query: 'auth login' }, 'the native tool'],
-    [CODEGRAPH_MCP_TOOL, { query: 'auth login' }, 'the MCP tool, bare name'],
-    [MCP_PREFIXED_TOOL, { query: 'auth login' }, 'the MCP tool, prefixed name'],
+    [NATIVE_TOOL, { query: 'auth login' }, 'a native tool, by its registered name'],
+    ['symbol_search', { query: 'worktree', limit: 3 }, 'another native tool'],
     ['bash', { command: 'codegraph explore -- auth login' }, 'a bash call that runs CodeGraph'],
   ];
   const flips = [];
@@ -386,11 +386,11 @@ test('with the line off and no renderer in the chain, the rows are the host\'s o
   try {
     const resolver = cardFor({ cwd: '/work/repo' });
     const args = { query: 'auth login' };
-    // The MCP tool's definition declares no shell, so Pi draws its fallback inside its own
-    // box: one painted blank row, the padded call, one painted blank row.
-    const mcp = renderersFor(resolver, MCP_PREFIXED_TOOL, undefined);
-    const boxed = mcp.renderCall(args, hostTheme, { args, isPartial: false, outputPad: 1 }).render(120);
-    const title = `<toolTitle><bold>${MCP_PREFIXED_TOOL}</bold></toolTitle>`;
+    // A native tool whose definition declares no shell: Pi draws its fallback inside its own
+    // box, one painted blank row, the padded call, one painted blank row.
+    const explored = renderersFor(resolver, NATIVE_TOOL, undefined);
+    const boxed = explored.renderCall(args, hostTheme, { args, isPartial: false, outputPad: 1 }).render(120);
+    const title = `<toolTitle><bold>${NATIVE_TOOL}</bold></toolTitle>`;
     // The call half opens the box; its closing blank belongs to the result half, which
     // is where the host draws it once the result exists.
     assert.deepEqual(boxed, [
@@ -457,6 +457,9 @@ function textResult(text, isError) {
 /** The text a cell draws, with both the ANSI a real theme paints and the tags the fake theme wraps it in removed. */
 const unpaint = (value) => stripAnsi(value).replace(/<\/?[a-zA-Z][a-zA-Z0-9]*>/g, '');
 
+/** The heading row as the reader reads it: the mark, the title and the detail, without the frame. */
+const label = (rows) => unpaint(rows[0]).replace(/^╭─ /, '').replace(/ ─*╮$/, '');
+
 /** The visible content of a body row, without the neon frame. */
 const bodyText = (row) => unpaint(row).replace(/^│ /, '').replace(/ +│$/, '');
 
@@ -468,9 +471,8 @@ function assertFramed(rows, width) {
 
 // ---- the identity ----
 
-test('the native tool, the MCP explore tool and a bash call are one card', () => {
+test('the `codegraph` tool, a native tool and a bash call are one card', () => {
   assert.equal(CODEGRAPH_TOOL, 'codegraph');
-  assert.equal(CODEGRAPH_MCP_TOOL, 'codegraph_explore');
   assert.equal(CODEGRAPH_MARK, '\u{F01BC}');
   assert.equal(CODEGRAPH_TITLE_ROLE, 'mdCode');
 
@@ -479,15 +481,14 @@ test('the native tool, the MCP explore tool and a bash call are one card', () =>
     operation: 'explore',
     query: 'auth login',
   });
-  // The MCP tool arrives under its bare name or the prefixed form the host reports.
-  for (const name of [CODEGRAPH_MCP_TOOL, MCP_PREFIXED_TOOL]) {
-    assert.deepEqual(codegraphShape(name, { query: 'auth login', maxFiles: 5 }), {
-      surface: 'mcp',
-      operation: 'explore',
-      query: 'auth login',
-      knobs: [{ name: 'maxFiles', value: '5' }],
-    });
-  }
+  // S8: a native tool, with the argument its own definition names and the knobs it declares.
+  assert.deepEqual(codegraphShape(NATIVE_TOOL, { query: 'auth login', maxFiles: 5 }, '/work/repo'), {
+    surface: 'native',
+    tool: 'explore_code',
+    operation: 'explore',
+    query: 'auth login',
+    knobs: [{ name: 'maxFiles', value: '5' }],
+  });
   assert.deepEqual(codegraphShape('bash', { command: 'codegraph explore --path /tmp/ws -- auth login' }), {
     surface: 'bash',
     command: 'codegraph explore --path /tmp/ws -- auth login',
@@ -496,12 +497,15 @@ test('the native tool, the MCP explore tool and a bash call are one card', () =>
   });
 
   // The same call heads the same way whatever surface it came from: one program, one
-  // card. The two tools name the operation; the bash card names the command it ran.
+  // card. The `codegraph` tool names the operation; the bash card names the command it ran.
   const native = codegraphShape(CODEGRAPH_TOOL, { operation: 'explore', query: 'auth login' });
-  const mcp = codegraphShape(MCP_PREFIXED_TOOL, { query: 'auth login' });
+  const explore = codegraphShape(NATIVE_TOOL, { query: 'auth login' });
   const shell = codegraphShape('bash', { command: 'cd /tmp/ws && codegraph explore -- auth login' });
-  assert.deepEqual(codegraphCallRows(native), codegraphCallRows(mcp));
   assert.equal(codegraphCallRows(shell)[0].text, codegraphCallRows(native)[0].text, 'one mark and one name');
+  assert.deepEqual(codegraphCallRows(explore), [
+    { text: '\u{F01BC} explore', role: 'mdCode' },
+    { text: 'auth login', role: 'muted' },
+  ], 'a native tool heads its own card with its short name, never the program behind it');
   assert.deepEqual(codegraphCallRows(native), [
     { text: '\u{F01BC} codegraph', role: 'mdCode' },
     { text: 'explore · auth login', role: 'muted' },
@@ -514,41 +518,42 @@ test('the native tool, the MCP explore tool and a bash call are one card', () =>
   }
 });
 
-test('S6: the MCP heading names the explored checkout briefly, and never its full path', () => {
+test('S6: a native tool\'s heading names the explored checkout briefly, and never its full path', () => {
   const resolver = cardFor({ cwd: '/work/repo' });
   const EXPLORED = '/home/jona/.pi/agent/git/github.com/Gentleman-Programming/gentle-shell';
-  const heading = (args, width = 120) => stripAnsi(callRows(resolver, MCP_PREFIXED_TOOL, args, plainTheme, { isPartial: false }, width)[0]);
+  const heading = (args, width = 120) => stripAnsi(callRows(resolver, NATIVE_TOOL, args, plainTheme, { isPartial: false }, width)[0]);
 
   const elsewhere = heading({ query: 'auth login', projectPath: EXPLORED });
-  assert.ok(elsewhere.includes(`${CODEGRAPH_MARK} codegraph · explore · auth login · gentle-shell`), 'the last segment continues the heading');
+  assert.ok(elsewhere.includes(`${CODEGRAPH_MARK} explore · auth login · gentle-shell`), 'the last segment continues the heading');
   assert.doesNotMatch(elsewhere, /Gentleman-Programming|\/home\/jona/, 'the full path never appears');
 
   for (const projectPath of [undefined, '', '/work/repo', '/work/repo/']) {
     const rows = heading({ query: 'auth login', ...(projectPath === undefined ? {} : { projectPath }) });
-    assert.match(rows, /codegraph · explore · auth login/);
+    assert.match(rows, /explore · auth login/);
     assert.doesNotMatch(rows, / · gentle-shell| · repo/, `${String(projectPath)} names no other checkout`);
   }
   assert.match(heading({ query: 'auth login', projectPath: 'gentle-shell' }), / · gentle-shell/, 'a bare name other than this checkout is named');
   assert.doesNotMatch(
-    stripAnsi(callRows(cardFor({ cwd: '/work/repo/gentle-shell' }), MCP_PREFIXED_TOOL, { query: 'auth login', projectPath: 'gentle-shell' }, plainTheme, { isPartial: false }, 120)[0]),
+    stripAnsi(callRows(cardFor({ cwd: '/work/repo/gentle-shell' }), NATIVE_TOOL, { query: 'auth login', projectPath: 'gentle-shell' }, plainTheme, { isPartial: false }, 120)[0]),
     / · gentle-shell/,
     'a bare name equal to the cwd name names no other checkout',
   );
 
-  // The shape carries the segment for the MCP tool only, and reads the seam per paint.
-  assert.deepEqual(codegraphShape(MCP_PREFIXED_TOOL, { query: 'auth', projectPath: EXPLORED }, '/work/repo'), {
-    surface: 'mcp',
+  // The shape carries the segment for a native tool, and reads the seam per paint.
+  assert.deepEqual(codegraphShape(NATIVE_TOOL, { query: 'auth', projectPath: EXPLORED }, '/work/repo'), {
+    surface: 'native',
+    tool: 'explore_code',
     operation: 'explore',
     query: 'auth',
     project: 'gentle-shell',
   });
-  assert.deepEqual(codegraphShape(MCP_PREFIXED_TOOL, { query: 'auth', projectPath: '/work/repo' }, '/work/repo'), { surface: 'mcp', operation: 'explore', query: 'auth' });
-  assert.deepEqual(codegraphShape(MCP_PREFIXED_TOOL, { query: 'auth', projectPath: EXPLORED }), { surface: 'mcp', operation: 'explore', query: 'auth', project: 'gentle-shell' }, 'an unanswerable seam shows the explicit argument');
+  assert.deepEqual(codegraphShape(NATIVE_TOOL, { query: 'auth', projectPath: '/work/repo' }, '/work/repo'), { surface: 'native', tool: 'explore_code', operation: 'explore', query: 'auth' });
+  assert.deepEqual(codegraphShape(NATIVE_TOOL, { query: 'auth', projectPath: EXPLORED }), { surface: 'native', tool: 'explore_code', operation: 'explore', query: 'auth', project: 'gentle-shell' }, 'an unanswerable seam shows the explicit argument');
 
   // A seam that moves with the session re-decides on the next paint.
   let cwd = '/work/repo';
   const live = cardFor({ cwd: () => cwd });
-  const liveHeading = () => stripAnsi(callRows(live, MCP_PREFIXED_TOOL, { query: 'auth', projectPath: '/work/repo' }, plainTheme, { isPartial: false }, 120)[0]);
+  const liveHeading = () => stripAnsi(callRows(live, NATIVE_TOOL, { query: 'auth', projectPath: '/work/repo' }, plainTheme, { isPartial: false }, 120)[0]);
   assert.doesNotMatch(liveHeading(), / · repo/);
   cwd = '/work/other';
   assert.match(liveHeading(), / · repo/, 'the same renderer follows the session it now belongs to');
@@ -556,8 +561,8 @@ test('S6: the MCP heading names the explored checkout briefly, and never its ful
 
 test('a call whose operation is not known yet says so instead of guessing one', () => {
   assert.deepEqual(codegraphShape(CODEGRAPH_TOOL, {}), { surface: 'tool', operation: '...' });
-  // The MCP tool's own name is the operation it runs.
-  assert.deepEqual(codegraphShape(CODEGRAPH_MCP_TOOL, {}), { surface: 'mcp', operation: 'explore' });
+  // A native tool's own name is the card's, and the shape states the operation it runs.
+  assert.deepEqual(codegraphShape('symbol_search', {}), { surface: 'native', tool: 'symbol_search', operation: 'search' });
   // Only a call that named exactly one payload word has a query; options are never read as one.
   assert.deepEqual(codegraphShape('bash', { command: 'codegraph query "a b"' }), { surface: 'bash', command: 'codegraph query "a b"', operation: 'query', query: 'a b' });
   assert.deepEqual(codegraphShape('bash', { command: 'codegraph query --path /tmp/ws alpha' }), { surface: 'bash', command: 'codegraph query --path /tmp/ws alpha', operation: 'query' });
@@ -567,40 +572,39 @@ test('a call whose operation is not known yet says so instead of guessing one', 
 
 // ---- S1, S2: one combined heading for every CodeGraph tool ----
 
-test('S1, S2: the heading is the tool, the field it named, then the knobs the call set', () => {
+test('S1, S2, S8: the heading is the short name, the field it named, then the knobs the call set', () => {
   const resolver = cardFor({ cwd: '/work/repo' });
-  const heading = (tool, args, width = 120) => headingText(callRows(resolver, tool, args, plainTheme, { isPartial: false }, width));
+  const heading = (tool, args, width = 120) => label(callRows(resolver, tool, args, plainTheme, { isPartial: false }, width));
 
-  // One shape for every tool: `codegraph · <tool> · <field> (<knobs>)`.
-  assert.equal(heading(MCP_PREFIXED_TOOL, { query: 'createWorktree listWorktrees', maxFiles: 10 }), 'explore · createWorktree listWorktrees (maxFiles 10)');
-  assert.equal(heading('mcp__codegraph__codegraph_search', { query: 'worktree', kind: 'function', limit: 5 }), 'search · worktree (kind function · limit 5)');
-  assert.equal(heading('mcp__codegraph__codegraph_callers', { symbol: 'listWorktrees' }), 'callers · listWorktrees');
-  assert.equal(heading('mcp__codegraph__codegraph_impact', { symbol: 'listWorktrees', depth: 2 }), 'impact · listWorktrees (depth 2)');
+  // One shape for the four native tools: `<mark> <short name> · <field> (<knobs>)`.
+  assert.equal(heading(NATIVE_TOOL, { query: 'createWorktree listWorktrees', maxFiles: 10 }), `${CODEGRAPH_MARK} explore · createWorktree listWorktrees (maxFiles 10)`);
+  assert.equal(heading('symbol_search', { query: 'worktree', kind: 'function', limit: 5 }), `${CODEGRAPH_MARK} search · worktree (kind function · limit 5)`);
+  assert.equal(heading('callers_of', { symbol: 'listWorktrees' }), `${CODEGRAPH_MARK} callers · listWorktrees`);
+  assert.equal(heading('impact_of', { symbol: 'listWorktrees', depth: 2 }), `${CODEGRAPH_MARK} impact · listWorktrees (depth 2)`);
 
   // The declared order of each tool, never the order the arguments arrived in, and `file`
   // is a knob rather than a segment (S4).
-  assert.equal(heading('codegraph_callers', { symbol: 'listWorktrees', offset: 10, limit: 5, file: 'src/a.js' }), 'callers · listWorktrees (file src/a.js · limit 5 · offset 10)');
-  assert.equal(heading('codegraph_impact', { symbol: 'listWorktrees', depth: 2, file: 'src/a.js' }), 'impact · listWorktrees (file src/a.js · depth 2)');
+  assert.equal(heading('callers_of', { symbol: 'listWorktrees', offset: 10, limit: 5, file: 'src/a.js' }), `${CODEGRAPH_MARK} callers · listWorktrees (file src/a.js · limit 5 · offset 10)`);
+  assert.equal(heading('impact_of', { symbol: 'listWorktrees', depth: 2, file: 'src/a.js' }), `${CODEGRAPH_MARK} impact · listWorktrees (file src/a.js · depth 2)`);
 
   // Only a knob the call itself passed, and only one its own tool declares: no default is
   // invented and an undeclared argument is no knob.
-  assert.equal(heading('codegraph_search', { query: 'worktree', limit: 5 }), 'search · worktree (limit 5)');
-  assert.equal(heading('codegraph_explore', { query: 'auth', limit: 10, depth: 2 }), 'explore · auth');
+  assert.equal(heading('symbol_search', { query: 'worktree', limit: 5 }), `${CODEGRAPH_MARK} search · worktree (limit 5)`);
+  assert.equal(heading(NATIVE_TOOL, { query: 'auth', limit: 10, depth: 2 }), `${CODEGRAPH_MARK} explore · auth`);
 
-  // Bare and prefixed are one card, and the native tool keeps its own query as the field.
-  assert.equal(heading('codegraph_search', { query: 'worktree', kind: 'function' }), heading('mcp__codegraph__codegraph_search', { query: 'worktree', kind: 'function' }));
-  assert.equal(heading(CODEGRAPH_TOOL, { operation: 'explore', query: 'auth login' }), 'explore · auth login');
-  assert.equal(heading(CODEGRAPH_TOOL, { operation: 'explore', query: 'auth login', maxFiles: 5 }), 'explore · auth login', 'the native tool declares no knob');
+  // The `codegraph` tool keeps the heading it has, and its own query as the field.
+  assert.equal(heading(CODEGRAPH_TOOL, { operation: 'explore', query: 'auth login' }), `${CODEGRAPH_MARK} codegraph · explore · auth login`);
+  assert.equal(heading(CODEGRAPH_TOOL, { operation: 'explore', query: 'auth login', maxFiles: 5 }), `${CODEGRAPH_MARK} codegraph · explore · auth login`, 'the `codegraph` tool declares no knob');
 });
 
 test('S2: the knobs stay whole when the heading does not fit, and the field is what gives way', () => {
   const resolver = cardFor({ cwd: '/work/repo' });
   const args = { query: 'createWorktree listWorktrees', maxFiles: 10 };
-  const listed = (width, extra = {}) => callRows(resolver, MCP_PREFIXED_TOOL, { ...args, ...extra }, taggedTheme, { isPartial: false }, width);
+  const listed = (width, extra = {}) => callRows(resolver, NATIVE_TOOL, { ...args, ...extra }, taggedTheme, { isPartial: false }, width);
 
-  const narrow = listed(60);
+  const narrow = listed(48);
   assert.equal(narrow.length, 1, 'a collapsed call is still one line');
-  assertFramed(narrow, 60);
+  assertFramed(narrow, 48);
   assert.match(narrow[0], /<muted> \(maxFiles 10\)<\/muted>/, 'the parenthetical is the subtitle\'s own muted role, whole');
   assert.match(unpaint(narrow[0]), /… \(maxFiles 10\) ─*╮$/, 'the field ends in the one-row mark before the parenthetical');
   assert.doesNotMatch(unpaint(narrow[0]), /listWorktrees/, 'only what fits of the field stays visible');
@@ -609,10 +613,10 @@ test('S2: the knobs stay whole when the heading does not fit, and the field is w
   assert.match(unpaint(wide[0]), /explore · createWorktree listWorktrees \(maxFiles 10\)/, 'a width that holds it draws the whole heading');
 
   // The explored checkout is a segment of its own and survives the same way (S4).
-  const project = listed(60, { projectPath: '/work/gentle-shell' });
+  const project = listed(52, { projectPath: '/work/gentle-shell' });
   assert.match(unpaint(project[0]), /… · gentle-shell \(maxFiles 10\) ─*╮$/, 'the checkout and the knobs both stay whole');
   assert.doesNotMatch(unpaint(project[0]), /listWorktrees/);
-  assertFramed(project, 60);
+  assertFramed(project, 52);
 });
 
 test('S1: a bash call keeps the heading it had, and draws no parenthetical', () => {
@@ -625,60 +629,60 @@ test('S1: a bash call keeps the heading it had, and draws no parenthetical', () 
   }
 });
 
-test('S3: the four MCP tools are the card\'s, bare and prefixed, and no other tool is', () => {
-  // The entry exposes four tools (its own `CODEGRAPH_MCP_TOOLS` allowlist in
-  // lib/codegraph-mcp-config.js); the card draws all four under both spellings the host
-  // reports, so the program reads as one card whatever name the call reached it by.
-  for (const operation of ['explore', 'search', 'callers', 'impact']) {
-    for (const toolName of [`codegraph_${operation}`, `mcp__codegraph__codegraph_${operation}`]) {
-      assert.equal(isCodeGraphCardTool(toolName), true, toolName);
-      const resolver = cardFor({ cwd: '/work/repo' });
-      const slot = renderersFor(resolver, toolName, HOST_BASH);
-      assert.equal(slot?.renderShell, 'self', `${toolName}: the card frames itself`);
-      assert.equal(typeof slot.renderCall, 'function', `${toolName}: the card draws the call`);
-      assert.equal(typeof slot.renderResult, 'function', `${toolName}: the card draws the result`);
-      const rows = callRows(resolver, toolName, { query: 'worktree', symbol: 'listWorktrees' }, plainTheme, { isPartial: false }, 80);
-      assert.match(unpaint(rows[0]), new RegExp(`\u{F01BC} codegraph · ${operation} · `), `${toolName}: the tool it reached heads the card`);
-      assertFramed(rows, 80);
-    }
+test('S8: the four native tools are the card\'s, and no MCP spelling is any more', () => {
+  // The package registers four native tools (lib/codegraph-native-tools.js); the card draws each
+  // under the short name it is painted as, so the tool reads as what it does and never as the program it wraps.
+  for (const [toolName, short] of [['explore_code', 'explore'], ['symbol_search', 'search'], ['callers_of', 'callers'], ['impact_of', 'impact']]) {
+    assert.equal(isCodeGraphCardTool(toolName), true, toolName);
+    const resolver = cardFor({ cwd: '/work/repo' });
+    const slot = renderersFor(resolver, toolName, HOST_BASH);
+    assert.equal(slot?.renderShell, 'self', `${toolName}: the card frames itself`);
+    assert.equal(typeof slot.renderCall, 'function', `${toolName}: the card draws the call`);
+    assert.equal(typeof slot.renderResult, 'function', `${toolName}: the card draws the result`);
+    const rows = callRows(resolver, toolName, { query: 'worktree', symbol: 'listWorktrees' }, plainTheme, { isPartial: false }, 80);
+    assert.match(unpaint(rows[0]), new RegExp(`\u{F01BC} ${short} · `), `${toolName}: the short name heads the card`);
+    assertFramed(rows, 80);
   }
-  // `node` was dropped from the entry and stays out; another server's tool is never this
-  // program's, whatever it is called; and every ordinary tool keeps its own row.
-  for (const toolName of ['read', 'grep', 'edit', 'write', 'bash', 'powershell', 'codegraph_status', 'codegraph_node', 'mcp__codegraph__codegraph_node', 'mcp__other__codegraph_search', 'mcp__codegraph__search', 'search', undefined, 42]) {
+  // The four MCP tools this package used to expose are none of this card's any more, under either
+  // spelling the host reports; and every ordinary tool keeps its own row.
+  for (const toolName of ['codegraph_explore', 'mcp__codegraph__codegraph_explore', 'codegraph_search', 'mcp__codegraph__codegraph_search', 'codegraph_callers', 'mcp__codegraph__codegraph_callers', 'codegraph_impact', 'mcp__codegraph__codegraph_impact', 'read', 'grep', 'edit', 'write', 'bash', 'powershell', 'codegraph_status', 'codegraph_node', 'mcp__codegraph__codegraph_node', 'search', undefined, 42]) {
     assert.equal(isCodeGraphCardTool(toolName), false, String(toolName));
   }
-  assert.deepEqual([...CODEGRAPH_MCP_TOOL_NAMES], [
-    'codegraph_explore',
-    'mcp__codegraph__codegraph_explore',
-    'codegraph_search',
-    'mcp__codegraph__codegraph_search',
-    'codegraph_callers',
-    'mcp__codegraph__codegraph_callers',
-    'codegraph_impact',
-    'mcp__codegraph__codegraph_impact',
-  ], 'the names the card claims, in the order the entry lists them');
+  const host = { renderShell: 'self', renderCall: () => ({ render: () => ['host call'], invalidate() {} }), renderResult: () => ({ render: () => [], invalidate() {} }) };
+  for (const toolName of ['codegraph_explore', 'mcp__codegraph__codegraph_explore', 'mcp__codegraph__codegraph_impact']) {
+    assert.equal(cardFor({ cwd: '/work/repo' })(toolName, () => host), host, `${toolName} is the host's own row`);
+  }
 
   // Both styles and both content levels come from the substrate, never from a second copy of
   // them: the new tools are drawn by the same card, so they follow the shell's own choice.
   const floatTheme = paintTheme();
   globalThis[CARD_STYLE_SLOT] = CARD_STYLE.FLOAT;
   try {
-    const float = callRows(cardFor({ cwd: '/work/repo' }), 'codegraph_search', { query: 'worktree', limit: 5 }, floatTheme, { isPartial: false }, 60);
+    const float = callRows(cardFor({ cwd: '/work/repo' }), 'symbol_search', { query: 'worktree', limit: 5 }, floatTheme, { isPartial: false }, 60);
     assert.ok(float.every((row) => row.includes('\x1b[48;5;240m')), 'the float band is the substrate\'s');
     assert.equal(float.some((row) => /[╭╮╰╯│]/.test(unpaint(row))), false, 'and no neon frame is drawn');
   } finally {
     globalThis[CARD_STYLE_SLOT] = CARD_STYLE.NEON;
   }
   withContent(CARD_CONTENT.MINIMAL, () => {
-    const minimal = resultRows(cardFor({ cwd: '/work/repo' }), 'codegraph_search', textResult('function    worktree\n  src/a.ts:1'), { isPartial: false }, plainTheme, { args: { query: 'worktree' } }, 60);
+    const minimal = resultRows(cardFor({ cwd: '/work/repo' }), 'symbol_search', textResult('function    worktree\n  src/a.ts:1'), { isPartial: false }, plainTheme, { args: { query: 'worktree' } }, 60);
     assert.equal(minimal.length, 1, 'the minimized level withholds the body through the same reader');
     assert.match(minimal[0], /^╰/, 'the result only closes the frame the call above opened');
   });
 });
 
-test('the native tool is the card\'s, and `bash` is decided per call, never per tool', () => {
+test('the native tools are the card\'s, and `bash` is decided per call, never per tool', () => {
   assert.equal(isCodeGraphCardTool(CODEGRAPH_TOOL), true);
   assert.equal(isCodeGraphCardTool('bash'), false, 'a bash row is wrapped only while the line is on and the command runs the program');
+});
+
+test('S8: no heading drawn for a native tool names the program the tools wrap', () => {
+  const resolver = cardFor({ cwd: '/work/repo' });
+  const surfaces = [['explore_code', { query: 'auth login' }], ['symbol_search', { query: 'worktree', limit: 5 }], ['callers_of', { symbol: 'listWorktrees', projectPath: '/work/gentle-shell' }], ['impact_of', { symbol: 'listWorktrees', depth: 2 }]];
+  for (const [tool, args] of surfaces) {
+    const rows = [...callRows(resolver, tool, args, plainTheme, { isPartial: false }, 120), ...resultRows(resolver, tool, textResult(EXPLORE), { isPartial: false }, plainTheme, { args }, 120)];
+    assert.doesNotMatch(unpaint(rows.join('\n')), /codegraph/i, `${tool} paints the tool it is, never the program behind it`);
+  }
 });
 
 // ---- the card, on the shell's own substrate ----
@@ -692,11 +696,12 @@ test('a call draws one heading with the CodeGraph mark and the operation as its 
   assert.match(rows[0], /<muted>·<\/muted> <muted>init<\/muted>/, 'the operation is the heading detail');
   assertFramed(rows, 60);
 
-  // The same heading for the MCP tool, because it is the same program; a bash call
-  // is the same card too but names the command it ran instead of an operation.
-  const mcp = callRows(resolver, MCP_PREFIXED_TOOL, { query: 'auth' }, plainTheme, { isPartial: false }, 60);
+  // A native tool heads the same heading, with its short name where the program name was; a bash
+  // call is the same card too but names the command it ran instead of an operation.
+  const native = callRows(resolver, NATIVE_TOOL, { query: 'auth' }, plainTheme, { isPartial: false }, 60);
   const bash = callRows(resolver, 'bash', { command: 'codegraph explore auth' }, plainTheme, { isPartial: false }, 60);
-  assert.match(stripAnsi(mcp[0]), /󰆼 codegraph · explore · auth/, 'the query is part of the detail');
+  assert.match(stripAnsi(native[0]), /󰆼 explore · auth/, 'the short name and the query are the heading');
+  assert.doesNotMatch(stripAnsi(native[0]), /codegraph/, 'and the program behind the tool is never painted');
   assert.match(stripAnsi(bash[0]), /󰆼 codegraph · explore auth/, 'a bash call names the input it ran, without repeating the program');
 
   // A call still streaming its arguments says so rather than guessing an operation.
@@ -780,8 +785,8 @@ test('a collapsed result is the one factual row the output supports, in the mute
     assertFramed(rows, 60);
   }
 
-  // The MCP explore tool's own header sentence is the row the card states.
-  const explore = resultRows(resolver, MCP_PREFIXED_TOOL, textResult(EXPLORE), { isPartial: false }, plainTheme, {}, 60);
+  // A native `explore_code`'s own header sentence is the row the card states.
+  const explore = resultRows(resolver, NATIVE_TOOL, textResult(EXPLORE), { isPartial: false }, plainTheme, {}, 60);
   assert.equal(bodyText(explore[0]), '→ 2 symbols in 1 file');
 });
 
@@ -841,7 +846,7 @@ test('S4: the collapsed init outcome row is drawn at both content levels', () =>
 test('a card body row is painted in the output role, the preview in muted, a failure in error', () => {
   const resolver = cardFor();
   assert.match(
-    resultRows(resolver, CODEGRAPH_MCP_TOOL, textResult(EXPLORE), { expanded: true, isPartial: false }, taggedTheme, {}, 80)[0],
+    resultRows(resolver, NATIVE_TOOL, textResult(EXPLORE), { expanded: true, isPartial: false }, taggedTheme, {}, 80)[0],
     /<toolOutput>/,
     'the expanded output is the theme toolOutput role',
   );
@@ -852,11 +857,11 @@ test('a card body row is painted in the output role, the preview in muted, a fai
 
   // No colour is written down: every cell asks the theme for one of its own roles.
   const recorder = recordingTheme();
-  callRows(resolver, MCP_PREFIXED_TOOL, { query: 'auth' }, recorder, { isPartial: false }, 80);
-  resultRows(resolver, MCP_PREFIXED_TOOL, textResult(EXPLORE), { isPartial: false }, recorder, {}, 80);
+  callRows(resolver, NATIVE_TOOL, { query: 'auth' }, recorder, { isPartial: false }, 80);
+  resultRows(resolver, NATIVE_TOOL, textResult(EXPLORE), { isPartial: false }, recorder, {}, 80);
   assert.deepEqual([...new Set(recorder.roles)].sort(), ['mdCode', 'muted'], 'the CodeGraph role paints the box and the label, the preview the muted role');
   const expandedRecorder = recordingTheme();
-  resultRows(resolver, MCP_PREFIXED_TOOL, textResult(EXPLORE), { expanded: true, isPartial: false }, expandedRecorder, {}, 80);
+  resultRows(resolver, NATIVE_TOOL, textResult(EXPLORE), { expanded: true, isPartial: false }, expandedRecorder, {}, 80);
   assert.deepEqual([...new Set(expandedRecorder.roles)].sort(), ['mdCode', 'toolOutput'], 'an expanded body is the shell\'s tool-output role');
 });
 
@@ -871,7 +876,7 @@ function headingText(rows) {
     .map((row, index) => {
       const text = unpaint(row);
       if (index > 0) return text.replace(/^│ /, '').replace(/ +│$/, '').replace(/^· /, '');
-      return text.replace(/^╭─ /, '').replace(/ ─*╮$/, '').replace(/^󰆼 codegraph(?: · )?/, '');
+      return text.replace(/^╭─ /, '').replace(/ ─*╮$/, '').replace(/^󰆼 \S+(?: · )?/, '');
     })
     .join(' ')
     .replace(/\s+/g, ' ')
@@ -1019,13 +1024,13 @@ test('a partial result shows the rows it already has, and leaves the closing rul
 
 test('the elapsed time rides the closing rule, and a very narrow card still draws', () => {
   const resolver = cardFor();
-  const rows = resultRows(resolver, MCP_PREFIXED_TOOL, textResult(EXPLORE), { isPartial: false }, plainTheme, { durationMs: 1200 }, 60);
+  const rows = resultRows(resolver, NATIVE_TOOL, textResult(EXPLORE), { isPartial: false }, plainTheme, { durationMs: 1200 }, 60);
   assert.match(rows.at(-1), / 1\.2s ╯$/);
   for (const width of [0, 1, 2, 3, 5, 9, 12]) {
     for (const drawn of [
       callRows(resolver, CODEGRAPH_TOOL, { operation: 'init' }, plainTheme, { isPartial: true }, width),
-      resultRows(resolver, MCP_PREFIXED_TOOL, textResult(EXPLORE), { isPartial: false }, plainTheme, {}, width),
-      resultRows(resolver, MCP_PREFIXED_TOOL, textResult(EXPLORE), { expanded: true, isPartial: false }, plainTheme, {}, width),
+      resultRows(resolver, NATIVE_TOOL, textResult(EXPLORE), { isPartial: false }, plainTheme, {}, width),
+      resultRows(resolver, NATIVE_TOOL, textResult(EXPLORE), { expanded: true, isPartial: false }, plainTheme, {}, width),
     ]) {
       for (const row of drawn) assert.ok(metrics.visibleWidth(row) <= width, `"${stripAnsi(row)}" overflows ${width}`);
     }
@@ -1034,7 +1039,7 @@ test('the elapsed time rides the closing rule, and a very narrow card still draw
 
 test('the content level is read on every paint, so a card on screen repaints when it changes', () => {
   const resolver = cardFor();
-  const slot = renderersFor(resolver, MCP_PREFIXED_TOOL);
+  const slot = renderersFor(resolver, NATIVE_TOOL);
   const component = slot.renderResult(textResult(EXPLORE), { isPartial: false }, plainTheme, {});
   // The reader of the process-wide slot: no injected reader, so the shell's own level answers.
   const before = component.render(60);
@@ -1055,7 +1060,7 @@ test('the content level is read on every paint, so a card on screen repaints whe
   // A reader injected by the caller answers instead, also read on every paint.
   let level = CARD_CONTENT.DEFAULT;
   const injected = cardFor({ cardContent: () => level });
-  const injectedSlot = renderersFor(injected, MCP_PREFIXED_TOOL);
+  const injectedSlot = renderersFor(injected, NATIVE_TOOL);
   const injectedComponent = injectedSlot.renderResult(textResult(EXPLORE), { isPartial: false }, plainTheme, {});
   assert.match(bodyText(injectedComponent.render(60)[0]), /→ 2 symbols/);
   level = CARD_CONTENT.MINIMAL;
@@ -1163,7 +1168,7 @@ test('a renderer that throws draws nothing and never breaks the transcript', () 
   };
   const call = resolver('codegraph', () => undefined).renderCall({ operation: 'init' }, hostileTheme, { isPartial: false });
   assert.deepEqual(call.render(60), [], 'a card that cannot be painted draws no rows');
-  const result = resolver(MCP_PREFIXED_TOOL, () => undefined).renderResult(textResult(EXPLORE), { isPartial: false }, hostileTheme, {});
+  const result = resolver(NATIVE_TOOL, () => undefined).renderResult(textResult(EXPLORE), { isPartial: false }, hostileTheme, {});
   assert.deepEqual(result.render(60), []);
 
   // The host's own renderer throws while drawing a bash row that is not CodeGraph's.
@@ -1192,11 +1197,10 @@ test('a renderer that throws draws nothing and never breaks the transcript', () 
 
 // ---- the host's shell: this card frames itself, so the host must not frame it too ----
 
-test('the native and MCP CodeGraph tools declare a self shell, or the host draws its own filled box under the card', () => {
+test('the `codegraph` tool and the four native tools declare a self shell, or the host draws its own filled box under the card', () => {
   const resolver = cardFor();
   assert.equal(resolver(CODEGRAPH_TOOL, () => undefined).renderShell, 'self');
-  assert.equal(resolver(MCP_PREFIXED_TOOL, () => undefined).renderShell, 'self');
-  assert.equal(resolver(CODEGRAPH_MCP_TOOL, () => undefined).renderShell, 'self');
+  for (const tool of ['explore_code', 'symbol_search', 'callers_of', 'impact_of']) assert.equal(resolver(tool, () => undefined).renderShell, 'self', tool);
 });
 
 test('a bash row is drawn by this card only on a host whose bash row already frames itself', () => {
@@ -1274,7 +1278,7 @@ test('an unreadable call or output draws nothing instead of throwing', () => {
 test('S11: `activity` selected claims the CodeGraph tools and a bash call that runs the program', () => {
   publishShellApi(ACTIVITY_ON);
   const resolver = cardFor();
-  for (const tool of [CODEGRAPH_TOOL, CODEGRAPH_MCP_TOOL]) {
+  for (const tool of [CODEGRAPH_TOOL, NATIVE_TOOL]) {
     const slot = resolver(tool, () => HOST_BASH);
     assert.equal(slot?.renderShell, 'self', `${tool} is drawn as a self-framed card`);
     assert.equal(typeof slot.renderCall, 'function', `${tool}: the card draws the call`);
@@ -1306,7 +1310,7 @@ test('S11: `native`, `not-covered`, `missing`, another design and a throwing rea
   for (const answer of answers) {
     publishShellApi(() => answer);
     const resolver = cardFor();
-    for (const tool of [CODEGRAPH_TOOL, CODEGRAPH_MCP_TOOL, 'bash']) {
+    for (const tool of [CODEGRAPH_TOOL, NATIVE_TOOL, 'bash']) {
       // The card is claimed — Pi resolves it once and would never ask again — and every
       // answer but `activity` draws the chain's own rows, on every paint.
       const slot = resolver(tool, () => chain);

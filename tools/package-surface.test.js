@@ -26,10 +26,13 @@ const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, loadExtension, stubbedSource } = require('./fixtures/load-extension.js');
+const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, loadExtension, stubbedSource } = require('./fixtures/load-extension.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+// T3: the one CodeGraph registration also registers the four native tools, and only where the CLI is installed (its own
+// gate). The expected list comes from the fixture's one helper, which settles the same fact for every suite.
+const AGENT_TOOLS = expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']);
 
 const savedEnv = { ...process.env };
 after(() => {
@@ -204,7 +207,7 @@ describe('manifest', () => {
     // the shell API's `Card tool` line, which is the shell API's, not ours. The user
     // prompt card is the one module that wraps a host class, and it adds no row, no
     // command and no design of its own.
-    for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
+    for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-description.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
       assert.ok(shipped.includes(kept), `lib/${kept} is shipped`);
     }
     // image-generation T12 (S9, S10, S13): the slice is this package's own code too, and every
@@ -240,7 +243,7 @@ describe('registration', () => {
     const registered = [...commands.keys()].sort();
     assert.deepEqual(registered, ['files', 'identity', 'image-model', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'exactly three agent tools: the two worktree tools and the one image tool');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s three tools, plus the four native ones wherever the CLI is installed');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
   });
 
@@ -406,7 +409,7 @@ describe('registration', () => {
   // host without `registerProvider` keeps every worktree tool AND gets the image tool.
   test('a host without a provider registry keeps both worktree tools and still gets the image tool', async () => {
     const { tools } = await loadExtension({});
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'],
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS,
       'the image tool no longer needs a provider registration');
   });
 
@@ -493,17 +496,18 @@ describe('removed surface', () => {
         'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
         'onChange: (key, on) => libRequire("codegraph-session.js").onCodegraphSwitch(key, on),',
         'libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });',
+        'libRequire("bash-description.js").applyBashPrompt(event, libRequire("codegraph-rules.js").sessionTools(event.systemPromptOptions.selectedTools, process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS, oddChildSession()));',
         'libRequire("codegraph-session.js").registerCodegraph(pi, { enabled: codegraphOn, metrics: () => resolveWorktreeToolCardMetrics() });',
         'libRequire("codegraph-card.js").registerCodegraphCard(pi, {',
       ],
-      'the CodeGraph references in the extension are the prompt section, the one registration, the switch wiring, the card and the create\u2019s post-create step',
+      'the CodeGraph references in the extension are the prompt section and its bash line, the one registration, the switch wiring, the card and the create\u2019s post-create step',
     );
     const { commands, tools } = await loadExtension({});
     for (const gone of ['codegraph-hook', 'codegraph-init', 'codegraph-sync', 'codegraph']) {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
       assert.equal(tools.has(gone), false, `no ${gone} tool`);
     }
-    assert.deepEqual([...tools.keys()].sort(), ['image_generate', 'worktree_create', 'worktree_list'], 'the model-facing tools are still exactly the two worktree tools and the image tool');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'the package\u2019s own tools are still the two worktree tools and the image tool, beside the four native ones where the CLI is installed');
   });
 
   test('both worktree tools frame their own card, so the host draws no filled box under it', async () => {
@@ -532,7 +536,8 @@ describe('removed surface', () => {
     const allowed = [
       'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-compaction.js', 'codegraph-daemon.js',
       'codegraph-edit-sync.js', 'codegraph-index.js',
-      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-paths.js', 'codegraph-prompt',
+      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-native-tools.js',
+      'codegraph-paths.js', 'codegraph-prompt', 'codegraph-proxy.js',
       'codegraph-role.js', 'codegraph-rules.js', 'codegraph-session.js', 'codegraph-status.js', 'codegraph-warmup.js',
       'codegraph-worktree.js',
     ];

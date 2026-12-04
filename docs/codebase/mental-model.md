@@ -10,8 +10,10 @@ One Pi extension package, `pi-odd-worktree`: three agent tools (`worktree_create
 `/identity` command, two
 optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — and two tool designs on the shell API — the `activity`
 value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
-`ls`, and `read`, `write` and `edit`, the last two through a scope limited to
-skill and ODD paths, which is what lets the file cards ask about them) and the
+`ls`, `read`, `write` and `edit`, the last two through a scope limited to
+skill and ODD paths, which is what lets the file cards ask about them, the four
+background-job tools, and the five CodeGraph tools — the `codegraph` tool and the four
+native ones this package registers) and the
 `color` value of its `Card file` line (`write` and `edit`, drawn as an IDE pane
 in the active theme's own syntax roles) — and two stored values of its own behind two
 `Cards` rows: the user's name, kept by `/identity` in the shell API's store, which heads
@@ -104,7 +106,7 @@ never added — every other surface keeps working.
    under the user's cache home; the file cards own no switch and ask the shell API's
    published reader on every paint (invariant 23);
    `lib/codegraph-mcp-config.js` is the only
-   writer of the user's own configuration (invariant 19).
+   toucher of the user's own MCP configuration (invariant 19).
 
 ## Major Areas
 
@@ -122,7 +124,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | `/prs` | The pull-request `gh` client, the panel, its preview, the linked-issue click and the rail's pull-request count | `lib/gh-prs.js` |
 | Cards | The card substrate, the tool cards, the file cards and the two tool designs | `lib/shell-card.js` |
 | Prompt blocks | The `## ODD worktrees` text and the `## Code exploration` role texts | `lib/codegraph-rules.js` |
-| CodeGraph wiring | Index, lock, daemon, MCP entry, compaction, edit sync | `lib/codegraph-session.js` |
+| CodeGraph wiring | Index, lock, daemon, the four native tools, the agents' `tools.json`, the MCP entry it takes out, compaction, edit sync | `lib/codegraph-session.js` |
 | Tests | The plain-JS suites and their fixtures (`tools/*.test.js`), plus the shell API's own TypeScript suite (`tools/shell-api/*.test.ts`, `.test.mjs`) | `tools/*.test.js` |
 
 ## Core Invariants
@@ -151,7 +153,7 @@ for each is in [`invariants.md`](invariants.md).
 | [16](invariants.md) | The card substrate's role tables are the reference's, not a local invention. |
 | [17](invariants.md) | This repo paints last; the only painted inputs it measures are the host's key hint and Pi's own Markdown rows. |
 | [18](invariants.md) | The `## Code exploration` section is advice, selected by the session's own facts. |
-| [19](invariants.md) | CodeGraph runs only with its CLI, in the background, and writes one config entry. |
+| [19](invariants.md) | CodeGraph runs only with its CLI, in the background, and owns one config file. |
 | [20](invariants.md) | The tool designs only draw, and the `activity` one draws what the classifier names (the three read-only shell tools `grep`, `find`, `ls` are always `exploring`; `read`, `write` and `edit` are declared for the file card's question — `write` and `edit` through a scope limited to skill and ODD paths — and it draws nothing for any of the three). |
 | [21](invariants.md) | CodeGraph adds no reminder: its prompt text is the only thing that asks for the tool. |
 | [22](invariants.md) | The tool guards (`bash`, `edit`/`write`) read text and paths, fail open and add no surface. |
@@ -198,7 +200,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | The rail section, its count or its caches | `lib/issues-section.js`, `lib/related-issues-cache.js`, `lib/issues-cache-store.js`, `lib/prs-rail-store.js` |
 | The `ODD` rail, its rows or their order | `lib/odd-rail-model.js`, `lib/odd-rail-section.js`, `lib/odd-group.js`, `lib/odd-session.js` |
 | A `bash` command that should force a rail read | `lib/issues-bash-mutation.js` |
-| CodeGraph indexing, daemon or MCP entry | `lib/codegraph-session.js`, `lib/codegraph-index.js`, `lib/codegraph-mcp-config.js` |
+| CodeGraph indexing, daemon, native tools or MCP entry | `lib/codegraph-session.js`, `lib/codegraph-index.js`, `lib/codegraph-native-tools.js`, `lib/codegraph-proxy.js`, `lib/codegraph-mcp-config.js` |
 | The `bash` guards | `lib/worktree-guard.js`, `lib/skill-read-guard.js` |
 
 ## Related Decisions / Contracts

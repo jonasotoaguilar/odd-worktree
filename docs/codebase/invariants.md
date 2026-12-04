@@ -89,8 +89,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    registered worktrees and therefore independent
    of `Worktrees+`); the two designs
    (`lib/bash-design.js`, `lib/diff-design.js`) on the two lines the shell API owns, one
-   `Card tool` line over `bash`, `read`, `write`, `edit` and the three
-   read-only shell tools `grep`, `find`, `ls` (the single `tool: "bash"` design on a shell API older
+   `Card tool` line over `bash`, `read`, `write`, `edit`, the three
+   read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the five CodeGraph tools (the
+   `codegraph` tool and the four native ones this package registers, `explore_code`, `symbol_search`, `callers_of`
+   and `impact_of`; the single `tool: "bash"` design on a shell API older
    than 0.6.0) and one `Card file` line over `write` and `edit`, the first claiming `write` and
    `edit` through a scope limited to skill and ODD paths so the file card's question is
    answered per call and the second claiming every other call of those two, which is
@@ -562,27 +564,26 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     It rides `systemPromptOptions.appendSystemPrompt` like invariant 14: appended,
     idempotent by heading, never a returned `systemPrompt`, suppressed by
     `ODD_WORKTREE_PROMPT=0`. It is added only when the session already holds the
-    `mcp__codegraph__codegraph_explore`, the entry point of the four the MCP entry lists
-    (in a child, the requested-tools list counts). The text is chosen by role: a primary session gets
+    `explore_code`, the gate every role text names (in a child, the requested-tools list counts). The text is chosen by role: a primary session gets
     `orchestrator.md`; a child's agent name, read from its own argv
     (`gentle-pi-subagent-<agent>-<random>/`), picks `explore`, `verify`, `worker`,
     `fix` or `judge` (both judges share one); any other child, or a name that cannot
     be read, gets `generic.md`; a `review-*` agent gets nothing. A missing or
     heading-less file falls back to `generic.md`, and a missing generic means no
-    section. Every text states when to use which tool, not a tool glossary: the MCP server already declares what
-    each tool does, so a text says only *when* (`explore` first, `search` for a name
+    section. Every text states when to use which tool, not a tool glossary: each tool's own declaration already says
+    what it does, so a text says only *when* (`explore` first, `search` for a name
     fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
     handing off or editing shared code, `read` for the file text the graph omitted (a skill or an ODD
     too, in the orchestrator's text); `grep` for literal text
     and `find` for file names or patterns, and `ls` for a directory's entries,
-    are steps of that workflow — `ls` for a directory's entries only in the orchestrator's and `explore`'s texts, the two
-    roles handed no paths, while the other children receive the files they must read — and no text
+    are steps of that workflow — `ls` for a directory's entries only in the orchestrator's text, the role
+    handed no paths, while the other children receive the files they must read — and no text
     bans any shell command) — the three exploration menus (orchestrator, explore, generic) match each need to
     its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and leaves batching
     independent calls to the agent's own base rule. A text names no tool its session does not hold: a numbered step
-    naming an absent `mcp__codegraph__codegraph_*` tool is dropped and the survivors renumbered from 1,
-    `explore` being the gate so its step always stays, and a step or a standalone line whose action is the
+    naming an absent native tool is dropped and the survivors renumbered from 1,
+    `explore_code` being the gate so its step always stays, and a step or a standalone line whose action is the
     native `ls` goes the same way when the session does not hold `ls` (it is named explicitly; no wildcard
     stands in for it). `ls` follows the session's own
     selection: a non-empty `selectedTools` decides it, an empty one lets the requested list add it. The
@@ -595,22 +596,24 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     widens a scope, an edit surface or an authorized batch, and scoped re-judgment leaves it aside.
     Only the orchestrator points `projectPath` at another checkout.
 
-19. **CodeGraph runs only with its CLI, in the background, and writes one config
-    entry.** `lib/codegraph-session.js` is the single wiring point (the extension
+19. **CodeGraph runs only with its CLI, in the background, and owns one config
+    file.** `lib/codegraph-session.js` is the single wiring point (the extension
     calls `registerCodegraph(pi)` once, with the module Off too) and registers nothing
     but the `tools.json` check when the `codegraph` CLI is not installed or `Codegraph+`
-    is Off; the probe runs once per process, so installing it needs a restart. With the CLI: (a) a primary session ensures, once per process,
-    `mcpServers.codegraph` of `<agent dir>/mcp.json` (`command: "codegraph"`,
-    `args: ["serve", "--mcp"]`, `exposure: "direct"`, `env.CODEGRAPH_MCP_TOOLS`, the four
-    tools the roles name) — it adds the entry or fixes only the fields that differ, keeps
-    what the user chose (a `hidden` server, a tool list of their own, a per-tool
-    `toolExposure`) and every other server and
-    field, rewrites only when something changed, atomically and with the file's
-    permission bits, and leaves an invalid file untouched. It is the only writer of
+    is Off; the probe runs once per process, so installing it needs a restart. With the CLI: (a) a primary session takes this package's own entry out of
+    `mcpServers.codegraph` of `<agent dir>/mcp.json`, once per process, because the native tools replace it —
+    the entry with `command: "codegraph"`, `args: ["serve", "--mcp"]`, `exposure: "direct"` and
+    `env.CODEGRAPH_MCP_TOOLS`, the four tools the roles name, and no other field but Pi's own
+    `enabled: true` default. Any other entry is the user's (a `hidden` server, a value of their own, a per-tool
+    `toolExposure`, a field of their own, `enabled: false`) and stays, reported. Every other server and
+    field is kept, the file is rewritten only when the entry went, atomically and with its
+    permission bits, and an invalid file is left untouched. It is the only toucher of
     the user's MCP configuration; the only writer of the agents' `tools.json` is
-    `lib/codegraph-agent-tools.js`, which adds or removes one overlay name — `mcp__codegraph` — in the same six CodeGraph
-    agents (never a `review-*` one) and the native `ls`, matched exactly, in `gentle-ai-explore` alone, taking back a `ls`
-    an earlier version added to the other five, all through the same atomic writer. A `remove` naming one of them keeps
+    `lib/codegraph-agent-tools.js`, which adds the native names each role text uses — all four in `gentle-ai-explore`
+    and `gentle-ai-worker`, `explore_code`, `callers_of` and `impact_of` in `gentle-ai-verify`, `jd-fix-agent` and the two
+    judges — and takes back the `mcp__codegraph` server name an earlier version wrote in all six CodeGraph
+    agents (never a `review-*` one) and the native `ls`, matched exactly, from any of the six that still carries it
+    (this package had added it to `gentle-ai-explore` alone), all through the same atomic writer. A `remove` naming one of them keeps
     the user's decision for that name alone, and
     Off also takes out a `ls` the user had put there themselves, since the file carries no owner marker. `tools/` never touches a real agent
     directory or config home: the shared fixture points both at scratch directories.
@@ -695,7 +698,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     lifecycle hook to nudge a session after the fact, or adds a message, a block or a
     notification the model can read. The reminder about a call that landed in another
     checkout was removed — every role text already names
-    `mcp__codegraph__codegraph_explore` and its `projectPath`, so it repeated a rule the model
+    `explore_code` and its `projectPath`, so it repeated a rule the model
     had — and nothing replaced it. What the index does speaks to the USER through
     `ctx.ui.notify`; the model learns CodeGraph from the `## Code exploration` section alone
     (invariant 18), and no test may assert a reminder.
@@ -823,26 +826,29 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     self-framed tool gets the host's separator blank row above it, exactly as the
     file card's forwarded rows already do.
 
-    **The CodeGraph card owns the native tool and the four MCP tools, and heads
+    **The CodeGraph card owns the `codegraph` tool and the four native tools, and heads
     them all with one combined heading.** `lib/codegraph-card.js` claims `codegraph`
-    and the four tools the entry exposes — `codegraph_explore`, `codegraph_search`,
-    `codegraph_callers`, `codegraph_impact` — each under its bare name AND its
-    `mcp__codegraph__`-prefixed spelling (`CODEGRAPH_MCP_TOOL_NAMES`,
-    `lib/codegraph-card-preview.js`). No other name is claimed: another server's tool,
-    `codegraph_node` (dropped from the entry), the native `codegraph_status` and every
+    and the four tools this package registers — `explore_code`, `symbol_search`,
+    `callers_of`, `impact_of` — by their registered names alone, read from
+    `CODEGRAPH_NATIVE_TOOL_NAMES` and the one short-name table of
+    `lib/codegraph-card-preview.js`. No other name is claimed: an MCP spelling of them,
+    another server's tool,
+    `codegraph_node` (dropped from the entry), the upstream `codegraph_status` and every
     ordinary tool keep their own rows. `lib/codegraph-mcp-config.js` keeps its
-    four-tool allowlist, because the card's task changes the drawing, never the
-    configuration, while `lib/bash-design.js` builds the `Card tool` line's
+    four-tool allowlist as the fingerprint of the entry it takes back out, while
+    `lib/bash-design.js` builds the `Card tool` line's
     `CODEGRAPH_TOOLS` from that same list — so the line can never cover fewer tools than
     the card draws, and a name added to the card reaches the line in the same edit. Every one of them, and a `bash` call whose command word is
-    `codegraph`, wears the one heading `codegraph · <tool> · <field> (knobs)`: the tool
-    the call reached (a `bash` card names the command itself instead, S1), the
-    argument that names what it asked about (`query` for `explore`/`search`, `symbol`
-    for `callers`/`impact`), the explored checkout's last segment when `projectPath`
+    `codegraph`, wears the one heading: `<mark> <short> · <field> (knobs)` for a native
+    tool — the short name its card paints (`explore`, `search`, `callers`, `impact`,
+    never the registered one) and the argument its own definition names (`query` for
+    `explore`/`search`, `symbol` for `callers`/`impact`) — and `codegraph · <operation> ·
+    <query> (knobs)` for the `codegraph` tool, a `bash` card naming the command itself
+    instead (S1); then, for a native tool, the explored checkout's last segment when `projectPath`
     names another one (S4 of the earlier feature, still a trailing ` · <segment>`; a
     `file` argument is a knob, never a segment), and the knobs the call ITSELF set —
     `explore`: `maxFiles`; `search`: `kind`, `limit`; `callers`: `file`, `limit`,
-    `offset`; `impact`: `file`, `depth`; the native tool and `bash`: none — in that
+    `offset`; `impact`: `file`, `depth`; the `codegraph` tool and `bash`: none — in that
     declared order, in one parenthetical, in the subtitle's `muted` role. A knob
     nobody passed is never invented, and the parenthetical is kept whole while the
     FIELD is what the one-row clip truncates (the `subtitleFit` seam of invariant 17),

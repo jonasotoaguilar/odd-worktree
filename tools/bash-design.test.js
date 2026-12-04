@@ -15,18 +15,14 @@ const {
 // here because one `VERSION` decides both lines at once.
 const { registerDiffDesign } = require('../lib/diff-design.js');
 // modular-tools S11: the CodeGraph card is a DESIGN of the `Card tool` line, and `not-covered` would
-// be a card nobody could switch on — so the line declares the native tool AND the four MCP tools the
-// entry exposes, in both spellings the host reports (S3 of codegraph-card-tools).
+// be a card nobody could switch on — so the line declares the `codegraph` tool AND the four native
+// tools the card paints (T7: the MCP spellings it used to declare are gone).
 const CODEGRAPH_TOOLS = [
   'codegraph',
-  'codegraph_explore',
-  'mcp__codegraph__codegraph_explore',
-  'codegraph_search',
-  'mcp__codegraph__codegraph_search',
-  'codegraph_callers',
-  'mcp__codegraph__codegraph_callers',
-  'codegraph_impact',
-  'mcp__codegraph__codegraph_impact',
+  'explore_code',
+  'symbol_search',
+  'callers_of',
+  'impact_of',
 ];
 
 const CALL = { tool: 'bash', part: 'call', width: 90 };

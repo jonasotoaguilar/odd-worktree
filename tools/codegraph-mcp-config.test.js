@@ -1,14 +1,15 @@
 'use strict';
-// S12: the global MCP entry. The package ensures `mcpServers.codegraph` of <agent dir>/mcp.json has the fields CodeGraph's
-// tools need (command, arguments, a direct exposure and the tool allowlist), adds it when it is missing, fixes only what
-// differs, keeps everything else, and never rewrites a file
-// that is already right. Every case uses a scratch directory: no test reads or writes a real agent directory.
+// S2/T4: the global MCP entry. This package takes `mcpServers.codegraph` of <agent dir>/mcp.json back out when, and only
+// when, the entry is exactly what it wrote: the command, its arguments, a direct exposure and the tool allowlist, and no
+// field beyond them. Any other entry is the user's and stays, every other server, key and field is kept, the file is
+// rewritten only when the entry went, atomically and with its permission bits, and a file that is not valid JSON is never
+// touched. Every case uses a scratch directory: no test reads or writes a real agent directory.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { ensureCodegraphServer, CODEGRAPH_SERVER, mcpConfigPath } = require('../lib/codegraph-mcp-config.js');
+const { removeCodegraphServer, CODEGRAPH_SERVER, mcpConfigPath } = require('../lib/codegraph-mcp-config.js');
 
 const scratch = [];
 const dir = () => {
@@ -25,8 +26,10 @@ const write = (agentDir, value, mode) => {
 };
 const read = (agentDir) => JSON.parse(fs.readFileSync(path.join(agentDir, 'mcp.json'), 'utf8'));
 const leftovers = (agentDir) => fs.readdirSync(agentDir).filter((name) => name !== 'mcp.json');
+/** The entry this package wrote, as a fresh copy a case may bend one field of. */
+const ours = () => JSON.parse(JSON.stringify(CODEGRAPH_SERVER));
 
-test('the entry is the command, its arguments, a direct exposure and the tool allowlist', () => {
+test('the entry this package wrote is the command, its arguments, a direct exposure and the tool allowlist', () => {
   assert.deepEqual(CODEGRAPH_SERVER, {
     command: 'codegraph',
     args: ['serve', '--mcp'],
@@ -36,171 +39,140 @@ test('the entry is the command, its arguments, a direct exposure and the tool al
   assert.equal(mcpConfigPath('/x/agent'), path.join('/x/agent', 'mcp.json'));
 });
 
-// Direct callability is the documented entry-level `exposure` (Pi docs, `docs/mcp.md` § "Control tool exposure":
-// "`direct`: Declared to the model like a built-in tool"). It used to be a per-tool `toolExposure` entry because a
-// server-wide `direct` declared every CodeGraph tool. `CODEGRAPH_MCP_TOOLS` now bounds what the server lists to the
-// four tools this package names, so one server-wide value is the simpler spelling and declares exactly those.
-// S15: `node` is out, because it equalled `read` and refused non-source files.
-test('direct callability is the entry-level exposure, bounded by the tool allowlist', async () => {
-  assert.equal(Object.hasOwn(CODEGRAPH_SERVER, 'toolExposure'), false, 'the entry carries no per-tool exposure');
-  assert.deepEqual(CODEGRAPH_SERVER.env, { CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact' });
-
-  const fresh = dir();
-  await ensureCodegraphServer({ agentDir: fresh });
-  assert.equal(Object.hasOwn(read(fresh).mcpServers.codegraph, 'toolExposure'), false, 'an added entry writes no per-tool exposure');
-
-  const kept = dir();
-  write(kept, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'codemode' } } });
-  const result = await ensureCodegraphServer({ agentDir: kept });
-  assert.equal(result.status, 'fixed');
-  assert.deepEqual(result.changes.sort(), ['env.CODEGRAPH_MCP_TOOLS', 'exposure']);
-  assert.deepEqual(read(kept).mcpServers.codegraph, CODEGRAPH_SERVER);
-});
-
-test('an entry an earlier version wrote gains the exposure and the allowlist and keeps its per-tool entry', async () => {
+test('the exact entry is removed and every other server and key is kept', async () => {
   const agentDir = dir();
   write(agentDir, {
-    mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], toolExposure: { codegraph_explore: 'direct' } } },
+    settings: { a: 1 },
+    mcpServers: { codegraph: ours(), other: { command: 'x', env: { TOKEN: 'keep' } } },
   });
-  const result = await ensureCodegraphServer({ agentDir });
-  assert.equal(result.status, 'fixed');
-  assert.deepEqual(result.changes.sort(), ['env.CODEGRAPH_MCP_TOOLS', 'exposure']);
-  assert.deepEqual(read(agentDir).mcpServers.codegraph, { ...CODEGRAPH_SERVER, toolExposure: { codegraph_explore: 'direct' } });
-});
-
-test('what the user chose is kept: a hidden server and a tool list of their own', async () => {
-  const hidden = dir();
-  write(hidden, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'hidden', env: CODEGRAPH_SERVER.env } } });
-  assert.equal((await ensureCodegraphServer({ agentDir: hidden })).status, 'unchanged');
-  assert.equal(read(hidden).mcpServers.codegraph.exposure, 'hidden');
-
-  const own = dir();
-  write(own, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'direct', env: { CODEGRAPH_MCP_TOOLS: 'explore,node' } } } });
-  assert.equal((await ensureCodegraphServer({ agentDir: own })).status, 'unchanged');
-  assert.equal(read(own).mcpServers.codegraph.env.CODEGRAPH_MCP_TOOLS, 'explore,node');
-
-  const blank = dir();
-  write(blank, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'], exposure: 'direct', env: { CODEGRAPH_MCP_TOOLS: ' ' } } } });
-  assert.deepEqual((await ensureCodegraphServer({ agentDir: blank })).changes, ['env.CODEGRAPH_MCP_TOOLS']);
-});
-
-test('a missing entry is added and every other server and key is kept', async () => {
-  const agentDir = dir();
-  write(agentDir, { settings: { a: 1 }, mcpServers: { other: { command: 'x', env: { TOKEN: 'keep' } } } });
-  const result = await ensureCodegraphServer({ agentDir });
-  assert.equal(result.status, 'added');
+  const result = await removeCodegraphServer({ agentDir });
+  assert.equal(result.status, 'removed');
   const config = read(agentDir);
-  assert.deepEqual(config.mcpServers.codegraph, CODEGRAPH_SERVER);
+  assert.equal(Object.hasOwn(config.mcpServers, 'codegraph'), false);
   assert.deepEqual(config.mcpServers.other, { command: 'x', env: { TOKEN: 'keep' } });
   assert.deepEqual(config.settings, { a: 1 });
   assert.deepEqual(leftovers(agentDir), [], 'no temp file is left behind');
 });
 
-test('a missing file is created when the agent directory exists, and not when it does not', async () => {
-  const agentDir = dir();
-  assert.equal((await ensureCodegraphServer({ agentDir })).status, 'added');
-  assert.deepEqual(read(agentDir), { mcpServers: { codegraph: CODEGRAPH_SERVER } });
-  const absent = path.join(dir(), 'nope');
-  assert.equal((await ensureCodegraphServer({ agentDir: absent })).status, 'skipped');
-  assert.equal(fs.existsSync(absent), false);
+// Pi's own default writes `enabled: true` onto a server entry, and this package never did: an entry carrying it is still
+// the one this package wrote, while `enabled: false` is the user switching it off and stays theirs.
+test('Pi\'s `enabled: true` default still counts as this package\'s entry, `enabled: false` does not', async () => {
+  const real = dir();
+  write(real, { mcpServers: { codegraph: { enabled: true, ...ours() } } });
+  assert.equal((await removeCodegraphServer({ agentDir: real })).status, 'removed');
+  assert.deepEqual(read(real), { mcpServers: {} });
+
+  const off = dir();
+  const disabled = { enabled: false, ...ours() };
+  write(off, { mcpServers: { codegraph: disabled } });
+  assert.equal((await removeCodegraphServer({ agentDir: off })).status, 'kept');
+  assert.deepEqual(read(off).mcpServers.codegraph, disabled, 'the user disabled it: it stays');
+
+  const bare = dir();
+  write(bare, { mcpServers: { codegraph: ours() } });
+  assert.equal((await removeCodegraphServer({ agentDir: bare })).status, 'removed', 'no `enabled` field is ours too');
 });
 
-test('an entry that differs is fixed field by field and the rest of the entry is kept', async () => {
+test('when it was the only server, `mcpServers` stays an empty object', async () => {
   const agentDir = dir();
-  write(agentDir, {
-    mcpServers: {
-      codegraph: {
-        command: '/old/codegraph',
-        args: ['serve'],
-        env: { A: 'b' },
-        toolExposure: { codegraph_explore: 'codemode', other_tool: 'hidden' },
-      },
-    },
-  });
-  const result = await ensureCodegraphServer({ agentDir });
-  assert.equal(result.status, 'fixed');
-  assert.deepEqual(result.changes.sort(), ['args', 'command', 'env.CODEGRAPH_MCP_TOOLS', 'exposure']);
-  assert.deepEqual(read(agentDir).mcpServers.codegraph, {
-    command: 'codegraph',
-    args: ['serve', '--mcp'],
-    exposure: 'direct',
-    env: { A: 'b', CODEGRAPH_MCP_TOOLS: 'explore,search,callers,impact' },
-    toolExposure: { codegraph_explore: 'codemode', other_tool: 'hidden' },
-  });
+  write(agentDir, { mcpServers: { codegraph: ours() } });
+  assert.equal((await removeCodegraphServer({ agentDir })).status, 'removed');
+  assert.deepEqual(read(agentDir), { mcpServers: {} });
 });
 
-test('a missing exposure or env, or a non-object entry, is repaired too', async () => {
-  const a = dir();
-  write(a, { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'] } } });
-  assert.equal((await ensureCodegraphServer({ agentDir: a })).status, 'fixed');
-  assert.deepEqual(read(a).mcpServers.codegraph, CODEGRAPH_SERVER);
-  const b = dir();
-  write(b, { mcpServers: { codegraph: 'broken' } });
-  assert.equal((await ensureCodegraphServer({ agentDir: b })).status, 'fixed');
-  assert.deepEqual(read(b).mcpServers.codegraph, CODEGRAPH_SERVER);
-  const c = dir();
-  write(c, { mcpServers: [] });
-  assert.equal((await ensureCodegraphServer({ agentDir: c })).status, 'invalid');
+// Each of these is one field different from what this package wrote, so the entry is the user's: it stays, and the file
+// is not rewritten.
+test('a one-field-different entry is kept, and the file is not rewritten', async () => {
+  const variants = {
+    hidden: (entry) => { entry.exposure = 'hidden'; },
+    'direct-by-tool': (entry) => { entry.toolExposure = { codegraph_explore: 'direct' }; },
+    'extra-env-key': (entry) => { entry.env.HOME = '/keep'; },
+    'other-allowlist': (entry) => { entry.env.CODEGRAPH_MCP_TOOLS = 'explore,search'; },
+    'extra-field': (entry) => { entry.cwd = '/keep'; },
+    'other-command': (entry) => { entry.command = '/usr/local/bin/codegraph'; },
+    'other-args': (entry) => { entry.args = ['serve']; },
+    'no-exposure': (entry) => { delete entry.exposure; },
+  };
+  for (const [label, bend] of Object.entries(variants)) {
+    const agentDir = dir();
+    const entry = ours();
+    bend(entry);
+    const file = write(agentDir, { mcpServers: { codegraph: entry } });
+    const before = fs.statSync(file);
+    const result = await removeCodegraphServer({ agentDir });
+    assert.equal(result.status, 'kept', label);
+    assert.deepEqual(read(agentDir).mcpServers.codegraph, entry, `${label}: the entry is untouched`);
+    assert.equal(fs.statSync(file).mtimeMs, before.mtimeMs, `${label}: nothing was rewritten`);
+    assert.deepEqual(leftovers(agentDir), [], label);
+  }
 });
 
-test('a file that is already right is not rewritten, whatever its formatting', async () => {
-  const agentDir = dir();
-  const text = '{"mcpServers":{"codegraph":{"command":"codegraph","args":["serve","--mcp"],"exposure":"direct","env":{"CODEGRAPH_MCP_TOOLS":"explore,search,callers,impact"}}}}';
-  const file = write(agentDir, text);
-  const before = fs.statSync(file);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal((await ensureCodegraphServer({ agentDir })).status, 'unchanged');
-  assert.equal(fs.readFileSync(file, 'utf8'), text, 'the bytes are the same');
-  assert.equal(fs.statSync(file).mtimeMs, before.mtimeMs);
+test('an absent entry, a missing file and a file with no `mcpServers` are all `absent`', async () => {
+  const empty = dir();
+  write(empty, { mcpServers: { other: { command: 'x' } } });
+  assert.equal((await removeCodegraphServer({ agentDir: empty })).status, 'absent');
+  assert.deepEqual(read(empty), { mcpServers: { other: { command: 'x' } } });
+  const blank = dir();
+  write(blank, { settings: {} });
+  assert.equal((await removeCodegraphServer({ agentDir: blank })).status, 'absent');
+  const absent = dir();
+  assert.equal((await removeCodegraphServer({ agentDir: absent })).status, 'absent');
+  assert.deepEqual(fs.readdirSync(absent), [], 'a missing file is not created');
+  assert.equal((await removeCodegraphServer({ agentDir: undefined })).status, 'skipped');
 });
 
-test('invalid JSON is left untouched and reported, never overwritten', async () => {
+test('two calls in a row change the file once', async () => {
   const agentDir = dir();
-  const file = write(agentDir, '{ "mcpServers": { oops');
-  const result = await ensureCodegraphServer({ agentDir });
-  assert.equal(result.status, 'invalid');
-  assert.equal(fs.readFileSync(file, 'utf8'), '{ "mcpServers": { oops');
-  assert.deepEqual(leftovers(agentDir), []);
+  write(agentDir, { mcpServers: { codegraph: ours() } });
+  const [first, second] = [await removeCodegraphServer({ agentDir }), await removeCodegraphServer({ agentDir })];
+  assert.equal(first.status, 'removed');
+  assert.equal(second.status, 'absent');
+});
+
+test('invalid JSON, a non-object document or a non-object `mcpServers` is left untouched and reported', async () => {
+  for (const bad of ['{ "mcpServers": { oops', '[]', '42']) {
+    const agentDir = dir();
+    const file = write(agentDir, bad);
+    const result = await removeCodegraphServer({ agentDir });
+    assert.equal(result.status, 'invalid', bad);
+    assert.equal(fs.readFileSync(file, 'utf8'), bad);
+    assert.deepEqual(leftovers(agentDir), []);
+  }
+  const list = dir();
+  write(list, { mcpServers: [] });
+  assert.equal((await removeCodegraphServer({ agentDir: list })).status, 'invalid');
 });
 
 test('the permission bits of the file are kept', { skip: process.platform === 'win32' }, async () => {
   const agentDir = dir();
-  const file = write(agentDir, { mcpServers: {} }, 0o600);
+  const file = write(agentDir, { mcpServers: { codegraph: ours() } }, 0o600);
   fs.chmodSync(file, 0o600);
-  await ensureCodegraphServer({ agentDir });
+  await removeCodegraphServer({ agentDir });
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
-test('a created file is private to its owner', { skip: process.platform === 'win32' }, async () => {
+test('the existing indentation is kept', async () => {
   const agentDir = dir();
-  await ensureCodegraphServer({ agentDir });
-  assert.equal(fs.statSync(path.join(agentDir, 'mcp.json')).mode & 0o777, 0o600);
+  const file = write(agentDir, `${JSON.stringify({ mcpServers: { codegraph: ours() } }, null, 4)}\n`);
+  await removeCodegraphServer({ agentDir });
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /\n {4}"mcpServers"/);
+  assert.ok(text.endsWith('\n'));
 });
 
 test('a failing write is reported, leaves the original and no temp file, and never throws', async () => {
   const agentDir = dir();
-  const original = JSON.stringify({ mcpServers: {} });
+  const original = JSON.stringify({ mcpServers: { codegraph: ours() } });
   const file = write(agentDir, original);
   const failing = { ...fs.promises, rename: async () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); } };
-  const result = await ensureCodegraphServer({ agentDir, fs: failing });
+  const result = await removeCodegraphServer({ agentDir, fs: failing });
   assert.equal(result.status, 'failed');
   assert.equal(fs.readFileSync(file, 'utf8'), original);
   assert.deepEqual(leftovers(agentDir), []);
 });
 
-test('two sessions in a row change the file once', async () => {
+test('an unreadable file is reported and untouched', async () => {
   const agentDir = dir();
-  write(agentDir, { mcpServers: {} });
-  const [first, second] = [await ensureCodegraphServer({ agentDir }), await ensureCodegraphServer({ agentDir })];
-  assert.equal(first.status, 'added');
-  assert.equal(second.status, 'unchanged');
-});
-
-test('the existing indentation is kept', async () => {
-  const agentDir = dir();
-  const file = write(agentDir, JSON.stringify({ mcpServers: {} }, null, 4) + '\n');
-  await ensureCodegraphServer({ agentDir });
-  const text = fs.readFileSync(file, 'utf8');
-  assert.match(text, /\n {4}"mcpServers"/);
-  assert.ok(text.endsWith('\n'));
+  fs.mkdirSync(path.join(agentDir, 'mcp.json'));
+  assert.equal((await removeCodegraphServer({ agentDir })).status, 'unreadable');
 });

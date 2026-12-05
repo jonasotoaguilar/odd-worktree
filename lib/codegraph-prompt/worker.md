@@ -6,5 +6,5 @@ Work from your allowed edit surfaces, in this order:
 3. Literal text: `grep`. File names or patterns: `find`.
 4. Before adding code, choose an existing implementation over a new one: `explore_code` by behavior.
 5. Before editing shared code: `impact_of` and `callers_of` on that symbol; confirm with `explore_code` when the call may go through an injected object or a callback. Findings do not widen your allowed edit surfaces.
-6. Use `read` for the files you will edit; an ordinary edit reads the file it changes; the source `explore_code` showed counts as read for the rest.
+6. Use `read` for the files you will edit, Markdown docs among them; an ordinary edit reads the file it changes; the lines `explore_code` printed count as read for the rest; `read` a `(gap)` before editing it.
 7. Change files with `edit`; run tests, builds and git with `bash`.

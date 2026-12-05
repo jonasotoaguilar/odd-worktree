@@ -51,6 +51,54 @@ describe('the seven texts on disk', () => {
     }
   });
 
+  // T1(b)/T2 (S1): the first call is not capped, and no text repeats the proxy's claim that its whole source counts as
+  // read. The word is banned outright so a text cannot re-grow the limit it took out.
+  test('no text caps `explore_code` at one call or claims its source counts as read (T1b)', () => {
+    const names = fs.readdirSync(DIR).filter((name) => name.endsWith('.md'));
+    assert.deepEqual(names.map((name) => name.replace(/\.md$/, '')).sort(), [...rules.VARIANTS].sort(), 'the seven texts');
+    for (const name of names) {
+      const text = fs.readFileSync(path.join(DIR, name), 'utf8');
+      assert.doesNotMatch(text, /\bonce\b/i, `${name} names no limit`);
+      assert.doesNotMatch(text, /Its source counts as read/, name);
+    }
+  });
+
+  // T1(c)/T2 (S1, S5) and L8 (6): what counts as read is the lines a tool printed, a `(gap)` is what it left out, and the
+  // documents the index never holds are what `read` is for in every role text. Both phrases are read on the steps that
+  // carry them — the `explore_code` step and the `read` step — never anywhere in the file.
+  test('every text reads its gaps on its `explore_code` and `read` steps and sends Markdown docs to `read` (T1c)', () => {
+    for (const variant of rules.VARIANTS) {
+      const lines = file(variant).split('\n');
+      const exploreStep = lines.find((line) => line.includes('`explore_code` with '));
+      const readStep = lines.find((line) => /`read`\.$|^\d+\. Use `read`/.test(line));
+      assert.ok(exploreStep, `${variant} has that step`);
+      assert.ok(readStep, `${variant} has a step that sends documents to \`read\``);
+      const carriers = [exploreStep, readStep];
+      assert.ok(carriers.some((line) => /count as read/.test(line)), `${variant} says on one of them that the lines it prints count as read`);
+      assert.ok(carriers.some((line) => /`\(gap\)`/.test(line)), `${variant} names a gap on one of them`);
+      assert.doesNotMatch(prose(variant), /source counts as read|showed counts as read/, `${variant} claims no whole source is read`);
+      assert.match(readStep, /Markdown docs/, `${variant}: the step that sends documents to \`read\` names Markdown docs`);
+    }
+  });
+
+  // L8 and T6 (d), T7 (a) and L10: every role but the worker ends its `explore_code` step with the one gap clause, because
+  // that step is the only place an agent can learn that a `(gap)` is left for its later `read`. The worker's own step and
+  // its `read` step are pinned separately below.
+  test('every shared `explore_code` step ends with the gap clause and asks again (L8)', () => {
+    const clause = 'The lines it prints count as read; `read` a `(gap)` it left out when you need it.';
+    for (const variant of rules.VARIANTS) {
+      if (variant === 'worker') continue;
+      const line = file(variant).split('\n').find((candidate) => candidate.includes('`explore_code` with '));
+      assert.ok(line, `${variant} has an explore_code step`);
+      assert.ok(line.includes('`explore_code` with the symbols or paths you know'), `${variant}: the symbols or paths you know`);
+      assert.ok(
+        line.includes('refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens'),
+        `${variant}: it refines and asks again`,
+      );
+      assert.ok(line.endsWith(clause), `${variant}: ${line}`);
+    }
+  });
+
   // S5b/S5e and T2: the agent only needs what a tool does, so no text names the backend, and batching stays in the base
   // rules. `graph` survives in judge.md as prose about a sweep, never as the name of a tool.
   test('no text names `codemode`, CodeGraph, or a tool called `graph`', () => {
@@ -66,9 +114,16 @@ describe('the seven texts on disk', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.ok(text.startsWith('## Code exploration '), variant);
-      assert.match(text, /`explore_code` (?:once |by behavior )?with known symbols or paths, or a focused question/, variant);
-      assert.match(text, /too broad, refine with a symbol or path it surfaced/, variant);
-      assert.match(text, /counts as read/, variant);
+      // T1(a)/T2 (S1) and L8 (6): the six shared steps cap nothing and ask again in the new words; the worker keeps its
+      // own shorter step, which caps nothing either, and holds the same rule in its `read` step. The worker-only opening
+      // is not accepted for a shared role.
+      if (variant === 'worker') {
+        assert.match(text, /`explore_code` with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced/, variant);
+      } else {
+        assert.match(text, /`explore_code` with the symbols or paths you know, or a focused question about the behavior or flow/, variant);
+        assert.match(text, /refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens/, variant);
+      }
+      assert.match(text, /count as read/, variant);
       assert.match(
         text,
         MENU_ROLES.includes(variant) ? /Match each need to its step/ : /in this order:|During initial review/,
@@ -132,7 +187,7 @@ describe('the seven texts on disk', () => {
   test('`grep` and `find` are a numbered step of every role but the judge, which sets it apart', () => {
     const step = 'Literal text: `grep`. File names or patterns: `find`.';
     // S16a: the judge's standalone line also carries `read`, because its list only applies to a matching index.
-    const apart = `${step} File text \`explore_code\` did not return: \`read\`.`;
+    const apart = `${step} Markdown docs and file text \`explore_code\` did not return: \`read\`.`;
     for (const variant of rules.VARIANTS) {
       const lines = file(variant).split('\n');
       const at = lines.findIndex((line) => line.includes(step));
@@ -172,14 +227,14 @@ describe('the seven texts on disk', () => {
 
   // S18: only the orchestrator adds the two documents it reads whole to what `read` is for.
   test('the orchestrator reads a skill and an ODD with `read` too, and no other role changes (S18)', () => {
-    const plain = 'File text `explore_code` did not return: `read`.';
-    const orchestrator = 'File text `explore_code` did not return, skills and ODD: `read`.';
+    const plain = 'Markdown docs and file text `explore_code` did not return: `read`.';
+    const orchestrator = 'Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.';
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.equal(text.includes(orchestrator), variant === 'orchestrator', variant);
       if (variant === 'orchestrator') continue;
       assert.equal(text.includes('skills and ODD'), false, `${variant} adds no term of its own`);
-      if (text.includes('File text `explore_code` did not return')) assert.ok(text.includes(plain), `${variant} keeps the plain sentence`);
+      if (text.includes('Markdown docs and file text `explore_code` did not return')) assert.ok(text.includes(plain), `${variant} keeps the plain sentence`);
     }
   });
 
@@ -191,12 +246,12 @@ describe('the seven texts on disk', () => {
       assert.doesNotMatch(text, /mem_context|mem_search|mem_get_observation|mem_save/, `${variant} names no Engram tool`);
       assert.doesNotMatch(text, /\bmemory\b|\bdecision\b|\bpast\b/i, `${variant} routes nothing to memory`);
     }
-    const last = file('orchestrator').split('\n').find((line) => /^\d+\. File text `explore_code`/.test(line));
-    assert.equal(last, '7. File text `explore_code` did not return, skills and ODD: `read`.', 'S22: the last step maps one need to `read` and routes nothing');
+    const last = file('orchestrator').split('\n').find((line) => /^\d+\. Markdown docs, skills, ODD/.test(line));
+    assert.equal(last, '7. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.', 'S22: the last step maps one need to `read` and routes nothing');
     const first = file('orchestrator').split('\n').find((line) => /^1\. /.test(line));
     assert.equal(
       first,
-      '1. Where something lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `explore_code` once with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced. Its source counts as read.',
+      '1. Where code lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `explore_code` with the symbols or paths you know, or a focused question about the behavior or flow; refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens. The lines it prints count as read; `read` a `(gap)` it left out when you need it.',
     );
   });
 
@@ -233,13 +288,13 @@ describe('the seven texts on disk', () => {
 
   test('each role keeps its native scope and purpose', () => {
     const goals = {
-      orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/, /File text `explore_code` did not return, skills and ODD: `read`/],
-      explore: [/assigned checkout/, /follow call paths/, /in the handoff/, /File text `explore_code` did not return: `read`/],
+      orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/, /Markdown docs, skills, ODD and file text `explore_code` did not return: `read`/],
+      explore: [/assigned checkout/, /follow call paths/, /in the handoff/, /Markdown docs and file text `explore_code` did not return: `read`/],
       worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Use `read` for the files you will edit/],
-      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/, /File text `explore_code` did not return/],
+      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/, /Markdown docs and file text `explore_code` did not return/],
       fix: [/confirmed finding/, /callers and tests the fix must preserve/, /allowed edit surfaces/, /Use `read` for the files you will edit/],
-      judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/, /File text `explore_code` did not return/],
-      generic: [/assigned checkout/, /File text `explore_code` did not return/],
+      judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/, /Markdown docs and file text `explore_code` did not return/],
+      generic: [/assigned checkout/, /Markdown docs and file text `explore_code` did not return/],
     };
     for (const [variant, patterns] of Object.entries(goals)) {
       for (const pattern of patterns) assert.match(prose(variant), pattern, variant);
@@ -592,7 +647,7 @@ describe('the text follows the tools the session holds', () => {
       // explore-only session.
       if (variant !== 'judge') {
         assert.match(text, /^\d+\. Literal text: `grep`\. File names or patterns: `find`\.$/m, variant);
-        assert.match(text, /^\d+\. (?:File text `explore_code` did not return: `read`|Use `read`)/m, variant);
+        assert.match(text, /^\d+\. (?:Markdown docs and file text `explore_code` did not return: `read`|Use `read`)/m, variant);
       }
       assert.deepEqual(numbers(text), numbers(text).map((_, index) => index + 1), `${variant} renumbers from 1`);
     }
@@ -602,7 +657,7 @@ describe('the text follows the tools the session holds', () => {
     // and `impact` are dropped and the survivors renumber to 1..4.
     assert.deepEqual(numbers(primary), [1, 2, 3, 4]);
     assert.match(primary, /^2\. Literal text: `grep`\. File names or patterns: `find`\.$/m);
-    assert.match(primary, /^3\. File text `explore_code` did not return, skills and ODD: `read`\.$/m);
+    assert.match(primary, /^3\. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`\.$/m);
     assert.match(primary, /^4\. Git history and diffs, tests, builds and other commands: `bash`\.$/m);
   });
 
@@ -671,7 +726,8 @@ describe('what the words say', () => {
       prose('worker'),
       /confirm with `explore_code` when the call may go through an injected object or a callback/,
     );
-    assert.match(prose('worker'), /the source `explore_code` showed counts as read for the rest/);
+    assert.match(prose('worker'), /the lines `explore_code` printed count as read for the rest/);
+    assert.match(prose('worker'), /`read` a `\(gap\)` before editing it/);
     assert.match(prose('worker'), /Use `read` for the files you will edit/);
   });
 
@@ -688,7 +744,7 @@ describe('what the words say', () => {
     const text = doc('docs/reference.md').replace(/\s+/g, ' ');
     const row = /\| worker \| ([^|]*) \|/.exec(text);
     assert.ok(row, 'the worker row is in the table');
-    for (const phrase of ['`callers` confirmed with `explore` for an injected object or a callback', 'counts as read for the rest', 'an ordinary edit too']) {
+    for (const phrase of ['`callers` confirmed with `explore` for an injected object or a callback', 'count as read for the rest', 'an ordinary edit too']) {
       assert.ok(row[1].includes(phrase), `${phrase} in the worker row`);
     }
   });

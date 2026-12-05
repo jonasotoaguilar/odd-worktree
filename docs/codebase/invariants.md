@@ -573,7 +573,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     section. Every text states when to use which tool, not a tool glossary: each tool's own declaration already says
     what it does, so a text says only *when* (`explore` first, `search` for a name
     fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
-    handing off or editing shared code, `read` for the file text the graph omitted (a skill or an ODD
+    handing off or editing shared code, `read` for Markdown docs and the file text the graph omitted (a skill or an ODD
     too, in the orchestrator's text); `grep` for literal text
     and `find` for file names or patterns, and `ls` for a directory's entries,
     are steps of that workflow — `ls` for a directory's entries only in the orchestrator's text, the role

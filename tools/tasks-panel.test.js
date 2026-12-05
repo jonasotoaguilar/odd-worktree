@@ -23,7 +23,7 @@ const { openTasksPanel, NO_UI_LINE, PRESENCE_REFRESH_MS, createSessionLiveness }
 
 const strip = (value) => String(value).replace(/\x1b\[[0-9;]*m/g, '');
 // tasks-form-corrections S1: the description a NEW task's field opens with, as REAL text.
-const GUIDE = ['# Problem Statement', '# Proposed Solution', '# Alternatives Considered', '# Additional Context'].join('\n');
+const GUIDE = ['# Problem Statement', '# Proposed Solution', '# Alternatives Considered', '# Additional Context'].join('\n\n');
 // S14: the circle's two states, and a theme that makes them observable in real escapes
 // (`warning` for an open session, the gray `dim` role for a closed one).
 const CIRCLE = '●';
@@ -196,7 +196,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
         // line the prefill ends with.
         assert.match(painted, /^│ {3}▏ +│$/m, 'the caret alone, on the blank line under the last heading');
         assert.doesNotMatch(painted, /# Problem Statement/, 'the first heading is behind the scroll');
-        assert.match(painted, /↑\/↓ scroll/, 'the description really scrolls, so the key is offered');
+        assert.match(painted, /↑\/↓ caret/, 'the description scrolls with its caret, so the key is offered');
         // Asking for the confirmation writes nothing; confirming it writes the create once.
         view.handleInput('ctrl+s');
         assert.equal(records().length, 0, 'asking is not writing');
@@ -485,7 +485,7 @@ describe('sessions (S17, D14)', () => {
       log.screen = view.render(110).map(strip).join('\n');
       // S15: the return is offered to every session, and it asks first: the key alone
       // writes nothing, and the confirmation is what applies it. tasks-form-corrections S6/S7:
-      // the key is `s`, and the move is named `stop`.
+      // the key is `s`, and the move is named `cancel`.
       view.handleInput('s');
       await sleep(40);
       log.asked = tasks()[0];
@@ -501,7 +501,7 @@ describe('sessions (S17, D14)', () => {
     };
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.screen, /f done/);
-    assert.match(log.screen, /s stop/, 'the return is offered to the fork too');
+    assert.match(log.screen, /s cancel/, 'the return is offered to the fork too');
     assert.equal(log.asked.status, 'in_progress', 'nothing is written before the confirmation');
     assert.equal(log.asked.sessionId, 'sess-parent');
     assert.equal(log.afterReturn.status, 'backlog');

@@ -1,5 +1,5 @@
 'use strict';
-// T12 (S9, S10, S13 — image-generation): `/image-model`, one command with two sections.
+// T12 (S9, S10, S13 — image-generation): `/image-generation`, one command with two sections.
 //
 // Every seam is synthetic and nothing here reaches the network, downloads a model or reads a
 // real credential: a scripted picker, a fake Pi registry, a settings document and a local model
@@ -232,7 +232,7 @@ test('1. the entry screen offers exactly two entries; External providers opens t
     }),
   });
 
-  assert.equal(ui.selectCalls[0].title, 'Image model');
+  assert.equal(ui.selectCalls[0].title, 'Image generation');
   assert.deepEqual(ui.selectCalls[0].options, ['External providers', 'Local models', 'Cancel'],
     'the old flat list is gone: only the two entries, then cancel');
 
@@ -634,8 +634,8 @@ test('8. install reports progress, installs on success, and one escape cancels i
   assert.equal(transport.calls[0].expectedBytes, 4096);
   const progress = ui.statuses.filter((entry) => entry.text !== undefined);
   assert.ok(progress.length >= 2, 'progress is reported while the bytes arrive');
-  assert.match(progress[0].text, /^image-model: downloading Tiny Model 0%$/);
-  assert.match(progress[progress.length - 1].text, /^image-model: downloading Tiny Model 100%$/);
+  assert.match(progress[0].text, /^image-generation: downloading Tiny Model 0%$/);
+  assert.match(progress[progress.length - 1].text, /^image-generation: downloading Tiny Model 100%$/);
   assert.equal(ui.statuses[ui.statuses.length - 1].text, undefined, 'the status is cleared afterwards');
   assert.deepEqual(texts(ui), ['Tiny Model is installed.']);
   assert.equal(ui.inputCount(), 0, 'the cancel listener is released');
@@ -706,14 +706,14 @@ test('10. a refused provider, a missing transport and a failed write each say on
   // A MODEL can still be chosen for that same not-connected provider; only becoming the selected
   // provider is refused, and the refusal never reaches a model list. The list is shown again.
   assert.equal(declined.selectCalls[2].title, 'External providers', 'the list is shown again, not a model choice');
-  assert.deepEqual(declined.selectCalls.map((call) => call.title), ['Image model', 'External providers', 'External providers'],
+  assert.deepEqual(declined.selectCalls.map((call) => call.title), ['Image generation', 'External providers', 'External providers'],
     'two picker levels and no model choice');
 
   const noTransport = fixture();
   const noTransportUi = picker({ selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
   await run(noTransport, { ui: noTransportUi, registry: registry(), catalog: tinyCatalog() });
   assert.deepEqual(texts(noTransportUi), [
-    'image-model cannot download that model: this build has no download transport. Nothing was downloaded.',
+    'image-generation cannot download that model: this build has no download transport. Nothing was downloaded.',
   ]);
   assert.deepEqual(store.listInstalled(noTransport.modelsRoot, tinyCatalog()), []);
 
@@ -779,10 +779,10 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
 
 // --- 12. the shipped surface --------------------------------------------------------------
 
-test('12. the extension registers /image-model with one fixed description, and the handler runs the flow', async () => {
+test('12. the extension registers /image-generation with one fixed description, and the handler runs the flow', async () => {
   const { loadExtension } = require('./fixtures/load-extension.js');
   const loaded = await loadExtension({});
-  const registered = loaded.commands.get('image-model');
+  const registered = loaded.commands.get('image-generation');
   assert.ok(registered, 'the command is registered beside /warp, /odd and the image tool');
   assert.equal(
     registered.description,
@@ -798,7 +798,7 @@ test('12. the extension registers /image-model with one fixed description, and t
     modelRegistry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
   });
   assert.equal(ui.selectCalls.length, 1, 'the registered handler opens the same picker');
-  assert.equal(ui.selectCalls[0].title, 'Image model');
+  assert.equal(ui.selectCalls[0].title, 'Image generation');
 
   // Without the published shell API nothing registers at all, so no picker is left behind.
   const { SHELL_SLOT } = require('./fixtures/load-extension.js');
@@ -806,7 +806,7 @@ test('12. the extension registers /image-model with one fixed description, and t
   delete globalThis[SHELL_SLOT];
   try {
     const bare = await loadExtension({}, { shellApi: false });
-    assert.equal(bare.commands.has('image-model'), false);
+    assert.equal(bare.commands.has('image-generation'), false);
   } finally {
     globalThis[SHELL_SLOT] = published;
   }
@@ -816,12 +816,12 @@ test('12. the extension registers /image-model with one fixed description, and t
 
 // T25: the one fixed sentence a host that cannot draw the dialog reports. It names the picker and
 // says nothing was changed; it never carries the host's own message, a path or a stack.
-const PICKER_FAILED = 'image-model could not show its picker: the host failed to draw the dialog. Nothing was changed.';
+const PICKER_FAILED = 'image-generation could not show its picker: the host failed to draw the dialog. Nothing was changed.';
 
 async function registeredHandler(f, ctxOverrides = {}) {
   const { loadExtension } = require('./fixtures/load-extension.js');
   const loaded = await loadExtension({});
-  const registered = loaded.commands.get('image-model');
+  const registered = loaded.commands.get('image-generation');
   assert.ok(registered, 'the command is registered');
   return (ctx) => registered.handler('', {
     cwd: f.project,
@@ -958,7 +958,7 @@ test('14. a host with ctx.ui.custom mounts the T27 panel: two entries, d writes 
     overlay: true,
     overlayOptions: { anchor: 'bottom-center', width: '100%', margin: 0, maxHeight: 24 },
   }, 'the `/warp` panel geometry');
-  assert.match(ui.mounts[0].firstFrame, /╭─ Image model · 2 sections/, 'the entry screen is the first frame');
+  assert.match(ui.mounts[0].firstFrame, /╭─ Image generation · 2 sections/, 'the entry screen is the first frame');
   assert.deepEqual(ui.mounts[0].firstFrame.split('\n').slice(4, 6).map((line) => line.slice(2, -2).trim()),
     ['▸ External providers', 'Local models'], 'two focusable entries, and headers above them');
   assert.match(ui.mounts[1].firstFrame, /provider: codex/, 'the header reads the new selection');
@@ -985,3 +985,31 @@ test('14. a host with ctx.ui.custom mounts the T27 panel: two entries, d writes 
 function strip(lines) {
   return lines.join('\n').replace(/\u001b\[[0-9;]*m/g, '');
 }
+
+// --- 15. the command is /image-generation (S21) -------------------------------------------
+
+// S21 renamed the command. It is RENAMED and not aliased: one registration under the new id and
+// none under the old one, because an alias would be a ninth command and invariant 3 stays at
+// eight. The name is also what a person reads, so every shipped file they can open spells it the
+// new way; the file names and the internal identifiers are deliberately unchanged.
+test('15. the command is /image-generation, /image-model is not registered, and no shipped file spells /image-model', async () => {
+  const { loadExtension } = require('./fixtures/load-extension.js');
+  const loaded = await loadExtension({});
+  assert.equal(loaded.commands.has('image-generation'), true, 'the picker registers under the new name');
+  assert.equal(loaded.commands.has('image-model'), false, 'and the old name is not a second command');
+  assert.equal(loaded.commands.size, 8, 'still exactly eight commands: the rename is not a ninth');
+
+  const root = path.join(__dirname, '..');
+  const offenders = [];
+  const scan = (target) => {
+    if (fs.statSync(target).isDirectory()) {
+      for (const entry of fs.readdirSync(target)) scan(path.join(target, entry));
+      return;
+    }
+    if (!/\.(?:js|ts|md|json)$/.test(target)) return;
+    if (fs.readFileSync(target, 'utf8').includes('/image-model')) offenders.push(path.relative(root, target));
+  };
+  for (const dir of ['lib', 'extensions', 'skills']) scan(path.join(root, dir));
+  scan(path.join(root, 'README.md'));
+  assert.deepEqual(offenders, [], 'no shipped file names the old command');
+});

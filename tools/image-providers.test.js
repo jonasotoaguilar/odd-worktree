@@ -3,7 +3,7 @@
 // openai/google adapters and the Pi-hosted openrouter route. Every credential is a
 // synthetic value injected through Pi's provider registry; this suite never reads a
 // credential file, calls a provider or starts a timer. It also covers T6/T11's settings
-// read precedence and the one atomic, neighbour-preserving write `/image-model` uses.
+// read precedence and the one atomic, neighbour-preserving write `/image-generation` uses.
 
 const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');

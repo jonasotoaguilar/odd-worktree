@@ -1,6 +1,6 @@
 ---
 name: image-generation
-description: "Trigger: generate an image, image_generate, create a picture, make a logo, draw an illustration, generate a PNG. Use image_generate, which dispatches through the provider the person selected in /image-model, send the prompt verbatim and keep the saved original."
+description: "Trigger: generate an image, image_generate, create a picture, make a logo, draw an illustration, generate a PNG. Use image_generate, which dispatches through the provider the person selected in /image-generation, send the prompt verbatim and keep the saved original."
 license: Apache-2.0
 metadata:
   author: gentleman-programming
@@ -14,7 +14,7 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 ## Hard Rules
 
 - Only on an explicit request or after approval; never decorate an answer with an unrequested image.
-- The tool has no provider and no model parameter: it dispatches through the provider the person selected in `/image-model` and the model stored for it. Never pass `model`, never name a provider per call, and never ask for one that is not the selected provider — a `model` value is refused with one fixed sentence. The provider is `codex` (the ChatGPT subscription), one of the external providers Pi knows (`openai`, `google`, `openrouter`), or an installed local model this build can generate in process.
+- The tool has no provider and no model parameter: it dispatches through the provider the person selected in `/image-generation` and the model stored for it. Never pass `model`, never name a provider per call, and never ask for one that is not the selected provider — a `model` value is refused with one fixed sentence. The provider is `codex` (the ChatGPT subscription), one of the external providers Pi knows (`openai`, `google`, `openrouter`), or an installed local model this build can generate in process.
 - When nothing is configured, or the selected provider lost its login or key, the tool answers one fixed sentence: report it unchanged and stop. Never swap the provider for another and never reach for another billing path.
 - The subscription is the ChatGPT subscription the person already has. Never switch to API billing, another provider or a different model, local included, not even as a fallback.
 - The subscription login is Pi's own `/login` menu: the image login this package registers (`/login codex-images`), or — when that login is absent — the ChatGPT/Codex account login Pi already stores (`/login openai-codex`). A refusal names the login that actually failed: renew the one it names, never offer the other as an alternative, never ask for a second account, never run a login command of this package, and never switch accounts after a failure or a renewal.
@@ -28,11 +28,11 @@ Use when the person explicitly asks for a raster image: an illustration, logo, i
 | Situation | Action |
 | --- | --- |
 | Explicit request | One `image_generate` call, prompt verbatim |
-| Another provider or model is wanted | `/image-model`; never a tool parameter — a call uses the selected provider and never picks one |
-| A local model is wanted | `/image-model` for an installed one, with the local runtime binding present; the tool then generates in process and reports the `seed:` it used |
+| Another provider or model is wanted | `/image-generation`; never a tool parameter — a call uses the selected provider and never picks one |
+| A local model is wanted | `/image-generation` for an installed one, with the local runtime binding present; the tool then generates in process and reports the `seed:` it used |
 | Source-native target | Write the source; no image tool |
 | Refusal naming a provider's status | Report that sentence unchanged with the remedy it names; never substitute another provider |
-| Refusal saying no image provider is configured | Report it unchanged: `/image-model` selects one, and `/login` or an API key in Pi connects one |
+| Refusal saying no image provider is configured | Report it unchanged: `/image-generation` selects one, and `/login` or an API key in Pi connects one |
 | Refusal naming `/login codex-images` and `/login openai-codex` | No login at all: report it and let the person pick either; no other billing exists |
 | Refusal naming `/login codex-images` alone | The image login is present but unusable, or was rejected: report it, offer only renewing that login, and never the account login |
 | Refusal naming `/login openai-codex` alone | The image login is absent and the account login is the one that failed: report it, offer only renewing the account login, and never the image login or a second account |
@@ -56,4 +56,4 @@ Return the inline image, its absolute path, the `seed:` line a local image carri
 ## References
 
 - `../../README.md` — requirements, the surface and the logins this tool needs.
-- `/image-model` — where the provider and its model come from: the person selects a provider there and a model for it, and both are stored in Pi's own `imageGeneration` settings block (`provider`, then one `<provider>Model` and `<provider>Effort` per provider), which is what every call dispatches through. It is also where a local catalog model is installed or removed: a local model can be the selected provider only while it is installed.
+- `/image-generation` — where the provider and its model come from: the person selects a provider there and a model for it, and both are stored in Pi's own `imageGeneration` settings block (`provider`, then one `<provider>Model` and `<provider>Effort` per provider), which is what every call dispatches through. It is also where a local catalog model is installed or removed: a local model can be the selected provider only while it is installed.

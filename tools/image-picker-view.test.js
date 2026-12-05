@@ -1,5 +1,5 @@
 'use strict';
-// T27 (S17, S18, S19 — image-generation): the pure `/image-model` picker view.
+// T27 (S17, S18, S19 — image-generation): the pure `/image-generation` picker view.
 //
 // These tests never mount a TUI and never touch the disk: the view is `state + key -> state/effect`
 // and `render(width) -> lines`, so every rule it owns is asserted on the plain text it returns —
@@ -120,7 +120,7 @@ test('S17: the entry screen has exactly two focusable rows, External providers a
   const { view } = makeView();
   const { lines, rows } = screen(view, 80);
 
-  assert.equal(rows[0].startsWith('╭─ Image model · 2 sections'), true, 'the title names the panel and its count');
+  assert.equal(rows[0].startsWith('╭─ Image generation · 2 sections'), true, 'the title names the panel and its count');
   assert.equal(rows[0].endsWith('esc ─╮'), true, 'the corner carries the close key');
   assert.equal(rows[1], 'provider: none', 'header line 1 is the selected provider');
   assert.equal(rows[2], 'model: none', 'header line 2 is its selected model');
@@ -135,7 +135,7 @@ test('S17: enter opens the external list, which is the roster in order with read
   open(view, 'external');
   const { rows } = screen(view);
   assert.equal(view.state.screen, 'external');
-  assert.match(rows[0], /^╭─ Image model · 4 providers ─+ esc ─╮$/, 'the title names the list and its count');
+  assert.match(rows[0], /^╭─ Image generation · 4 providers ─+ esc ─╮$/, 'the title names the list and its count');
   assert.equal(rows[1], 'provider: codex', 'line 1 is the selected provider id, the one the tool uses');
   assert.equal(rows[2], 'model: gpt-6-astra', 'line 2 is the model in effect for it');
   assert.deepEqual(listRows(view), [
@@ -151,7 +151,7 @@ test('S17: enter on Local models lists the catalog with installed state, and a l
   open(view, 'local');
   const { rows } = screen(view);
   assert.equal(view.state.screen, 'local');
-  assert.match(rows[0], /^╭─ Image model · 2 local models /);
+  assert.match(rows[0], /^╭─ Image generation · 2 local models /);
   assert.equal(rows[1], 'provider: local', 'a local selection reads `local`');
   assert.equal(rows[2], 'model: SD-Turbo', 'and the model is the local model\'s label');
   assert.deepEqual(listRows(view), [
@@ -297,7 +297,7 @@ test('T27: every line fits widths 80 and 120, and a narrow terminal gets one enl
   const narrow = makeView();
   const { lines } = screen(narrow.view, 20);
   assert.equal(lines.length, 1, 'a frame too narrow to read says so on one line');
-  assert.match(lines[0], /^Image model — /);
+  assert.match(lines[0], /^Image generation — /);
   assert.ok([...lines[0]].length <= 20, 'and the one line still fits the width given');
 });
 

@@ -2176,7 +2176,7 @@ the row — `Card file` IS registered and nothing is selected, so the line opens
 
 `/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with two Off/On lines.
 Both are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
-`/identity`, `/image-model`, the image tool, every card, the skill-read guard) is transversal and has
+`/identity`, `/image-generation`, the image tool, every card, the skill-read guard) is transversal and has
 no switch.
 
 The page sits right after the host's `Sections` page and before `Keymaps`: the provider asks for that
@@ -2969,7 +2969,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
 
-## The image model command: `/image-model`
+## The image generation command: `/image-generation`
 
 One command, and its entry screen has exactly TWO focusable rows — `External providers` and
 `Local models` — each of which opens its own list. The old flat list made the two section HEADINGS
@@ -2981,7 +2981,7 @@ shell API gate and outside every module switch, beside the login and the tool.
 **The panel is the one `/warp` draws (T27).** `lib/image-generation/picker-view.js` is a pure
 component — `state + key -> new state/effect`, `render(width) -> lines` — mounted through
 `ctx.ui.custom` as a bottom-anchored, full-width overlay: a rounded frame whose bold title carries
-the screen's count (`Image model · 2 sections`, `Image model · 4 providers`, `Image model · 2 local
+the screen's count (`Image generation · 2 sections`, `Image generation · 4 providers`, `Image generation · 2 local
 models`), then TWO dim header lines, a blank row, the list with the focused row on the theme's
 selection band, a blank row, and the legend with bold keys and muted labels. Above every screen the
 two header lines are the SELECTED PROVIDER and the SELECTED MODEL: `provider: codex` /
@@ -3049,7 +3049,7 @@ publisher states before an install, the bytes on disk after it. Every entry stat
 byte length AND its SHA-256, both read from the publisher's own metadata (`size` and `lfs.oid` of
 that one file) and not measured here, so a shipped model's install is decided by the digest
 (`check: 'hash'`) and the size window is never its only guard; a size that is merely rounded can be
-far enough off to refuse a real download, which is exactly what `/image-model` used to do. A
+far enough off to refuse a real download, which is exactly what `/image-generation` used to do. A
 not-installed row asks first, naming that byte count and digest, the memory requirement stated as
 `estimated, not a measured minimum`, the format, the
 family and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
@@ -3101,13 +3101,13 @@ length it declared is `The download ended before the size the source declared, s
 and a `.partial` already past the cap is never extended (`The partial download is already larger
 than the catalog states; nothing was written.`). The abort is honoured at every await, so a stalled
 source wakes at once. With neither an injected transport nor a platform `fetch` there is nothing to
-download with, and the install answers `image-model cannot download that model: this build has no
+download with, and the install answers `image-generation cannot download that model: this build has no
 download transport. Nothing was downloaded.`
 
 **The footer reports bytes, and a percentage only when there is a total.** The line is
-`image-model: downloading <label> <percent>%` when a total is known — the length the source
+`image-generation: downloading <label> <percent>%` when a total is known — the length the source
 declares, or the catalog's stated size before the first byte arrives — and
-`image-model: downloading <label> <n> downloaded` when `percentOf` has none to divide by, so a
+`image-generation: downloading <label> <n> downloaded` when `percentOf` has none to divide by, so a
 source that declares no length never gets a percentage made up for it. The digest stays the STORE's
 check and never the transport's: a completed download whose bytes are not the one the entry's
 `sha256` names is refused with `The downloaded file is not the one the catalog states (sha256);
@@ -3118,7 +3118,7 @@ it.
 says `The download was cancelled; nothing was installed.`; a settings write that cannot happen says
 `The choice could not be saved in Pi's image settings document.`; the local store's own fixed
 sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
-`/image-model` takes no argument: what it reports, it reports through the picker.
+`/image-generation` takes no argument: what it reports, it reports through the picker.
 
 The one image tool uses what this command selected: the provider it stored, and the model stored for
 that provider — the pick is not inert, and the command and the tool agree on one spelling. A provider
@@ -3149,7 +3149,7 @@ so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key i
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
 `prompt` and `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality, count,
 aspect-ratio or provider control.** A call that carries `model` is refused with its own sentence,
-**image_generate has no `model` option: the image provider is the one selected in /image-model, and
+**image_generate has no `model` option: the image provider is the one selected in /image-generation, and
 its stored model is what a call sends. Nothing was sent.** — the provider cannot be chosen per call
 at all. The
 rejected value is
@@ -3229,7 +3229,7 @@ The runtime is asked only after the request passed, and each of these is one fix
 - a blank prompt: **The local runtime needs a nonblank prompt; nothing was generated.**
 
 Nothing is loaded and no directory is created for any of them. A model the store does not list answers `That local model is not installed,
-so nothing was generated; install it with /image-model and retry.`, and a stored `local:<id>` that is
+so nothing was generated; install it with /image-generation and retry.`, and a stored `local:<id>` that is
 not installed — or a build whose runtime binding does not resolve — is not even a candidate, so the
 call answers the no-provider sentence instead of claiming a local image.
 
@@ -3341,7 +3341,7 @@ line, so every class the design requires stays distinguishable (S20), told apart
 alone:
 
 - no provider configured: **image_generate has no image provider configured: connect one with /login
-  or add an API key in Pi, or install a local model with /image-model. Nothing was sent.**
+  or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.**
 - the SELECTED provider lost its login or its key, in the roster's own words: **The selected image
   provider <id> has no key; add Pi's <id> API key and retry. Nothing was sent.**, the same sentence
   for a missing login and for an unconfigured provider;
@@ -3355,7 +3355,7 @@ alone:
   nothing is retried.**;
 - a model the provider does not know: the roster's own **The <id> image provider does not offer that
   model; it offers …** before the send, and **The image provider does not know the model stored for
-  it: choose another model with /image-model. Nothing was saved and nothing is retried.** for a 404
+  it: choose another model with /image-generation. Nothing was saved and nothing is retried.** for a 404
   after it;
 - a generation nobody can confirm (the indeterminate class): **image generation could not confirm an
   image. Nothing was saved and nothing is retried.**
@@ -3393,7 +3393,7 @@ third line of its own on that page, [`Card message`](#the-card-message-switch) (
 `chat`), which gates the user prompt card and the identity line. It adds no command or tool of its own, and the file
 picker's `alt+p` and the issues panel's `alt+i` are bound on the host directly
 rather than contributed to any shell surface. There is
-nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks` are
+nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/issues`, `/prs` and `/tasks` are
 always on: eight commands, and no diagnostics command among them — what the shell API has to say
 it says as one notice, once per process (invariant 32). Paths,
 branches and arguments reach `git` and `gh` as fixed argv arrays,

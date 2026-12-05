@@ -85,7 +85,7 @@ never added — every other surface keeps working.
    inside that slot check, like every other one — but it sits OUTSIDE the module switches,
    because image generation is not a worktree surface: `lib/image-generation/`'s one tool loads
    whatever the switches say, on every host — it registers no provider of its own and resolves
-   the Codex OAuth login Pi already holds when it runs. Its provider is the one `/image-model`
+   the Codex OAuth login Pi already holds when it runs. Its provider is the one `/image-generation`
    selected, resolved once per call by `lib/image-generation/selection.js` from Pi's own local
    readiness, and it takes no provider or model parameter at all. It adds no hook, probe or per-turn
    model refresh. An ABSENT or INCOMPATIBLE object on the slot leaves this
@@ -139,7 +139,7 @@ for each is in [`invariants.md`](invariants.md).
 | --- | --- |
 | [1](invariants.md) | One extension entry point: `pi.extensions` is exactly `["./extensions/odd-worktree-tools.ts"]` and `extensions/` holds no other file. |
 | [2](invariants.md) | No customize command, plugin-tools toggle or Herdr panel surface; CodeGraph only as 18 and 19 allow. |
-| [3](invariants.md) | The shipped surface is exactly eight commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
+| [3](invariants.md) | The shipped surface is exactly eight commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
 | [4](invariants.md) | Deletion refuses on a live session and discloses every caveat it could not resolve. |
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
@@ -184,7 +184,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | --- | --- |
 | Add or change a command, a tool or a hook | `extensions/odd-worktree-tools.ts`, then the `lib/` module behind it |
 | The image tool, its login, its PNG acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
-| The `/image-model` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines, `d`/`s`), then `lib/image-generation/command.js` |
+| The `/image-generation` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines, `d`/`s`), then `lib/image-generation/command.js` |
 | Which image provider a call uses, or whether one can be selected | `lib/image-generation/selection.js` (`resolveSelection`, `canSelect`), then `lib/image-generation/settings.js` for the stored keys |
 | A create, its refusals or its output lines | `lib/worktree-create.js`, `lib/worktree-hooks.js`, `lib/worktree-setup.js` |
 | A listing's rows, order or footer | `lib/worktree-list.js` |

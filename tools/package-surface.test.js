@@ -14,10 +14,10 @@
 //
 // The bash activity is not a preference here: it is a design on this package's own shell
 // API `Card tool` line, so the shipped surface is exactly eight commands, two worktree tools
-// (plus the one image tool and the image model picker, which are not a worktree surface), TWO
+// (plus the one image tool and the image generation picker, which are not a worktree surface), TWO
 // sidebar sections and the two designs (`activity`, `color`). `/identity` is the name the person
 // stores for their own prompt card and the orchestrator prompt: transversal like `/files`, so no
-// module switch gates it. `/image-model` is the image model picker beside the image tool: also
+// module switch gates it. `/image-generation` is the image generation picker beside the image tool: also
 // transversal, and it writes nothing of its own — one key at a time into Pi's settings document.
 //
 // Everything here reads the observable surface: the registered command and
@@ -213,7 +213,7 @@ describe('manifest', () => {
     // image-generation T12 (S9, S10, S13) and T27 (S17-S19): the slice is this package's own code
     // too, and every module it ships is named here — the login, the transport, the one tool, the
     // settings block, the provider roster, the selected-provider resolver (T26), the local catalog
-    // and store, the `/image-model` command and the pure panel view it mounts (T27). A new module is
+    // and store, the `/image-generation` command and the pure panel view it mounts (T27). A new module is
     // a new row here, not a quiet addition.
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
       ['auth.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
@@ -234,15 +234,15 @@ describe('registration', () => {
   // command is gone with `lib/shell-api/status.ts`, and the shell API registers no command of its
   // own. This plain-JS suite cannot import a `.ts` file, so the fixture stubs the shell API import
   // (a no-op factory) and what it observes here is the eight this package registers itself; the
-  // `shellApiExtension(pi)` call is pinned on the stubbed source below. `/image-model` is the image
-  // model picker (T12), transversal like `/identity`.
+  // `shellApiExtension(pi)` call is pinned on the stubbed source below. `/image-generation` is the image
+  // generation picker (T12), transversal like `/identity`.
   test('registers the eight commands, the two worktree tools and the one image tool', async () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
     // image-generation T17 (S14): the tool is registered even on a host that cannot take the
     // login provider, so an ordinary load registers it; the login entry is asserted separately.
     const { commands, tools, messageRenderers } = await loadExtension({});
     const registered = [...commands.keys()].sort();
-    assert.deepEqual(registered, ['files', 'identity', 'image-model', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
+    assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
     assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s three tools, plus the four native ones wherever the CLI is installed');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
@@ -391,7 +391,7 @@ describe('registration', () => {
     assert.deepEqual(summary('worktree_create'), { name: 'worktree_create', label: 'Worktree Create' });
     assert.deepEqual(summary('worktree_list'), { name: 'worktree_list', label: 'Worktree List' });
     assert.deepEqual(summary('image_generate'), { name: 'image_generate', label: 'Image Generate' });
-    // image-generation T26 (S15, S16): the provider is selected in `/image-model` and never per call, so
+    // image-generation T26 (S15, S16): the provider is selected in `/image-generation` and never per call, so
     // the tool's schema holds no provider and no model: no enum, no listing tool and no per-turn
     // refresh can answer differently.
     const image = tools.get('image_generate').parameters;
@@ -399,7 +399,7 @@ describe('registration', () => {
     assert.equal(Object.prototype.hasOwnProperty.call(image.properties, 'model'), false,
       'the tool has no model parameter any more');
     assert.deepEqual(Object.keys(image.properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps']);
-    assert.match(tools.get('image_generate').description, /image-model/, 'and the description names where the provider is chosen');
+    assert.match(tools.get('image_generate').description, /image-generation/, 'and the description names where the provider is chosen');
     assert.match(tools.get('image_generate').description, /cannot choose a provider or a model/, 'saying a call cannot pick one');
   });
 

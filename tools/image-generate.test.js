@@ -161,11 +161,11 @@ function jsonAnswer(status, body) {
 }
 
 describe('the image tool declares one fixed surface', () => {
-  test('its name, label and description say the provider is the one selected in /image-model', () => {
+  test('its name, label and description say the provider is the one selected in /image-generation', () => {
     const { tool } = makeTool();
     assert.equal(tool.name, 'image_generate');
     assert.equal(tool.label, 'Image Generate');
-    assert.match(tool.description, /image-model/, 'the description names the command the provider comes from');
+    assert.match(tool.description, /image-generation/, 'the description names the command the provider comes from');
     assert.match(tool.description, /cannot choose a provider or a model/, 'and says a call cannot pick one');
     assert.equal(/chatgpt-subscription/.test(tool.description), false, 'the old enum value is not advertised');
     assert.match(tool.description, /\/login codex-images/, 'the description names the image login Pi offers');
@@ -209,8 +209,8 @@ describe('the image tool declares one fixed surface', () => {
   });
 });
 
-describe('the provider is the one /image-model selected, resolved on the call', () => {
-  const NO_PROVIDER = 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-model. Nothing was sent.';
+describe('the provider is the one /image-generation selected, resolved on the call', () => {
+  const NO_PROVIDER = 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.';
 
   test('nothing configured is the no-provider sentence, and nothing is opened or sent', async () => {
     const agentRoot = scratchRoot();
@@ -420,7 +420,7 @@ describe('a selected model is dispatched through the roster', () => {
     assert.deepEqual(fs.readFileSync(result.details.path), pngBytes());
   });
 
-  test('a model picked in /image-model is the model that provider\'s calls send', async () => {
+  test('a model picked in /image-generation is the model that provider\'s calls send', async () => {
     const agentRoot = scratchRoot();
     const env = { PI_CODING_AGENT_DIR: agentRoot };
     // The real command, over Pi's own document, with its picker scripted: the round trip starts
@@ -483,7 +483,7 @@ describe('a selected model is dispatched through the roster', () => {
         'image generation hit an exhausted quota or a rate limit at the image provider. Nothing was saved and nothing is retried.'],
       // S20 (e): a model the provider does not know.
       [jsonAnswer(404, { error: 'RAW-BODY-THAT-MUST-NEVER-BE-PRINTED' }),
-        'The image provider does not know the model stored for it: choose another model with /image-model. Nothing was saved and nothing is retried.'],
+        'The image provider does not know the model stored for it: choose another model with /image-generation. Nothing was saved and nothing is retried.'],
       [jsonAnswer(500, { error: 'RAW-BODY-THAT-MUST-NEVER-BE-PRINTED' }),
         'image generation was refused by the backend. Nothing was saved and nothing is retried.'],
       [jsonAnswer(200, { data: [] }),
@@ -606,7 +606,7 @@ describe('a request is validated before any directory or quota is spent', () => 
   test('an unknown or non-string model is refused as a parameter this tool does not have, and never echoes it', async () => {
     // T26 (S16): the provider cannot be chosen per call, so any `model` value is refused with the one
     // sentence naming where it IS chosen. Nothing is resolved, opened or sent.
-    const refused = 'image_generate has no `model` option: the image provider is the one selected in /image-model, and its stored model is what a call sends. Nothing was sent.';
+    const refused = 'image_generate has no `model` option: the image provider is the one selected in /image-generation, and its stored model is what a call sends. Nothing was sent.';
     const cases = [
       ['dall-e', 'dall-e'],
       [null, 'null'],
@@ -625,7 +625,7 @@ describe('a request is validated before any directory or quota is spent', () => 
     }
   });
 
-  test('the model that runs is the one selected in /image-model, for the resolved provider', async () => {
+  test('the model that runs is the one selected in /image-generation, for the resolved provider', async () => {
     const agentRoot = scratchRoot();
     const { tool } = makeTool({ agentRoot });
     for (const params of [{ prompt: 'a red fox' }, { prompt: 'a red fox', saveDir: undefined }]) {
@@ -783,7 +783,7 @@ describe('the login is resolved on invocation and never guessed', () => {
       ['generation_failed', /^image generation was refused by the backend\./],
       // S20 (d) and (e), told apart by the status-derived code alone.
       ['rate_limited', /^image generation hit an exhausted quota or a rate limit at the image provider\. Nothing was saved and nothing is retried\.$/],
-      ['model_unknown', /^The image provider does not know the model stored for it: choose another model with \/image-model\. Nothing was saved and nothing is retried\.$/],
+      ['model_unknown', /^The image provider does not know the model stored for it: choose another model with \/image-generation\. Nothing was saved and nothing is retried\.$/],
       ['malformed_response', /^image generation could not confirm an image\. Nothing was saved and nothing is retried\.$/],
       ['incomplete_response', /^image generation could not confirm an image\./],
       ['too_large', /^image generation could not confirm an image\./],

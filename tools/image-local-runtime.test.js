@@ -199,7 +199,7 @@ const SD15_STEPS = 'The Stable Diffusion 1.5 local model takes `steps` as an int
 const SEED_REFUSED = 'The local runtime takes `seed` as an integer from 0 to 4294967295; nothing was generated.';
 const PROMPT_REFUSED = 'The local runtime needs a nonblank prompt; nothing was generated.';
 const UNKNOWN_MODEL = 'The local catalog has no model with that id, so nothing was generated.';
-const NOT_INSTALLED = 'That local model is not installed, so nothing was generated; install it with /image-model and retry.';
+const NOT_INSTALLED = 'That local model is not installed, so nothing was generated; install it with /image-generation and retry.';
 const FAILED = 'The local runtime did not return a usable image; nothing was saved and nothing is retried.';
 const CANCELLED = 'The local generation was cancelled before it finished; nothing was saved and nothing is retried.';
 // T26: a stored `local:<id>` that is not installed or has no runtime is no candidate at all, so the
@@ -208,7 +208,7 @@ const CANCELLED = 'The local generation was cancelled before it finished; nothin
 const ABORTED = 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.';
 const RESERVE_REFUSED = 'image generation could not reserve space for the image (EEXIST). Nothing was sent, so no quota was used.';
 const LOCAL_ONLY = 'image_generate takes `seed`, `size` and `steps` only with a local model: the subscription and provider routes take `prompt` and `saveDir`, and the image is produced by the backend, which takes none of them. Nothing was sent.';
-const NO_PROVIDER = 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-model. Nothing was sent.';
+const NO_PROVIDER = 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.';
 const DEFAULT_SAVED_LINE = "The original is saved at that path and is never overwritten. It lives in Pi's generated-images directory, in this session's own folder; pass `saveDir` to save it somewhere else.";
 const CALL_DIR_SAVED_LINE = 'The original is saved at that path and is never overwritten. It lives in the directory this call named in `saveDir`.';
 
@@ -657,7 +657,7 @@ describe('the three generation options are optional and only a local model takes
     const agentRoot = scratchRoot();
     const { tool } = makeTool({ agentRoot });
     const properties = tool.parameters.properties;
-    assert.deepEqual(Object.keys(properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps'], 'and no model parameter: the provider is selected in /image-model');
+    assert.deepEqual(Object.keys(properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps'], 'and no model parameter: the provider is selected in /image-generation');
     for (const name of ['seed', 'size', 'steps']) {
       assert.equal(properties[name].optional, true, `${name} is optional`);
       assert.match(properties[name].description, /local model/, `${name} says which models take it`);

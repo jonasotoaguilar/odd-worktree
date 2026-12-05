@@ -14,7 +14,7 @@
 // - Only `https:` sources are fetched, and only when the URL's host is the one the catalog entry
 //   names; a response that declares more bytes than the catalog figure is refused before anything
 //   is written.
-// - `/image-model` hands this transport to the store, keeps its ONE cancel path, and its progress
+// - `/image-generation` hands this transport to the store, keeps its ONE cancel path, and its progress
 //   line stays honest — bytes, not a percentage — when the source declares no total.
 //
 // Every request goes to an injected HTTP layer and every file lives in a scratch OS temp directory:
@@ -488,7 +488,7 @@ function picker(script = {}) {
 
 const TINY_CATALOG = Object.freeze([TINY]);
 
-test('12. /image-model downloads through this transport, with progress and an install that completes', async () => {
+test('12. /image-generation downloads through this transport, with progress and an install that completes', async () => {
   const f = fixture();
   const ui = picker({
     selects: [
@@ -514,8 +514,8 @@ test('12. /image-model downloads through this transport, with progress and an in
   assert.equal(fetchImpl.calls[0].url, SOURCE);
   assert.deepEqual(fs.readFileSync(path.join(f.modelsRoot, 'tiny.gguf')), Buffer.concat([bytesOf(2048, 1), bytesOf(2048, 2)]));
   const progress = ui.statuses.filter((entry) => entry.text !== undefined).map((entry) => entry.text);
-  assert.equal(progress[0], 'image-model: downloading Tiny Model 0%', 'progress starts at zero');
-  assert.equal(progress[progress.length - 1], 'image-model: downloading Tiny Model 100%', 'and ends at the whole file');
+  assert.equal(progress[0], 'image-generation: downloading Tiny Model 0%', 'progress starts at zero');
+  assert.equal(progress[progress.length - 1], 'image-generation: downloading Tiny Model 100%', 'and ends at the whole file');
   assert.deepEqual(ui.notifications.map((entry) => entry.text), ['Tiny Model is installed.']);
 });
 
@@ -545,7 +545,7 @@ test('13. the progress line shows bytes, not a percentage, when the source decla
   const afterFirst = progress.slice(1);
   assert.ok(afterFirst.length >= 2, 'progress is still reported while the bytes arrive');
   for (const line of afterFirst) {
-    assert.match(line, /^image-model: downloading Tiny Model 1024 B downloaded$|^image-model: downloading Tiny Model 4096 B downloaded$/,
+    assert.match(line, /^image-generation: downloading Tiny Model 1024 B downloaded$|^image-generation: downloading Tiny Model 4096 B downloaded$/,
       'the line counts bytes and never claims a percentage it cannot know');
   }
   assert.equal(progress.some((line) => /%$/.test(line) && line !== progress[0]), false,

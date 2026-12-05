@@ -34,7 +34,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    what each may do.
 3. **The shipped surface is exactly eight commands, three tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/image-model`, `/issues`, `/prs`, `/tasks` — eight, with no diagnostics command among
+   `/files`, `/identity`, `/image-generation`, `/issues`, `/prs`, `/tasks` — eight, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create` and `worktree_list`, the
    worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
@@ -44,7 +44,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    no login command of its own, so a host with no `registerProvider` gets it too: the credential
    it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
    on invocation. It has NO provider and NO model parameter (S16): it dispatches through the ONE
-   provider `/image-model` selected, resolved once per call by `lib/image-generation/selection.js`
+   provider `/image-generation` selected, resolved once per call by `lib/image-generation/selection.js`
    — the stored provider while it is still ready or installed, else the first ready external in
    roster order (`codex`, `openai`, `google`, `openrouter`), else the first installed local model
    when the runtime binding resolves, else nothing — with the resolved choice persisted as the
@@ -52,7 +52,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    over, and the model stored for that provider (or its own default) is what the call sends. The
    schema and its description are fixed at
    registration — no per-turn refresh, model listing tool, status command or background probe;
-   the picker that chooses a provider and a model is `/image-model`, its own command, which writes
+   the picker that chooses a provider and a model is `/image-generation`, its own command, which writes
    the provider and one model (and effort) per provider into Pi's own settings document, and
    `codex` is dispatched through the subscription transport asking for the routing model stored
    for it — and it accepts only an `OAuth`
@@ -64,8 +64,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    directory (never project storage, never overwritten, never retried), naming its failure in one
    fixed sentence: no provider configured, the selected provider's missing login or key, a
    rejected credential, an exhausted quota or rate limit, a model the provider does not know, or
-   an image nobody can confirm — never by switching provider inside one call; `/image-model` is the
-   image model picker (T12) and not a tool: one command whose picker lists, in this order, the
+   an image nobody can confirm — never by switching provider inside one call; `/image-generation` is the
+   image generation picker (T12) and not a tool: one command whose picker lists, in this order, the
    external providers Pi knows plus the `codex` routing ids with their readiness (`ready`,
    `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
    installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
@@ -83,7 +83,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    by `fetch` itself), a declared length past the cap before any file exists, a resumed file
    already past it and a `200` answering its `Range` request (`resume_refused`), and leaving the
    digest to the store, so a `hash_mismatch` keeps the `.partial` for a resume — reporting bytes
-   always and a percentage only when a total is known (`image-model: downloading
+   always and a percentage only when a total is known (`image-generation: downloading
    <label> <n> downloaded` when it has none), and cancelling at `Escape` while installing
    nothing; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a

@@ -249,7 +249,7 @@ test('S14: a fallback failure after genuine absence names the account login, and
 test('S14: no login at all is the no-provider sentence, and no credential is read', async () => {
   const { result, text, calls, modelRegistry } = await callThroughRealWiring({});
   assert.equal(result.isError, true);
-  assertSameText(text, 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-model. Nothing was sent.');
+  assertSameText(text, 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.');
   assert.equal(calls.length, 0, 'nothing is dispatched');
   assert.deepEqual(modelRegistry.authReads, [], 'and no login is resolved at all');
 });

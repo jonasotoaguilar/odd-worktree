@@ -13,10 +13,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 2. **No customize / plugin-tools / Herdr-panel surface, and CodeGraph only as
    invariants 18 and 19 allow.** No customize COMMAND, no plugin-tools toggles, no
    Herdr plugin management, no `worktree-mode` file, no perf tracing, and no
-   `herdr-gentle:` command name. This package owns exactly FIVE preferences, each an
+   `herdr-gentle:` command name. This package owns exactly SIX preferences, each an
    Off/On row registered through the shell API and stored in its own store:
-   `Codegraph+`, `Worktrees+` and `Skills+` (`Tools` page), `Deepseek peak` and
-   `Claude peak` (`Alert` page). All five read Off until the human turns them on.
+   `Codegraph+`, `Worktrees+`, `Skills+` and `Comments+` (`Tools` page), `Deepseek
+   peak` and `Claude peak` (`Alert` page). All six read Off until the human turns them
+   on.
    Everything else it contributes to `/gentle:customize` is a DESIGN: the two
    (`activity` and `color`) on
    the shell API's own `Cards` page — a `Card tool` line, or its `Card bash`
@@ -133,16 +134,17 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    only its delta against main. `filesSessionWorktreeRoots` reads the same active
    branch, so a worktree registered only on an abandoned branch is out of scope.
 
-   **Three switches are optional, and nothing else is.** All three read Off until the
+   **Four switches are optional, and nothing else is.** All four read Off until the
    human turns them on, and `Codegraph+` turns On only while the `codegraph` CLI is on `PATH`. The `Tools` page of
    `/gentle:customize` (`lib/modules.js`, a plain `registerRows` provider) holds the
-   `Codegraph+`, `Worktrees+` and `Skills+` Off/On lines. They are read once, when the surface
+   `Codegraph+`, `Worktrees+`, `Skills+` and `Comments+` Off/On lines. They are read once, when the surface
    registers, from the package's own store; `Worktrees+` Off leaves out `/warp`, its
    card, the two worktree tools, the worktree guards (the active-session guard a removal runs included)
-   and prompt text, `Skills+` Off leaves out the two read rules, and `Codegraph+` Off leaves
-   out the CodeGraph wiring and prompt text. The CodeGraph CARD is not one of
+   and prompt text, `Skills+` Off leaves out the two read rules, `Codegraph+` Off leaves
+   out the CodeGraph wiring and prompt text, and `Comments+` Off leaves out the
+   `## Code comments` block and nothing else. The CodeGraph CARD is not one of
    these: it is a design of the `Card tool` line and follows that switch. A change lands on
-   the next load, so each one says so. None adds a command or a tool name. All three are
+   the next load, so each one says so. None adds a command or a tool name. All four are
    OFF unless the stored value is exactly `true`, so an unset, malformed or unreadable
    document leaves every half out.
 
@@ -426,7 +428,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     returns a replacement `systemPrompt` (the API drops it) and no existing
     text is removed. The primary session gets one text
     (`lib/worktree-prompt/odd-worktrees.md`); a child and a named agent get none. It is
-    idempotent by content and `ODD_WORKTREE_PROMPT=0` suppresses it.
+    idempotent by content and `ODD_WORKTREE_PROMPT=0` suppresses it. The `## Code comments`
+    block obeys the same append-only rule and the same idempotency, from
+    `lib/comments-prompt/code-comments.md` through `lib/comments-prompt.js`: it reaches the
+    primary session and a `gentle-ai-worker` child, no other child, and the `Comments+` switch
+    is its only control, so `ODD_WORKTREE_PROMPT=0` never suppresses it.
 15. **A warp waits for this session's own tools, agent tasks AND background
     jobs, and it is queued, never thrown away.** While
     `lib/worktree-warp-busy.js` reports a tool still executing, a running or

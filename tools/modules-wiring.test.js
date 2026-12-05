@@ -80,7 +80,7 @@ describe('the Tools page', () => {
       assert.equal(tools.length, 1, JSON.stringify(modules));
       assert.deepEqual(
         tools[0].rows({}).map((row) => `${row.choice.setting} ${row.choice.value}`),
-        ['Codegraph+ Off', 'Codegraph+ On', 'Worktrees+ Off', 'Worktrees+ On', 'Skills+ Off', 'Skills+ On'],
+        ['Codegraph+ Off', 'Codegraph+ On', 'Worktrees+ Off', 'Worktrees+ On', 'Skills+ Off', 'Skills+ On', 'Comments+ Off', 'Comments+ On'],
       );
       assert.deepEqual(
         tools[0].categoryPlacement,
@@ -223,6 +223,91 @@ describe('Codegraph+', () => {
     assert.match(prompt, /## ODD worktrees/);
     assert.ok(off.tools.has('worktree_create'));
     assert.ok(off.commands.has('warp'));
+  });
+});
+
+// S2/S4 (comments-plus): the switch is the only control of the `## Code comments` block, and the
+// block rides the prompt of the primary session and of a `gentle-ai-worker` child only.
+describe('Comments+', () => {
+  test('on: the two comment rules join the prompt after the text already there', async () => {
+    const prompt = await promptOf(await load({ ...BOTH, comments: true }), []);
+    assert.match(prompt, /## Code comments/);
+    assert.ok(prompt.startsWith('## ODD worktrees'), 'the worktree block stays the prefix');
+    assert.equal(prompt.split('## Code comments').length - 1, 1, 'one occurrence');
+  });
+
+  test('off, or unset, leaves no occurrence while the other halves stay', async () => {
+    for (const modules of [BOTH, { ...BOTH, comments: false }]) {
+      const loaded = await load(modules);
+      const prompt = await promptOf(loaded, []);
+      assert.doesNotMatch(prompt, /## Code comments/, JSON.stringify(modules));
+      assert.match(prompt, /## ODD worktrees/);
+      assert.ok(loaded.tools.has('worktree_create'));
+    }
+  });
+
+  test('a child named after the worker is not the worker', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comments-child-'));
+    const promptFor = (agent) => {
+      const folder = path.join(dir, `gentle-pi-subagent-${agent}-${Math.random().toString(36).slice(2, 8)}`);
+      fs.mkdirSync(folder);
+      return path.join(folder, 'instructions.md');
+    };
+    const savedChild = process.env.GENTLE_PI_AGENTS_CHILD;
+    const savedArgv = process.argv;
+    try {
+      process.env.GENTLE_PI_AGENTS_CHILD = '1';
+      const cases = [
+        [promptFor('gentle-ai-worker-review'), false],
+        [promptFor('gentle-ai-worker-fix'), false],
+        [promptFor('gentle-ai-worker'), true],
+      ];
+      for (const [file, expected] of cases) {
+        process.argv = [...savedArgv.slice(0, 2), '--append-system-prompt', file];
+        const prompt = await promptOf(await load({ ...BOTH, comments: true }), []);
+        assert.equal(/## Code comments/.test(prompt), expected, file);
+      }
+      // The child's own prompt plus a READABLE worker-shaped task argument: still not the worker,
+      // and neither are the forms that carry no host prompt file at all.
+      const explore = promptFor('gentle-ai-explore');
+      const task = promptFor('gentle-ai-worker');
+      fs.writeFileSync(task, 'Readable worker instructions\n');
+      for (const argv of [
+        ['--append-system-prompt', explore, task],
+        [task],
+        ['--append-system-prompt', 'You are a worker.'],
+        ['--append-system-prompt'],
+      ]) {
+        process.argv = [...savedArgv.slice(0, 2), ...argv];
+        const prompt = await promptOf(await load({ ...BOTH, comments: true }), []);
+        assert.equal(prompt.split('## Code comments').length - 1, 0, JSON.stringify(argv));
+      }
+      // The same for a worker-shaped path the host never made.
+      process.argv = [
+        ...savedArgv.slice(0, 2),
+        '--append-system-prompt',
+        path.join(dir, 'gentle-pi-subagent-gentle-ai-worker-Z9yX8w', 'instructions.md'),
+      ];
+      assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
+    } finally {
+      process.argv = savedArgv;
+      if (savedChild === undefined) delete process.env.GENTLE_PI_AGENTS_CHILD;
+      else process.env.GENTLE_PI_AGENTS_CHILD = savedChild;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a marker the host already carries in its own system prompt is not appended again', async () => {
+    const { hooks } = await load({ ...BOTH, comments: true });
+    const original = 'Host text\n\n## Code comments\n\nAlready present.';
+    const event = { systemPrompt: original, systemPromptOptions: { appendSystemPrompt: 'prior' } };
+    for (const [name, handler] of hooks) {
+      if (name === 'before_agent_start') await handler(event, { cwd: REPO });
+    }
+    assert.equal(event.systemPrompt, original, 'the replacement prompt is never written');
+    assert.doesNotMatch(event.systemPromptOptions.appendSystemPrompt, /## Code comments/, 'nothing is appended');
+    assert.match(event.systemPromptOptions.appendSystemPrompt, /## ODD worktrees/, 'the other blocks keep their own append');
+    assert.equal((event.systemPrompt + event.systemPromptOptions.appendSystemPrompt).split('## Code comments').length - 1, 1);
   });
 });
 

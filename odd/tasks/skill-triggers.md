@@ -105,7 +105,7 @@ the same split the two worktree guards make, and it is read per call from the en
 | T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
 | T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
 | T4 | S3, S4, S12 | English grouped reminder, `✦ Skill trigger` card design, and `prompt` fragments matched as phrases | b426515 |
-| T5 | S13 | `oddChildSession()` gate on all five observations in `extensions/odd-worktree-tools.ts`, with the primary/child witness in `tools/modules-wiring.test.js` | pending |
+| T5 | S13 | `oddChildSession()` gate on all five observations in `extensions/odd-worktree-tools.ts`, with the primary/child witness in `tools/modules-wiring.test.js` | `e02e254` |
 
 **Fifth round, the user's own correction:** `before` (S10) refuses a command once so the skill is read before it
 runs — the existing kinds could only speak after the call, which is what "debe leerla previo a crear la pr" rules out.

@@ -636,7 +636,7 @@ describe('removed surface', () => {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
     }
     assert.equal(commands.has('issues'), true, '/issues is the migrated command');
-    // Modules only: `lib/` also holds the prompt prose (`lib/odd-prompt/*.md`),
+    // Modules only: `lib/` also holds the prompt prose (`lib/worktree-prompt/*.md`),
     // which no module reads through `require`.
     for (const file of fs.readdirSync(path.join(ROOT, 'lib'))) {
       if (!fs.statSync(path.join(LIB_DIR, file)).isFile()) continue;

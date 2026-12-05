@@ -16,23 +16,15 @@ const { join } = require('node:path');
 const {
   previewRows,
   FRAGMENT_MARK_ROLE,
-  FRAGMENT_BAND_ROLE,
   ADDED_LINE_ROLE,
 } = require('../lib/files-preview.js');
 
 // S1/S11: the mark a fragment earns, in the columns of this suite.
 const MARK = '\u258f'; // ▏
 
-// S4: the band a stored fragment covers wears a BACKGROUND-slot role — `customMessageBg`,
-// the background sibling of the mark's `customMessageLabel`, so the band and the `▏` read as
-// one colour family. Pi's `theme.bg(token, text)` answers only the tokens its table holds in
-// that slot and throws `Unknown theme color: <token>` for every other one (the rule
-// `lib/diff-design.js` records for the edit card), so nothing else paints on a real theme.
-const BAND = FRAGMENT_BAND_ROLE;
-const BACKGROUND_ROLES = [
-  'selectedBg', 'searchMatchBg', 'userMessageBg', 'customMessageBg',
-  'toolPendingBg', 'toolSuccessBg', 'toolErrorBg',
-];
+// S4: a stored fragment marks its lines and paints NO band — the focus band is the pane's
+// only background — so a covered row is read through its `▏` and nothing else.
+const hasNoBand = (row) => row.cells.every((cell) => cell.bg === undefined);
 
 const ANSI = /\x1b\[[0-9;]*m/g;
 const stripAnsi = (value) => String(value).replace(ANSI, '');
@@ -503,9 +495,9 @@ describe('preview text is painted as terminal-safe plain text (S11)', () => {
 
 // S10/S6: an added line colours ONLY the reserved cell left of its number and the
 // number itself — in the `edit` card's addition role — and no cell of the pane
-// carries a background for the diff, so the band a focus or a stored fragment wears
-// can never be confused with it. A continuation row of an added line, and a line
-// outside the change, keep the dim number they always had.
+// carries a background for the diff, so the band a focus wears can never be read as
+// one. A continuation row of an added line, and a line outside the change, keep the
+// dim number they always had.
 describe('an added line colours its plus cell and its number (S10, S6)', () => {
   const preview = { kind: 'text', lines: ['alpha', 'beta'] };
 
@@ -614,12 +606,12 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
       { text: '│', role: 'border' },
     ]);
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: BAND },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
-      { text: ' 2', role: 'dim', bg: BAND },
-      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
-      { text: '│', role: 'border', bg: BAND },
-    ], 'the mark sits between the border and the number, in the extra column');
+      { text: '│', role: 'border' },
+      { text: MARK, role: FRAGMENT_MARK_ROLE },
+      { text: ' 2', role: 'dim' },
+      { text: ' beta'.padEnd(11), role: 'text' },
+      { text: '│', role: 'border' },
+    ], 'the mark sits between the border and the number, in the extra column, over no band');
     // S11: the mark is a name, and it is the one the list paints a file holding
     // fragments with — never a colour and never the whole-file mark's role.
     assert.equal(FRAGMENT_MARK_ROLE, 'customMessageLabel');
@@ -654,8 +646,8 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
     ]);
     assert.deepEqual(
       out.rows[2].cells[1],
-      { text: ' ', role: 'text', bg: BAND },
-      'the continuation has no mark of its own, though it stays inside the block',
+      { text: ' ', role: 'text' },
+      'the continuation has no mark and no band of its own',
     );
   });
 });
@@ -670,11 +662,11 @@ describe('an added line colours its number and never a background (S10)', () => 
     });
 
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: BAND },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
-      { text: '+2', role: ADDED_LINE_ROLE, bg: BAND },
-      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
-      { text: '│', role: 'border', bg: BAND },
+      { text: '│', role: 'border' },
+      { text: MARK, role: FRAGMENT_MARK_ROLE },
+      { text: '+2', role: ADDED_LINE_ROLE },
+      { text: ' beta'.padEnd(11), role: 'text' },
+      { text: '│', role: 'border' },
     ]);
   });
 });
@@ -1092,77 +1084,155 @@ describe('maxScroll counts the comment block rows (S12)', () => {
   });
 });
 
-// S5: the confirmation that asks before a stored fragment goes. It paints in the
-// same chrome a comment row uses — indented to the code column, behind the
-// fragment's `▏` — states which fragment it is, and carries no caret because
-// nothing about it is typed.
-describe('a confirmation row states which fragment goes (S5)', () => {
-  const PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
+// S5: the confirmation that asks before a stored fragment goes — and the one a
+// fragments-only list row asks before it drops every fragment it holds — is a FIXED
+// block in the pane's own chrome: it paints as the pane's first body row, in `error`
+// and with no caret, and it never anchors to a line, never scrolls away and never
+// depends on where the focus rests. The rows it spends come OUT of the code area, so
+// no painted row is lost or doubled and `maxScroll` still counts them.
+describe('a confirmation is a fixed block at the pane top (S5)', () => {
+  const LINES = Array.from({ length: 12 }, (_, index) => `line${index + 1}`);
+  const TWELVE = { kind: 'text', lines: LINES };
+  // At width 30 the pane's interior is 28 columns and a two-digit gutter indents a
+  // block to the code column — the mark cell, the reserved `+` cell, the number and
+  // the gap — by five cells, so the block spans 23 columns and its body wraps at 19.
+  const WIDE = 30;
+  const WIDE_INDENT = ' '.repeat(5);
+  const WIDE_BLOCK = 23;
+  const wideBlockRow = (block) => `│${WIDE_INDENT}${block}│`;
 
-  test('it paints after the fragment it names, in the error role and with no caret', () => {
-    const out = render(PREVIEW, {
-      width: 24,
-      height: 12,
-      fragments: [{ start: 1, end: 2, comment: 'check this' }],
-      confirmComment: { after: 2, text: 'delete lines 1-2' },
+  test('it paints as the first body row while the focus and the scroll sit far from it', () => {
+    const out = render(TWELVE, {
+      width: WIDE,
+      height: 8,
+      // The stored fragment is the file's last one, and the focus and the window rest
+      // on line 1: as far from the fragment as this pane gets.
+      fragments: [{ start: 11, end: 12, comment: 'last note' }],
+      focus: { line: 1, keepVisible: true },
+      confirmBlock: { text: 'delete lines 11-12' },
     });
 
-    assert.deepEqual(plainRows(out), [
-      '╭────────────────── 1/3╮',
-      '│▏ 1 alpha             │',
-      '│▏ 2 beta              │',
-      blockRow(boxTop(18)),
-      blockRow(boxBody('check this', 18)),
-      blockRow(boxBottom(18)),
-      blockRow(boxTop(18)),
-      blockRow(boxBody('delete lines 1', 18)),
-      blockRow(boxBody('-2', 18)),
-      blockRow(boxBottom(18)),
-      '│  3 gamma             │',
-      '╰──────────────────────╯',
-    ], 'the confirmation is the same block, under the comment it would take with it');
-    assert.deepEqual(out.rows[7].cells, [
+    const rows = plainRows(out);
+    assert.deepEqual(rows.slice(1, 4), [
+      wideBlockRow(boxTop(WIDE_BLOCK)),
+      wideBlockRow(boxBody('delete lines 11-12', WIDE_BLOCK)),
+      wideBlockRow(boxBottom(WIDE_BLOCK)),
+    ], 'the confirmation holds the pane’s first body row, whatever the focus and the scroll');
+    assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
-      { text: '    ', role: 'text' },
+      { text: WIDE_INDENT, role: 'text' },
       { text: '│', role: BOX_BORDER_ROLE },
-      { text: boxBody('delete lines 1', 18).slice(1, -1), role: 'error', italic: true },
+      { text: boxBody('delete lines 11-12', WIDE_BLOCK).slice(1, -1), role: 'error', italic: true },
       { text: '│', role: BOX_BORDER_ROLE },
       { text: '│', role: 'border' },
-    ], 'only the role differs: the confirmation keeps the destructive one');
-    assert.equal(out.rows.some((row) => plainOf(row).includes('^')), false, 'a confirmation is never typed');
+    ], 'the destructive role, in the same chrome a comment row uses');
+    assert.equal(rows.some((row) => row.includes('^')), false, 'a confirmation is never typed');
+    assert.ok(rows[0].endsWith(' 1/12╮'), `the position label still rides the top border: ${rows[0]}`);
+    // The block's rows are taken OUT of the code area: the window the pane paints with
+    // no confirmation now starts three rows lower, and no row is lost or doubled.
+    const without = plainRows(render(TWELVE, { width: WIDE, height: 8 }));
+    assert.deepEqual(
+      rows.slice(4, 7),
+      without.slice(1, 4),
+      'the code starts three rows lower, as exactly the window the pane paints without a confirmation',
+    );
+    ['line1', 'line2', 'line3'].forEach((line, offset) => {
+      assert.ok(rows[4 + offset].includes(line), `${line} is painted once, in order: ${rows[4 + offset]}`);
+    });
   });
 
-  test('its row is a row of the preview, so a scroll reaches it and maxScroll counts it', () => {
-    const lines = Array.from({ length: 8 }, (_, index) => `line${index + 1}`);
-    const out = render({ kind: 'text', lines }, {
+  test('scrolled to the last line it still holds the top, and its rows are counted out of the code', () => {
+    const options = { width: WIDE, height: 6, scroll: 999 };
+    const withConfirm = render(TWELVE, { ...options, confirmBlock: { text: 'delete line 12' } });
+    const without = render(TWELVE, options);
+
+    // Four content rows, three of them the block's: the code area holds one row, so
+    // eleven scroll steps reach the twelfth line and no more. Without the block the
+    // same pane scrolls four lines at a time.
+    assert.equal(withConfirm.maxScroll, 11, 'the block is counted out of the code area');
+    assert.equal(without.maxScroll, 8, 'and the same pane without it is unchanged');
+    const rows = plainRows(withConfirm);
+    assert.deepEqual(rows.slice(1, 4), [
+      wideBlockRow(boxTop(WIDE_BLOCK)),
+      wideBlockRow(boxBody('delete line 12', WIDE_BLOCK)),
+      wideBlockRow(boxBottom(WIDE_BLOCK)),
+    ], 'the confirmation never scrolls away: it is still the first body row');
+    assert.ok(rows[4].startsWith('│  12 line12'), `the last line is still reachable: ${rows[4]}`);
+    assert.ok(rows[0].endsWith(' 12/12╮'), `and the indicator names it: ${rows[0]}`);
+  });
+
+  test('it wraps at the pane width the way a comment row does, the code starting below it', () => {
+    const question = 'deselect all 2 fragments of README.md';
+    const out = render({ kind: 'text', lines: ['alpha', 'beta'] }, {
       width: 24,
-      height: 5,
-      scroll: 999,
-      confirmComment: { after: 8, text: 'delete line 8' },
+      height: 8,
+      confirmBlock: { text: question },
     });
 
-    assert.equal(out.maxScroll, 8, 'eight lines and the confirmation block are eleven rows by three');
-    assert.deepEqual(plainRows(out), [
-      '╭────────────────── 8/8╮',
+    const rows = plainRows(out);
+    assert.deepEqual(rows.slice(1, 6), [
       blockRow(boxTop(18)),
-      blockRow(boxBody('delete line 8', 18)),
+      blockRow(boxBody('deselect all 2', 18)),
+      blockRow(boxBody(' fragments of ', 18)),
+      blockRow(boxBody('README.md', 18)),
       blockRow(boxBottom(18)),
-      '╰──────────────────────╯',
-    ], 'the last page reaches the confirmation under the last line');
+    ], 'the question wraps inside its box, one body row per 14 cells');
+    assert.equal(out.maxScroll, 1, 'the five rows the block spends leave one code row');
+    assert.ok(rows[6].startsWith('│  1 alpha'), `the code starts under the block: ${rows[6]}`);
+    assert.ok(rows[0].endsWith(' 1/2╮'), `the indicator starts at the first line: ${rows[0]}`);
+
+    const last = plainRows(render({ kind: 'text', lines: ['alpha', 'beta'] }, {
+      width: 24,
+      height: 8,
+      scroll: 999,
+      confirmBlock: { text: question },
+    }));
+    assert.ok(last[6].startsWith('│  2 beta'), `the last line is still reachable under it: ${last[6]}`);
+    assert.ok(last[0].endsWith(' 2/2╮'), `and the indicator follows: ${last[0]}`);
+  });
+
+  test('an unboxed pane paints the block in its first content row', () => {
+    const out = render({ kind: 'text', lines: ['alpha', 'beta'] }, {
+      width: 20,
+      height: 2,
+      confirmBlock: { text: 'delete line 2' },
+    });
+
+    assert.equal(out.boxed, false);
+    assert.deepEqual(plainRows(out), [
+      `${' '.repeat(17)}1/2`,
+      `    ${boxTop(16)}`,
+    ], 'one content row, and the confirmation takes it, under the position row');
+  });
+
+  test('PRESERVE: the stored comment and the draft keep their anchors under a fixed one', () => {
+    const out = render({ kind: 'text', lines: ['alpha', 'beta'] }, {
+      width: 24,
+      height: 13,
+      fragments: [{ start: 2, end: 2, comment: 'stored' }],
+      draftComment: { after: 1, text: 'typing' },
+      confirmBlock: { text: 'delete line 2' },
+    });
+
+    assert.deepEqual(plainRows(out).slice(1, 12), [
+      blockRow(boxTop(18)),
+      blockRow(boxBody('delete line 2', 18)),
+      blockRow(boxBottom(18)),
+      '│  1 alpha             │',
+      blockRow(boxTop(18)),
+      blockRow(boxBody('typing^', 18)),
+      blockRow(boxBottom(18)),
+      '│▏ 2 beta              │',
+      blockRow(boxTop(18)),
+      blockRow(boxBody('stored', 18)),
+      blockRow(boxBottom(18)),
+    ], 'only the confirmation is fixed: the draft still follows its line and the stored comment its fragment’s');
   });
 
   test('PRESERVE: without a confirmation the pane paints exactly as before', () => {
-    const withNone = render(PREVIEW, { width: 16, height: 6, confirmComment: undefined });
+    const withNone = render(TWELVE, { width: 16, height: 6, confirmBlock: undefined });
 
-    assert.deepEqual(withNone, render(PREVIEW, { width: 16, height: 6 }));
-    assert.deepEqual(plainRows(withNone), [
-      '╭────────── 1/3╮',
-      '│  1 alpha     │',
-      '│  2 beta      │',
-      '│  3 gamma     │',
-      '│              │',
-      '╰──────────────╯',
-    ]);
+    assert.deepEqual(withNone, render(TWELVE, { width: 16, height: 6 }));
   });
 });
 
@@ -1223,10 +1293,10 @@ describe('every row keeps the pane width and the painted cell shape (S1, S8, S10
 
 // ---------------------------------------------------------------------------
 // T2 (S4, S6): a fragment is painted as a BLOCK — the comment box around its
-// comment wears the fragment role on its whole border, every row a stored
-// fragment covers carries that role as a background (the way an edit's diff
-// row is painted), and a line the comparison added wears a `+` cell immediately
-// left of its number, reserved on every numbered row so the code never moves.
+// comment wears the fragment role on its whole border, a row a stored fragment
+// covers carries that mark and no background at all, and a line the comparison
+// added wears a `+` cell immediately left of its number, reserved on every
+// numbered row so the code never moves.
 
 describe('a fragment’s comment box wears the fragment role (S4)', () => {
   const PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
@@ -1287,49 +1357,38 @@ describe('a fragment’s comment box wears the fragment role (S4)', () => {
   });
 });
 
-describe('a stored fragment paints its whole row as a block (S4)', () => {
+describe('a stored fragment marks its row and paints no band (S4)', () => {
   const PREVIEW = { kind: 'text', lines: ['alpha', 'beta', 'gamma'] };
 
-  test('every cell of a covered line carries the fragment role as its background', () => {
+  test('a covered line carries the mark and no background on any cell', () => {
     const out = render(PREVIEW, { width: 16, height: 6, fragments: [{ start: 2, end: 2 }] });
 
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: BAND },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
-      { text: ' 2', role: 'dim', bg: BAND },
-      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
-      { text: '│', role: 'border', bg: BAND },
-    ], 'the whole row is banded in the fragment role, not merely the mark cell');
+      { text: '│', role: 'border' },
+      { text: MARK, role: FRAGMENT_MARK_ROLE },
+      { text: ' 2', role: 'dim' },
+      { text: ' beta'.padEnd(11), role: 'text' },
+      { text: '│', role: 'border' },
+    ], 'the mark is all a covered row adds: every cell keeps the role it always had');
+    assert.equal(hasNoBand(out.rows[2]), true, 'no cell of the covered row carries a background');
+    assert.equal(plainOf(out.rows[2]).length, 16, 'and the row keeps its width');
     for (const index of [1, 3, 4]) {
-      assert.equal(
-        out.rows[index].cells.some((cell) => cell.bg !== undefined),
-        false,
-        `row ${index} is outside the fragment and carries no band`,
-      );
+      assert.equal(hasNoBand(out.rows[index]), true, `row ${index} is outside the fragment and carries no band either`);
     }
   });
 
-  test('the band is a background-slot role, and it is customMessageBg', () => {
+  test('the mark stays a FOREGROUND role, and the pane asks no background for a fragment', () => {
     const out = render(PREVIEW, { width: 16, height: 6, fragments: [{ start: 2, end: 2 }] });
 
-    assert.equal(BAND, 'customMessageBg', 'the background sibling of the mark role');
-    assert.equal(
-      BACKGROUND_ROLES.includes(BAND),
-      true,
-      'the only tokens `theme.bg` resolves: anything else throws Unknown theme color',
+    assert.equal(FRAGMENT_MARK_ROLE, 'customMessageLabel', 'the mark is a foreground token');
+    assert.deepEqual(
+      out.rows.filter((row) => !hasNoBand(row)),
+      [],
+      'so no row of the pane asks a background role at all',
     );
-    assert.equal(
-      out.rows[2].cells.every((cell) => cell.bg === 'customMessageBg'),
-      true,
-      'so the pane asks a token a real theme answers',
-    );
-    // The mark column and the comment frame keep the FOREGROUND role, which is why the
-    // band is a second name and not a repaint of the cell.
-    assert.equal(FRAGMENT_MARK_ROLE, 'customMessageLabel');
-    assert.notEqual(BAND, FRAGMENT_MARK_ROLE);
   });
 
-  test('a covered line that wraps bands every row it paints', () => {
+  test('a covered line that wraps carries the mark once and no background on any row', () => {
     const out = render({ kind: 'text', lines: ['abcdefghij', 'second'] }, {
       width: 12,
       height: 6,
@@ -1337,32 +1396,24 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
     });
 
     for (const index of [1, 2]) {
-      assert.equal(
-        out.rows[index].cells.every((cell) => cell.bg === BAND),
-        true,
-        `row ${index} belongs to the covered line`,
-      );
+      assert.equal(hasNoBand(out.rows[index]), true, `row ${index} belongs to the covered line and carries no band`);
     }
+    assert.deepEqual(plainRows(out).slice(1, 3), [
+      '│▏ 1 abcdef│',
+      '│    ghij  │',
+    ], 'the mark names the line on its first row, and the continuation keeps the plain gutter');
   });
 
-  test('PRESERVE: the comment row under a fragment stays outside the band', () => {
+  test('PRESERVE: the comment row under a fragment carries no band either', () => {
     const out = render(PREVIEW, { width: 24, height: 10, fragments: [{ start: 1, end: 1, comment: 'note' }] });
 
-    assert.equal(
-      out.rows[1].cells.every((cell) => cell.bg === BAND),
-      true,
-      'the covered line is banded',
-    );
+    assert.equal(hasNoBand(out.rows[1]), true, 'the covered line carries no band');
     for (const index of [2, 3, 4]) {
-      assert.equal(
-        out.rows[index].cells.some((cell) => cell.bg !== undefined),
-        false,
-        `block row ${index} carries no band`,
-      );
+      assert.equal(hasNoBand(out.rows[index]), true, `block row ${index} carries no band`);
     }
   });
 
-  test('PRESERVE: the focus always wins over the fragment background', () => {
+  test('PRESERVE: the focused line and the range keep the focus band', () => {
     const focused = render(PREVIEW, { width: 16, height: 6, focus: { line: 2 }, fragments: [{ start: 2, end: 2 }] });
     assert.deepEqual(
       focused.rows[2].cells.map((cell) => cell.bg),
@@ -1383,7 +1434,7 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
     );
   });
 
-  test('PRESERVE: conjoining fragments still paint three rows in one role', () => {
+  test('PRESERVE: conjoining fragments still mark three rows and band none', () => {
     const out = render(PREVIEW, {
       width: 16,
       height: 6,
@@ -1391,13 +1442,10 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
     });
 
     for (const index of [1, 2, 3]) {
-      assert.equal(
-        out.rows[index].cells.every((cell) => cell.bg === BAND),
-        true,
-        `row ${index} is covered`,
-      );
+      assert.equal(hasNoBand(out.rows[index]), true, `row ${index} is covered and carries no band`);
+      assert.equal(plainOf(out.rows[index]).includes(MARK), true, `row ${index} still carries its mark`);
     }
-    assert.equal(out.rows[4].cells.some((cell) => cell.bg !== undefined), false, 'the empty row below is not');
+    assert.equal(hasNoBand(out.rows[4]), true, 'the empty row below is not banded either');
   });
 
   test('PRESERVE: a line the range marks but nothing stored does not band', () => {
@@ -1456,12 +1504,12 @@ describe('an added line wears a + cell left of its number (S6)', () => {
     });
 
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: BAND },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
-      { text: '+2', role: ADDED_LINE_ROLE, bg: BAND },
-      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
-      { text: '│', role: 'border', bg: BAND },
-    ], 'the selection mark, the addition icon and the number stand in different cells');
+      { text: '│', role: 'border' },
+      { text: MARK, role: FRAGMENT_MARK_ROLE },
+      { text: '+2', role: ADDED_LINE_ROLE },
+      { text: ' beta'.padEnd(11), role: 'text' },
+      { text: '│', role: 'border' },
+    ], 'the selection mark, the addition icon and the number stand in different cells, over no band');
   });
 
   test('PRESERVE: a continuation row reserves the cell blank too', () => {

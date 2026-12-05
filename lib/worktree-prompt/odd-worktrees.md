@@ -8,7 +8,9 @@ Before the first write, yours or an agent's:
 1. `worktree_list`: if the ODD has a worktree, work there.
 2. If not, `worktree_create` (`copy_changes: true` when the current checkout's pending changes belong
    to that work).
-3. Pass that worktree as `workspace_root` to every agent you delegate to, reading or writing.
+
+Delegate from the task's checkout: `workspace_root` for this clone, `repository_root` for another
+repository.
 
 One ODD, one worktree: a request and its follow-ups share it, an unrelated request gets its own.
 Independent units run in parallel agents, never two on the same file.

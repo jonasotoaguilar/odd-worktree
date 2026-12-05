@@ -123,7 +123,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | --- | --- | --- |
 | Extension entry point | Registration, renderers, optional shell API surfaces, hooks | `extensions/odd-worktree-tools.ts` |
 | Shell API | This package's own extension point for gentle-shell — the slot and every compat key, rows, the rail, card styles and transforms, tool and message designs, the store — plus its own suite and docs | `lib/shell-api/index.ts`, `lib/shell-api/extension.ts`, `docs/shell-api/` |
-| Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, PR capture, the claim tag the `input` hook verifies on a consumed text (only when it STARTS with the tag, and then whole), and the deep brief a send dispatches (`tasks-brief.js`: the exploration is delegated to the read-only explorer first, with the four Depth questions, the card's issue as one ` (ISSUE #<n>)` marker in the heading, and a closing half that settles the questions and turns the work into an ODD document to implement). A busy agent is intentionally unsupported: `x` only says to retry, so there is no queue, no marker and no grace | `lib/tasks-board.js` |
+| Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, PR capture, the claim tag the `input` hook verifies on a consumed text (only when it STARTS with the tag, and then whole), and the deep brief a send dispatches (`tasks-brief.js`: the exploration is delegated to the read-only explorer first, with the four Depth questions, the card's issue as one ` (ISSUE #<n>)` marker in the heading, and a closing half that settles the questions and turns the work into an ODD document to implement — with one clause for a card marked as one that must create its issue, and the prose itself in `lib/tasks-prompt/tasks-brief.md`). A busy agent is intentionally unsupported: `x` only says to retry, so there is no queue, no marker and no grace | `lib/tasks-board.js` |
 | Worktrees | Create, list, ownership, removal, the `bash` guards | `lib/worktree-create.js` |
 | `/warp` panel | Selector, extended list, create wizard, delete confirmation, queued warp | `lib/warp-selector-view.js` |
 | ODD reader | `odd/tasks/*.md` discovery, ordering and markdown rendering; the grouped model and the `ODD` rail | `lib/odd-view.js` |
@@ -205,7 +205,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | The two advisory message cards | `lib/message-card.js` |
 | The `opencode-go` usage source, or the peak rows above the editor | `lib/opencode-usage.js`, `lib/peak-schedule.js`, `lib/peak-providers.js`, `lib/peak-labels.js` |
 | The `Alert` page or one of its peak switches | `lib/alert-rows.js`, `lib/alert-mode.js` |
-| Prompt text the model reads | `lib/odd-prompt/odd-worktrees.md`, `lib/codegraph-prompt/*.md` via `lib/odd-worktrees-prompt.js` and `lib/codegraph-rules.js` |
+| Prompt text the model reads | `lib/worktree-prompt/odd-worktrees.md`, `lib/codegraph-prompt/*.md` and `lib/tasks-prompt/tasks-brief.md` via `lib/odd-worktrees-prompt.js`, `lib/codegraph-rules.js` and `lib/tasks-brief.js` |
 | `/issues`, its tabs or its capabilities | `lib/gh-issues.js`, `lib/issues-view.js`, `lib/issue-preview.js` |
 | `/prs`, its tabs, its merge step or its capabilities | `lib/gh-prs.js`, `lib/prs-view.js`, `lib/pr-preview.js` |
 | The rail section, its count or its caches | `lib/issues-section.js`, `lib/related-issues-cache.js`, `lib/issues-cache-store.js`, `lib/prs-rail-store.js` |

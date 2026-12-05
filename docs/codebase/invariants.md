@@ -438,7 +438,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the model only through `systemPromptOptions.appendSystemPrompt`; no handler
     returns a replacement `systemPrompt` (the API drops it) and no existing
     text is removed. The primary session gets one text
-    (`lib/odd-prompt/odd-worktrees.md`); a child and a named agent get none. It is
+    (`lib/worktree-prompt/odd-worktrees.md`); a child and a named agent get none. It is
     idempotent by content and `ODD_WORKTREE_PROMPT=0` suppresses it.
 15. **A warp waits for this session's own tools, agent tasks AND background
     jobs, and it is queued, never thrown away.** While
@@ -1204,7 +1204,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `ctrl+s save`, `alt+c clear` both fields while there is something to clear, `alt+i issue`, `alt+u unassign` where an
     issue can be cleared (the create flow included), `esc cancel`, plus `↑/↓ scroll` only
     while the description scrolls; what a save writes is the one text format, the title, a blank line and the
-    description. `ctrl+s` is the ONE save key from either field and it ASKS first (S6): the footer then prints
+    description. tasks-issue-flag S1: only TEXT reaches a field — a named key, a chord, a function key or anything
+    carrying a control character is never written, in the `Title` and in the `Description` alike, and `↓` on the
+    `Title` hands the focus to the `Description`; S2: a confirmed save whose title is empty writes NOTHING, keeps
+    the view and paints the board's exported `TITLE_REQUIRED` line under the `Title` until a title is typed; S3: the
+    create flow's issue view offers `alt+c create`, which marks the task as one that must create its own issue and
+    makes the create heading read `New task (creates the issue)`. `ctrl+s` is the ONE save key from either field and it ASKS first (S6): the footer then prints
     `enter create` or `enter save #<id>` beside `esc cancel`, the confirmed save hands
     over that same one-format text, and any other key — `esc` included — cancels it, writes nothing and keeps the typed
     fields in the view. Every confirmation the panel asks — the delete, each manual move, the reopen and that save — is
@@ -1232,6 +1237,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     panel's read, once per picker open and once per list switch, and the issue's own body is read only when a picked issue BECOMES a
     task (its title and its body copied verbatim into the two fields, then back to the form for a confirm or a discard), so
     no `gh` at all leaves every other surface exactly as it was.
+    tasks-issue-flag S3 adds the other half of that choice: `createIssue`, held as `true` and ABSENT otherwise, is the
+    mark of a task that must create the issue it proposes. It is CREATE-ONLY — no edit sets it or takes it away — and
+    the issue view's `alt+c` sets it in the create flow while `alt+u`, `enter` and `c copy` clear it, because a task
+    relates an existing issue or creates its own, never both.
     **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
     from then on the card belongs to it; the text `agentPrompt` dispatches is the task's TITLE, a blank line and its
     description, or the title alone when there is no description (S6), behind the claim tag and inside the deep brief
@@ -1240,8 +1249,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     FIRST action, with Felix Rieseberg's "Depth" four questions, then the questions settle with the person and the ODD
     of the proposal is written and started; the instruction is short and says only what the receiving orchestrator
     does not already know (no subagent name, tool, path, ODD format or reason), and the card's issue is ONE marker in
-    the `# Proposal #<id> · <title>` heading, never an issue to read or create, because the board's own reason for it
-    (an issue is assignable only in a backlog card) never reaches the prompt. A session with no id yet
+    the `# Proposal #<id> · <title>` heading, never an issue to READ — a card marked as one that must create its issue
+    adds one clause to the closing sentence, `…, create the related issue and start working on it.`, and every other
+    card dispatches that paragraph byte-identical (tasks-issue-flag S4) — while the board's own reason for the marker
+    (an issue is assignable only in a backlog card) never reaches the prompt. The whole instruction is prose in
+    `lib/tasks-prompt/tasks-brief.md` with ONE `{{issue}}` placeholder, read at load like the worktree and identity
+    rules and backed by a short inline fallback (S5). A session with no id yet
     (Pi opened on an empty chat, before any session exists) can neither send a card nor move one to In progress: the
     panel offers neither `x` nor `s`, and the move is refused before any journal write with the same one line the send
     path uses, `tasks: this session has no id yet, so the task cannot be assigned to it` (S2); a move to Backlog or

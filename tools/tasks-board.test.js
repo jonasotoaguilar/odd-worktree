@@ -861,3 +861,53 @@ describe('a task\'s related issue (S10, S11)', () => {
     assert.deepEqual(board.parseBoard(JSON.stringify(cleared)).board, cleared);
   });
 });
+
+// S3: a task that must CREATE its issue carries the mark as `createIssue: true`, and a task
+// without the instruction carries no such field at all — one representation, never `false`.
+// The mark is CREATE-ONLY: an edit neither sets it nor takes it away.
+describe('a task that must create its issue (S3)', () => {
+  const base = {
+    id: 1, title: 'A', status: 'backlog', sessionId: null, prNumber: null,
+    createdAt: T0, startedAt: null, doneAt: null,
+  };
+  const doc = (extra) => JSON.stringify({ version: 1, rev: 0, nextId: 2, tasks: [{ ...base, ...extra }] });
+
+  test('a creation marked createIssue stores `true`, and changes nothing else', () => {
+    const marked = board.createTask(board.emptyBoard(), { title: 'A', createIssue: true }, T0);
+    assert.equal(marked.ok, true, marked.error);
+    assert.equal(marked.task.createIssue, true);
+    assert.deepEqual(marked.task, { ...board.createTask(board.emptyBoard(), { title: 'A' }, T0).task, createIssue: true });
+  });
+
+  test('a creation that does not carry the mark keeps the exact shape it has today', () => {
+    for (const createIssue of [undefined, false, null, 0, 'true', {}, 1]) {
+      const made = board.createTask(board.emptyBoard(), { title: 'A', createIssue }, T0);
+      assert.equal(made.ok, true, JSON.stringify(createIssue));
+      assert.equal('createIssue' in made.task, false, JSON.stringify(createIssue));
+    }
+  });
+
+  test('the shape accepts the mark and no other value for it', () => {
+    assert.equal(board.parseBoard(doc({ createIssue: true })).ok, true);
+    assert.equal(board.parseBoard(doc({})).ok, true);
+    assert.equal(board.parseBoard(doc({ createIssue: true })).board.tasks[0].createIssue, true);
+    for (const value of [false, null, 0, 1, 'true', {}]) {
+      assert.equal(board.parseBoard(doc({ createIssue: value })).ok, false, JSON.stringify(value));
+    }
+  });
+
+  test('an edit leaves the mark untouched and never sets one', () => {
+    const marked = board.createTask(board.emptyBoard(), { title: 'A', createIssue: true }, T0).board;
+    const renamed = board.editTask(marked, 1, { title: 'A2' });
+    assert.equal(renamed.ok, true, renamed.error);
+    assert.equal(renamed.board.tasks[0].createIssue, true);
+    assert.equal(renamed.board.tasks[0].title, 'A2');
+    // An input that names the mark is not a way to set it, or to take it away.
+    assert.equal(board.editTask(marked, 1, { title: 'A2', createIssue: false }).board.tasks[0].createIssue, true);
+    assert.equal(board.editTask(marked, 1, { title: 'A2', createIssue: true }).board.tasks[0].createIssue, true);
+    const unmarked = board.createTask(board.emptyBoard(), { title: 'A' }, T0).board;
+    const named = board.editTask(unmarked, 1, { title: 'A', createIssue: true });
+    assert.equal(named.ok, true, named.error);
+    assert.equal('createIssue' in named.board.tasks[0], false, 'an edit never sets the mark');
+  });
+});

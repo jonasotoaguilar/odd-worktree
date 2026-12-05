@@ -14,6 +14,9 @@
 
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const brief = require('../lib/tasks-brief.js');
 
@@ -116,5 +119,72 @@ describe('the deep brief a send dispatches', () => {
     assert.ok(brief.briefPrompt(one).includes(board.agentPrompt(one)), 'the board text is inside the brief');
     const plain = task({ title: 'T', description: '' });
     assert.ok(brief.briefPrompt(plain).includes(board.agentPrompt(plain)));
+  });
+});
+
+// S4/S5: the mark that says a task must CREATE its issue, and the prose moving to a `.md`.
+//
+// The paragraph the brief dispatched before the mark existed is pinned here byte for byte, so the
+// mark can only ADD its clause: a task without it dispatches exactly the sentence it always did.
+const TODAY_PARAGRAPH = 'Once it is back, settle the open questions with me, write the ODD of this proposal from what it'
+  + '\nfound, and start working on it.';
+const MARKED_PARAGRAPH = 'Once it is back, settle the open questions with me, write the ODD of this proposal from what it'
+  + '\nfound, create the related issue and start working on it.';
+
+const closingParagraph = (text) => text.split('\n\n').at(-1);
+const instructionPart = (text) => text.split('\n\n---\n\n')[1];
+
+describe('a task that must create its issue (S4, S5)', () => {
+  const BRIEF_FILE = path.resolve(__dirname, '..', 'lib', 'tasks-prompt', 'tasks-brief.md');
+
+  test('the mark adds its clause to the closing paragraph, and nothing else', () => {
+    const text = brief.briefPrompt(task({ createIssue: true }));
+    assert.equal(closingParagraph(text), MARKED_PARAGRAPH);
+    // It is still the LAST paragraph, and the four questions still come before it.
+    assert.ok(text.endsWith(MARKED_PARAGRAPH), text.slice(-200));
+    assert.ok(text.indexOf('4. What, other than') < text.indexOf('Once it is back'));
+    // The clause is the whole difference: the rest of the instruction is untouched.
+    const marked = instructionPart(text).replace(', create the related issue', ',');
+    assert.equal(marked, instructionPart(brief.briefPrompt(task())));
+  });
+
+  test('without the mark the paragraph is byte-identical to the one dispatched today', () => {
+    for (const createIssue of [undefined, false, null, 0, 'true']) {
+      const text = brief.briefPrompt(task({ createIssue }));
+      assert.equal(closingParagraph(text), TODAY_PARAGRAPH, JSON.stringify(createIssue));
+    }
+    assert.ok(brief.briefPrompt(task()).endsWith(TODAY_PARAGRAPH));
+  });
+
+  test('the prose is the Markdown file, rendered with its one placeholder (S5)', () => {
+    assert.ok(fs.existsSync(BRIEF_FILE), 'the brief prose lives in lib/tasks-prompt/tasks-brief.md');
+    const template = fs.readFileSync(BRIEF_FILE, 'utf8').trim();
+    assert.equal(template.split('{{issue}}').length - 1, 1, 'the placeholder is stated once');
+    assert.doesNotMatch(template, /^# Proposal/m, 'the seed and its heading stay in code');
+    assert.doesNotMatch(template, /tasks-claim-tag|TASKS CLAIM/i, 'the claim tag stays in code');
+    // What a send dispatches is the seed, the separator, and THAT file with the one substitution.
+    assert.equal(instructionPart(brief.briefPrompt(task())), template.replace('{{issue}}', ','));
+    assert.equal(instructionPart(brief.briefPrompt(task({ createIssue: true }))),
+      template.replace('{{issue}}', ', create the related issue'));
+    // The file is what the module loaded, so an edit to the prose is what the next send carries.
+    assert.equal(brief.readPromptFile(BRIEF_FILE), template);
+  });
+
+  test('a missing or empty file falls back, and never throws (S5)', () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-brief-'));
+    try {
+      const missing = path.join(scratch, 'tasks-brief.md');
+      assert.equal(brief.readPromptFile(missing), null, 'a missing file reads as nothing');
+      assert.equal(brief.instructionFrom(missing, 'SENTINEL'), 'SENTINEL', 'the fallback is used instead');
+      const empty = path.join(scratch, 'empty.md');
+      fs.writeFileSync(empty, '  \n\n ', 'utf8');
+      assert.equal(brief.readPromptFile(empty), null, 'an empty file is not prose');
+      // The bundled fallback still carries the one order a dispatch makes, and the placeholder.
+      assert.match(brief.INSTRUCTION_FALLBACK,
+        /^Your first action is to delegate the exploration of this proposal to the read-only explorer\s+subagent,/);
+      assert.equal(brief.INSTRUCTION_FALLBACK.split('{{issue}}').length - 1, 1, 'and its one substitution');
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });

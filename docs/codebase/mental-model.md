@@ -205,7 +205,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | The two advisory message cards | `lib/message-card.js` |
 | The `opencode-go` usage source, or the peak rows above the editor | `lib/opencode-usage.js`, `lib/peak-schedule.js`, `lib/peak-providers.js`, `lib/peak-labels.js` |
 | The `Alert` page or one of its peak switches | `lib/alert-rows.js`, `lib/alert-mode.js` |
-| Prompt text the model reads | `lib/worktree-prompt/odd-worktrees.md`, `lib/codegraph-prompt/*.md` and `lib/tasks-prompt/tasks-brief.md` via `lib/odd-worktrees-prompt.js`, `lib/codegraph-rules.js` and `lib/tasks-brief.js` |
+| Prompt text the model reads | `lib/worktree-prompt/odd-worktrees.md`, `lib/codegraph-prompt/*.md`, `lib/comments-prompt/code-comments.md` and `lib/tasks-prompt/tasks-brief.md` via `lib/odd-worktrees-prompt.js`, `lib/codegraph-rules.js`, `lib/comments-prompt.js` and `lib/tasks-brief.js` |
 | `/issues`, its tabs or its capabilities | `lib/gh-issues.js`, `lib/issues-view.js`, `lib/issue-preview.js` |
 | `/prs`, its tabs, its merge step or its capabilities | `lib/gh-prs.js`, `lib/prs-view.js`, `lib/pr-preview.js` |
 | The rail section, its count or its caches | `lib/issues-section.js`, `lib/related-issues-cache.js`, `lib/issues-cache-store.js`, `lib/prs-rail-store.js` |

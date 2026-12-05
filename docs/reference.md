@@ -2178,9 +2178,9 @@ the row — `Card file` IS registered and nothing is selected, so the line opens
 
 ## The module switches
 
-`/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with two Off/On lines.
-Both are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
-`/identity`, `/image-generation`, the image tool, every card, the skill-read guard) is transversal and has
+`/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with four Off/On lines.
+All four are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
+`/identity`, `/image-generation`, the image tool, every card) is transversal and has
 no switch.
 
 The page sits right after the host's `Sections` page and before `Keymaps`: the provider asks for that
@@ -2193,6 +2193,7 @@ page opens at the end instead — everything else works the same.
 | `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (the four native tools, index, daemon, the MCP-entry removal, edit sync), and the native names it had added to the agents' `tools.json` are taken back out. The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
+| `Comments+` | **Off** | the [`## Code comments` block](#the--code-comments-block-in-the-system-prompt): the two rules that keep a comment to a fact the code cannot say itself. It reaches the primary session and a `gentle-ai-worker` child, and nothing else |
 
 The choice is one document in the shell API's own store (`odd-worktree` → `modules`), read once when the
 extension registers. A change is saved at once and says so in one line — `Codegraph+ Off · run /reload
@@ -2682,6 +2683,35 @@ apply. `ODD_WORKTREE_PROMPT=0` suppresses it.
 One limit, stated plainly: a string has no "must be last" flag, so the block's
 position follows extension load order. It can sit before a later extension's
 short hint; it can never land inside or in place of another extension's text.
+
+## The `## Code comments` block in the system prompt
+
+With `Comments+` On, a second block rides the same channel: two rules that keep a comment to what
+the code cannot say itself. A comment is added only when omitting it would hide a non-obvious fact
+needed to use or change the code correctly, and it states that fact next to the code — the task ID,
+the request's quote and the decision's history belong to the project records, and the comment has to
+make sense without opening a reference. It targets excess and history-in-code, so it says nothing
+about attribution markers, commented-out code or restating the line below it: this package's own
+comments were audited and have none of those.
+
+The block sits in its own file, `lib/comments-prompt/code-comments.md`, read once at load, so it can
+be reviewed as prose. It is **appended**, never substituted: it lands on
+`systemPromptOptions.appendSystemPrompt` after whatever text is already there — the `## ODD worktrees`
+and `## Code exploration` blocks included — and `event.systemPrompt` is never assigned. Every existing
+byte stays the prefix of the new value. A missing, empty or unreadable file falls back to the heading
+alone, so the block still injects and the idempotency marker still works, and no malformed event,
+broken store or unreadable file throws out of the append. The heading is the marker: a text that
+already carries `## Code comments` is left alone, so the block appears at most once.
+
+It reaches exactly two sessions. The primary session gets it, unless the event names an agent (a
+named-agent event carries the text of a session of its own). A child session (`GENTLE_PI_AGENTS_CHILD=1`)
+gets it only when its agent is `gentle-ai-worker`, read here from the child's own
+`process.argv` by `workerChildOf` in `lib/comments-prompt.js`: only the host's own prompt file counts —
+an absolute path with no whitespace, named `instructions.md`, inside a
+`gentle-pi-subagent-gentle-ai-worker-<random>` directory — so `gentle-ai-explore`, `gentle-ai-verify`,
+the judges, a `review-*` child, a `gentle-ai-worker-review` child and an argument that merely mentions
+such a path get nothing. `Comments+` is the only control: this block does **not** honour
+`ODD_WORKTREE_PROMPT=0`, which keeps suppressing only the blocks that already did.
 
 ## The `## Code exploration` block in the system prompt
 

@@ -49,7 +49,7 @@ gains the row, a section describes the block next to the ODD worktrees one, and
 
 | # | Specs | Route | Files | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S1-S7 | worker | `lib/comments-prompt/code-comments.md`, `lib/comments-prompt.js`, `lib/modules.js`, `extensions/odd-worktree-tools.ts`, `tools/comments-prompt.test.js`, `tools/modules.test.js`, `tools/modules-wiring.test.js`, `docs/reference.md`, `docs/codebase/code-map.md` | — |
+| T1 | S1-S7 | worker | `lib/comments-prompt/code-comments.md`, `lib/comments-prompt.js`, `lib/modules.js`, `extensions/odd-worktree-tools.ts`, `tools/comments-prompt.test.js`, `tools/modules.test.js`, `tools/modules-wiring.test.js`, `docs/reference.md`, `docs/codebase/code-map.md` | `f1606e2` + `b95aa42` + `cfb6e0d` + `8197ca8` |
 
 ## Log
 
@@ -104,3 +104,10 @@ so only that value is read: an absolute, whitespace-free `instructions.md` insid
 `gentle-pi-subagent-gentle-ai-worker-<random>`, whose directory exists on disk. Inline instructions
 text, another argument that happens to be a path, and a path the host never made all read as "not the
 worker". Pinned at both levels.
+
+## Slice
+
+T1 holds four commits, 840 authored changed lines, above the ~400-line slice. They are one
+behavior: `f1606e2` the feature, and `b95aa42`, `cfb6e0d`, `8197ca8` the three blocker rounds
+the verifier raised against it (S5 double marker, S4 worker identity twice, S7 rosters). The
+delivery shape is the publisher's call: one PR with the four commits, or a squash.

@@ -267,14 +267,21 @@ describe('Comments+', () => {
         const prompt = await promptOf(await load({ ...BOTH, comments: true }), []);
         assert.equal(/## Code comments/.test(prompt), expected, file);
       }
-      // The child's own prompt plus a task argument that IS a worker path: still not the worker.
-      process.argv = [
-        ...savedArgv.slice(0, 2),
-        '--append-system-prompt',
-        promptFor('gentle-ai-explore'),
-        promptFor('gentle-ai-worker'),
-      ];
-      assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
+      // The child's own prompt plus a READABLE worker-shaped task argument: still not the worker,
+      // and neither are the forms that carry no host prompt file at all.
+      const explore = promptFor('gentle-ai-explore');
+      const task = promptFor('gentle-ai-worker');
+      fs.writeFileSync(task, 'Readable worker instructions\n');
+      for (const argv of [
+        ['--append-system-prompt', explore, task],
+        [task],
+        ['--append-system-prompt', 'You are a worker.'],
+        ['--append-system-prompt'],
+      ]) {
+        process.argv = [...savedArgv.slice(0, 2), ...argv];
+        const prompt = await promptOf(await load({ ...BOTH, comments: true }), []);
+        assert.equal(prompt.split('## Code comments').length - 1, 0, JSON.stringify(argv));
+      }
       // The same for a worker-shaped path the host never made.
       process.argv = [
         ...savedArgv.slice(0, 2),

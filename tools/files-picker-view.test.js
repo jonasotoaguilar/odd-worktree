@@ -29,7 +29,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createFilesPickerView } = require('../lib/files-picker-view.js');
-const { FRAGMENT_MARK_ROLE, FRAGMENT_BAND_ROLE } = require('../lib/files-preview.js');
+const { FRAGMENT_MARK_ROLE } = require('../lib/files-preview.js');
 
 // Optional real dependency: the host's pi-tui package, which owns the ONE matcher
 // this view's keys are written against. CI installs no dependencies, so resolve it
@@ -3285,14 +3285,10 @@ describe('the preview paints the added lines by their number (S4, S5, S10)', () 
   });
 });
 
-// S4: the band a stored fragment covers is a BACKGROUND. Pi's `theme.bg(token, text)`
-// answers only the tokens its table holds in that slot — `selectedBg`, `searchMatchBg`,
-// `userMessageBg`, `customMessageBg`, `toolPendingBg`, `toolSuccessBg`, `toolErrorBg` — and
-// throws `Unknown theme color: <token>` for every other one, so a band named after the mark's
-// FOREGROUND role paints nothing at all on a real theme. The fragment band asks
-// `customMessageBg`, the background sibling of that mark, and a theme that cannot paint a
-// band leaves the plain row instead of breaking the panel.
-describe('a stored fragment bands its row with a background role (S4)', () => {
+// S4: a stored fragment paints NO band. The pane's only background is the focus band, so a
+// covered row is a `▏` in the mark's FOREGROUND role and nothing else, and the pane asks
+// `theme.bg` for no fragment token at all — there is no band for a theme to refuse.
+describe('a stored fragment marks its row and paints no band (S4)', () => {
   const LINES = ['alpha', 'beta', 'gamma', 'delta'];
 
   /** A panel whose focused file holds one stored fragment on line 1, the list focused. */
@@ -3306,7 +3302,7 @@ describe('a stored fragment bands its row with a background role (S4)', () => {
     return mounted;
   }
 
-  test('S4: a covered row asks the one background role the platform resolves', async () => {
+  test('S4: a covered row asks no background role at all', async () => {
     const theme = platformTheme();
     const { view } = await withFragment({ theme });
 
@@ -3315,25 +3311,30 @@ describe('a stored fragment bands its row with a background role (S4)', () => {
     const painted = view.render(WIDTH);
 
     assert.deepEqual(
-      theme.bgCalls.filter((role) => !BACKGROUND_ROLES.includes(role)),
+      theme.bgCalls.filter((role) => role !== 'selectedBg'),
       [],
-      'no foreground-only token reaches theme.bg, which is what threw Unknown theme color',
+      'a stored fragment asks the platform for no background beyond the focus band',
     );
-    assert.ok(theme.bgCalls.includes(FRAGMENT_BAND_ROLE), 'the covered row asks the band role');
-    assert.ok(
-      painted[rowOf(painted.map(strip), 'alpha')].includes(BACKGROUND_SGR),
-      'so a real theme really paints the band',
+    assert.deepEqual(
+      theme.calls.filter((call) => call.role.startsWith('bg:') && strip(call.text).includes('alpha')),
+      [],
+      'so no cell of the covered row is painted over anything',
+    );
+    assert.equal(
+      previewBody(painted.map(strip)).filter((row) => row.includes('▏')).length,
+      1,
+      'and its mark is all the covered row adds',
     );
     for (const row of painted) assert.equal(helpers.visibleWidth(row), WIDTH, 'and every row keeps its width');
   });
 
-  test('S4/S13: a band the theme cannot paint leaves the plain row, throws nothing and keeps its width', async () => {
+  test('S4/S13: a theme whose band would throw is never asked, so the row paints plain', async () => {
     const theme = {
       fg: (role, text) => `\x1b[${ROLE_SGR[role] ?? 95}m${text}\x1b[0m`,
       bold: (text) => String(text),
       italic: (text) => String(text),
       bg() {
-        throw new Error(`Unknown theme color: ${FRAGMENT_BAND_ROLE}`);
+        throw new Error('Unknown theme color: customMessageBg');
       },
     };
     const { view } = await withFragment({ theme });
@@ -3341,18 +3342,21 @@ describe('a stored fragment bands its row with a background role (S4)', () => {
     let rows = [];
     assert.doesNotThrow(() => {
       rows = view.render(WIDTH);
-    }, 'a band that throws never breaks the paint');
-    assert.ok(rows[rowOf(rows.map(strip), 'alpha')].includes('alpha'), 'the row keeps its text');
+    }, 'a stored fragment never asks a band, so nothing throws');
+    const covered = rows[rowOf(rows.map(strip), 'alpha')];
+    assert.ok(covered.includes('alpha'), 'the row keeps its text');
+    assert.ok(covered.includes('▏'), 'and its mark');
     assert.equal(rows.some((row) => row.includes('\x1b[48;5;')), false, 'no band is invented');
     for (const row of rows) assert.equal(helpers.visibleWidth(row), WIDTH, 'and every row keeps its exact width');
   });
 });
 
-// S4, PRESERVE: the fragment band is a background OUTSIDE the focus. The focused line keeps
-// the `selectedBg` band every focused row of this repo wears (the pane asserts the range being
-// chosen beside it in `tools/files-preview.test.js`), a comment row is never banded, and the
-// mark and the comment box keep `customMessageLabel` as their FOREGROUND role.
-describe('the focus band wins and the fragment role stays a foreground (S4, PRESERVE)', () => {
+// S4, PRESERVE: the focus band is the pane's ONLY background. The focused line and the range
+// being chosen keep `selectedBg`, the band every focused row of this repo wears (the range is
+// asserted beside it in `tools/files-preview.test.js`), a comment row is never banded, nothing
+// else carries a background, and the mark and the comment box keep `customMessageLabel` as
+// their FOREGROUND role.
+describe('the focus band is the pane’s only background (S4, PRESERVE)', () => {
   const LINES = ['alpha', 'beta', 'gamma', 'delta'];
 
   test('PRESERVE: the focused line still bands with selectedBg', async () => {
@@ -3367,9 +3371,9 @@ describe('the focus band wins and the fragment role stays a foreground (S4, PRES
     rowsOf(view);
     assert.ok(bandedOf(theme).includes('alpha'), 'the focused covered line wears the focus band');
     assert.deepEqual(
-      theme.calls.filter((call) => call.role === `bg:${FRAGMENT_BAND_ROLE}`),
+      theme.calls.filter((call) => call.role.startsWith('bg:') && call.role !== 'bg:selectedBg'),
       [],
-      'and the fragment band never competes with it',
+      'and no other background competes with it',
     );
   });
 
@@ -3382,16 +3386,20 @@ describe('the focus band wins and the fragment role stays a foreground (S4, PRES
     view.handleInput('tab'); // and asks for its comment
     for (const character of 'check this') view.handleInput(character);
     view.handleInput('enter');
-    view.handleInput('left'); // the list focus, so both covered rows show their band
+    view.handleInput('left'); // the list focus, so nothing but the mark covers the two rows
 
     theme.calls.length = 0;
     rowsOf(view);
-    const bands = theme.calls
-      .filter((call) => call.role === `bg:${FRAGMENT_BAND_ROLE}`)
-      .map((call) => strip(call.text));
-    assert.ok(bands.some((text) => text.includes('alpha')), 'the covered code line is banded');
-    assert.ok(bands.some((text) => text.includes('beta')), 'and so is the line it ends on');
-    assert.equal(bands.some((text) => text.includes('check this')), false, 'the comment block carries no band');
+    assert.deepEqual(
+      theme.calls.filter((call) => call.role.startsWith('bg:') && call.role !== 'bg:selectedBg'),
+      [],
+      'no covered row and no comment block asks a second background role',
+    );
+    assert.deepEqual(
+      bandedOf(theme).filter((text) => ['alpha', 'beta', 'check this'].includes(text)),
+      [],
+      'and the focus does not band them from the list',
+    );
 
     assert.ok(
       theme.calls.some((call) => call.role === FRAGMENT_MARK_ROLE && strip(call.text) === '▏'),
@@ -3399,7 +3407,7 @@ describe('the focus band wins and the fragment role stays a foreground (S4, PRES
     );
     const rule = theme.calls.find((call) => strip(call.text).startsWith('\u256d') && strip(call.text).endsWith('\u256e'));
     assert.ok(rule, 'the comment frame is painted');
-    assert.equal(rule.role, FRAGMENT_MARK_ROLE, 'and keeps the fragment role, never the band role');
+    assert.equal(rule.role, FRAGMENT_MARK_ROLE, 'and keeps the fragment role, never a background');
   });
 });
 

@@ -854,12 +854,9 @@ test('the tone to background table has exactly one owner in lib/', () => {
 	// would otherwise strip the host's box from every forwarded read/write row). Every
 	// tone role `file-card.js` DRAWS still comes from here.
 	//
-	// `diff-design.js` is the third owner, and it names two of the host's own background
-	// roles for exactly ONE job: the band behind a changed row of the `edit` diff. It has
-	// to be a background role there, because `theme.bg` throws `Unknown theme color` for
-	// the diff's own foreground tokens (`toolDiffRemoved`/`toolDiffAdded`), so a band
-	// named after them paints nothing at all. It owns no tone -> background table and no
-	// palette of its own: the two roles are two named constants and nothing else.
+	// `diff-design.js` owns no host background role at all: a changed row of the `edit`
+	// diff wears its TEXT role (`toolDiffRemoved`/`toolDiffAdded`) and asks for no
+	// background, so the module names none of the host's background roles.
 	const lib = join(__dirname, '..', 'lib');
 	const source = (file) => readFileSync(join(lib, file), 'utf8');
 	const roles = /tool(?:Success|Pending|Error)Bg/;
@@ -867,7 +864,7 @@ test('the tone to background table has exactly one owner in lib/', () => {
 		.filter((file) => file.endsWith('.js'))
 		.filter((file) => roles.test(source(file)));
 	// A module naming one of these roles beyond the three named here is a second palette.
-	assert.deepEqual(owners, ['diff-design.js', 'file-card.js', 'shell-card.js']);
+	assert.deepEqual(owners, ['file-card.js', 'shell-card.js']);
 
 	// The host box names each of the host's roles exactly once IN CODE, inside its own
 	// table: a fourth background role, a copy of ours, or a second table would all
@@ -888,16 +885,14 @@ test('the tone to background table has exactly one owner in lib/', () => {
 	assert.doesNotMatch(card, /['"]tool\w+Bg['"]\s*:\s*(?:CARD_TONE|[A-Z_]{2,})/, 'no background role is a key of a table of its own');
 
 	// `diff-design.js` gets the same treatment, because tolerating a third owner is not
-	// the goal: the names it uses are the TWO band roles and no other host background
-	// role, each named once inside its own band constant. Prose is not a palette, so
+	// the goal: a changed row wears its text role, so the module names NO host background
+	// role and would fail here the day one came back as a band. Prose is not a palette, so
 	// comments are stripped the same way.
 	const design = source('diff-design.js')
 		.replace(/\/\*[\s\S]*?\*\//g, '')
 		.replace(/^\s*\/\/.*$/gm, '');
 	const designNamed = [...design.matchAll(/\btool(?:Success|Pending|Error)Bg\b/g)].map((match) => match[0]).sort();
-	assert.deepEqual(designNamed, ['toolErrorBg', 'toolSuccessBg'], 'diff-design.js names the two band roles and no other');
-	assert.match(design, /const REMOVED_BAND_ROLE = 'toolErrorBg';/, 'the removed row\'s band is one named constant');
-	assert.match(design, /const ADDED_BAND_ROLE = 'toolSuccessBg';/, 'the added row\'s band is one named constant');
+	assert.deepEqual(designNamed, [], 'diff-design.js names no background role: a changed row wears its text role');
 	// And no tone is mapped to a background role there either: a band role decided by a
 	// tone would be a palette of its own, which is exactly what this protects.
 	assert.doesNotMatch(design, /(?:CARD_TONE\.\w+|['"]?(?:info|success|warning|error)['"]?)\s*:\s*['"]tool\w+Bg['"]/, 'diff-design.js owns no tone -> background table');

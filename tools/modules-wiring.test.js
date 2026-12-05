@@ -245,6 +245,35 @@ describe('Comments+', () => {
       assert.ok(loaded.tools.has('worktree_create'));
     }
   });
+
+  test('a child named after the worker is not the worker', async () => {
+    const savedChild = process.env.GENTLE_PI_AGENTS_CHILD;
+    const savedArgv = process.argv;
+    try {
+      process.env.GENTLE_PI_AGENTS_CHILD = '1';
+      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-review-k9B42z/agent.md'];
+      assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
+      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-k9B42z/agent.md'];
+      assert.match(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
+    } finally {
+      process.argv = savedArgv;
+      if (savedChild === undefined) delete process.env.GENTLE_PI_AGENTS_CHILD;
+      else process.env.GENTLE_PI_AGENTS_CHILD = savedChild;
+    }
+  });
+
+  test('a marker the host already carries in its own system prompt is not appended again', async () => {
+    const { hooks } = await load({ ...BOTH, comments: true });
+    const original = 'Host text\n\n## Code comments\n\nAlready present.';
+    const event = { systemPrompt: original, systemPromptOptions: { appendSystemPrompt: 'prior' } };
+    for (const [name, handler] of hooks) {
+      if (name === 'before_agent_start') await handler(event, { cwd: REPO });
+    }
+    assert.equal(event.systemPrompt, original, 'the replacement prompt is never written');
+    assert.doesNotMatch(event.systemPromptOptions.appendSystemPrompt, /## Code comments/, 'nothing is appended');
+    assert.match(event.systemPromptOptions.appendSystemPrompt, /## ODD worktrees/, 'the other blocks keep their own append');
+    assert.equal((event.systemPrompt + event.systemPromptOptions.appendSystemPrompt).split('## Code comments').length - 1, 1);
+  });
 });
 
 describe('the CodeGraph card', () => {

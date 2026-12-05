@@ -19,7 +19,9 @@ read and reviewed as prose:
 S2. The switch is a `Comments+` row on the `Tools` page beside `Codegraph+`, `Worktrees+` and
 `Skills+`: values `Off` / `On`, OFF for anyone who never set it (ON only when the stored value
 is exactly `true`), persisted in the package's own store document, and it joins the row order
-after `Skills+`. Its `sample` carries one read-only line per value.
+after `Skills+`. Its `sample` carries one read-only picture per value, in the same two-part
+shape the other three rows use: the one line saying what that value wires, then the
+`applies after /reload in a new session` notice.
 
 S3. With the switch On, the primary session's `before_agent_start` appends S1 to
 `systemPromptOptions.appendSystemPrompt`, after whatever text is already there. The block is
@@ -64,3 +66,19 @@ injected as its own file, following `lib/worktree-prompt/odd-worktrees.md` and
 L3 (decision, parent): worker-only reach is a real seam, not a new one —
 `appendCodegraphSection` (`lib/codegraph-rules.js:197-215`) already appends per-agent text
 inside child sessions, reading the agent name from the child's own `process.argv`.
+
+L4 (evidence, verifier, `f1606e2`): four blockers. S5: the marker was looked for only in
+`appendSystemPrompt`, so a host whose own `systemPrompt` already carried the block got a second
+copy (2 occurrences against 1 at baseline). S4: `agentNameFromArgv` matches a ROLE by prefix on
+purpose, so a `gentle-ai-worker-review` child was read as the worker and got the block at
+baseline nothing did. S7: the invariant rosters still said five preferences and three `Tools`
+switches. S2 was reported as two lines per sample; read against the other three rows in
+`lib/modules.js` the two-line shape is the package's own convention (the wiring line, then the
+apply notice), so the row stands and S2's wording — "one read-only line per value" — was the
+ambiguous part. It now says one picture per value in that same two-part shape.
+
+L5 (fix, parent): S4 now reads the child's agent name locally (`workerChildOf`) and requires the
+host's own `<agent>-<mkdtemp suffix>` directory, one token of letters and digits, so a
+`-review` child is not the worker. S5 looks for the marker in `systemPrompt` too. Both pinned at
+the hook level in `tools/modules-wiring.test.js` and at the module level in
+`tools/comments-prompt.test.js`; the invariant rosters are corrected.

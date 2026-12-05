@@ -163,6 +163,17 @@ describe('the sessions it reaches (S4)', () => {
     }
   });
 
+  test('a child named after the worker is not the worker', () => {
+    // The shared role parser matches by prefix on purpose; this block reaches the worker alone.
+    for (const agent of ['gentle-ai-worker-review', 'gentle-ai-worker2', 'gentle-ai-worker-fix']) {
+      const options = {};
+      run(primaryEvent(options), { env: CHILD_ENV, argv: argvOf(agent) });
+      assert.equal(options.appendSystemPrompt, undefined, agent);
+    }
+    assert.equal(prompt.workerChildOf(argvOf('gentle-ai-worker')), true);
+    assert.equal(prompt.workerChildOf(['node', '/tmp/gentle-pi-subagent-gentle-ai-worker/instructions.md']), true);
+  });
+
   test('a child whose agent cannot be read from its argv gets nothing', () => {
     for (const argv of [undefined, [], ['node', '/tmp/elsewhere/instructions.md'], ['node', '/tmp/gentle-pi-subagent-/x']]) {
       const options = {};
@@ -193,6 +204,15 @@ describe('idempotency and fail-safety (S5)', () => {
     const options = { appendSystemPrompt: existing };
     run(primaryEvent(options), { env: {} });
     assert.equal(options.appendSystemPrompt, existing);
+  });
+
+  test('a block the host already carries in systemPrompt is not appended again', () => {
+    const replacement = `## Identity\n\n${SPEC_SECTION}\n`;
+    const options = { appendSystemPrompt: 'You are Pi.' };
+    run({ systemPrompt: replacement, systemPromptOptions: options }, { env: {} });
+    assert.equal(options.appendSystemPrompt, 'You are Pi.', 'nothing is appended');
+    const assembled = replacement + options.appendSystemPrompt;
+    assert.equal(assembled.split(MARKER).length - 1, 1, 'one occurrence in the assembled prompt');
   });
 
   test('no event, no options and a malformed option never throw', () => {

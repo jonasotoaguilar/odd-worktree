@@ -2679,7 +2679,8 @@ list add it. The orchestrator's rule is added everywhere,
 because it may point `projectPath` at another checkout; the omission is the child roles' alone. Each tool's
 own declaration
 already says what it does, so a rule says when to use which one, never what it does: `explore`
-first, with every symbol or path you know or a focused question; `search` when only part of a name is known;
+first, with the symbols or paths you know or a focused question, refining with a symbol or path it surfaced
+when the answer is too broad and asking again whenever a new question opens; `search` when only part of a name is known;
 `callers`, confirmed with `explore` when the call may go through an injected object or a callback;
 `impact` before sizing, handing off or editing shared code; `read` for Markdown docs and the file text the graph
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns

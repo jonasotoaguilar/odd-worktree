@@ -3610,6 +3610,20 @@ billing. No token, header, URL or raw body is ever printed.
 to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call
 without a silent rerun, and what to do with the saved original.
 
+**The project design file (S38).** `skills/image-generation/assets/art-bible.schema.json` pins
+`art/art-bible.json`: `version`, `revisions`, `concept`, `style`, `technical` and `locks` are
+required, and the asset-bearing lists are `characters[]`, `environments[]` and `subjects[]`, of
+which at least one must be present — `scripts/art_bible.py validate` refuses a document that
+carries none with one error. The game-only `architecture` and `animation` blocks are optional, so
+a brand, web, icon or product project validates with `subjects[]` alone. A subject carries `id`,
+`kind` (`brand`, `product`, `icon-family`, `web-surface` or `scene`) and `brief`, plus the optional
+`palette`, `shape`, `materials`, `required_views`, `hero_ref` and `identity_recap`; ids are unique
+across all three lists, a `hero_ref` no file answers is a warning and an error with `--strict`, and
+`art_bible.py prompt --asset <id>` resolves a subject exactly as it resolves a character: ASSET is
+`<id> (<kind>)`, SUBJECT is the `brief` plus `shape`/`materials` and `identity_recap` when they are
+present, and no block is invented for a field the subject lacks. `art-bible.template.json` is the
+game example and `art-bible.template-brand.json` the icon-family one; both validate.
+
 ## Deliberately absent
 
 This package is the worktree / ODD / files / issues / pull requests surface plus the ONE image tool:

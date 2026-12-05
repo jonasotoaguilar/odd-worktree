@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""art_bible.py — the one project design file every asset is generated from (S28, S29).
+"""art_bible.py — the one project design file every asset is generated from (S28, S29, S38).
 
 `init` copies the shipped template into the project, `validate` checks it against
 `assets/art-bible.schema.json` with the schema subset implemented here (no dependency may be added),
 `prompt` composes the labelled prompt from the bible and prints its sha256, and `bump` raises the
 version and appends a revision so the manifest can tell which assets were made under which bible.
+
+The asset-bearing lists are `characters`, `environments` and `subjects`; the game sections
+`architecture` and `animation` are optional, and a document must carry at least one of the three
+lists, which `validate` enforces with one clear error.
 
 The prompt is composed in one fixed block order — USE CASE, ASSET, VIEW, STYLE LOCK, SUBJECT,
 LOCKS, DELTA, EXCLUDE — and the style lock and the exclude list are copied verbatim from
@@ -28,6 +32,7 @@ ASSETS_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "assets"))
 SCHEMA_PATH = os.path.join(ASSETS_DIR, "art-bible.schema.json")
 TEMPLATE_PATH = os.path.join(ASSETS_DIR, "art-bible.template.json")
 DEFAULT_BIBLE = os.path.join("art", "art-bible.json")
+ASSET_SECTIONS = ("characters", "environments", "subjects")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 TYPE_CHECKS = {
@@ -121,8 +126,12 @@ def check_bible(bible, bible_path, strict):
     schema = _common.read_json(SCHEMA_PATH, "art bible schema")
     validate_node(bible, schema, "", errors)
     if isinstance(bible, dict):
+        if not any(isinstance(bible.get(section), list) and bible[section] for section in ASSET_SECTIONS):
+            errors.append(
+                "bible: needs at least one asset-bearing list: characters, environments or subjects"
+            )
         identifiers = []
-        for section in ("characters", "environments"):
+        for section in ASSET_SECTIONS:
             entries = bible.get(section)
             if not isinstance(entries, list):
                 continue
@@ -134,14 +143,16 @@ def check_bible(bible, bible_path, strict):
                     errors.append("%s: duplicate id %s" % (section, json.dumps(identifier)))
                 else:
                     identifiers.append(identifier)
-        characters = bible.get("characters")
-        if isinstance(characters, list):
-            for entry in characters:
+        for section in ("characters", "subjects"):
+            entries = bible.get(section)
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
                 if not isinstance(entry, dict):
                     continue
                 reference = entry.get("hero_ref")
                 if isinstance(reference, str) and resolve_reference(reference, bible_path) is None:
-                    message = "characters/%s/hero_ref: %s does not exist" % (entry.get("id"), reference)
+                    message = "%s/%s/hero_ref: %s does not exist" % (section, entry.get("id"), reference)
                     if strict:
                         errors.append(message)
                     else:
@@ -157,7 +168,22 @@ def assets_of(bible):
     for entry in bible.get("environments") or []:
         if isinstance(entry, dict) and "id" in entry:
             found.append((entry["id"], "environment", entry))
+    for entry in bible.get("subjects") or []:
+        if isinstance(entry, dict) and "id" in entry:
+            found.append((entry["id"], entry.get("kind") or "subject", entry))
     return found
+
+
+def subject_line(entry):
+    """A subject's SUBJECT line: the brief, then only the fields it really carries."""
+    parts = [entry["brief"]]
+    if entry.get("identity_recap"):
+        parts.append(entry["identity_recap"])
+    if entry.get("shape"):
+        parts.append("shape: %s" % entry["shape"])
+    if entry.get("materials"):
+        parts.append("materials: %s" % ", ".join(entry["materials"]))
+    return "; ".join(parts)
 
 
 def compose_prompt(bible, asset_id, delta):
@@ -172,7 +198,7 @@ def compose_prompt(bible, asset_id, delta):
     kind, entry = found
     concept = bible["concept"]
     technical = bible["technical"]
-    animation = bible["animation"]
+    animation = bible.get("animation")
     locks = bible["locks"]
 
     use_case = [
@@ -198,7 +224,7 @@ def compose_prompt(bible, asset_id, delta):
                 ", ".join(entry["palette"]),
             ),
         ]
-    else:
+    elif kind == "environment":
         views = "single view"
         subject = [
             "SUBJECT",
@@ -211,22 +237,26 @@ def compose_prompt(bible, asset_id, delta):
                 ", ".join(entry["layers"]),
             ),
         ]
+    else:
+        views = ", ".join(entry["required_views"]) if entry.get("required_views") else "single view"
+        subject = ["SUBJECT", subject_line(entry)]
     view = ["VIEW", views]
     style_lock = ["STYLE LOCK", locks["style_lock"]]
-    locks_block = [
-        "LOCKS",
-        "canvas %s; background %s (key %s); fps %d; directions %d; anchor %s; loop policy %s; naming %s"
-        % (
-            technical["canvas"],
-            technical["background"],
-            technical["key_colour"],
-            animation["fps"],
-            animation["directions"],
-            animation["anchor"],
-            animation["loop_policy"],
-            technical["naming"],
-        ),
+    locks_parts = [
+        "canvas %s" % technical["canvas"],
+        "background %s (key %s)" % (technical["background"], technical["key_colour"]),
     ]
+    if animation is not None:
+        locks_parts.extend(
+            [
+                "fps %d" % animation["fps"],
+                "directions %d" % animation["directions"],
+                "anchor %s" % animation["anchor"],
+                "loop policy %s" % animation["loop_policy"],
+            ]
+        )
+    locks_parts.append("naming %s" % technical["naming"])
+    locks_block = ["LOCKS", "; ".join(locks_parts)]
     delta_block = ["DELTA", delta or "(none)"]
     exclude = ["EXCLUDE", locks["exclude"]]
     blocks = [use_case, asset, view, style_lock, subject, locks_block, delta_block, exclude]
@@ -327,7 +357,7 @@ def main(argv):
     validating.add_argument("--json", action="store_true", help="print exactly one JSON object")
 
     prompting = subparsers.add_parser("prompt", help="compose the labelled prompt for one asset")
-    prompting.add_argument("--asset", required=True, help="the character or environment id")
+    prompting.add_argument("--asset", required=True, help="the character, environment or subject id")
     prompting.add_argument("--bible", help="the art bible path (default: art/art-bible.json)")
     prompting.add_argument("--delta", help="the one clause this call changes")
     prompting.add_argument("--json", action="store_true", help="print exactly one JSON object")

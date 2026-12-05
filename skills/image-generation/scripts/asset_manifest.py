@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""asset_manifest.py — one sidecar record per asset (S28, S29).
+"""asset_manifest.py — one sidecar record per asset (S28, S29, S38).
 
 `record` measures the file with Pillow, hashes it, copies the art bible version and hash it was made
 under, and stores the recipe the flags describe. `check` lists the assets made under an older bible,
 the ones whose file is gone and the ones whose bytes changed. `approve` is the deliberate step that
 moves a draft to approved, and it never approves a file that is missing or changed.
+
+`--kind` accepts the game kinds and the bible's own `subjects[].kind` values, so a brand, product,
+icon family, web surface or scene asset records exactly like a character does.
 """
 
 import argparse
@@ -18,7 +21,21 @@ import _common  # noqa: E402
 TOOL = "asset_manifest"
 DEFAULT_MANIFEST = os.path.join("art", "asset-manifest.json")
 DEFAULT_BIBLE = os.path.join("art", "art-bible.json")
-KINDS = ("character", "environment", "prop", "tile", "ui", "effect", "icon", "other")
+KINDS = (
+    "character",
+    "environment",
+    "prop",
+    "tile",
+    "ui",
+    "effect",
+    "icon",
+    "other",
+    "brand",
+    "product",
+    "icon-family",
+    "web-surface",
+    "scene",
+)
 TIERS = {
     "local": "local",
     "gemini": "gemini",

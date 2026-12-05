@@ -76,6 +76,7 @@ describe('manifest', () => {
     assert.deepEqual(walk(path.join(ROOT, 'skills', 'image-generation')).filter((file) => !file.includes('__pycache__')).sort(), [
       'SKILL.md',
       'assets/art-bible.schema.json',
+      'assets/art-bible.template-brand.json',
       'assets/art-bible.template.json',
       'assets/asset-manifest.schema.json',
       'references/alpha-and-formats.md',

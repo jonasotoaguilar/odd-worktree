@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "revisions": [
+    {
+      "version": 1,
+      "note": "Initial art bible from the shipped brand template."
+    }
+  ],
+  "concept": {
+    "pitch": "A calm developer tool brand: one mark that still reads as a six-armed aster at 16 px.",
+    "genre": "product identity system",
+    "tone": "calm, precise, a little warm",
+    "pillars": ["one legible mark", "two flat tones and one highlight", "the same mark from 16 px to 1024 px"],
+    "reference_works": ["Dieter Rams' ten principles (restraint only)"],
+    "avoid": ["gradients", "bevels", "drop shadows", "photorealistic texture", "lens flare"]
+  },
+  "style": {
+    "render": "vector",
+    "palette": [
+      { "role": "ink", "hex": "#0E1B2A" },
+      { "role": "mid", "hex": "#2F6FED" },
+      { "role": "accent", "hex": "#F5B700" }
+    ],
+    "shape_language": "rounded squares and even six-armed stars, one mark per subject",
+    "line_weight": "2 px at 24 px, scaling with the optical size",
+    "shading": "two flat fills plus one hard highlight, no gradient",
+    "lighting_direction": "top-left",
+    "materials": ["flat fill", "hard highlight"],
+    "projection": "front-on, no perspective",
+    "camera": "orthographic",
+    "pixel_grid": "no pixel grid: one 24 px optical grid for the small sizes",
+    "target_resolution": "1024x1024",
+    "scale_unit": "24 px is the smallest optical size, 1024 px the master"
+  },
+  "subjects": [
+    {
+      "id": "aster-app-icon",
+      "kind": "icon-family",
+      "brief": "one app icon family: a rounded square mark with a six-armed aster star, drawn on a 24 px optical grid and legible down to 16 px",
+      "palette": ["#0E1B2A", "#2F6FED", "#F5B700"],
+      "shape": "rounded square with a 4 px corner radius at 24 px, one centred six-armed aster with even arms",
+      "materials": ["flat fill", "one hard highlight"],
+      "required_views": ["primary", "monochrome"],
+      "identity_recap": "the Aster mark: a rounded square tile in deep blue with a six-armed amber aster centred in it"
+    }
+  ],
+  "technical": {
+    "canvas": "1024x1024",
+    "format": "png",
+    "background": "native_alpha",
+    "key_colour": "#FF00FF",
+    "naming": "<id>_<view>_<size>.png",
+    "pivots": {
+      "character": "center",
+      "environment": "center"
+    }
+  },
+  "locks": {
+    "style_lock": "flat vector mark on one 24 px optical grid, two flat fills plus one hard highlight, top-left light, the three-colour project palette only, no gradient, no bevel, no drop shadow, no text",
+    "exclude": "photorealism, 3D render, smooth gradients, bevel, drop shadow, lens flare, blurry edges, watermark, text, more than one mark per tile"
+  }
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://odd-worktree.dev/skills/image-generation/art-bible.schema.json",
   "title": "Project art bible",
-  "description": "One design file per project (art/art-bible.json). Every asset prompt is generated from it, and every manifest entry records the version and the hash it was made under.",
+  "description": "One design file per project (art/art-bible.json). Every asset prompt is generated from it, and every manifest entry records the version and the hash it was made under. The two game sections `characters` and `environments` are optional, together with the game-only `architecture` and `animation` blocks; a document must carry at least one asset-bearing list — `characters`, `environments` or `subjects` — and `art_bible.py validate` refuses one that carries none.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,10 +10,6 @@
     "revisions",
     "concept",
     "style",
-    "characters",
-    "environments",
-    "architecture",
-    "animation",
     "technical",
     "locks"
   ],
@@ -95,6 +91,7 @@
     },
     "characters": {
       "type": "array",
+      "description": "The game-only character list: one asset-bearing list of three. A document must carry at least one of `characters`, `environments` or `subjects`.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -132,6 +129,7 @@
     },
     "environments": {
       "type": "array",
+      "description": "The game-only environment list: one asset-bearing list of three. A document must carry at least one of `characters`, `environments` or `subjects`.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -150,8 +148,41 @@
         }
       }
     },
+    "subjects": {
+      "type": "array",
+      "description": "The kind-neutral asset list: a brand, a product, an icon family, a web surface or a scene, each one its own prompt subject. A document must carry at least one asset-bearing list: `characters`, `environments` or `subjects`.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "brief"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+          "kind": {
+            "type": "string",
+            "enum": ["brand", "product", "icon-family", "web-surface", "scene"]
+          },
+          "brief": { "type": "string", "minLength": 1 },
+          "palette": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+          },
+          "shape": { "type": "string", "minLength": 1 },
+          "materials": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "required_views": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "hero_ref": { "type": "string", "minLength": 1 },
+          "identity_recap": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "architecture": {
       "type": "object",
+      "description": "The game-only architecture block; optional since the design file may be about something other than a game.",
       "additionalProperties": false,
       "required": ["styles", "materials", "modular_kit", "scale_unit"],
       "properties": {
@@ -163,6 +194,7 @@
     },
     "animation": {
       "type": "object",
+      "description": "The game-only animation block; optional since the design file may be about something other than a game.",
       "additionalProperties": false,
       "required": ["fps", "directions", "actions", "loop_policy", "anchor", "timing"],
       "properties": {

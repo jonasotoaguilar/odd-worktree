@@ -29,7 +29,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { createFilesPickerView } = require('../lib/files-picker-view.js');
-const { FRAGMENT_MARK_ROLE } = require('../lib/files-preview.js');
+const { FRAGMENT_MARK_ROLE, FRAGMENT_BAND_ROLE } = require('../lib/files-preview.js');
 
 // Optional real dependency: the host's pi-tui package, which owns the ONE matcher
 // this view's keys are written against. CI installs no dependencies, so resolve it
@@ -126,6 +126,41 @@ function recordingTheme() {
     bg(role, text) {
       calls.push({ role: `bg:${role}`, text: String(text) });
       return `\x1b[48;5;${code(role)}m${text}\x1b[0m`;
+    },
+  };
+}
+
+// S4: Pi's `theme.bg(token, text)` answers only the tokens its token table holds in the
+// BACKGROUND slot and throws `Unknown theme color: <token>` for every other one, so a band
+// named after the mark's FOREGROUND role paints nothing on a real theme. This theme answers
+// the platform's way and paints every band it resolves with one fixed background SGR, so a
+// banded row is readable without a per-role table.
+const BACKGROUND_ROLES = [
+  'selectedBg', 'searchMatchBg', 'userMessageBg', 'customMessageBg',
+  'toolPendingBg', 'toolSuccessBg', 'toolErrorBg',
+];
+const BACKGROUND_SGR = '\x1b[48;5;24m';
+
+function platformTheme() {
+  const calls = [];
+  const bgCalls = [];
+  return {
+    calls,
+    bgCalls,
+    fg(role, text) {
+      calls.push({ role, text: String(text) });
+      return `\x1b[${ROLE_SGR[role] ?? 95}m${text}\x1b[0m`;
+    },
+    bold: (text) => String(text),
+    italic(text) {
+      calls.push({ role: 'italic', text: String(text) });
+      return `\x1b[3m${text}\x1b[23m`;
+    },
+    bg(role, text) {
+      bgCalls.push(role);
+      if (!BACKGROUND_ROLES.includes(role)) throw new Error(`Unknown theme color: ${role}`);
+      calls.push({ role: `bg:${role}`, text: String(text) });
+      return `${BACKGROUND_SGR}${text}\x1b[0m`;
     },
   };
 }
@@ -2543,8 +2578,8 @@ describe('a stored fragment is deselected, edited and never nested (S3, S4, S5, 
 });
 
 // S12/S13: a comment never reads as one more line of code. Its body paints inside a
-// rounded box whose whole frame wears the FRAGMENT role — the one the `▏` mark and a
-// stored fragment's row use, never the pane's light `border` and never the accent — the
+// rounded box whose whole frame wears the FRAGMENT role — the one the `▏` mark wears,
+// never the pane's light `border` and never the accent — the
 // whole body italic in the comment's own role, wrapped and capped at four rows with an
 // ellipsis. The draft refuses the character past the 240 a stored comment can hold, and
 // a theme that cannot do italic degrades to the role's plain text over a whole row.
@@ -3247,6 +3282,124 @@ describe('the preview paints the added lines by their number (S4, S5, S10)', () 
     assert.ok(bodyText(rows).includes('preview of src/cursor.ts'), 'the preview still lands');
     assert.ok(!bodyText(rows).includes('Cannot'), 'and no error row is painted for it');
     assert.equal(rows.length, CARD_HEIGHT, 'the card keeps its height');
+  });
+});
+
+// S4: the band a stored fragment covers is a BACKGROUND. Pi's `theme.bg(token, text)`
+// answers only the tokens its table holds in that slot — `selectedBg`, `searchMatchBg`,
+// `userMessageBg`, `customMessageBg`, `toolPendingBg`, `toolSuccessBg`, `toolErrorBg` — and
+// throws `Unknown theme color: <token>` for every other one, so a band named after the mark's
+// FOREGROUND role paints nothing at all on a real theme. The fragment band asks
+// `customMessageBg`, the background sibling of that mark, and a theme that cannot paint a
+// band leaves the plain row instead of breaking the panel.
+describe('a stored fragment bands its row with a background role (S4)', () => {
+  const LINES = ['alpha', 'beta', 'gamma', 'delta'];
+
+  /** A panel whose focused file holds one stored fragment on line 1, the list focused. */
+  async function withFragment(options = {}) {
+    const mounted = await open({ loadPreview: async () => preview(LINES), ...options });
+    mounted.view.handleInput('right');
+    mounted.view.handleInput('tab'); // line 1 starts a fragment
+    mounted.view.handleInput('tab'); // and asks for its comment
+    mounted.view.handleInput('enter'); // stored with no comment
+    mounted.view.handleInput('left'); // the list focus, so no focus band shadows the fragment
+    return mounted;
+  }
+
+  test('S4: a covered row asks the one background role the platform resolves', async () => {
+    const theme = platformTheme();
+    const { view } = await withFragment({ theme });
+
+    theme.calls.length = 0;
+    theme.bgCalls.length = 0;
+    const painted = view.render(WIDTH);
+
+    assert.deepEqual(
+      theme.bgCalls.filter((role) => !BACKGROUND_ROLES.includes(role)),
+      [],
+      'no foreground-only token reaches theme.bg, which is what threw Unknown theme color',
+    );
+    assert.ok(theme.bgCalls.includes(FRAGMENT_BAND_ROLE), 'the covered row asks the band role');
+    assert.ok(
+      painted[rowOf(painted.map(strip), 'alpha')].includes(BACKGROUND_SGR),
+      'so a real theme really paints the band',
+    );
+    for (const row of painted) assert.equal(helpers.visibleWidth(row), WIDTH, 'and every row keeps its width');
+  });
+
+  test('S4/S13: a band the theme cannot paint leaves the plain row, throws nothing and keeps its width', async () => {
+    const theme = {
+      fg: (role, text) => `\x1b[${ROLE_SGR[role] ?? 95}m${text}\x1b[0m`,
+      bold: (text) => String(text),
+      italic: (text) => String(text),
+      bg() {
+        throw new Error(`Unknown theme color: ${FRAGMENT_BAND_ROLE}`);
+      },
+    };
+    const { view } = await withFragment({ theme });
+
+    let rows = [];
+    assert.doesNotThrow(() => {
+      rows = view.render(WIDTH);
+    }, 'a band that throws never breaks the paint');
+    assert.ok(rows[rowOf(rows.map(strip), 'alpha')].includes('alpha'), 'the row keeps its text');
+    assert.equal(rows.some((row) => row.includes('\x1b[48;5;')), false, 'no band is invented');
+    for (const row of rows) assert.equal(helpers.visibleWidth(row), WIDTH, 'and every row keeps its exact width');
+  });
+});
+
+// S4, PRESERVE: the fragment band is a background OUTSIDE the focus. The focused line keeps
+// the `selectedBg` band every focused row of this repo wears (the pane asserts the range being
+// chosen beside it in `tools/files-preview.test.js`), a comment row is never banded, and the
+// mark and the comment box keep `customMessageLabel` as their FOREGROUND role.
+describe('the focus band wins and the fragment role stays a foreground (S4, PRESERVE)', () => {
+  const LINES = ['alpha', 'beta', 'gamma', 'delta'];
+
+  test('PRESERVE: the focused line still bands with selectedBg', async () => {
+    const theme = recordingTheme();
+    const { view } = await open({ theme, loadPreview: async () => preview(LINES) });
+    view.handleInput('right');
+    view.handleInput('tab');
+    view.handleInput('tab');
+    view.handleInput('enter'); // stored on line 1, where the line focus still rests
+
+    theme.calls.length = 0;
+    rowsOf(view);
+    assert.ok(bandedOf(theme).includes('alpha'), 'the focused covered line wears the focus band');
+    assert.deepEqual(
+      theme.calls.filter((call) => call.role === `bg:${FRAGMENT_BAND_ROLE}`),
+      [],
+      'and the fragment band never competes with it',
+    );
+  });
+
+  test('PRESERVE: a comment row is never banded, and the mark and the frame keep the fragment role', async () => {
+    const theme = recordingTheme();
+    const { view } = await open({ theme, loadPreview: async () => preview(LINES) });
+    view.handleInput('right');
+    view.handleInput('tab'); // line 1 starts a fragment
+    view.handleInput('down'); // line 2 ends it
+    view.handleInput('tab'); // and asks for its comment
+    for (const character of 'check this') view.handleInput(character);
+    view.handleInput('enter');
+    view.handleInput('left'); // the list focus, so both covered rows show their band
+
+    theme.calls.length = 0;
+    rowsOf(view);
+    const bands = theme.calls
+      .filter((call) => call.role === `bg:${FRAGMENT_BAND_ROLE}`)
+      .map((call) => strip(call.text));
+    assert.ok(bands.some((text) => text.includes('alpha')), 'the covered code line is banded');
+    assert.ok(bands.some((text) => text.includes('beta')), 'and so is the line it ends on');
+    assert.equal(bands.some((text) => text.includes('check this')), false, 'the comment block carries no band');
+
+    assert.ok(
+      theme.calls.some((call) => call.role === FRAGMENT_MARK_ROLE && strip(call.text) === '▏'),
+      'the mark keeps the fragment role',
+    );
+    const rule = theme.calls.find((call) => strip(call.text).startsWith('\u256d') && strip(call.text).endsWith('\u256e'));
+    assert.ok(rule, 'the comment frame is painted');
+    assert.equal(rule.role, FRAGMENT_MARK_ROLE, 'and keeps the fragment role, never the band role');
   });
 });
 

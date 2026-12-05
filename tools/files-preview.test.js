@@ -13,10 +13,26 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { previewRows, FRAGMENT_MARK_ROLE, ADDED_LINE_ROLE } = require('../lib/files-preview.js');
+const {
+  previewRows,
+  FRAGMENT_MARK_ROLE,
+  FRAGMENT_BAND_ROLE,
+  ADDED_LINE_ROLE,
+} = require('../lib/files-preview.js');
 
 // S1/S11: the mark a fragment earns, in the columns of this suite.
 const MARK = '\u258f'; // ▏
+
+// S4: the band a stored fragment covers wears a BACKGROUND-slot role — `customMessageBg`,
+// the background sibling of the mark's `customMessageLabel`, so the band and the `▏` read as
+// one colour family. Pi's `theme.bg(token, text)` answers only the tokens its table holds in
+// that slot and throws `Unknown theme color: <token>` for every other one (the rule
+// `lib/diff-design.js` records for the edit card), so nothing else paints on a real theme.
+const BAND = FRAGMENT_BAND_ROLE;
+const BACKGROUND_ROLES = [
+  'selectedBg', 'searchMatchBg', 'userMessageBg', 'customMessageBg',
+  'toolPendingBg', 'toolSuccessBg', 'toolErrorBg',
+];
 
 const ANSI = /\x1b\[[0-9;]*m/g;
 const stripAnsi = (value) => String(value).replace(ANSI, '');
@@ -598,11 +614,11 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
       { text: '│', role: 'border' },
     ]);
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
-      { text: ' 2', role: 'dim', bg: FRAGMENT_MARK_ROLE },
-      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: BAND },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
+      { text: ' 2', role: 'dim', bg: BAND },
+      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
+      { text: '│', role: 'border', bg: BAND },
     ], 'the mark sits between the border and the number, in the extra column');
     // S11: the mark is a name, and it is the one the list paints a file holding
     // fragments with — never a colour and never the whole-file mark's role.
@@ -638,7 +654,7 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
     ]);
     assert.deepEqual(
       out.rows[2].cells[1],
-      { text: ' ', role: 'text', bg: FRAGMENT_MARK_ROLE },
+      { text: ' ', role: 'text', bg: BAND },
       'the continuation has no mark of its own, though it stays inside the block',
     );
   });
@@ -654,11 +670,11 @@ describe('an added line colours its number and never a background (S10)', () => 
     });
 
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
-      { text: '+2', role: ADDED_LINE_ROLE, bg: FRAGMENT_MARK_ROLE },
-      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: BAND },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
+      { text: '+2', role: ADDED_LINE_ROLE, bg: BAND },
+      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
+      { text: '│', role: 'border', bg: BAND },
     ]);
   });
 });
@@ -1278,11 +1294,11 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
     const out = render(PREVIEW, { width: 16, height: 6, fragments: [{ start: 2, end: 2 }] });
 
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
-      { text: ' 2', role: 'dim', bg: FRAGMENT_MARK_ROLE },
-      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: BAND },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
+      { text: ' 2', role: 'dim', bg: BAND },
+      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
+      { text: '│', role: 'border', bg: BAND },
     ], 'the whole row is banded in the fragment role, not merely the mark cell');
     for (const index of [1, 3, 4]) {
       assert.equal(
@@ -1291,6 +1307,26 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
         `row ${index} is outside the fragment and carries no band`,
       );
     }
+  });
+
+  test('the band is a background-slot role, and it is customMessageBg', () => {
+    const out = render(PREVIEW, { width: 16, height: 6, fragments: [{ start: 2, end: 2 }] });
+
+    assert.equal(BAND, 'customMessageBg', 'the background sibling of the mark role');
+    assert.equal(
+      BACKGROUND_ROLES.includes(BAND),
+      true,
+      'the only tokens `theme.bg` resolves: anything else throws Unknown theme color',
+    );
+    assert.equal(
+      out.rows[2].cells.every((cell) => cell.bg === 'customMessageBg'),
+      true,
+      'so the pane asks a token a real theme answers',
+    );
+    // The mark column and the comment frame keep the FOREGROUND role, which is why the
+    // band is a second name and not a repaint of the cell.
+    assert.equal(FRAGMENT_MARK_ROLE, 'customMessageLabel');
+    assert.notEqual(BAND, FRAGMENT_MARK_ROLE);
   });
 
   test('a covered line that wraps bands every row it paints', () => {
@@ -1302,7 +1338,7 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
 
     for (const index of [1, 2]) {
       assert.equal(
-        out.rows[index].cells.every((cell) => cell.bg === FRAGMENT_MARK_ROLE),
+        out.rows[index].cells.every((cell) => cell.bg === BAND),
         true,
         `row ${index} belongs to the covered line`,
       );
@@ -1313,7 +1349,7 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
     const out = render(PREVIEW, { width: 24, height: 10, fragments: [{ start: 1, end: 1, comment: 'note' }] });
 
     assert.equal(
-      out.rows[1].cells.every((cell) => cell.bg === FRAGMENT_MARK_ROLE),
+      out.rows[1].cells.every((cell) => cell.bg === BAND),
       true,
       'the covered line is banded',
     );
@@ -1356,7 +1392,7 @@ describe('a stored fragment paints its whole row as a block (S4)', () => {
 
     for (const index of [1, 2, 3]) {
       assert.equal(
-        out.rows[index].cells.every((cell) => cell.bg === FRAGMENT_MARK_ROLE),
+        out.rows[index].cells.every((cell) => cell.bg === BAND),
         true,
         `row ${index} is covered`,
       );
@@ -1420,11 +1456,11 @@ describe('an added line wears a + cell left of its number (S6)', () => {
     });
 
     assert.deepEqual(out.rows[2].cells, [
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
-      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: FRAGMENT_MARK_ROLE },
-      { text: '+2', role: ADDED_LINE_ROLE, bg: FRAGMENT_MARK_ROLE },
-      { text: ' beta'.padEnd(11), role: 'text', bg: FRAGMENT_MARK_ROLE },
-      { text: '│', role: 'border', bg: FRAGMENT_MARK_ROLE },
+      { text: '│', role: 'border', bg: BAND },
+      { text: MARK, role: FRAGMENT_MARK_ROLE, bg: BAND },
+      { text: '+2', role: ADDED_LINE_ROLE, bg: BAND },
+      { text: ' beta'.padEnd(11), role: 'text', bg: BAND },
+      { text: '│', role: 'border', bg: BAND },
     ], 'the selection mark, the addition icon and the number stand in different cells');
   });
 

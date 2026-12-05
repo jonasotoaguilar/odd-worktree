@@ -1395,23 +1395,27 @@ ENTIRELY italic, wrapped inside the box, capped at four rows with `…` for what
 did not fit. The comment being typed paints that same block with a trailing `^`,
 and the confirmation that asks before a stored fragment goes paints it too, in
 `error` and with no caret — as does the one a fragments-only list row asks,
-`deselect all 2 fragments of <path>` painted under that file's last fragment,
-while the list footer carries `enter deselect` and `esc cancel` and every other
-key does nothing. A pane too narrow for the corners and one body column
-brackets the same rows with `|` at each end instead, in that same role. A
-whole-file comment has no range, so it marks no line and paints above line 1.
-Outside the focus, every row a stored fragment covers carries `customMessageBg`
-as its BACKGROUND — its border cells included — so a fragment reads as a BLOCK
-and never as one coloured mark cell, the way an `edit` card paints its diff.
-`customMessageBg` is the background sibling of the `▏` mark's `customMessageLabel`
-and not that role itself, because Pi's `theme.bg` answers only for a token its own
-token table resolves in a BACKGROUND slot and throws `Unknown theme color` for
-every other one: a band named after the mark's foreground role paints nothing on
-a real theme — the same platform rule that keeps the `edit` card's diff a
-FOREGROUND paint, its `toolDiffRemoved`/`toolDiffAdded` being text roles. The
-focused line and the range being chosen wear the
-theme's `selectedBg` band on every cell, the same band every focused row of this
-repo wears, and the focus always wins over the fragment band: a comment row is
+`deselect all 2 fragments of <path>`. The confirmation is the one block that is
+never anchored to a line: it is FIXED at the top of the pane, its first body row
+right under the box's top border, whatever the focus and whatever the scroll, so
+it can never be scrolled out of sight, and the rows it spends come out of the code
+area — the code starts below it and the position label, `maxScroll` and the last
+full page count those rows. While either question is open the list footer carries
+`enter deselect` and `esc cancel`, and every other key does nothing. A pane too
+narrow for the corners and one body column brackets the same rows with `|` at each
+end instead, in that same role. A whole-file comment has no range, so it marks no
+line and paints above line 1.
+No row a stored fragment covers carries a background of any kind: the `▏` mark in
+`customMessageLabel` is all it adds, and its border cells, its dim gutter and its
+text keep the role they already had, so a fragment is read from the mark at the
+left of its rows and never from a dark band painted behind the code.
+The pane leaves the row exactly as it would paint it unmarked, and its width is
+unchanged, by the same platform rule that keeps the `edit` card's diff a FOREGROUND paint:
+its `toolDiffRemoved`/`toolDiffAdded` being text roles. Pi's `theme.bg` answers
+only for a token its own token table resolves in a BACKGROUND slot, so the pane
+asks it for nothing but the focus. The focused line and the range being chosen
+wear the theme's `selectedBg` band on every cell, the same band every focused row
+of this repo wears, and that band is the pane's ONLY background: a comment row is
 never banded, and nothing else in the pane carries a background.
 
 **The change colours the number, not the row.** A line the focused file ADDED

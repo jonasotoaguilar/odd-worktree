@@ -2679,9 +2679,9 @@ list add it. The orchestrator's rule is added everywhere,
 because it may point `projectPath` at another checkout; the omission is the child roles' alone. Each tool's
 own declaration
 already says what it does, so a rule says when to use which one, never what it does: `explore`
-first, with known symbols or a focused question; `search` when only part of a name is known;
+first, with every symbol or path you know or a focused question; `search` when only part of a name is known;
 `callers`, confirmed with `explore` when the call may go through an injected object or a callback;
-`impact` before sizing, handing off or editing shared code; `read` for the file text the graph
+`impact` before sizing, handing off or editing shared code; `read` for Markdown docs and the file text the graph
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
 are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text alone,
 the one role handed no paths — the other children receive the files they must read — and `bash` is named only
@@ -2691,14 +2691,14 @@ work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
-| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for Markdown docs and text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
 | explore | the same four plus `read`, listing what a change reaches in the handoff |
-| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the source `explore` showed counts as read for the rest); batching independent edits is its own base rule |
+| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the lines `explore` printed count as read for the rest, and a `(gap)` it left out is read before editing it); batching independent edits is its own base rule |
 | fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
-| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for text the graph omitted |
+| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for Markdown docs and text the graph omitted |
 | judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |
 
-The source `explore` shows counts as read. None of the rules explains how CodeGraph works: indexing,
+The lines `explore` prints count as read, and a `(gap)` stands for the lines it left out. None of the rules explains how CodeGraph works: indexing,
 sync and init belong to the package and never to the agent. The tool is support, never authority: no
 rule lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
 `review-*` agents and sessions without the tool get no section.

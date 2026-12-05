@@ -166,7 +166,7 @@ Then the admission gate, which is the only way an asset becomes a reference:
 1. The asset exists in `art/staging` and has been looked at.
 2. Its measurements pass at the asset's own spec (`asset_report.py`, plus `tile_check.py` or `sheet_tool.py loop-check` where the kind needs it).
 3. It moves to `art/assets/<kind>` as a new file, never over an existing one.
-4. `asset_manifest.py record` wrote it FROM that path, and the entry's `checks.ok` is true — a record pointing into staging stops verifying the moment staging is cleaned. An opaque asset records `false` for want of transparency it never wanted; `SKILL.md` step 9 says so, and the report carries it.
+4. `asset_manifest.py record` wrote it FROM that path, and the entry's `checks.ok` is true — a record pointing into staging stops verifying the moment staging is cleaned. An opaque asset records without `--require-alpha`, and its entry says `alpha_required: false`; `SKILL.md` step 9 says so, and the report carries it.
 5. The person approved it: `asset_manifest.py approve --id <id> --by <person>`.
 6. Only now may it be named as a hero: `hero_ref` set, or used as the reference of another asset.
 

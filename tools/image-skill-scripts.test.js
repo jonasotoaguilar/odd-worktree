@@ -925,6 +925,73 @@ describe('asset_manifest.py', () => {
     assert.deepEqual(clean.data.stale, []);
   });
 
+  // image-generation T40 (S40): the alpha gate is ASKED for, never assumed. An opaque surface — a
+  // hero, a card, a shot, an illustration, a panel — has no transparency to prove, so the
+  // kind-neutral gate records it clean and the entry says the gate was not required. That entry
+  // carries no alpha verdict at all, so "not required" can never be read as "passed".
+  it('records an opaque PNG without an alpha gate and fails it with --require-alpha', () => {
+    const project = projectFixture();
+    const asset = path.join(project, 'art', 'assets', 'web-surface', 'aster-hero.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('opaque'), asset);
+    assert.equal(info(asset).split(' ')[1], 'RGB', 'the fixture carries no alpha channel');
+    const manifest = path.join(project, 'art', 'asset-manifest.json');
+    const args = ['--id', 'aster-hero', '--kind', 'web-surface'];
+
+    const opaque = runJson('asset_manifest.py', recordArgs(asset, manifest, args), { cwd: project });
+    assert.equal(opaque.code, 0, opaque.stderr);
+    assert.equal(opaque.data.entry.checks.ok, true);
+    let entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.deepEqual(entry.checks, { alpha_required: false, ok: true, problems: [] },
+      'an opaque asset records the kind-neutral gate and no alpha verdict');
+
+    const gated = runJson('asset_manifest.py', recordArgs(asset, manifest, args.concat(['--require-alpha', '--force'])), { cwd: project });
+    assert.equal(gated.code, 0, gated.stderr);
+    entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.equal(entry.checks.ok, false, 'the same file fails once transparency is required');
+    assert.equal(entry.checks.alpha_required, true);
+    assert.match(entry.checks.problems.join(' '), /no alpha channel/);
+  });
+
+  it('records a keyed sprite as passing when --require-alpha is asked for', () => {
+    const project = projectFixture();
+    const asset = path.join(project, 'art', 'assets', 'character', 'hero.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('sprite'), asset);
+    const manifest = path.join(project, 'art', 'asset-manifest.json');
+
+    const recorded = runJson('asset_manifest.py', recordArgs(asset, manifest, [
+      '--id', 'hero', '--kind', 'character', '--require-alpha',
+    ]), { cwd: project });
+    assert.equal(recorded.code, 0, recorded.stderr);
+    const entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.deepEqual(entry.checks, { alpha_required: true, ok: true, problems: [] },
+      'a real alpha channel with a fully transparent pixel passes the gate it was asked for');
+  });
+
+  it('refuses a baked checkerboard with and without --require-alpha', () => {
+    const project = projectFixture();
+    const asset = path.join(project, 'art', 'assets', 'scene', 'aster-illustration.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('checker'), asset);
+    const manifest = path.join(project, 'art', 'asset-manifest.json');
+    const args = ['--id', 'aster-illustration', '--kind', 'scene'];
+
+    const neutral = runJson('asset_manifest.py', recordArgs(asset, manifest, args), { cwd: project });
+    assert.equal(neutral.code, 0, neutral.stderr);
+    let entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.equal(entry.checks.ok, false);
+    assert.equal(entry.checks.alpha_required, false);
+    assert.match(entry.checks.problems.join(' '), /baked checkerboard/);
+
+    const gated = runJson('asset_manifest.py', recordArgs(asset, manifest, args.concat(['--require-alpha', '--force'])), { cwd: project });
+    assert.equal(gated.code, 0, gated.stderr);
+    entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.equal(entry.checks.ok, false);
+    assert.equal(entry.checks.alpha_required, true);
+    assert.match(entry.checks.problems.join(' '), /baked checkerboard/);
+  });
+
   it('reports a deleted asset and approves a recorded one', () => {
     const project = projectFixture();
     const asset = path.join(project, 'art', 'assets', 'character', 'hero.png');

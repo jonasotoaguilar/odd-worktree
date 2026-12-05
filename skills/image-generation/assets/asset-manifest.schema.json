@@ -32,7 +32,7 @@
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
           "kind": {
             "type": "string",
-            "enum": ["character", "environment", "prop", "tile", "ui", "effect", "icon", "other"]
+            "enum": ["character", "environment", "prop", "tile", "ui", "effect", "icon", "other", "brand", "product", "icon-family", "web-surface", "scene"]
           },
           "path": { "type": "string", "minLength": 1 },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -89,11 +89,15 @@
           "checks": {
             "type": "object",
             "additionalProperties": false,
-            "description": "The asset_report verdict measured at record time.",
-            "required": ["ok", "problems"],
+            "description": "The kind-neutral gate measured at record time, plus the transparency rule only when `alpha_required` says it was asked for.",
+            "required": ["ok", "problems", "alpha_required"],
             "properties": {
               "ok": { "type": "boolean" },
-              "problems": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+              "problems": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "alpha_required": {
+                "type": "boolean",
+                "description": "True only when `record --require-alpha` was passed. False means the transparency rule was not required, never that it passed."
+              }
             }
           },
           "approved_by": { "type": ["string", "null"] }

@@ -1,6 +1,6 @@
 # Web and social images
 
-What this is for: the images that sit inside a page or a post — a hero or section background, a social or OG card, an article illustration — where the picture does not stand alone but shares its space with copy that must stay readable. Open it at `SKILL.md` step 1 for the brief, step 3 for the spec, step 6 for the gates and step 8 for the crop and export.
+What this is for: the images that sit inside a page or a post — a hero or section background, a social or OG card, an article illustration — where the picture does not stand alone but shares its space with copy that must stay readable. Open it at `SKILL.md` step 1 for the brief, step 3 for the spec, step 6 for the gates, step 8 for the crop and export and step 9 for `asset_manifest.py record` — with no `--require-alpha` unless the section below says the file is a cut-out.
 
 The six parts every section below uses: brief fields, prompt recipe, size and grid, background, measured gates, failures and their routing.
 

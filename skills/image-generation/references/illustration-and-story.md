@@ -1,6 +1,6 @@
 # Illustration and story
 
-What this is for: pictures that carry a narrative — an editorial illustration, a scene with several subjects in it, a comic panel, a sequence of panels — where the difficulty is no longer one image but the same world and the same cast across several. Open it at `SKILL.md` step 1 for the brief, step 3 for the spec, step 6 for the gates and step 8 for the sequence sheet.
+What this is for: pictures that carry a narrative — an editorial illustration, a scene with several subjects in it, a comic panel, a sequence of panels — where the difficulty is no longer one image but the same world and the same cast across several. Open it at `SKILL.md` step 1 for the brief, step 3 for the spec, step 6 for the gates, step 8 for the sequence sheet and step 9 for `asset_manifest.py record` — with no `--require-alpha` unless the section below says the file is a cut-out.
 
 The six parts every section below uses: brief fields, prompt recipe, size and grid, background, measured gates, failures and their routing.
 

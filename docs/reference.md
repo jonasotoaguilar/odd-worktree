@@ -2654,8 +2654,13 @@ fix included, and never in the primary checkout or on the default branch (readin
 is fine; a request that stays read-only needs no worktree). It then applies it before the
 first write, the session's or an agent's: `worktree_list` and work in the ODD's worktree
 when it has one, `worktree_create` it when it has none (`copy_changes: true` when the
-current checkout's pending changes belong to that work), and pass that worktree as
-`workspace_root` to every delegated agent, reading or writing. One ODD is one worktree —
+current checkout's pending changes belong to that work). Delegation is its own paragraph,
+not a step of the write path, because the reason for it decides nothing and a read-only
+task delegates the same way: it starts from the checkout the task belongs to, and names
+`workspace_root` for this clone and `repository_root` for another repository. Nothing that a
+parameter already declares is repeated: neither the worktrees `workspace_root` accepts nor the
+consent `repository_root` needs, which are that tool's own declaration and the runtime gate
+behind it. One ODD is one worktree —
 a request and its follow-ups share it, an unrelated request gets its own — and independent
 units run in parallel agents, never two on the same file. After the merge the default
 branch is updated, then the checkout is removed with its branch kept, unless its tree is
@@ -2757,6 +2762,7 @@ children, and none of it can fail or wait for the host.
 | --- | --- |
 | Session start (new, resume, fork; not `/reload`, not a subagent child) | This package's MCP entry is taken out of the global configuration once per process. Then the checkout's index is created (`init`) or synced, and its daemon is warmed. A linked worktree without an index is seeded from the main checkout's index and synced once; it never shares it. |
 | A subagent child on a checkout of its own | The same decision for the checkout it was given, never a wider one: a linked worktree with no index is seeded from the main checkout's, any other git checkout with no `.codegraph` is initialised, and a path that already has an index is left alone. |
+| Before a CodeGraph search | The checkout the search is about — its `projectPath`, else the session's — is awaited while index work for it is already in flight. When that checkout has no index at all, the same decision runs for it first and the search waits under the cold budget: 45 s, `ODD_WORKTREE_CODEGRAPH_COLD_JOIN_MS`, `0` prepares nothing on demand. A read-only role starts no write. |
 | After a compaction | One background sync of an existing index, never an `init`. |
 | After a successful native `codegraph init` | One coordinated sync, in the background. A completed sync appends nothing to the tool result; a sync that did not complete appends one short line naming that failure. A failed init keeps its error and starts no sync. |
 | After a successful `edit` or `write` | A debounced sync of the checkout of the edited file (its git toplevel), unless a live daemon already watches that checkout. |
@@ -2827,8 +2833,12 @@ adds no second line.
 A compaction requests a sync, never an init, and the read-only roles (verify and the judges) never
 start an index write.
 
-A search never waits longer than the join budget, and a queued, coalesced or failed run is never
-reported as synced: the notice says which of those happened. `ODD_WORKTREE_CODEGRAPH_INDEX=0` turns
+A search never waits longer than its own budget, and a queued, coalesced or failed run is never
+reported as synced: the notice says which of those happened. On an indexed checkout the wait joins work
+already in flight and is five seconds (`ODD_WORKTREE_CODEGRAPH_JOIN_MS`). A checkout with no index at all is
+the case a join cannot fix — nothing created that index — so the search prepares it first and waits
+forty-five seconds (`ODD_WORKTREE_CODEGRAPH_COLD_JOIN_MS`), since an `init` is minutes where a `sync` is
+seconds; `0` in either variable disables that wait. `ODD_WORKTREE_CODEGRAPH_INDEX=0` turns
 the automatic preparation off for the process — the guards, the prompt block and the rest stay on —
 which is what the suite uses so a scratch checkout never spawns the CLI.
 

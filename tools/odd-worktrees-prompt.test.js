@@ -163,6 +163,10 @@ describe('the section is prose on disk', () => {
   });
 
   test('the section stays inside the token budget it was shortened to', () => {
+    // 900 B is the budget this block holds: the delegation paragraph names the decision
+    // and both parameters, and the write path above it keeps every rule. A scope or a gate
+    // a tool already declares is not repeated here, so the budget did not move. Anything
+    // above this is a rule that has to be argued for.
     const bytes = Buffer.byteLength(SECTION, 'utf8');
     assert.ok(bytes <= 900, `${bytes} B, at most 900 B`);
   });
@@ -190,11 +194,19 @@ describe('the section states the worktree policy', () => {
     assert.ok(text.indexOf('Never write in the primary checkout') < text.indexOf('Before the first write'), text);
   });
 
-  test('the three steps find the worktree, create it, and delegate with it', () => {
+  test('the two steps find the worktree and create it, and delegation names its checkout', () => {
     const text = prose();
     assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
     assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
-    assert.match(text, /3\. Pass that worktree as `workspace_root` to every agent you delegate to, reading or writing\./, text);
+    assert.match(text, /Delegate from the task's checkout: `workspace_root` for this clone, `repository_root` for another repository\./, text);
+    // What each parameter accepts, and the consent `repository_root` needs, are that
+    // tool's own declaration and the runtime gate behind it: the block names the choice.
+    assert.doesNotMatch(text, /confirmation/, 'the prompt states the choice, not the gate');
+    assert.doesNotMatch(text, /and its worktrees/, 'the scope of `workspace_root` is its declaration\'s');
+    // The rule is the checkout the task belongs to, never the worktree list: an
+    // independent repository is not one of this clone's checkouts.
+    assert.doesNotMatch(text, /reading or writing/, 'the reason for the delegation decides nothing');
+    assert.doesNotMatch(text, /3\. Pass that worktree/, 'delegation is not a step of the write path');
   });
 
   test('one ODD, one worktree, and the independent units run in parallel agents', () => {

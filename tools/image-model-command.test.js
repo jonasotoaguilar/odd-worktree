@@ -184,34 +184,73 @@ function assertNoHostText(p, f) {
   }
 }
 
+// The digest of the bytes `transportWriting` writes, so a fixture install is decided by the same
+// check a shipped one is.
+function sha256OfBytes(length) {
+  return require('node:crypto').createHash('sha256').update(Buffer.alloc(length)).digest('hex');
+}
+
 // A catalog whose weights are a few bytes, so a transport can write them for real. The sizes,
-// the licence and the RAM basis are the fields the confirmation must state.
+// the components, the licence and the RAM basis are the fields the confirmation must state. T29: an
+// entry is made of components, and a preset reuses a base entry's file instead of copying it.
 function tinyCatalog() {
   return [
     {
       id: 'tiny',
       label: 'Tiny Model',
       family: 'stable-diffusion',
+      focus: 'general',
       license: 'Apache-2.0',
-      format: 'safetensors',
-      downloadBytes: 4096,
+      components: [
+        {
+          role: 'checkpoint',
+          file: 'tiny.safetensors',
+          source: 'https://example.invalid/tiny.safetensors',
+          downloadBytes: 4096,
+          sha256: sha256OfBytes(4096),
+        },
+      ],
+      requires: [],
       minRamBytes: 2000000000,
       ramBasis: 'estimate',
-      source: 'https://example.invalid/tiny.safetensors',
+      cpuPractical: null,
     },
     {
       id: 'tiny-nc',
       label: 'Tiny Non-Commercial',
       family: 'flux',
+      focus: 'pixel-art',
       license: 'Tiny Research License (NON-COMMERCIAL)',
-      format: 'gguf',
-      downloadBytes: 8192,
+      components: [
+        {
+          role: 'lora',
+          file: 'tiny-nc.safetensors',
+          source: 'https://example.invalid/tiny-nc.safetensors',
+          downloadBytes: 8192,
+          sha256: sha256OfBytes(8192),
+        },
+      ],
+      requires: ['tiny'],
       minRamBytes: 8000000000,
       ramBasis: 'estimate',
-      source: 'https://example.invalid/tiny-nc.gguf',
+      cpuPractical: null,
     },
   ];
 }
+
+// The bytes of each fixture component, by its published name: one run can fetch a base and an
+// adapter, each with its own size and digest.
+function transportByFile(sizes) {
+  const calls = [];
+  const transport = async (request) => {
+    calls.push(request);
+    fs.writeFileSync(request.target, Buffer.alloc(sizes[request.file]));
+  };
+  transport.calls = calls;
+  return transport;
+}
+
+const TINY_SIZES = Object.freeze({ 'tiny.safetensors': 4096, 'tiny-nc.safetensors': 8192 });
 
 function transportWriting(bytes, hooks = {}) {
   const calls = [];
@@ -654,8 +693,8 @@ test('8. install reports progress, installs on success, and one escape cancels i
   assert.deepEqual(texts(ui), ['Tiny Model is installed.']);
   assert.equal(ui.inputCount(), 0, 'the cancel listener is released');
   assert.deepEqual(store.listInstalled(f.modelsRoot, tinyCatalog()).map((item) => item.id), ['tiny']);
-  assert.ok(ui.selectCalls[2].options.some((line) => /^local · Tiny Model · installed · 4096 B on disk$/.test(line)),
-    'the row now reads installed with the size on disk');
+  assert.ok(ui.selectCalls[2].options.some((line) => /^local · general · Tiny Model · installed · 4096 B on disk$/.test(line)),
+    'the row now reads installed with the size on disk, and its focus first');
 
   // ONE cancel path: escape while the download runs.
   const cancelled = fixture();
@@ -676,7 +715,9 @@ test('8. install reports progress, installs on success, and one escape cancels i
   const short = transportWriting(10);
   await run(broken, { ui: brokenUi, registry: registry(), catalog: tinyCatalog(), transport: short });
   assert.equal(texts(brokenUi).length, 1);
-  assert.match(texts(brokenUi)[0], /does not match the size the catalog states|bytes, not the 4096/);
+  // The fixture states a digest, so the digest is what refuses the short file: a stated SHA-256
+  // outranks the size window.
+  assert.match(texts(brokenUi)[0], /is not the one the catalog states \(sha256\)/);
   assert.deepEqual(store.listInstalled(broken.modelsRoot, tinyCatalog()), []);
   assertNoHostText(brokenUi, broken);
 });
@@ -700,6 +741,105 @@ test('9. removal asks with the file name and its size, and removes only that fil
   assert.match(ui.confirmCalls[0].message, /^Size: 4096 B$/m, 'and its size');
   assert.deepEqual(texts(ui), ['Tiny Model was removed.']);
   assert.equal(fs.existsSync(path.join(f.modelsRoot, 'tiny.safetensors')), false);
+});
+
+// --- 9b. T29 (S33a): the focus on every local row ---------------------------------------
+
+test('9b. every local row shows its focus before its label, in one compact line', async () => {
+  const f = fixture();
+  const ui = picker({ selects: ['Local models', 'Cancel'] });
+  await run(f, { ui, registry: registry(), catalog: catalog.LOCAL_MODELS, transport: transportWriting(4096) });
+
+  const rows = ui.selectCalls[1].options.filter((line) => line.startsWith('local · '));
+  assert.equal(rows.length, catalog.LOCAL_MODELS.length);
+
+  // The focus word comes first, and it is the entry's own: no model is invented for a focus that has
+  // none, and `game assets` is therefore absent while nothing carries it.
+  assert.deepEqual(rows, [
+    'local · general · Stable Diffusion 1.5 · not installed · 4.27 GB',
+    'local · general · SD-Turbo · not installed · 5.21 GB',
+    'local · general · SDXL Base 1.0 · not installed · 6.94 GB',
+    'local · general · FLUX.1 schnell (GGUF Q4_K_S) · not installed · 6.78 GB',
+    'local · general · FLUX.1 dev (GGUF Q4_K_S) · not installed · 6.81 GB',
+    // A preset states only what it would download NOW: the adapter, then the base it does not have.
+    'local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB',
+    'local · pixel art · 2DHD Pixel Art (FLUX + LoRA) · not installed · 451.2 MB + base 6.81 GB',
+    'local · brand · Logo Design (FLUX + LoRA) · not installed · 38.4 MB + base 6.81 GB',
+    'local · general · Z-Image-Turbo (GGUF Q4_0) · not installed · 6.52 GB',
+  ]);
+  for (const row of rows) {
+    assert.ok(row.length <= 100, 'a row fits the panel width a person sees');
+  }
+});
+
+// --- 9c. T29 (S33b): the confirmation facts of a preset, with and without its base ---------
+
+test('9c. a preset\'s confirmation states the base, the files and the total, and the base only once', async () => {
+  const catalogEntries = tinyCatalog();
+
+  // Without the base installed, the confirmation says both are downloaded.
+  const cold = fixture();
+  const coldUi = picker({
+    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Non-Commercial'))],
+    confirms: [false],
+  });
+  await run(cold, { ui: coldUi, registry: registry(), catalog: catalogEntries, transport: transportWriting(8192) });
+  assert.equal(coldUi.confirmCalls[0].title, 'Install Tiny Non-Commercial?');
+  const message = coldUi.confirmCalls[0].message;
+  assert.match(message, /^Download: 12288 B$/m, 'the sum of the components that are not present');
+  assert.match(message, /^Base: Tiny Model · 4096 B downloaded with it$/m);
+  assert.match(message, /^File: tiny-nc\.safetensors \(8192 B\)$/m);
+  assert.match(message, /^Focus: pixel art$/m);
+  assert.match(message, /^Licence: Tiny Research License \(NON-COMMERCIAL\)$/m);
+  assert.match(message, /^Commercial use: not allowed; this licence is NON-COMMERCIAL\.$/m);
+
+  // With the base installed, only the adapter is left to download and the confirmation says so.
+  const warm = fixture();
+  await store.installModel({
+    root: warm.modelsRoot,
+    id: 'tiny',
+    catalog: catalogEntries,
+    transport: transportWriting(4096),
+  });
+  const warmUi = picker({
+    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Non-Commercial'))],
+    confirms: [false],
+  });
+  await run(warm, { ui: warmUi, registry: registry(), catalog: catalogEntries });
+  const warmMessage = warmUi.confirmCalls[0].message;
+  assert.match(warmMessage, /^Download: 8192 B$/m, 'only the adapter is missing');
+  assert.match(warmMessage, /^Base: Tiny Model · already installed$/m);
+  assert.match(warmMessage, /^File: tiny-nc\.safetensors \(8192 B\)$/m);
+  assert.equal(/Tiny Model · 4096 B downloaded with it/.test(warmMessage), false, 'the base is never downloaded twice');
+  assertNoHostText(warmUi, warm);
+});
+
+// --- 9d. T29: the base of an installed preset cannot be removed ----------------------------
+
+test('9d. removing a base that an installed preset needs is refused with one fixed sentence', async () => {
+  const f = fixture();
+  const catalogEntries = tinyCatalog();
+  await store.installModel({ root: f.modelsRoot, id: 'tiny-nc', catalog: catalogEntries, transport: transportByFile(TINY_SIZES) });
+
+  const ui = picker({
+    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))],
+    confirms: [true],
+  });
+  await run(f, { ui, registry: registry(), catalog: catalogEntries });
+
+  assert.deepEqual(texts(ui), ['Tiny Model is needed by Tiny Non-Commercial: remove that first.']);
+  assert.equal(ui.confirmCalls[0].title, 'Remove Tiny Model?', 'the confirmation is asked, and the store answers');
+  assert.deepEqual(fs.readdirSync(f.modelsRoot).sort(), ['tiny-nc.safetensors', 'tiny.safetensors'],
+    'nothing was deleted');
+
+  // The preset itself can still be removed, and its confirmation lists only its own file.
+  const presetUi = picker({
+    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Non-Commercial'))],
+    confirms: [true],
+  });
+  await run(f, { ui: presetUi, registry: registry(), catalog: catalogEntries });
+  assert.match(presetUi.confirmCalls[0].message, /^File: tiny-nc\.safetensors$/m);
+  assert.deepEqual(fs.readdirSync(f.modelsRoot), ['tiny.safetensors'], 'the base is still installed');
 });
 
 // --- 10. the refusal sentences ----------------------------------------------------------

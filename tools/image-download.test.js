@@ -377,23 +377,36 @@ const TINY = Object.freeze({
   id: 'tiny',
   label: 'Tiny Model',
   family: 'test',
+  focus: 'general',
   license: 'MIT',
-  format: 'gguf',
-  downloadBytes: WEIGHTS_BYTES,
+  components: Object.freeze([
+    Object.freeze({
+      role: 'checkpoint',
+      file: 'tiny.gguf',
+      source: SOURCE,
+      downloadBytes: WEIGHTS_BYTES,
+    }),
+  ]),
+  requires: Object.freeze([]),
   minRamBytes: 1000000,
   ramBasis: 'estimate',
   cpuPractical: null,
-  source: SOURCE,
 });
+
+// The same entry with one component field replaced — the only way a test tampers with a source, a
+// digest or a name now that a file IS a component.
+function tinyWith(component = {}) {
+  return Object.freeze({
+    ...TINY,
+    components: Object.freeze([Object.freeze({ ...TINY.components[0], ...component })]),
+  });
+}
 
 test('10. a completed download whose bytes are wrong is refused by the store\'s digest check', async () => {
   const root = scratchDir();
   const correct = bytesOf(WEIGHTS_BYTES, 1);
   const wrong = bytesOf(WEIGHTS_BYTES, 9);
-  const entry = Object.freeze({
-    ...TINY,
-    sha256: crypto.createHash('sha256').update(correct).digest('hex'),
-  });
+  const entry = tinyWith({ sha256: crypto.createHash('sha256').update(correct).digest('hex') });
   const transport = createDownloadTransport({
     catalog: [entry],
     fetchImpl: fakeFetch(() => responseOf({ headers: { 'content-length': String(WEIGHTS_BYTES) }, chunks: [wrong] })),
@@ -420,20 +433,36 @@ test('10. a completed download whose bytes are wrong is refused by the store\'s 
   assert.deepEqual(store.listInstalled(fresh, [entry]).map((item) => item.id), ['tiny']);
 });
 
-test('11. the transport refuses a request whose source is not the catalog entry\'s own host', async () => {
+// T29 (S33b): the URL fetched is the CATALOG COMPONENT's own published source, and a caller's source
+// is never read — so a tampered request cannot redirect a download anywhere. A file the catalog does
+// not state for that entry is refused before any request exists.
+test('11. the transport fetches the catalog component\'s source, never a URL the caller supplies', async () => {
   const root = scratchDir();
-  const fetchImpl = fakeFetch(() => responseOf({ chunks: [bytesOf(WEIGHTS_BYTES, 1)] }));
+  const fetchImpl = fakeFetch(() => responseOf({
+    headers: { 'content-length': String(WEIGHTS_BYTES) },
+    chunks: [bytesOf(WEIGHTS_BYTES, 1)],
+  }));
   const transport = createDownloadTransport({ catalog: [TINY], fetchImpl });
 
-  const error = await refusalOf(transport({
+  await transport({
     id: 'tiny',
+    file: 'tiny.gguf',
     source: 'https://evil.test/tiny.gguf',
     target: path.join(root, 'tiny.gguf.partial'),
     expectedBytes: WEIGHTS_BYTES,
-  }));
+  });
 
-  assert.equal(error.code, 'foreign_host', 'the catalog entry names example.test, and nothing else is fetched');
-  assert.equal(fetchImpl.calls.length, 0);
+  assert.equal(fetchImpl.calls.length, 1);
+  assert.equal(fetchImpl.calls[0].url, SOURCE, 'the catalog component decides the URL, not the request');
+
+  const unknown = await refusalOf(transport({
+    id: 'tiny',
+    file: 'not-in-the-catalog.gguf',
+    target: path.join(root, 'other.gguf.partial'),
+    expectedBytes: WEIGHTS_BYTES,
+  }));
+  assert.equal(unknown.code, 'unknown_component', 'a file name the catalog does not state is refused');
+  assert.equal(fetchImpl.calls.length, 1, 'and nothing else is fetched');
 });
 
 // --- 7. the command hands this transport to the store ------------------------------------
@@ -570,22 +599,25 @@ const PINNED = 'a'.repeat(64);
 // nothing here may put it in a message or a diagnostic.
 const CDN_SIGNED = `https://${CDN_HOST}/x/tiny.gguf?Policy=eyJhbGciOiJIUzI1NiJ9&Signature=SECRETSIGNATURE&Key-Pair-Id=K2PUB`;
 
-// A catalog entry shaped like a shipped one: the Hub URL the catalog names, and the digest that
+// A catalog entry shaped like a shipped one: the Hub URL the component names, and the digest that
 // makes the finished file the store's exact check.
-function hubEntry(overrides = {}) {
+function hubEntry(component = {}) {
   return Object.freeze({
     ...TINY,
     id: 'hub-tiny',
-    source: `https://${HUB_HOST}/example/tiny/resolve/main/tiny.gguf`,
-    sha256: PINNED,
-    ...overrides,
+    components: Object.freeze([Object.freeze({
+      ...TINY.components[0],
+      source: `https://${HUB_HOST}/example/tiny/resolve/main/tiny.gguf`,
+      sha256: PINNED,
+      ...component,
+    })]),
   });
 }
 
 function hopRequest(root, entry, overrides = {}) {
   return {
     id: entry.id,
-    source: entry.source,
+    file: entry.components[0].file,
     target: path.join(root, `${entry.id}.gguf.partial`),
     expectedBytes: WEIGHTS_BYTES,
     ...overrides,
@@ -605,7 +637,7 @@ test('14. follows ONE publisher CDN hop for a digest-pinned Hugging Face entry, 
 
   assert.equal(result.bytes, WEIGHTS_BYTES, 'the download the install needs now completes');
   assert.equal(fetchImpl.calls.length, 2, 'one redirect, and neither request is retried');
-  assert.equal(fetchImpl.calls[0].url, entry.source, 'the catalog entry\'s own source is asked first');
+  assert.equal(fetchImpl.calls[0].url, entry.components[0].source, 'the catalog component\'s own source is asked first');
   assert.equal(fetchImpl.calls[1].url, CDN_SIGNED, 'the destination is the one the publisher named');
   for (const call of fetchImpl.calls) {
     assert.equal(call.init.method, 'GET');
@@ -663,7 +695,7 @@ test('16. refuses a redirect loop, and stops at the hop limit before the next re
   // as one rather than followed back to where the request started.
   const back = fakeFetch((index) => responseOf({
     status: 302,
-    headers: { location: index === 0 ? CDN_SIGNED : entry.source },
+    headers: { location: index === 0 ? CDN_SIGNED : entry.components[0].source },
   }));
   const bounced = await refusalOf(createDownloadTransport({ catalog: [entry], fetchImpl: back })(
     hopRequest(root, entry)));
@@ -772,12 +804,12 @@ test('19. every other entry keeps the no-redirect policy: no digest, another pub
 
   // The catalog's published host, but no pinned digest: the store checks a size window, so a
   // destination is never trusted for it.
-  const unpinned = hubEntry({ id: 'hub-unpinned', sha256: undefined });
+  const unpinned = hubEntry({ sha256: undefined });
   const withoutDigest = redirecting();
   const noDigest = await refusalOf(createDownloadTransport({ catalog: [unpinned], fetchImpl: withoutDigest })(
     hopRequest(root, unpinned)));
   assert.equal(noDigest.code, 'redirect_refused');
-  assert.equal(withoutDigest.calls.length, 1, 'an entry without a digest follows nothing');
+  assert.equal(withoutDigest.calls.length, 1, 'a component without a digest follows nothing');
 
   const shortDigest = hubEntry({ id: 'hub-short', sha256: 'abc123' });
   const badDigest = redirecting();
@@ -786,7 +818,7 @@ test('19. every other entry keeps the no-redirect policy: no digest, another pub
   assert.equal(notPinned.code, 'redirect_refused', 'a digest that is not a pinned SHA-256 is not a pin');
 
   // A pinned digest, but another publisher's host: only the Hub's own entries get the hop.
-  const otherPublisher = Object.freeze({ ...TINY, sha256: PINNED });
+  const otherPublisher = tinyWith({ sha256: PINNED });
   const foreignFetch = redirecting();
   const elsewhere = await refusalOf(createDownloadTransport({ catalog: [otherPublisher], fetchImpl: foreignFetch })(
     hopRequest(root, otherPublisher)));

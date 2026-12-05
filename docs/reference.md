@@ -3086,23 +3086,42 @@ a read never writes, and the first new pick adds that provider's own key instead
 anything.
 
 **The local list is the catalog.** Every entry of `lib/image-generation/local/catalog.js`
-is a row marked `local` with `installed` or `not installed` and its size — the exact byte count the
-publisher states before an install, the bytes on disk after it. Every entry states that file's own
-byte length AND its SHA-256, both read from the publisher's own metadata (`size` and `lfs.oid` of
-that one file) and not measured here, so a shipped model's install is decided by the digest
-(`check: 'hash'`) and the size window is never its only guard; a size that is merely rounded can be
-far enough off to refuse a real download, which is exactly what `/image-generation` used to do. A
-not-installed row asks first, naming that byte count and digest, the memory requirement stated as
-`estimated, not a measured minimum`, the format, the
-family and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
-licence is one; only then does the transport run, offering ONE cancel path (`Escape`) that installs
-nothing. An installed row is removed after a confirmation naming the file and its
-size (`File: <name>`, `Size: <bytes>`), and only that file is removed.
+is a row that states what the model is FOR first, then its label, its installed state and its size:
+`local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB`. The
+focus is one of `general`, `pixel-art`, `game-assets` and `brand`, and a focus no entry carries is
+simply not shown — no model is invented to fill one. The size column states what an install would
+download NOW: the components that are not already present, and, for a preset, the base it needs when
+that base is not installed yet (the base alone is never downloaded twice). After an install the row
+reads `installed` with the bytes on disk.
 
-**The install is ONE HTTPS download, and it is the store's transport.**
-`lib/image-generation/local/download.js` moves the bytes into the entry's `.partial` file — the
+**An entry is a list of FILES, plus the entries it reuses (S33b).** `components` is what the binding
+loads: each component states the binding ROLE it fills (`checkpoint` → `modelPath`, `diffusion` →
+`diffusionModelPath`, `vae`, `clip-l`, `clip-g`, `t5xxl`, `llm`, and `lora` → `generateImage`'s
+`loras`), its published file name, its own `source`, its EXACT published byte count and its own
+SHA-256 — both read from the publisher's own metadata (`size` and `lfs.oid` of that one file) and
+not measured here, so a shipped component's install is decided by the digest (`check: 'hash'`) and
+the size window is never its only guard. `requires` names other entries whose files it reuses: a
+LoRA preset owns only its adapter and requires its base checkpoint entry, so the 6.94 GB SDXL base is
+downloaded once and used by every preset on it. A single-file entry is a one-component entry, and
+its component's `file` is the very name it always had on disk, so an install from before this shape
+is still seen as installed. Amount the load-time validation: unique ids, a known focus, a known
+role, a plain (never nested) and unique file name, an `https` source, a positive byte count and a
+64-hex digest on every component, and a `requires` list that resolves with no cycle — a broken
+catalog is a `TypeError` at load, not a surprise mid-install. A not-installed row asks first:
+`Download:` the sum of the missing components, `Base: <label> · already installed` or `Base: <label> ·
+<n> downloaded with it` for a preset, one `File: <name> (<size>)` line per file it will fetch, the
+memory requirement stated as `estimated, not a measured minimum`, the format(s), the family, the
+focus and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
+licence is one; only then does the transport run, offering ONE cancel path (`Escape`) that installs
+nothing. An installed row is removed after a confirmation naming every file the entry OWNS and its
+size (`File: <name>`, `Size: <bytes>`) — a preset's base files belong to the base entry and are not
+touched — and a removal is refused while another INSTALLED entry requires it, with one fixed
+sentence: **<label> is needed by <other label>: remove that first.**
+
+**The install is ONE HTTPS download per missing component, and it is the store's transport.**
+`lib/image-generation/local/download.js` moves the bytes into each component's `.partial` file — the
 registered command hands it the platform `fetch` unless a suite injects its own transport — and it
-makes ONE attempt per install, never a retry, asking with `Range: bytes=<size>-` from the bytes
+makes ONE attempt per component, never a retry, asking with `Range: bytes=<size>-` from the bytes
 already on disk and APPENDING each chunk as it arrives, so a multi-gigabyte model is never held in
 memory. A cancel REMOVES NOTHING: every byte received is a valid prefix, which is what makes the
 next install resume. The bound is the size the catalog states plus the store's own 2% window
@@ -3110,14 +3129,16 @@ next install resume. The bound is the size the catalog states plus the store's o
 a legitimate file down to a rounded figure; a declared length past that cap is refused before any
 file is created (`The model source declares more bytes than the catalog states; nothing was
 downloaded.`), and a stream that grows past it is stopped (`The download grew past the size the
-catalog states, so it was stopped.`). Only an `https:` source is fetched, and only when its host is
-the host of the catalog entry's own `source`: a non-`https` scheme is `Refused: that model source
-is not an https URL.`, a foreign host `Refused: that model source is not the host the catalog
+catalog states, so it was stopped.`). Only an `https:` source is fetched, and the URL and host come
+from the COMPONENT the request names in the catalog — a caller-supplied `source` is never read, and a
+file name the catalog does not state for that entry is refused before any request exists (`Refused:
+the catalog states no such file for that model.`): a non-`https` scheme is `Refused: that model
+source is not an https URL.`, a foreign host `Refused: that model source is not the host the catalog
 names.`, and a redirect is never followed (`The model source answered with a redirect; nothing was
 downloaded.`) — with ONE narrow exception, because every shipped model needs it. Every entry here
 is a Hugging Face LFS/Xet file, and the Hub answers `resolve/` with an HTTPS 302 to its operator
-CDN: measured on this tree's five entries, all five answered 302 to `us.aws.cdn.hf.co`, whose own
-answer was 200 — or 206 for a resumed `Range` — and never a second redirect. An entry whose own
+CDN: measured on the five original entries, all five answered 302 to `us.aws.cdn.hf.co`, whose own
+answer was 200 — or 206 for a resumed `Range` — and never a second redirect. A component whose own
 `source` is `https://huggingface.co` AND that states a pinned `sha256` may therefore reach at most
 TWO explicit redirects, each one an `https:` URL with no userinfo, no nondefault port and an EXACT
 hostname pinned in `download.js` from the publisher's own `https://huggingface.co/.well-known/
@@ -3296,6 +3317,23 @@ never a rounded or silently defaulted value) and echoed in the answer — the re
 steps and seed therefore produce identical bytes, and a different seed produces different ones. The
 size and the step count come from the catalog entry's own `sizes` and `steps` when a call names
 neither; they are never borrowed from another family.
+
+**The entry says what the binding loads, and how it generates (S33b).** The context is created from
+the entry's components BY ROLE — a base checkpoint as `modelPath`, a standalone diffusion GGUF as
+`diffusionModelPath`, and `vaePath`, `clipLPath`, `clipGPath`, `t5xxlPath` and `llmPath` for the
+separate files, all resolved through the store's own listing of the entry's whole closure, so a
+preset also carries its base's file. Its LoRA files are not context options: they travel to the
+generation call as `loras: [{ path, multiplier }]`, with the multiplier the entry states (the model
+card's own recommended scale where it publishes one). The entry's trigger words or prompt prefix are
+prepended to the prompt EXACTLY once — a prompt that already starts with them is left alone — and its
+own `guidance` (the binding's `sampleParams.guidance.txtCfg`, documented as the "Text guidance scale
+(CFG)") and `sampler` (`sampleParams.sampleMethod`) ride with the step count, so a call that names
+none of them gets what that entry's documentation recommends instead of another family's figure. Each
+of those values is a published model card's or an sd.cpp doc example, marked as such in the catalog;
+a value no document states is `null` and the binding's own default applies. The tool's `steps`,
+`size` and `seed` still win over every default, with the validation above. Nothing about the rest of
+the runtime changed: the context is closed after every image, the seed handling, the PNG encoding and
+the cancellation path are the same.
 
 **Validation runs before the binding is touched, and every refusal names what that model accepts.**
 The runtime is asked only after the request passed, and each of these is one fixed sentence:

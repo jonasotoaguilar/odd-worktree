@@ -52,13 +52,14 @@ const LOCAL_ROWS = [
     id: 'sd-turbo',
     label: 'SD-Turbo',
     installed: true,
-    line: 'local · SD-Turbo · installed · 5.21 GB on disk',
+    // T29 (S33a): the focus comes first, before the label.
+    line: 'local · general · SD-Turbo · installed · 5.21 GB on disk',
   },
   {
     id: 'sd-15',
     label: 'Stable Diffusion 1.5',
     installed: false,
-    line: 'local · Stable Diffusion 1.5 · not installed · 4.27 GB download',
+    line: 'local · general · Stable Diffusion 1.5 · not installed · 4.27 GB',
   },
 ];
 
@@ -157,9 +158,36 @@ test('S17: enter on Local models lists the catalog with installed state, and a l
   assert.equal(rows[1], 'provider: local', 'a local selection reads `local`');
   assert.equal(rows[2], 'model: SD-Turbo', 'and the model is the local model\'s label');
   assert.deepEqual(listRows(view), [
-    '▸ local · SD-Turbo · installed · 5.21 GB on disk',
-    '  local · Stable Diffusion 1.5 · not installed · 4.27 GB download',
+    '▸ local · general · SD-Turbo · installed · 5.21 GB on disk',
+    '  local · general · Stable Diffusion 1.5 · not installed · 4.27 GB',
   ]);
+});
+
+// T29 (S33a): a local row's focus is part of the text the view draws, so it survives a narrow frame
+// as an ellipsis rather than a wrap — the panel never grows past the width it is given.
+test('S33a: a focused local row keeps its focus word, and truncates rather than wraps', () => {
+  const { view } = makeView({
+    locals: [
+      {
+        id: 'pixel-art-xl',
+        label: 'Pixel Art XL (SDXL + LoRA)',
+        installed: false,
+        line: 'local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB',
+      },
+    ],
+  });
+  open(view, 'local');
+
+  const wide = listRows(view);
+  assert.deepEqual(wide, ['▸ local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB']);
+
+  const narrow = view.render(40).map((line) => stripAnsi(line));
+  for (const line of narrow) {
+    assert.ok(line.length <= 40, 'no line is wider than the frame it was asked for');
+  }
+  const row = screen(view, 40).rows.find((line) => line.includes('pixel art'));
+  assert.ok(row !== undefined, 'the focus survives, because it comes before the part that is cut');
+  assert.match(row, /…$/, 'the long tail is an ellipsis, never a second line');
 });
 
 test('S19: the header says none in both lines when nothing is selected', () => {

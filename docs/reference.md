@@ -2703,19 +2703,18 @@ when the answer is too broad and asking again whenever a new question opens; `se
 `impact` before sizing, handing off or editing shared code; `read` for Markdown docs and the file text the graph
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
 are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text alone,
-the one role handed no paths — the other children receive the files they must read — and `bash` is named only
-where a role runs commands: the orchestrator's text, the worker's and the fix's. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+the one role handed no paths — the other children receive the files they must read — and only the orchestrator's text names `bash` for command execution. The three exploration menus (orchestrator, explore, generic) match each need to its step;
 verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
 work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
-| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `affected` with the changed files before running tests, `read` for Markdown docs and text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
-| explore | the same four plus `read`, listing what a change reaches in the handoff |
-| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `affected` with the changed files to run the focused tests after the change, `read` the files it will edit (an ordinary edit too; the lines `explore` printed count as read for the rest, and a `(gap)` it left out is read before editing it); batching independent edits is its own base rule |
-| fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
-| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `affected` to choose the evidence commands, `callers`, `read` for Markdown docs and text the graph omitted |
-| judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `affected_tests` with the changed files when focused checks are unclear, `read` for Markdown docs and text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
+| explore | the four navigation tools plus `read`; use `impact` when the handoff needs to explain what a proposed change reaches |
+| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `affected_tests` to find candidate tests for an interaction the planned checks miss, and report the gap in the handoff, `read` the files it will edit (an ordinary edit too; the lines `explore` printed count as read for the rest, and a `(gap)` it left out is read before editing it); batching independent edits is its own base rule |
+| fix | `explore` the finding, `callers` if the fix changes what callers rely on, `impact` for shared code, `read` the files it will edit |
+| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `affected_tests` to find existing tests to read when a spec-derived probe needs examples, `callers`, `read` for Markdown docs and text the graph omitted |
+| judges | with an index that matches `initial_review_tree`, follow a regression hypothesis from the diff: `explore` for missing context, `callers` for a changed contract, `impact` when shared code can affect behavior beyond the diff; scoped re-judgment leaves the graph aside |
 
 The lines `explore` prints count as read, and a `(gap)` stands for the lines it left out: the worker
 reads it before editing the zone, every other role when the answer needs it. None of the rules

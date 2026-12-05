@@ -75,3 +75,11 @@ L4. `affected` is CLI only, never an MCP tool: `codegraph affected [options] [fi
 `totalDependentsTraversed`), `-d <depth>` (default 5), `-f <glob>` and `--cross-tier`. It takes the file
 list from its caller and never computes a diff of its own: with no arguments it answers "No files
 provided. Use file arguments or --stdin." Its input is `git diff --name-only`.
+
+L5. User approved the role audits: "bien, implementa todos esos cmabios a sus prompt." Apply the six
+named variants only. `affected_tests` helps the orchestrator select unclear focused checks, helps a
+worker report a gap in planned checks, and helps verify find existing tests to read for a spec-derived
+probe. Explore, fix and judge keep navigation tied to the handoff, finding and regression hypothesis
+respectively. Leave the generic variant unchanged in this prompt revision. The new role assertion failed
+before the copy changes. The focused prompt and native-tool suites passed 78/78 afterward; `npm test`
+exited 0 with 4,897 passing, 5 skipped and 1 existing TODO.

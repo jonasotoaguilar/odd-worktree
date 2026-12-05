@@ -87,7 +87,7 @@ describe('the seven texts on disk', () => {
   // L8 and T6 (d), T7 (a) and L10: every role but the worker ends its `explore_code` step with the one gap clause, because
   // that step is the only place an agent can learn that a `(gap)` is left for its later `read`. The worker's own step and
   // its `read` step are pinned separately below.
-  test('every shared `explore_code` step ends with the gap clause and asks again (L8)', () => {
+  test('every shared `explore_code` step ends with the gap clause and refines broad results (L8)', () => {
     const clause = 'The lines it prints count as read; `read` a `(gap)` it left out when you need it.';
     for (const variant of rules.VARIANTS) {
       if (variant === 'worker') continue;
@@ -95,8 +95,8 @@ describe('the seven texts on disk', () => {
       assert.ok(line, `${variant} has an explore_code step`);
       assert.ok(line.includes('`explore_code` with the symbols or paths you know'), `${variant}: the symbols or paths you know`);
       assert.ok(
-        line.includes('refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens'),
-        `${variant}: it refines and asks again`,
+        line.includes('refine with a symbol or path it surfaced when the answer is too broad'),
+        `${variant}: it refines broad results`,
       );
       assert.ok(line.endsWith(clause), `${variant}: ${line}`);
     }
@@ -124,7 +124,7 @@ describe('the seven texts on disk', () => {
         assert.match(text, /`explore_code` with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced/, variant);
       } else {
         assert.match(text, /`explore_code` with the symbols or paths you know, or a focused question about the behavior or flow/, variant);
-        assert.match(text, /refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens/, variant);
+        assert.match(text, /refine with a symbol or path it surfaced when the answer is too broad/, variant);
       }
       assert.match(text, /count as read/, variant);
       assert.match(
@@ -292,10 +292,10 @@ describe('the seven texts on disk', () => {
   test('each role keeps its native scope and purpose', () => {
     const goals = {
       orchestrator: [/Before sizing work or preparing a handoff/, /never widen the allowed edit surfaces/, /Set `projectPath`/, /Markdown docs, skills, ODD and file text `explore_code` did not return: `read`/],
-      explore: [/assigned checkout/, /follow call paths/, /in the handoff/, /Markdown docs and file text `explore_code` did not return: `read`/],
+      explore: [/assigned checkout/, /follow call paths/, /If the handoff needs to explain/, /Markdown docs and file text `explore_code` did not return: `read`/],
       worker: [/Work from your allowed edit surfaces/, /existing implementation/, /old name/, /do not widen your allowed edit surfaces/, /Use `read` for the files you will edit/],
-      verify: [/Derive probes from the spec/, /Verify behavior by running the probes/, /not only the diff/, /Markdown docs and file text `explore_code` did not return/],
-      fix: [/confirmed finding/, /callers and tests the fix must preserve/, /allowed edit surfaces/, /Use `read` for the files you will edit/],
+      verify: [/Derive probes from the spec/, /not only the diff/, /Markdown docs and file text `explore_code` did not return/],
+      fix: [/confirmed finding/, /candidate dependents and tests/, /Use `read` for the files you will edit/],
       judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/, /Markdown docs and file text `explore_code` did not return/],
       generic: [/assigned checkout/, /Markdown docs and file text `explore_code` did not return/],
     };
@@ -787,7 +787,7 @@ describe('what the words say', () => {
     assert.match(reference, /## Code exploration` block in the system prompt/);
     assert.doesNotMatch(reference, /`## CodeGraph`/);
     assert.match(reference, /are steps of the same workflow/);
-    assert.match(reference, /`bash` is named only where a role runs commands/);
+    assert.match(reference, /only the orchestrator's text names `bash` for command execution/);
     assert.doesNotMatch(reference, /prohibition/);
     const invariant = doc('docs/codebase/invariants.md').replace(/\s+/g, ' ');
     assert.match(invariant, /\*\*The `## Code exploration` section is advice/);
@@ -877,6 +877,17 @@ test('a child with an explicit selection does not get a section for a requested-
   assert.equal(event.systemPromptOptions.appendSystemPrompt, undefined);
 });
 
-test('the fix workflow routes builds to bash', () => {
-  assert.match(rules.sectionText('fix'), /builds[^.\n]*`bash`|`bash`[^.\n]*builds/);
+test('role prompts use the graph for decisions, not routine checks', () => {
+  const role = (name) => rules.sectionText(name);
+  assert.match(role('orchestrator'), /on shared symbols the change touches/);
+  assert.match(role('orchestrator'), /When the focused checks for a change are unclear: `affected_tests`/);
+  assert.match(role('worker'), /If the change exposes an interaction the planned checks miss: `affected_tests`.*report the gap/);
+  assert.match(role('verify'), /If a spec-derived probe needs examples of an affected interaction: `affected_tests`.*tests to read/);
+  assert.match(role('explore'), /If the handoff needs to explain what a proposed change reaches: `impact_of`/);
+  assert.doesNotMatch(role('explore'), /ask again whenever/);
+  assert.match(role('fix'), /When a fix changes what callers rely on: `callers_of`/);
+  assert.match(role('fix'), /When a fix touches shared code: `impact_of`/);
+  assert.doesNotMatch(role('fix'), /`bash`/);
+  assert.match(role('judge'), /follow a regression hypothesis from the diff/);
+  assert.doesNotMatch(role('judge'), /on each changed symbol/);
 });

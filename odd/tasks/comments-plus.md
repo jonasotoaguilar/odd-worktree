@@ -92,3 +92,15 @@ L7 (fix, parent): only the host's own prompt file counts — an absolute argumen
 named `instructions.md`, inside `gentle-pi-subagent-gentle-ai-worker-<random>` (`lib/agents-runner.ts`
 builds exactly that with `mkdtempSync`). An argument without the suffix, without the basename, or with
 whitespace in it is ignored. Pinned at both levels, and the two docs now name `workerChildOf`.
+
+L8 (evidence, verifier, `cfb6e0d`): S4 was still unmet — the shape-only read accepted any argument
+with a worker-shaped path, so an explore child whose whole task argument was a readable
+`.../gentle-ai-worker-<x>/instructions.md` got the block, and so did a path no host ever made.
+
+L9 (fix, parent): the identity now comes from the host's own contract, not from a shape scan. The
+host passes the child's prompt file as the value of `--append-system-prompt`
+(`lib/agents-runner.ts`, `childArguments`: `args.push("--append-system-prompt", instructionsPath)`),
+so only that value is read: an absolute, whitespace-free `instructions.md` inside
+`gentle-pi-subagent-gentle-ai-worker-<random>`, whose directory exists on disk. Inline instructions
+text, another argument that happens to be a path, and a path the host never made all read as "not the
+worker". Pinned at both levels.

@@ -247,25 +247,46 @@ describe('Comments+', () => {
   });
 
   test('a child named after the worker is not the worker', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comments-child-'));
+    const promptFor = (agent) => {
+      const folder = path.join(dir, `gentle-pi-subagent-${agent}-${Math.random().toString(36).slice(2, 8)}`);
+      fs.mkdirSync(folder);
+      return path.join(folder, 'instructions.md');
+    };
     const savedChild = process.env.GENTLE_PI_AGENTS_CHILD;
     const savedArgv = process.argv;
     try {
       process.env.GENTLE_PI_AGENTS_CHILD = '1';
-      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-review-k9B42z/instructions.md'];
-      assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
-      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-k9B42z/instructions.md'];
-      assert.match(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
-      // The child's own prompt, plus a task text that mentions a worker path: still not the worker.
+      const cases = [
+        [promptFor('gentle-ai-worker-review'), false],
+        [promptFor('gentle-ai-worker-fix'), false],
+        [promptFor('gentle-ai-worker'), true],
+      ];
+      for (const [file, expected] of cases) {
+        process.argv = [...savedArgv.slice(0, 2), '--append-system-prompt', file];
+        const prompt = await promptOf(await load({ ...BOTH, comments: true }), []);
+        assert.equal(/## Code comments/.test(prompt), expected, file);
+      }
+      // The child's own prompt plus a task argument that IS a worker path: still not the worker.
       process.argv = [
-        ...savedArgv,
-        '/tmp/gentle-pi-subagent-gentle-ai-explore-9f/instructions.md',
-        'Read /tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/agent.md for context.',
+        ...savedArgv.slice(0, 2),
+        '--append-system-prompt',
+        promptFor('gentle-ai-explore'),
+        promptFor('gentle-ai-worker'),
+      ];
+      assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
+      // The same for a worker-shaped path the host never made.
+      process.argv = [
+        ...savedArgv.slice(0, 2),
+        '--append-system-prompt',
+        path.join(dir, 'gentle-pi-subagent-gentle-ai-worker-Z9yX8w', 'instructions.md'),
       ];
       assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
     } finally {
       process.argv = savedArgv;
       if (savedChild === undefined) delete process.env.GENTLE_PI_AGENTS_CHILD;
       else process.env.GENTLE_PI_AGENTS_CHILD = savedChild;
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 

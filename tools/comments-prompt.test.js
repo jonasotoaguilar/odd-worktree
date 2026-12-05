@@ -46,7 +46,19 @@ afterEach(() => {
 
 // The argv a delegated child carries: the subagent directory its own process was started in.
 const CHILD_ENV = Object.freeze({ GENTLE_PI_AGENTS_CHILD: '1' });
-const argvOf = (agent) => ['node', `/tmp/gentle-pi-subagent-${agent}-ab12cd/instructions.md`];
+
+// The directory the host makes for one child (mkdtemp: the agent name, then one random token),
+// and the argument list it builds for it (lib/agents-runner.ts, childArguments).
+const childDirs = [];
+after(() => {
+  for (const dir of childDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+const promptFileOf = (agent) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `gentle-pi-subagent-${agent}-`));
+  childDirs.push(dir);
+  return path.join(dir, 'instructions.md');
+};
+const argvOf = (agent) => ['node', '--mode', 'rpc', '--append-system-prompt', promptFileOf(agent)];
 
 const primaryEvent = (options) => ({ systemPromptOptions: options });
 const run = (event, deps = {}) => prompt.appendCommentsSection(event, deps);
@@ -174,18 +186,33 @@ describe('the sessions it reaches (S4)', () => {
   });
 
   test('an argument that only mentions a worker path is not the child identity', () => {
-    const explorePrompt = '/tmp/gentle-pi-subagent-gentle-ai-explore-9f/instructions.md';
+    const explore = promptFileOf('gentle-ai-explore');
+    const worker = promptFileOf('gentle-ai-worker');
     for (const extra of [
       'Read /tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/agent.md for context.',
-      'Read /tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/instructions.md for context.',
-      '/tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/agent.md',
+      worker,
+      '/tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/instructions.md',
       'instructions.md',
     ]) {
       const options = {};
-      run(primaryEvent(options), { env: CHILD_ENV, argv: ['node', explorePrompt, extra] });
+      const argv = ['node', '--append-system-prompt', explore, extra];
+      run(primaryEvent(options), { env: CHILD_ENV, argv });
       assert.equal(options.appendSystemPrompt, undefined, extra);
-      assert.equal(prompt.workerChildOf(['node', explorePrompt, extra]), false, extra);
+      assert.equal(prompt.workerChildOf(argv), false, extra);
     }
+  });
+
+  test('a worker-shaped prompt the host never made is not a child', () => {
+    const missing = path.join(os.tmpdir(), 'gentle-pi-subagent-gentle-ai-worker-Z9yX8w', 'instructions.md');
+    assert.equal(prompt.workerChildOf(['node', '--append-system-prompt', missing]), false);
+  });
+
+  test('the flag is what carries the identity, not the shape of any argument', () => {
+    const worker = promptFileOf('gentle-ai-worker');
+    assert.equal(prompt.workerChildOf(['node', worker]), false, 'no flag');
+    assert.equal(prompt.workerChildOf(['node', '--append-system-prompt', 'You are a worker.']), false, 'inline text');
+    assert.equal(prompt.workerChildOf(['node', '--append-system-prompt']), false, 'flag with no value');
+    assert.equal(prompt.workerChildOf(['node', '--append-system-prompt', worker]), true);
   });
 
   test('a child whose agent cannot be read from its argv gets nothing', () => {

@@ -54,9 +54,9 @@ test('1. readiness is local only, never resolves a key, and no unknown source is
   let resolutions = 0;
   const registry = {
     getProviderAuthStatus(provider) {
-      if (provider === 'openai') return { configured: true, source: 'env' };
+      if (provider === 'openai') return { configured: true, source: 'environment' };
       if (provider === 'google') return { configured: true, source: 'stored' };
-      return { configured: true, source: 'env' };
+      return { configured: true, source: 'models_json_key' };
     },
     getProviderAuth() {
       resolutions += 1;
@@ -94,10 +94,10 @@ test('2. dispatch awaits Pi\'s key, sends no response_format, and refuses redire
   const seen = [];
   const registry = {
     getProviderAuthStatus(provider) {
-      return { configured: true, source: provider === 'google' ? 'stored' : 'env' };
+      return { configured: true, source: provider === 'google' ? 'stored' : 'environment' };
     },
     async getProviderAuth() {
-      return { source: 'env', auth: { apiKey: PI_KEY } };
+      return { source: 'OPENAI_API_KEY', auth: { apiKey: PI_KEY } };
     },
   };
   const fetchImpl = async (url, init) => {
@@ -169,7 +169,7 @@ test('3. unsupported parameters and unknown models are refused before any regist
 
   const textOnly = {
     getProviderAuthStatus() {
-      return { configured: true, source: 'env' };
+      return { configured: true, source: 'environment' };
     },
     getModelsOfType() {
       return [{ provider: 'openrouter', id: 'text/only', input: ['text'] }];
@@ -193,11 +193,11 @@ test('4. an explicit n: 0 is refused, not coerced, and parameter refusal stays b
   const registry = {
     getProviderAuthStatus() {
       touched += 1;
-      return { configured: true, source: 'env' };
+      return { configured: true, source: 'environment' };
     },
     getProviderAuth() {
       touched += 1;
-      return { source: 'env', auth: { apiKey: PI_KEY } };
+      return { source: 'OPENAI_API_KEY', auth: { apiKey: PI_KEY } };
     },
   };
   let fetchCalls = 0;
@@ -238,10 +238,10 @@ function forbiddenRegistry() {
 test('5. a null body and a null edit reference are one sanitized malformed_response', async () => {
   const registry = {
     getProviderAuthStatus() {
-      return { configured: true, source: 'env' };
+      return { configured: true, source: 'environment' };
     },
     async getProviderAuth() {
-      return { source: 'env', auth: { apiKey: PI_KEY } };
+      return { source: 'OPENAI_API_KEY', auth: { apiKey: PI_KEY } };
     },
   };
 
@@ -343,11 +343,11 @@ for (const model of [null, '']) {
     const registry = {
       getProviderAuthStatus() {
         calls.push('status');
-        return { configured: true, source: 'env' };
+        return { configured: true, source: 'environment' };
       },
       async getProviderAuth() {
         calls.push('auth');
-        return { source: 'env', auth: { apiKey: PI_KEY } };
+        return { source: 'OPENAI_API_KEY', auth: { apiKey: PI_KEY } };
       },
     };
     await assert.rejects(providers.generate('openai', {
@@ -372,7 +372,7 @@ test('S8: a hosted capability refusal reads the catalog but not auth status', as
     },
     getProviderAuthStatus() {
       calls.push('status');
-      return { configured: true, source: 'env' };
+      return { configured: true, source: 'environment' };
     },
     generateImages() {
       calls.push('generate');

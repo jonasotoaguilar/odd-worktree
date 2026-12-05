@@ -1,0 +1,4 @@
+# Python writes bytecode next to the module it imports, and `skills` ships in the package:
+# keep the generated cache out of the repository and out of the published tarball.
+__pycache__/
+*.pyc

@@ -84,8 +84,15 @@ never added — every other surface keeps working.
    inside that slot check, like every other one — but it sits OUTSIDE the module switches,
    because image generation is not a worktree surface: `lib/image-generation/`'s one tool loads
    whatever the switches say, on every host — it registers no provider of its own and resolves
-   the Codex OAuth login Pi already holds when it runs. It adds no hook, probe or per-turn model
-   refresh. An ABSENT or INCOMPATIBLE object on the slot leaves this
+   the Codex OAuth login Pi already holds when it runs. Its provider is the one `/image-generation`
+   selected, resolved once per call by `lib/image-generation/selection.js` from Pi's own local
+   readiness: the project value (`s`) while it is ready, else the global one (`d`), else the
+   resolver's own choice, and it takes no provider or model parameter at all. Since T32 it also takes
+   `background` and `outputFormat`, dispatched only where the route's wire really carries them —
+   `transparent` only on the subscription and the openai wire, and only with png or webp — and its
+   answer reports what the SAVED file's header proves about alpha (`present`, `absent`,
+   `unverified`) instead of promising transparency. It adds no hook, probe or per-turn
+   model refresh. An ABSENT or INCOMPATIBLE object on the slot leaves this
    package's own surface unregistered, and the package says so once in its own words
    (invariant 32). Nothing else is deferred.
    Its `gh` gate is dispatched startup work under the generation the
@@ -136,7 +143,7 @@ for each is in [`invariants.md`](invariants.md).
 | --- | --- |
 | [1](invariants.md) | One extension entry point: `pi.extensions` is exactly `["./extensions/odd-worktree-tools.ts"]` and `extensions/` holds no other file. |
 | [2](invariants.md) | No customize command, plugin-tools toggle or Herdr panel surface; CodeGraph only as 18 and 19 allow. |
-| [3](invariants.md) | The shipped surface is exactly eight commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
+| [3](invariants.md) | The shipped surface is exactly eight commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
 | [4](invariants.md) | Deletion refuses on a live session and discloses every caveat it could not resolve. |
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
@@ -180,7 +187,11 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | Change | Start here |
 | --- | --- |
 | Add or change a command, a tool or a hook | `extensions/odd-worktree-tools.ts`, then the `lib/` module behind it |
-| The image tool, its login, its PNG acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
+| The image tool, its login, its format acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
+| Whether a route can make a transparent background or another output format, or what `details.alpha` says | `lib/image-generation/providers/index.js` (`capabilitiesFor`, the ONE route table), then `lib/image-generation/tool.js` and `lib/image-generation/alpha.js` |
+| The `/image-generation` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines with their scope suffix, `d` global / `s` project / enter), then `lib/image-generation/command.js` |
+| The local models: which file a model is made of, what it needs, its focus, or its generation defaults | `lib/image-generation/local/catalog.js` (the entries: `focus`, `components` with a role/size/digest each, `requires`, and the trigger/steps/CFG/sampler defaults), then `lib/image-generation/local/store.js` (install only the missing files, verified; remove only what the entry owns), `lib/image-generation/local/runtime.js` (roles to the binding's options, LoRAs to `loras`), `lib/image-generation/local/runtime-install.js` (the native runtime the first local install installs once, into `<agent dir>/npm`, and the one sentence it posts when it cannot) and `lib/image-generation/download.js` |
+| Which image provider a call uses, whether one can be selected, or which document holds it | `lib/image-generation/selection.js` (`resolveSelection` over the two scopes, `canSelect`), then `lib/image-generation/settings.js` (`providerSources`, the stored keys, the one write) |
 | A create, its refusals or its output lines | `lib/worktree-create.js`, `lib/worktree-hooks.js`, `lib/worktree-setup.js` |
 | A listing's rows, order or footer | `lib/worktree-list.js` |
 | Removal, or the deletion guard | `lib/worktree-remove.js`, `lib/worktree-session-guard.js` |
@@ -193,7 +204,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | The two advisory message cards | `lib/message-card.js` |
 | The `opencode-go` usage source, or the peak rows above the editor | `lib/opencode-usage.js`, `lib/peak-schedule.js`, `lib/peak-providers.js`, `lib/peak-labels.js` |
 | The `Alert` page or one of its peak switches | `lib/alert-rows.js`, `lib/alert-mode.js` |
-| Prompt text the model reads | `lib/worktree-prompt/odd-worktrees.md`, `lib/codegraph-prompt/*.md` and `lib/tasks-prompt/tasks-brief.md` via `lib/odd-worktrees-prompt.js`, `lib/codegraph-rules.js` and `lib/tasks-brief.js` |
+| Prompt text the model reads | `lib/worktree-prompt/odd-worktrees.md`, `lib/codegraph-prompt/*.md`, `lib/comments-prompt/code-comments.md` and `lib/tasks-prompt/tasks-brief.md` via `lib/odd-worktrees-prompt.js`, `lib/codegraph-rules.js`, `lib/comments-prompt.js` and `lib/tasks-brief.js` |
 | `/issues`, its tabs or its capabilities | `lib/gh-issues.js`, `lib/issues-view.js`, `lib/issue-preview.js` |
 | `/prs`, its tabs, its merge step or its capabilities | `lib/gh-prs.js`, `lib/prs-view.js`, `lib/pr-preview.js` |
 | The rail section, its count or its caches | `lib/issues-section.js`, `lib/related-issues-cache.js`, `lib/issues-cache-store.js`, `lib/prs-rail-store.js` |

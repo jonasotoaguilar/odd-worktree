@@ -3,7 +3,7 @@
 // openai/google adapters and the Pi-hosted openrouter route. Every credential is a
 // synthetic value injected through Pi's provider registry; this suite never reads a
 // credential file, calls a provider or starts a timer. It also covers T6/T11's settings
-// read precedence and the one atomic, neighbour-preserving write `/image-model` uses.
+// read precedence and the one atomic, neighbour-preserving write `/image-generation` uses.
 
 const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -57,9 +57,24 @@ after(() => {
   }
 });
 
-function registry({ statuses = {}, auths = {}, models = [] } = {}) {
-  const calls = { status: [], auth: [], list: 0, generate: [] };
-  return {
+// S32: Pi's REAL credential shape, and the whole vocabulary a double in this suite may use.
+// `getProviderAuthStatus(id)` answers `{ configured, source?, label? }` where `source` is one of these
+// six literals — never `oauth` — and whether that credential is an OAuth login is a SECOND question,
+// `isUsingOAuth(model)`, which Pi reads as `model.provider` and nothing else.
+const REAL_SOURCES = Object.freeze([
+  'stored',
+  'runtime',
+  'environment',
+  'fallback',
+  'models_json_key',
+  'models_json_command',
+]);
+// The two ids whose only credential is an OAuth login: this is also the reader's fixed fallback rule.
+const OAUTH_ONLY_IDS = Object.freeze(['codex-images', 'openai-codex']);
+
+function registry({ statuses = {}, auths = {}, models = [], oauth = {}, withOAuth = true } = {}) {
+  const calls = { status: [], auth: [], list: 0, generate: [], oauth: [] };
+  const stub = {
     calls,
     getProviderAuthStatus(provider) {
       calls.status.push(provider);
@@ -85,20 +100,34 @@ function registry({ statuses = {}, auths = {}, models = [] } = {}) {
       };
     },
   };
+  if (withOAuth) {
+    stub.isUsingOAuth = (model) => {
+      calls.oauth.push(model);
+      // Pi 1.8 reads only `model.provider`, so this double refuses anything wider: a reader that
+      // passed a full model would fail here instead of quietly working against Pi's real code.
+      assert.deepEqual(Object.keys(model ?? {}), ['provider'], 'isUsingOAuth is asked with { provider } only');
+      return Object.prototype.hasOwnProperty.call(oauth, model.provider)
+        ? oauth[model.provider]
+        : OAUTH_ONLY_IDS.includes(model.provider);
+    };
+  }
+  return stub;
 }
 
 function readyRegistry(overrides = {}) {
   return registry({
     statuses: {
-      openai: { configured: true, source: 'env' },
+      openai: { configured: true, source: 'environment' },
       google: { configured: true, source: 'stored' },
-      openrouter: { configured: true, source: 'oauth' },
+      openrouter: { configured: true, source: 'models_json_key' },
       ...(overrides.statuses ?? {}),
     },
+    oauth: overrides.oauth ?? {},
+    withOAuth: overrides.withOAuth !== false,
     auths: {
-      openai: { source: 'apiKey', auth: { apiKey: SYNTHETIC_KEY } },
+      openai: { source: 'OPENAI_API_KEY', auth: { apiKey: SYNTHETIC_KEY } },
       google: { source: 'stored', auth: { apiKey: SYNTHETIC_KEY } },
-      openrouter: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
+      openrouter: { source: 'stored', auth: { apiKey: SYNTHETIC_KEY } },
       ...(overrides.auths ?? {}),
     },
     models: overrides.models ?? OPENROUTER_MODELS,
@@ -201,38 +230,35 @@ describe('the stored pick is attributed only when it is provider-qualified', () 
 });
 
 describe('readiness comes only from Pi provider auth', () => {
-  test('ready, no key, no login and unconfigured are reported per provider', () => {
+  test('a configured credential is ready, an absent one is no key, an unreadable registry is unconfigured', () => {
     const roster = providers.buildRoster({
       registry: registry({
         statuses: {
-          openai: { configured: true, source: 'env' },
+          openai: { configured: true, source: 'environment' },
           google: { configured: false, source: 'stored' },
-          openrouter: { configured: false, source: 'oauth' },
+          openrouter: {},
         },
-        auths: { openai: { source: 'apiKey', auth: { apiKey: SYNTHETIC_KEY } } },
+        auths: { openai: { source: 'OPENAI_API_KEY', auth: { apiKey: SYNTHETIC_KEY } } },
         models: OPENROUTER_MODELS,
       }),
     });
     assert.equal(statusOf(roster, 'openai'), 'ready');
     assert.equal(statusOf(roster, 'google'), 'no-key');
-    assert.equal(statusOf(roster, 'openrouter'), 'no-login');
+    assert.equal(statusOf(roster, 'openrouter'), 'unconfigured');
     assert.equal(roster.find((entry) => entry.id === 'google').statusLabel, 'no key');
-    assert.equal(roster.find((entry) => entry.id === 'openrouter').statusLabel, 'no login');
+    assert.equal(roster.find((entry) => entry.id === 'openrouter').statusLabel, 'unconfigured');
   });
 
   test('an OAuth-only openai login is no-key: the plan-sharing login has no images', () => {
     const roster = providers.buildRoster({
       registry: registry({
         statuses: {
-          openai: { configured: true, source: 'oauth' },
-          google: { configured: true, source: 'env' },
-          openrouter: { configured: true, source: 'oauth' },
+          openai: { configured: true, source: 'stored' },
+          google: { configured: true, source: 'environment' },
+          openrouter: { configured: true, source: 'stored' },
         },
-        auths: {
-          openai: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
-          google: { source: 'env', auth: { apiKey: SYNTHETIC_KEY } },
-          openrouter: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
-        },
+        // Pi's plan-sharing login is a STORED OAuth credential: only isUsingOAuth tells them apart.
+        oauth: { openai: true },
         models: OPENROUTER_MODELS,
       }),
     });
@@ -245,13 +271,12 @@ describe('readiness comes only from Pi provider auth', () => {
     const roster = providers.buildRoster({
       registry: registry({
         statuses: {
-          openai: { configured: false, source: 'env' },
-          google: { configured: true, source: 'oauth' },
-          openrouter: { configured: false, source: 'env' },
+          // A stored credential that does not resolve, a configured OAuth login, and no credential.
+          openai: { configured: false, source: 'stored' },
+          google: { configured: true, source: 'stored' },
+          openrouter: { configured: false },
         },
-        auths: {
-          google: { source: 'oauth', auth: { apiKey: OAUTH_TOKEN } },
-        },
+        oauth: { google: true },
         models: OPENROUTER_MODELS,
       }),
     });
@@ -272,12 +297,12 @@ describe('readiness comes only from Pi provider auth', () => {
       statuses: {
         openai: new Error('host failure'),
         google: { configured: true },
-        openrouter: { configured: false },
+        openrouter: {},
       },
     });
     const roster = providers.buildRoster({ registry: throwing });
     assert.equal(statusOf(roster, 'openai'), 'unconfigured');
-    assert.equal(statusOf(roster, 'google'), 'unconfigured');
+    assert.equal(statusOf(roster, 'google'), 'unconfigured', 'configured with no source Pi declares is not a credential');
     assert.equal(statusOf(roster, 'openrouter'), 'unconfigured');
   });
 
@@ -315,11 +340,11 @@ describe('readiness comes only from Pi provider auth', () => {
     let resolutions = 0;
     const statusOnly = {
       getProviderAuthStatus() {
-        return { configured: true, source: 'env' };
+        return { configured: true, source: 'environment' };
       },
       getProviderAuth() {
         resolutions += 1;
-        return { source: 'env', auth: { apiKey: SYNTHETIC_KEY } };
+        return { source: 'OPENAI_API_KEY', auth: { apiKey: SYNTHETIC_KEY } };
       },
     };
     const roster = providers.buildRoster({ registry: statusOnly });
@@ -329,7 +354,7 @@ describe('readiness comes only from Pi provider auth', () => {
     const noStatus = {
       getProviderAuth() {
         resolutions += 1;
-        return { source: 'env', auth: { apiKey: SYNTHETIC_KEY } };
+        return { source: 'OPENAI_API_KEY', auth: { apiKey: SYNTHETIC_KEY } };
       },
     };
     assert.deepEqual(providers.buildRoster({ registry: noStatus }).map((entry) => entry.status), [
@@ -338,6 +363,137 @@ describe('readiness comes only from Pi provider auth', () => {
       'unconfigured',
     ]);
     assert.equal(resolutions, 0, 'a host without a local status is unconfigured, never resolved');
+  });
+});
+
+// --- S32: the credential state Pi 1.8 really reports ---------------------------------------
+// The user was signed into `codex-images` and the picker still said `no login`, because this reader
+// only accepted `oauth` as a login source and Pi never sends it. These cases are the real shapes.
+describe('the subscription route reads a stored OAuth login, not a source Pi never sends', () => {
+  const subscription = (id, status, oauth = {}) =>
+    providers.subscriptionStatus(registry({ statuses: { [id]: status }, oauth }));
+
+  test("the user's case: codex-images stored and configured OAuth is ready", () => {
+    assert.equal(subscription('codex-images', { configured: true, source: 'stored' }, { 'codex-images': true }), 'ready');
+  });
+
+  test('openai-codex stored and configured OAuth is ready too', () => {
+    assert.equal(subscription('openai-codex', { configured: true, source: 'stored' }, { 'openai-codex': true }), 'ready');
+  });
+
+  test('a configured codex-images whose credential is not an OAuth login is no login', () => {
+    const answer = { configured: true, source: 'environment' };
+    assert.equal(subscription('codex-images', answer, { 'codex-images': false }), 'no-login');
+  });
+
+  test('a stored credential that does not resolve is no login, never ready', () => {
+    assert.equal(subscription('codex-images', { configured: false, source: 'stored' }, { 'codex-images': true }), 'no-login');
+    assert.equal(subscription('codex-images', { configured: false }), 'no-login');
+  });
+
+  test('the route is ready when EITHER login is configured', () => {
+    const both = registry({
+      statuses: {
+        'codex-images': { configured: false, source: 'stored' },
+        'openai-codex': { configured: true, source: 'stored' },
+      },
+      oauth: { 'openai-codex': true },
+    });
+    assert.equal(providers.subscriptionStatus(both), 'ready');
+  });
+
+  test('a registry that cannot answer is unconfigured', () => {
+    assert.equal(providers.subscriptionStatus(undefined), 'unconfigured');
+    assert.equal(providers.subscriptionStatus({}), 'unconfigured');
+    assert.equal(
+      providers.subscriptionStatus(registry({ statuses: { 'codex-images': new Error('host failure'), 'openai-codex': new Error('host failure') } })),
+      'unconfigured',
+    );
+    assert.equal(providers.subscriptionStatus({ getProviderAuthStatus: () => null }), 'unconfigured');
+  });
+});
+
+describe('a key provider is ready on any configured non-OAuth credential', () => {
+  const status = (providerId, answer, oauth = {}) => {
+    const definition = providers.DEFINITIONS.find((candidate) => candidate.id === providerId);
+    return providers.statusFor(definition, registry({ statuses: { [providerId]: answer }, oauth }));
+  };
+
+  test('a key in the environment is ready, not unconfigured', () => {
+    assert.equal(status('openai', { configured: true, source: 'environment' }), 'ready');
+  });
+
+  test('a key in models.json is ready, whether literal or a command', () => {
+    assert.equal(status('google', { configured: true, source: 'models_json_key' }), 'ready');
+    assert.equal(status('openrouter', { configured: true, source: 'models_json_command' }), 'ready');
+  });
+
+  test('a runtime or fallback credential is ready as well', () => {
+    assert.equal(status('openai', { configured: true, source: 'runtime' }), 'ready');
+    assert.equal(status('openai', { configured: true, source: 'fallback' }), 'ready');
+  });
+
+  test('a stored credential is a key only when isUsingOAuth says it is not', () => {
+    assert.equal(status('openai', { configured: true, source: 'stored' }, { openai: false }), 'ready');
+    assert.equal(status('openai', { configured: true, source: 'stored' }, { openai: true }), 'no-key');
+  });
+
+  test('configured:false is no key, and a registry that cannot answer is unconfigured', () => {
+    assert.equal(status('openai', { configured: false, source: 'stored' }), 'no-key');
+    assert.equal(status('openai', { configured: false }), 'no-key');
+    assert.equal(status('openai', { configured: true, source: 'mystery' }), 'unconfigured');
+    assert.equal(status('openai', new Error('host failure')), 'unconfigured');
+  });
+});
+
+describe('without isUsingOAuth the reader falls back to the fixed rule per provider kind', () => {
+  const statuses = {
+    'codex-images': { configured: true, source: 'stored' },
+    'openai-codex': { configured: true, source: 'stored' },
+    openai: { configured: true, source: 'stored' },
+    google: { configured: true, source: 'stored' },
+    openrouter: { configured: true, source: 'stored' },
+  };
+
+  test('the two subscription ids are OAuth logins and the three key providers are keys', () => {
+    const fallback = registry({ statuses, withOAuth: false });
+    assert.equal(providers.subscriptionStatus(fallback), 'ready', 'the subscription ids are OAuth-only logins');
+    assert.deepEqual(providers.buildRoster({ registry: fallback }).map((entry) => entry.status), [
+      'ready',
+      'ready',
+      'ready',
+    ], 'and the key providers are keys');
+  });
+
+  test('an isUsingOAuth that throws or answers a non-boolean falls back too, never guesses', () => {
+    for (const answer of [() => { throw new Error('host failure'); }, () => 'yes', () => undefined]) {
+      const partial = registry({ statuses, withOAuth: false });
+      partial.isUsingOAuth = answer;
+      assert.equal(providers.subscriptionStatus(partial), 'ready');
+      assert.equal(providers.statusFor(providers.DEFINITIONS[0], partial), 'ready');
+    }
+  });
+});
+
+describe('the legacy source spellings stay accepted as the same facts', () => {
+  const openaiStatus = (answer, oauth = { openai: false }) =>
+    providers.statusFor(providers.DEFINITIONS[0], registry({ statuses: { openai: answer }, oauth }));
+
+  test('env, command, api-key, api_key, apikey and key are still credentials', () => {
+    for (const source of ['env', 'command', 'api-key', 'api_key', 'apikey', 'key', 'stored', 'ENVIRONMENT']) {
+      assert.equal(openaiStatus({ configured: true, source }), 'ready', source);
+    }
+  });
+
+  test('oauth, oauth2 and oidc are still logins, so a key provider answers no key', () => {
+    for (const source of ['oauth', 'oauth2', 'oidc', 'OAuth']) {
+      assert.equal(openaiStatus({ configured: true, source }), 'no-key', source);
+    }
+  });
+
+  test('a legacy oauth spelling makes the subscription ready', () => {
+    const answer = { configured: true, source: 'oauth' };
+    assert.equal(providers.subscriptionStatus(registry({ statuses: { 'codex-images': answer } })), 'ready');
   });
 });
 
@@ -386,7 +542,7 @@ describe('a parameter the provider cannot honour is refused before any request',
 
     await assert.rejects(
       providers.generate('openai', {
-        registry: registry({ statuses: { openai: { configured: false, source: 'env' } } }),
+        registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }),
         params: { prompt: 'a fox' },
       }),
       (error) => error.code === 'provider_not_ready' && /no key/.test(error.message),
@@ -745,5 +901,67 @@ describe('image settings read Pi documents and write one key atomically', () => 
       fs.readdirSync(fixture.agent).filter((name) => name.endsWith('.tmp')),
       [],
     );
+  });
+});
+
+// --- T32 (S30): the one route capability table the tool, this roster and the docs read ----------
+describe('the route capability table says what each route can really do', () => {
+  test('native alpha is the subscription and the openai images wire, and nothing else', () => {
+    for (const id of ['codex', 'openai']) {
+      const capabilities = providers.capabilitiesFor(id);
+      assert.equal(capabilities.nativeAlpha, true, `${id} carries an alpha-carrying format and a background option`);
+      assert.equal(capabilities.choosesFormat, true, `${id} chooses the output format`);
+      assert.equal(capabilities.wireBackground, true, `${id} puts an accepted background on the wire`);
+      assert.deepEqual(capabilities.formats, ['png', 'jpeg', 'webp'], `${id} answers any of the three formats`);
+    }
+    for (const id of ['google', 'openrouter', 'local']) {
+      const capabilities = providers.capabilitiesFor(id);
+      assert.equal(capabilities.nativeAlpha, false, `${id} has no alpha option`);
+      assert.equal(capabilities.choosesFormat, false, `${id} cannot choose the format`);
+      assert.equal(capabilities.wireBackground, false, `${id} has no background option to send`);
+      assert.deepEqual(capabilities.formats, ['png'], `${id} returns png and nothing else`);
+    }
+  });
+
+  test('an id this build cannot dispatch has no capabilities at all, never a default', () => {
+    for (const id of ['', 'nope', 'local:sd15', null, undefined, 7]) {
+      assert.equal(providers.capabilitiesFor(id), null, `${JSON.stringify(id)} is not a route this build knows`);
+    }
+  });
+
+  test('the openai wire forwards the two options under the names it declares', async () => {
+    const calls = [];
+    await providers.generate('openai', {
+      registry: readyRegistry(),
+      model: 'gpt-image-1',
+      params: { prompt: 'a red fox', outputFormat: 'webp', background: 'transparent' },
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return response({ data: [{ b64_json: 'aW1hZ2U=' }] });
+      },
+    });
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      model: 'gpt-image-1',
+      prompt: 'a red fox',
+      n: 1,
+      output_format: 'webp',
+      background: 'transparent',
+    });
+  });
+
+  test('the google wire advertises neither option, so neither is sent to it', async () => {
+    for (const params of [{ prompt: 'a red fox', outputFormat: 'webp' }, { prompt: 'a red fox', background: 'transparent' }]) {
+      await assert.rejects(
+        providers.generate('google', {
+          registry: readyRegistry({ statuses: { google: { configured: true, source: 'environment' } } }),
+          model: 'gemini-2.5-flash-image',
+          params,
+          fetchImpl: () => {
+            throw new Error('a refused parameter must never reach the wire');
+          },
+        }),
+        (error) => error.code === 'unsupported_parameter',
+      );
+    }
   });
 });

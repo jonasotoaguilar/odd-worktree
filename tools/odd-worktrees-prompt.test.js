@@ -194,17 +194,17 @@ describe('the section states the worktree policy', () => {
     assert.ok(text.indexOf('Never write in the primary checkout') < text.indexOf('Before the first write'), text);
   });
 
-  test('the two steps find the worktree and create it, and delegation names its checkout', () => {
+  test('the two steps find the worktree and create it, and delegation names where the work lives', () => {
     const text = prose();
     assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
     assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
-    assert.match(text, /Delegate from the task's checkout: `workspace_root` for this clone, `repository_root` for another repository\./, text);
+    assert.match(text, /Delegate to where the work lives: `workspace_root` for this clone, `repository_root` for another repository\./, text);
     // What each parameter accepts, and the consent `repository_root` needs, are that
     // tool's own declaration and the runtime gate behind it: the block names the choice.
     assert.doesNotMatch(text, /confirmation/, 'the prompt states the choice, not the gate');
     assert.doesNotMatch(text, /and its worktrees/, 'the scope of `workspace_root` is its declaration\'s');
-    // The rule is the checkout the task belongs to, never the worktree list: an
-    // independent repository is not one of this clone's checkouts.
+    // The rule is where the work lives, never the worktree list: an independent
+    // repository is not one of this clone's checkouts.
     assert.doesNotMatch(text, /reading or writing/, 'the reason for the delegation decides nothing');
     assert.doesNotMatch(text, /3\. Pass that worktree/, 'delegation is not a step of the write path');
   });

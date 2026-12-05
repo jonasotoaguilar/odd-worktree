@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odd-worktree.dev/skills/image-generation/asset-manifest.schema.json",
+  "title": "Project asset manifest",
+  "description": "One sidecar record per asset (art/asset-manifest.json): what was measured, what recipe made it, and which bible version it was made under. Written by `asset_manifest.py`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "assets"],
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "path",
+          "sha256",
+          "width",
+          "height",
+          "alpha",
+          "bible_version",
+          "bible_sha256",
+          "status",
+          "recipe",
+          "checks",
+          "approved_by"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+          "kind": {
+            "type": "string",
+            "enum": ["character", "environment", "prop", "tile", "ui", "effect", "icon", "other"]
+          },
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "width": { "type": "integer", "minimum": 1 },
+          "height": { "type": "integer", "minimum": 1 },
+          "alpha": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The measured alpha statistics, never a promise of the prompt.",
+            "required": ["mode", "has_alpha", "transparent", "partial", "opaque", "fringe_share", "colors"],
+            "properties": {
+              "mode": { "type": "string", "minLength": 1 },
+              "has_alpha": { "type": "boolean" },
+              "transparent": { "type": "integer", "minimum": 0 },
+              "partial": { "type": "integer", "minimum": 0 },
+              "opaque": { "type": "integer", "minimum": 0 },
+              "fringe_share": { "type": "number", "minimum": 0, "maximum": 1 },
+              "colors": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "bible_version": { "type": "integer", "minimum": 1 },
+          "bible_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "status": { "type": "string", "enum": ["draft", "approved"] },
+          "recipe": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "route",
+              "provider",
+              "model",
+              "seed",
+              "tier",
+              "size",
+              "steps",
+              "prompt",
+              "prompt_sha256",
+              "references",
+              "parent_sha256"
+            ],
+            "properties": {
+              "route": { "type": ["string", "null"] },
+              "provider": { "type": ["string", "null"] },
+              "model": { "type": ["string", "null"] },
+              "seed": { "type": ["integer", "null"] },
+              "tier": { "type": ["string", "null"], "enum": ["local", "gemini", "subscription", "openai", "openrouter", null] },
+              "size": { "type": ["string", "null"], "pattern": "^[0-9]+x[0-9]+$" },
+              "steps": { "type": ["integer", "null"], "minimum": 1 },
+              "prompt": { "type": "string" },
+              "prompt_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "references": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "parent_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" }
+            }
+          },
+          "checks": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The asset_report verdict measured at record time.",
+            "required": ["ok", "problems"],
+            "properties": {
+              "ok": { "type": "boolean" },
+              "problems": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+            }
+          },
+          "approved_by": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

@@ -62,13 +62,37 @@ describe('manifest', () => {
     // native-shell API T5 (invariant 8): the shell API is this package's own code under `lib/`, so
     // there is no nested package and no negation: the list is the plain four entries again.
     // image-generation T3 (S4): `skills` joins the list because the ONE skill ships, declared once
-    // on the manifest's `pi.skills` — no second entry, no assets and no references.
+    // on the manifest's `pi.skills` — no second entry. T30 (S22-S29) widens what that one skill
+    // may hold: its router, four references, three schemas and templates, and the Python scripts
+    // its workflow runs; the exact file list is pinned below so nothing else can ride along.
     assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tools', 'README.md'],
       'files ships extensions, lib, skills, tools and README.md');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation'], 'exactly one skill directory');
-    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills', 'image-generation')).sort(), ['SKILL.md'],
-      'one SKILL.md and nothing else: no assets directory, no references directory');
+    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : [path.relative(path.join(ROOT, 'skills', 'image-generation'), full).split(path.sep).join('/')];
+    });
+    assert.deepEqual(walk(path.join(ROOT, 'skills', 'image-generation')).filter((file) => !file.includes('__pycache__')).sort(), [
+      'SKILL.md',
+      'assets/art-bible.schema.json',
+      'assets/art-bible.template.json',
+      'assets/asset-manifest.schema.json',
+      'references/alpha-and-formats.md',
+      'references/game-assets.md',
+      'references/project-art-bible.md',
+      'references/reproducibility.md',
+      'scripts/.gitignore',
+      'scripts/_common.py',
+      'scripts/art_bible.py',
+      'scripts/asset_manifest.py',
+      'scripts/asset_report.py',
+      'scripts/contact_sheet.py',
+      'scripts/key_to_alpha.py',
+      'scripts/pixel_normalize.py',
+      'scripts/sheet_tool.py',
+      'scripts/tile_check.py',
+    ], 'one SKILL.md, four references, three assets and the scripts the workflow runs, and nothing else');
     const skill = fs.readFileSync(path.join(ROOT, 'skills', 'image-generation', 'SKILL.md'), 'utf8');
     const front = skill.match(/^---\n([\s\S]*?)\n---\n/);
     assert.ok(front, 'the skill opens with YAML frontmatter');
@@ -82,6 +106,15 @@ describe('manifest', () => {
       ['Activation Contract', 'Hard Rules', 'Decision Gates', 'Execution Steps', 'Output Contract', 'References'],
       'the style guide\'s six sections, in its order',
     );
+    // the router names every file it ships, so no reference or script is dead weight, and its
+    // description stays one short line
+    const shippedByTheSkill = walk(path.join(ROOT, 'skills', 'image-generation'))
+      .filter((file) => /^(references|scripts)\//.test(file) && !/(^|\/)(_common\.py|\.gitignore)$/.test(file));
+    for (const file of shippedByTheSkill) {
+      assert.ok(skill.includes(file.split('/').pop()), `SKILL.md names ${file}`);
+    }
+    assert.ok(descriptions[0].length - 'description: '.length <= 252, 'the description stays at 250 characters or less');
+    assert.equal(/\/image-model\b/.test(skill), false, 'the skill names the command /image-generation');
     assert.equal(PKG.peerDependencies['@earendil-works/pi-coding-agent'], '*');
     assert.equal(PKG.peerDependencies['@earendil-works/pi-tui'], '*');
     assert.ok(!('dependencies' in PKG), 'no runtime dependencies are installed');

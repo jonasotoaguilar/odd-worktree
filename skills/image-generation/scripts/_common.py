@@ -1,0 +1,381 @@
+"""Shared helpers for the image-generation skill scripts (S26, S29).
+
+Pillow is the only third-party import. A missing Pillow prints one fixed sentence and exits 2,
+never a traceback. Every script prints exactly one JSON object with `--json`, writes an existing
+path only with `--force`, and writes nothing outside the paths it was given.
+"""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+
+PILLOW_SENTENCE = "Pillow is required; install it with: python3 -m pip install Pillow"
+
+OK = 0
+CHECK_FAILED = 1
+USAGE = 2
+NOTHING_PUBLISHED = 4
+
+GREY_TOLERANCE = 12
+CHECKERBOARD_MIN_SHARE = 0.5
+
+
+class Failure(Exception):
+    """A failure the person reads: one fixed sentence, never a traceback."""
+
+    def __init__(self, sentence, code=USAGE):
+        Exception.__init__(self, sentence)
+        self.sentence = sentence
+        self.code = code
+
+
+def fail(sentence, code=USAGE):
+    raise Failure(sentence, code)
+
+
+class Parser(argparse.ArgumentParser):
+    """argparse, but a usage mistake is one line instead of a usage block plus a traceback."""
+
+    def error(self, message):
+        sys.stderr.write("%s: %s\n" % (self.prog, single_line(message)))
+        sys.exit(USAGE)
+
+
+def single_line(text):
+    return " ".join(str(text).split())
+
+
+def _error_payload(tool, sentence, code):
+    return {"ok": False, "tool": tool, "error": sentence, "exit": code}
+
+
+def run(tool, json_mode, handler):
+    """Run one script body and print its one JSON object or its human text.
+
+    The handler returns (payload, human_lines, exit_code).
+    """
+    try:
+        payload, human, code = handler()
+    except Failure as failure:
+        sys.stderr.write(failure.sentence + "\n")
+        if json_mode:
+            sys.stdout.write(json.dumps(_error_payload(tool, failure.sentence, failure.code), sort_keys=True) + "\n")
+        return failure.code
+    except BrokenPipeError:
+        return USAGE
+    except KeyboardInterrupt:
+        return USAGE
+    except Exception as error:  # a traceback is never the answer (S26)
+        sentence = single_line("%s failed: %s: %s" % (tool, type(error).__name__, error))
+        sys.stderr.write(sentence + "\n")
+        if json_mode:
+            sys.stdout.write(json.dumps(_error_payload(tool, sentence, USAGE), sort_keys=True) + "\n")
+        return USAGE
+    payload["ok"] = code == OK
+    payload["tool"] = tool
+    if json_mode:
+        sys.stdout.write(json.dumps(payload, sort_keys=True) + "\n")
+    else:
+        sys.stdout.write("\n".join(human) + "\n")
+    return code
+
+
+def pillow():
+    """Import Pillow or print the one fixed sentence and exit 2."""
+    try:
+        from PIL import Image  # noqa: F401  (the import is the check)
+    except Exception:
+        sys.stderr.write(PILLOW_SENTENCE + "\n")
+        sys.exit(USAGE)
+    return True
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path):
+    if not os.path.isfile(path):
+        fail("file not found: %s" % path)
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 16), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_bytes(path, what="file"):
+    if not os.path.isfile(path):
+        fail("%s not found: %s" % (what, path))
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def read_text(path, what="file"):
+    return read_bytes(path, what).decode("utf-8")
+
+
+def read_json(path, what="JSON file"):
+    text = read_text(path, what)
+    try:
+        return json.loads(text)
+    except ValueError as error:
+        fail("%s is not valid JSON: %s" % (what, single_line(error)))
+
+
+def require_free(paths, force):
+    """Refuse before anything is written, so a refused run leaves no half-written set."""
+    if force:
+        return
+    for path in paths:
+        if os.path.exists(path):
+            fail("refusing to overwrite %s; pass --force" % path, NOTHING_PUBLISHED)
+
+
+def write_bytes(path, data, force=False):
+    """Atomic write that refuses to replace an existing file without --force."""
+    if os.path.exists(path) and not force:
+        fail("refusing to overwrite %s; pass --force" % path, NOTHING_PUBLISHED)
+    directory = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(directory):
+        os.makedirs(directory, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=".write-", dir=directory)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        if force:
+            os.replace(temporary, path)
+        else:
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                fail("refusing to overwrite %s; pass --force" % path, NOTHING_PUBLISHED)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def write_text(path, text, force=False):
+    write_bytes(path, text.encode("utf-8"), force)
+
+
+def json_text(value):
+    return json.dumps(value, indent=2, sort_keys=True) + "\n"
+
+
+def save_image(image, path, force=False):
+    """Encode a PNG in memory and write it once, so a refusal leaves no file behind."""
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    data = buffer.getvalue()
+    write_bytes(path, data, force)
+    return sha256_bytes(data)
+
+
+def open_image(path, what="image"):
+    if not os.path.isfile(path):
+        fail("%s not found: %s" % (what, path))
+    from PIL import Image
+
+    try:
+        image = Image.open(path)
+        image.load()
+    except Exception as error:
+        fail("cannot read %s %s: %s" % (what, path, single_line(error)))
+    return image
+
+
+def has_alpha(image):
+    return "A" in image.getbands() or "transparency" in image.info
+
+
+def analyse(image):
+    """Measure one image. Transparency is a measurement, never a promise (S24)."""
+    rgba = image.convert("RGBA")
+    width, height = rgba.size
+    data = rgba.tobytes()
+    transparent = 0
+    partial = 0
+    opaque = 0
+    colors = set()
+    left, top, right, bottom = width, height, -1, -1
+    edge = {"left": False, "right": False, "top": False, "bottom": False}
+    for y in range(height):
+        base = y * width * 4
+        for x in range(width):
+            index = base + x * 4
+            alpha = data[index + 3]
+            if alpha == 0:
+                transparent += 1
+                continue
+            if alpha == 255:
+                opaque += 1
+            else:
+                partial += 1
+            colors.add(data[index:index + 3])
+            if x < left:
+                left = x
+            if y < top:
+                top = y
+            if x > right:
+                right = x
+            if y > bottom:
+                bottom = y
+            if x == 0:
+                edge["left"] = True
+            if x == width - 1:
+                edge["right"] = True
+            if y == 0:
+                edge["top"] = True
+            if y == height - 1:
+                edge["bottom"] = True
+    visible = opaque + partial
+    total = width * height
+    if visible:
+        bounds = {
+            "left": left,
+            "top": top,
+            "right": right,
+            "bottom": bottom,
+            "width": right - left + 1,
+            "height": bottom - top + 1,
+        }
+    else:
+        bounds = None
+    return {
+        "width": width,
+        "height": height,
+        "mode": image.mode,
+        "has_alpha": has_alpha(image),
+        "transparent": transparent,
+        "partial": partial,
+        "opaque": opaque,
+        "visible": visible,
+        "fringe_share": round(partial / float(visible), 6) if visible else 0.0,
+        "colors": len(colors),
+        "occupancy": round(visible / float(total), 6) if total else 0.0,
+        "bbox": bounds,
+        "edge": edge,
+    }
+
+
+def _grey_level(key):
+    return key[0] if abs(key[0] - key[1]) <= GREY_TOLERANCE and abs(key[1] - key[2]) <= GREY_TOLERANCE else None
+
+
+def detect_checkerboard(image):
+    """Find a baked checkerboard: two alternating grey fills covering the image at full alpha.
+
+    A model that "draws transparency" paints the alpha checkerboard into the pixels. The pattern is
+    recognisable: two neutral greys take most of the image and alternate on a square grid.
+    """
+    rgba = image.convert("RGBA")
+    width, height = rgba.size
+    data = rgba.tobytes()
+    totals = {}
+    for index in range(0, len(data), 4):
+        key = data[index:index + 3]
+        totals[key] = totals.get(key, 0) + 1
+    ranked = sorted(totals.items(), key=lambda item: (-item[1], item[0]))[:2]
+    if len(ranked) < 2:
+        return None
+    share = (ranked[0][1] + ranked[1][1]) / float(width * height)
+    if share < CHECKERBOARD_MIN_SHARE:
+        return None
+    first, second = ranked[0][0], ranked[1][0]
+    level_a = _grey_level(first)
+    level_b = _grey_level(second)
+    if level_a is None or level_b is None:
+        return None
+    if abs(level_a - level_b) < 8:
+        return None
+    for size in (2, 4, 8, 16, 32, 64):
+        if width % size or height % size:
+            continue
+        blocks_x = width // size
+        blocks_y = height // size
+        if blocks_x < 4 or blocks_y < 4:
+            continue
+        labels = {}
+        uniform = 0
+        for block_y in range(blocks_y):
+            for block_x in range(blocks_x):
+                count_a = 0
+                count_b = 0
+                for y in range(block_y * size, block_y * size + size):
+                    base = y * width * 4
+                    for x in range(block_x * size, block_x * size + size):
+                        index = base + x * 4
+                        key = data[index:index + 3]
+                        if key == first:
+                            count_a += 1
+                        elif key == second:
+                            count_b += 1
+                majority = count_a if count_a >= count_b else count_b
+                labels[(block_x, block_y)] = "a" if count_a >= count_b else "b"
+                if majority >= size * size * 0.9:
+                    uniform += 1
+        if uniform < len(labels) * 0.9:
+            continue
+        pairs = 0
+        alternating = 0
+        for (block_x, block_y), label in labels.items():
+            for neighbour in ((block_x + 1, block_y), (block_x, block_y + 1)):
+                if neighbour in labels:
+                    pairs += 1
+                    if labels[neighbour] != label:
+                        alternating += 1
+        if pairs and alternating / float(pairs) >= 0.9:
+            return {
+                "block": size,
+                "colours": ["#%02X%02X%02X" % tuple(first), "#%02X%02X%02X" % tuple(second)],
+                "share": round(share, 6),
+            }
+    return None
+
+
+def transparency_problems(facts):
+    """The two ways a file claims transparency and has none."""
+    if not facts["has_alpha"]:
+        return ["no alpha channel; a painted checkerboard or a missing key-out is not transparency"]
+    if facts["transparent"] == 0:
+        return [
+            "alpha channel is fully opaque; a painted checkerboard or a missing key-out is not transparency"
+        ]
+    return []
+
+
+def hex_rgb(text, what="colour"):
+    value = text.strip()
+    if value.startswith("#"):
+        value = value[1:]
+    if len(value) != 6:
+        fail("%s must be a six digit hex colour: %s" % (what, text))
+    try:
+        return (int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16))
+    except ValueError:
+        fail("%s must be a six digit hex colour: %s" % (what, text))
+
+
+def rgb_hex(triple):
+    return "#%02X%02X%02X" % (triple[0], triple[1], triple[2])
+
+
+def mean_absolute_difference(first, second):
+    """Mean absolute per-channel difference of two same-size images, on a 0-1 scale."""
+    left = first.convert("RGBA")
+    right = second.convert("RGBA")
+    if left.size != right.size:
+        fail("images must be the same size: %dx%d and %dx%d" % (left.size[0], left.size[1], right.size[0], right.size[1]))
+    data_left = left.tobytes()
+    data_right = right.tobytes()
+    if not data_left:
+        return 0.0
+    total = 0
+    for index in range(len(data_left)):
+        total += abs(data_left[index] - data_right[index])
+    return total / float(len(data_left)) / 255.0

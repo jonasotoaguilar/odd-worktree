@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://odd-worktree.dev/skills/image-generation/art-bible.schema.json",
+  "title": "Project art bible",
+  "description": "One design file per project (art/art-bible.json). Every asset prompt is generated from it, and every manifest entry records the version and the hash it was made under.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "revisions",
+    "concept",
+    "style",
+    "characters",
+    "environments",
+    "architecture",
+    "animation",
+    "technical",
+    "locks"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Bumped by `art_bible.py bump`; a manifest entry made under an older version is stale."
+    },
+    "revisions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "note"],
+        "properties": {
+          "version": { "type": "integer", "minimum": 1 },
+          "note": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "concept": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pitch", "genre", "tone", "pillars", "reference_works", "avoid"],
+      "properties": {
+        "pitch": { "type": "string", "minLength": 1 },
+        "genre": { "type": "string", "minLength": 1 },
+        "tone": { "type": "string", "minLength": 1 },
+        "pillars": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "reference_works": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "avoid": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "render",
+        "palette",
+        "shape_language",
+        "line_weight",
+        "shading",
+        "lighting_direction",
+        "materials",
+        "projection",
+        "camera",
+        "pixel_grid",
+        "target_resolution",
+        "scale_unit"
+      ],
+      "properties": {
+        "render": { "type": "string", "enum": ["pixel", "hd", "painted", "vector"] },
+        "palette": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["role", "hex"],
+            "properties": {
+              "role": { "type": "string", "minLength": 1 },
+              "hex": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+            }
+          }
+        },
+        "shape_language": { "type": "string", "minLength": 1 },
+        "line_weight": { "type": "string", "minLength": 1 },
+        "shading": { "type": "string", "minLength": 1 },
+        "lighting_direction": { "type": "string", "minLength": 1 },
+        "materials": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "projection": { "type": "string", "minLength": 1 },
+        "camera": { "type": "string", "minLength": 1 },
+        "pixel_grid": { "type": "string", "minLength": 1 },
+        "target_resolution": { "type": "string", "pattern": "^[0-9]+x[0-9]+$" },
+        "scale_unit": { "type": "string", "minLength": 1 }
+      }
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "role",
+          "silhouette",
+          "palette",
+          "signature_details",
+          "proportions",
+          "required_views",
+          "identity_recap"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+          "role": { "type": "string", "minLength": 1 },
+          "silhouette": { "type": "string", "minLength": 1 },
+          "palette": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+          },
+          "signature_details": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "proportions": { "type": "string", "minLength": 1 },
+          "required_views": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "hero_ref": { "type": "string", "minLength": 1 },
+          "identity_recap": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "environments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "mood", "palette", "lighting", "tile_size", "layers"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+          "mood": { "type": "string", "minLength": 1 },
+          "palette": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+          },
+          "lighting": { "type": "string", "minLength": 1 },
+          "tile_size": { "type": "integer", "minimum": 1 },
+          "layers": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "architecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["styles", "materials", "modular_kit", "scale_unit"],
+      "properties": {
+        "styles": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "materials": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "modular_kit": { "type": "string", "minLength": 1 },
+        "scale_unit": { "type": "string", "minLength": 1 }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fps", "directions", "actions", "loop_policy", "anchor", "timing"],
+      "properties": {
+        "fps": { "type": "integer", "minimum": 1 },
+        "directions": { "type": "integer", "enum": [4, 8] },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "frames", "loop_policy"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "frames": { "type": "integer", "minimum": 1 },
+              "loop_policy": { "type": "string", "enum": ["cycle", "pingpong", "oneshot"] }
+            }
+          }
+        },
+        "loop_policy": { "type": "string", "enum": ["cycle", "pingpong", "oneshot"] },
+        "anchor": { "type": "string", "enum": ["bottom-center", "center"] },
+        "timing": { "type": "string", "minLength": 1 }
+      }
+    },
+    "technical": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["canvas", "format", "background", "key_colour", "naming", "pivots"],
+      "properties": {
+        "canvas": { "type": "string", "pattern": "^[0-9]+x[0-9]+$" },
+        "format": { "type": "string", "enum": ["png"] },
+        "background": { "type": "string", "enum": ["native_alpha", "chroma_key", "opaque"] },
+        "key_colour": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "naming": { "type": "string", "minLength": 1 },
+        "pivots": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["character", "environment"],
+          "properties": {
+            "character": { "type": "string", "enum": ["bottom-center", "center", "bottom-left"] },
+            "environment": { "type": "string", "enum": ["center", "bottom-center"] }
+          }
+        }
+      }
+    },
+    "locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["style_lock", "exclude"],
+      "description": "The two prompt blocks every asset shares, byte for byte: the style lock and the exclusion list.",
+      "properties": {
+        "style_lock": { "type": "string", "minLength": 1 },
+        "exclude": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

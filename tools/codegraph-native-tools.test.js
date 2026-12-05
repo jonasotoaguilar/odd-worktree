@@ -9,10 +9,9 @@ const { EventEmitter } = require('node:events');
 const { registerNativeTools } = require('../lib/codegraph-native-tools.js');
 const { bashDescription } = require('../lib/bash-description.js');
 
-// T7 (d) and L10: the description ceiling is the smallest multiple of ten that holds the `explore_code` description
-// (589 chars), and the two sentences the second verify read as wrong say what the tool really lists and what a call
-// path proves.
-const DESCRIPTION_CEILING = 590;
+// L12: the ceiling bounds the cost every session pays for a description. The `explore_code` text is 589 chars; the bound
+// is 600, the next hundred, so a routine copy edit does not fail the test while a paragraph more still does.
+const DESCRIPTION_CEILING = 600;
 
 function fakePi() {
   const tools = new Map();
@@ -140,6 +139,10 @@ test('each description states its scope and its own limit, and none claims its s
   for (const name of ['explore_code', 'symbol_search', 'callers_of', 'impact_of']) {
     assert.doesNotMatch(description(name), /counts as already read/, name);
   }
+});
+
+test('the explore_code guideline is about code, prints-as-read and static call paths, not runtime execution', () => {
+  const { pi } = setup();
   const guideline = pi.tools.get('explore_code').promptGuidelines[0];
   assert.match(guideline, /where code lives/, 'the question is about code');
   assert.match(guideline, /the lines it prints count as already read/, 'not the whole source');

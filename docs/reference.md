@@ -1395,11 +1395,16 @@ ENTIRELY italic, wrapped inside the box, capped at four rows with `…` for what
 did not fit. The comment being typed paints that same block with a trailing `^`,
 and the confirmation that asks before a stored fragment goes paints it too, in
 `error` and with no caret — as does the one a fragments-only list row asks,
-`deselect all 2 fragments of <path>` painted under that file's last fragment,
-while the list footer carries `enter deselect` and `esc cancel` and every other
-key does nothing. A pane too narrow for the corners and one body column
-brackets the same rows with `|` at each end instead, in that same role. A
-whole-file comment has no range, so it marks no line and paints above line 1.
+`deselect all 2 fragments of <path>`. The confirmation is the one block that is
+never anchored to a line: it is FIXED at the top of the pane, its first body row
+right under the box's top border, whatever the focus and whatever the scroll, so
+it can never be scrolled out of sight, and the rows it spends come out of the code
+area — the code starts below it and the position label, `maxScroll` and the last
+full page count those rows. While either question is open the list footer carries
+`enter deselect` and `esc cancel`, and every other key does nothing. A pane too
+narrow for the corners and one body column brackets the same rows with `|` at each
+end instead, in that same role. A whole-file comment has no range, so it marks no
+line and paints above line 1.
 No row a stored fragment covers carries a background of any kind: the `▏` mark in
 `customMessageLabel` is all it adds, and its border cells, its dim gutter and its
 text keep the role they already had, so a fragment is read from the mark at the

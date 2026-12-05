@@ -3597,11 +3597,13 @@ describe('the list polish (S1, S2, S3, S5, S7)', () => {
   });
 
   test('S3: tab on a fragments-only row asks before it drops every fragment, and esc keeps them all', async () => {
-    const { view, calls } = await fragmentsOnly();
+    const theme = recordingTheme();
+    const { view, calls } = await fragmentsOnly({ theme });
     assert.match(listCell(rowsOf(view), 'brand-new.ts'), /▏/, 'the row holds its fragments');
     assert.match(infoCell(rowsOf(view)), /\(1\) · 2 notes/, 'two fragments of one file to send');
 
     const renders = calls.render;
+    theme.calls.length = 0;
     view.handleInput('tab');
     const asked = rowsOf(view);
     assert.ok(calls.render > renders, 'the question repaints the panel');
@@ -3611,13 +3613,25 @@ describe('the list polish (S1, S2, S3, S5, S7)', () => {
       ['enter deselect', 'esc cancel'],
       `the confirmation holds the footer: ${footer}`,
     );
-    const body = previewBody(asked).join('\n');
-    assert.ok(
-      body.includes('deselect all 2 fragments of brand-new.ts'),
-      `the question says what it drops: ${body}`,
+    // S5: the question is the pane's fixed first block, never a row under the file's
+    // last comment: it opens under the pane's top border, its body says what it drops,
+    // and the code — with the comments it would take — starts below it.
+    const body = previewBody(asked);
+    assert.equal(body[0], commentTop(2), `the question is the pane’s first body row: ${body[0]}`);
+    assert.equal(
+      body[1],
+      commentLine('deselect all 2 fragments of brand-new.ts', 2),
+      `its body says what it drops: ${body[1]}`,
     );
-    assert.ok(body.includes('alpha'), 'nothing goes before the reader answers');
-    assert.ok(body.includes('beta'));
+    assert.equal(body[2], commentBottom(2), 'and its box closes before the first code row');
+    assert.ok(body[3].includes('brand-new.ts one'), `the code starts under it: ${body[3]}`);
+    assert.ok(
+      theme.calls.some((call) => call.role === 'error' && strip(call.text).includes('deselect all 2 fragments')),
+      'the question keeps the destructive role',
+    );
+    const plainBody = body.join('\n');
+    assert.ok(plainBody.includes('alpha'), 'nothing goes before the reader answers');
+    assert.ok(plainBody.includes('beta'));
     assert.match(infoCell(asked), /\(1\) · 2 notes/, 'and the count is unchanged');
 
     // The question holds the keyboard, exactly as the preview's own confirmation does.

@@ -60,7 +60,7 @@ test('the four tools declare their names, fields, exposure and prompt lines', ()
     assert.deepEqual(tool.parameters.required, fields.required, name);
     assert.equal(tool.exposure, 'direct', name);
     assert.equal(tool.defaultActive, true, `${name} is registered active: the primary session holds it`);
-    assert.ok(tool.description.length > 0 && tool.description.length < 420, `${name}: one short description`);
+    assert.ok(tool.description.length > 0 && tool.description.length < 480, `${name}: one short description`);
     assert.equal(tool.promptSnippet.includes('\n'), false, `${name}: a one-line snippet`);
     assert.equal(tool.promptGuidelines.length, 1, `${name}: one guideline bullet`);
     assert.ok(tool.promptGuidelines[0].includes(name), `${name}: its guideline names it`);
@@ -86,6 +86,48 @@ test('explore_code owns the bash description, and only while bash is declared', 
   });
   assert.deepEqual(explore.prepareLoadout(loadout(['read', 'edit', 'explore_code'])), {},
     'no bash declared, no description');
+});
+
+// T1(d)/T2 (S2, S3, S5): the description travels with the tool into every session that holds it, so the scope of the
+// index and the limit of a tool are stated there. Each keeps the sentence it already had, and none claims its whole
+// source counts as already read.
+test('each description states its scope and its own limit, and none claims its source counts as read', () => {
+  const { pi } = setup();
+  const description = (name) => pi.tools.get(name).description;
+  assert.ok(description('explore_code').includes('It covers source code only: Markdown, JSON and text documents are not in it.'), 'the scope sentence');
+  assert.ok(description('explore_code').includes('The lines it prints count as already read; a `(gap)` marker stands for lines it left out, so read those before editing them.'), 'the gap sentence');
+  assert.ok(
+    description('explore_code').includes('Read the code behind a question in one call: returns the source of the symbols and files that matter, with who calls whom.'),
+    'the sentence it already had stays',
+  );
+  assert.ok(description('symbol_search').includes('Symbols come from source code; documents are not searched.'), 'the scope sentence');
+  assert.ok(description('symbol_search').includes('Prefer a specific name; a generic word also matches names in tests.'), 'the specific-name sentence');
+  assert.ok(
+    description('symbol_search').includes('Find a symbol by full or partial name: returns its kind, file and line, no code.'),
+    'the sentence it already had stays',
+  );
+  assert.ok(
+    description('callers_of').includes('A symbol used through a module export can come back with only the export line; impact_of lists the files that import it.'),
+    'the export sentence',
+  );
+  assert.ok(
+    description('callers_of').includes('List the functions that call a symbol. Pass file when several symbols share the name.'),
+    'the sentence it already had stays',
+  );
+  assert.ok(
+    description('impact_of').includes('Files are listed as candidates that depend on the module, not proof that a line breaks.'),
+    'the candidates sentence',
+  );
+  assert.ok(
+    description('impact_of').includes('List what changing a symbol reaches, to the depth given: the symbols, files and tests that depend on it.'),
+    'the sentence it already had stays',
+  );
+  for (const name of ['explore_code', 'symbol_search', 'callers_of', 'impact_of']) {
+    assert.doesNotMatch(description(name), /counts as already read/, name);
+  }
+  const guideline = pi.tools.get('explore_code').promptGuidelines[0];
+  assert.match(guideline, /where code lives/, 'the question is about code');
+  assert.match(guideline, /the lines it prints count as already read/, 'not the whole source');
 });
 
 test('each tool calls its own remote tool with only the declared arguments', async () => {

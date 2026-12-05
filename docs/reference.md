@@ -2284,7 +2284,11 @@ The read signal is a path comparison, and it is lexical: a `read` whose resolved
 the other side: a `bash` reader pointed at a skill file is refused and redirected to `read`.
 
 All of it follows `Skills+` ([the module switches](#the-module-switches)): with the switch Off — its default — no
-manifest is read, no handler is registered and no message is sent. The state machine lives only in the session
+manifest is read, no handler is registered and no message is sent. It is also the PRIMARY session's alone: a
+delegated child (`GENTLE_PI_AGENTS_CHILD=1`) reads no manifest, refuses no call and receives no reminder, because
+the orchestrator that launched it is what tells it to read a skill — by naming the document, the task and the specs.
+That is the same split the two worktree guards make, and for the same reason: a child is handed its work, never left
+to discover the rule. The state machine lives only in the session
 (`lib/skill-triggers.js`, a pure module over the parsed data), so a `/reload` or a new session starts with every
 skill pending again.
 ## The OpenCode Go usage source and the peak rows above the editor

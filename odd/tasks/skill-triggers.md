@@ -82,6 +82,14 @@ body at every content level, in whichever of `float`/`neon` the shell has chosen
 de neon/float lo siga, como lo hicimos para los budget exploration" and "el titulo esta mal deberi ser solo \"Skill
 trigger\", nada mas, sin eso de odd".
 
+S13. The whole half belongs to the PRIMARY session. A delegated child — the process that carries
+`GENTLE_PI_AGENTS_CHILD=1` — reads no manifest, refuses no call and receives no reminder: the orchestrator that
+launched it is what tells it to read a skill, by naming the feature document, the task and the specs. The user said:
+"el trigger de skill deberia ser solo para principal los que ttine GENTLE_PI_AGENTS_CHILD o sea delegacion no funciona
+ese trigger, pues por lo que recuerdo el orchestrator le dice que leer, puedes revisarlo en gentle shell igual". It is
+the same split the two worktree guards make, and it is read per call from the environment, so nothing needs a restart.
+`Skills+` still gates the half as a whole (S7); this is the session gate inside it.
+
 ## Non-goals
 
 - `path`/glob triggers on `write`/`edit` and any trigger kind beyond `bash` and `prompt`.
@@ -97,6 +105,7 @@ trigger\", nada mas, sin eso de odd".
 | T2 | S5, S6 | state machine per session: `pending`/`read`/`notified`, read signals, prune | 6b541a3 |
 | T3 | S4, S7, S9 | wire in `extensions/odd-worktree-tools.ts` behind `oddModules.skills`, reminder text, docs | 6b541a3 |
 | T4 | S3, S4, S12 | English grouped reminder, `✦ Skill trigger` card design, and `prompt` fragments matched as phrases | b426515 |
+| T5 | S13 | `oddChildSession()` gate on all five observations in `extensions/odd-worktree-tools.ts`, with the primary/child witness in `tools/modules-wiring.test.js` | pending |
 
 **Fifth round, the user's own correction:** `before` (S10) refuses a command once so the skill is read before it
 runs — the existing kinds could only speak after the call, which is what "debe leerla previo a crear la pr" rules out.
@@ -181,3 +190,12 @@ seuencia exacta de esa 2 palabras con el espacio que diferencia como 2 palabra \
 generico y puede ser varios o sea si ponog ahi \"saca    release\" con vario espacio salta igual el trigger, pues son
 esas 2 palabras/frase seguida, da igual la cantidad de espacion. El detector o sea es por palabra/frases, da igual y
 no distngue/diferencia cantidad de esapcion, tildes, minusculas/mayusculas. nose si ya esta parchado"
+
+L10 (verbatim): "el trigger de skill con los hooks es para cualquier sesion o son en principal? en agentes delegados
+tambien funciona? los CHILD"
+
+L11 (verbatim): "el trigger de skill deberia ser solo para principal los que ttine GENTLE_PI_AGENTS_CHILD o sea
+delegacion no funciona ese trigger, pues por lo que recuerdo el orchestrator le dice que leer, puedes revisarlo en
+gentle shell igual"
+
+L12 (verbatim): "asi que arregla lo del color en read tool y lo de skill trigger en delegaciones"

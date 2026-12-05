@@ -3311,24 +3311,24 @@ keeps the tool (invariant 3). Nothing is ever unregistered. No command, no
 characters; `saveDir` is optional and, when
 given, is the non-empty path of the directory to save the original in; `background`
 (`transparent` | `opaque` | `auto`) and `outputFormat` (`png` | `jpeg` | `webp`) are optional and
-override the settings block's keys of the same names; `seed`, `size` and `steps` are
-optional and belong to the LOCAL route alone: `seed` is an integer from 0 to 4294967295, `size` one
-of the sizes the selected local model states, and `steps` an integer in that model's own range. Those
-seven are the ONLY parameters:
+override the settings block's keys of the same names; `seed` and `size` are optional and belong to the
+LOCAL route alone: `seed` is an integer from 0 to 4294967295, and `size` one of the sizes the selected
+local model states. There is no step-count parameter: the catalog entry decides it per model. Those
+six are the ONLY parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
 so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key is refused
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
-`prompt`, `saveDir`, `background` and `outputFormat`, and `seed`, `size` and `steps` for a local model;
+`prompt`, `saveDir`, `background` and `outputFormat`, and `seed` and `size` for a local model;
 it has no quality, count, aspect-ratio or provider control.** A call that carries `model` is refused with its own sentence,
 **image_generate has no `model` option: the image provider is the one selected in /image-generation, and
 its stored model is what a call sends. Nothing was sent.** — the provider cannot be chosen per call
 at all. The
 rejected value is
-never echoed and never silently dropped. A generation option on a route that cannot take it is
-refused with its own sentence, **image_generate takes `seed`, `size` and `steps` only with a local
-model: the subscription and provider routes take `prompt` and `saveDir`, and the image is
-produced by the backend, which takes none of them. Nothing was sent.** — a backend that produces the
-image has no sampler, size or seed of ours to set, so the value is never quietly dropped. The schema
+never echoed and never silently dropped. A generation option on a route that cannot apply it does NOT
+stop the call: the image is generated, and the answer carries the line
+**ignored: `seed` — <model> produces the image and takes no such value; `seed` applies only to a local
+model.** (one clause per option, `and` when both came) plus `details.ignored`, so a value that was
+not applied is never reported as if it had been. The schema
 and the description are fixed when the tool
 registers — no per-turn
 refresh, no model listing tool, no status command and no background probe. Registration makes
@@ -3416,10 +3416,10 @@ caller supplies is passed
 through exactly as given — `0` included — and an omitted one is derived ONCE (`crypto.randomInt`,
 never a rounded or silently defaulted value) and echoed in the answer — the result carries
 `details.seed` and the line
-`seed: <n> — the same prompt, size, steps and seed reproduce this image.` The same prompt, size,
-steps and seed therefore produce identical bytes, and a different seed produces different ones. The
+`seed: <n> — the same prompt, size and seed reproduce this image.` The same prompt, size, seed and
+catalog entry therefore produce identical bytes, and a different seed produces different ones. The
 size and the step count come from the catalog entry's own `sizes` and `steps` when a call names
-neither; they are never borrowed from another family.
+neither; they are never borrowed from another family, and the step count is the entry's alone.
 
 **The entry says what the binding loads, and how it generates (S33b).** The context is created from
 the entry's components BY ROLE — a base checkpoint as `modelPath`, a standalone diffusion GGUF as
@@ -3433,8 +3433,8 @@ own `guidance` (the binding's `sampleParams.guidance.txtCfg`, documented as the 
 (CFG)") and `sampler` (`sampleParams.sampleMethod`) ride with the step count, so a call that names
 none of them gets what that entry's documentation recommends instead of another family's figure. Each
 of those values is a published model card's or an sd.cpp doc example, marked as such in the catalog;
-a value no document states is `null` and the binding's own default applies. The tool's `steps`,
-`size` and `seed` still win over every default, with the validation above. Nothing about the rest of
+a value no document states is `null` and the binding's own default applies. The tool's `size` and
+`seed` still win over every default, with the validation above. Nothing about the rest of
 the runtime changed: the context is closed after every image, the seed handling, the PNG encoding and
 the cancellation path are the same.
 

@@ -1400,10 +1400,15 @@ while the list footer carries `enter deselect` and `esc cancel` and every other
 key does nothing. A pane too narrow for the corners and one body column
 brackets the same rows with `|` at each end instead, in that same role. A
 whole-file comment has no range, so it marks no line and paints above line 1.
-Outside the focus, every row a stored fragment covers carries
-`customMessageLabel` as its BACKGROUND — its border cells included — so a
-fragment reads as a BLOCK and never as one coloured mark cell, the way an `edit`
-card paints its diff. The focused line and the range being chosen wear the
+Outside the focus, every row a stored fragment covers carries `customMessageBg`
+as its BACKGROUND — its border cells included — so a fragment reads as a BLOCK
+and never as one coloured mark cell, the way an `edit` card paints its diff.
+`customMessageBg` is the background sibling of the `▏` mark's `customMessageLabel`
+and not that role itself, because Pi's `theme.bg` answers only for a token its own
+token table resolves in a BACKGROUND slot and throws `Unknown theme color` for
+every other one: a band named after the mark's foreground role paints nothing on
+a real theme, which is the same platform rule the `edit` card's band records. The
+focused line and the range being chosen wear the
 theme's `selectedBg` band on every cell, the same band every focused row of this
 repo wears, and the focus always wins over the fragment band: a comment row is
 never banded, and nothing else in the pane carries a background.

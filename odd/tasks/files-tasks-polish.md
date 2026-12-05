@@ -74,6 +74,16 @@ dejarme subir para cambiar el focus acttual o donde estoy posicionado para escri
 entre medio, pero no me deja. Igual la template que trae esas 4 secciones de create
 task, debe tener un espacio entre ellas, una linea en blanco."
 
+S10. The band a stored fragment paints is a token the host theme resolves in its
+BACKGROUND slot (`customMessageBg`, the background sibling of the `▏` mark's
+`customMessageLabel`), and a theme that cannot paint it leaves the row plain
+instead of throwing. The mark and the comment box keep `customMessageLabel`,
+which is a FOREGROUND role.
+Source: the platform, observed — `theme.bg('customMessageLabel', 'X')` throws
+`Unknown theme color: customMessageLabel` on every Pi 1.8.0 theme, so S4's band
+painted nothing on a real theme; the same rule is recorded for the `edit` card in
+`odd/tasks/diff-band-background.md` S2.
+
 ## Tasks
 
 T1 · S1, S2, S3, S5, S7 · worker · commit `feat(files): order the footer, count every sent file and confirm a fragment drop`
@@ -98,6 +108,16 @@ T4 · S1-S9 · parent · commit `docs: record the files and tasks polish`
   `docs/reference.md` and any comment that states the old behaviour. Focused
   suites, the whole `node --test tools/*.test.js`, `tools/files-command.test.js`
   for the send path, then the work-unit commits above.
+
+T5 · S4, S10 · worker · commit `fix(files): band a fragment row with a role the theme can paint`
+  The band's role becomes `customMessageBg`, `paintCell` never throws on a theme
+  that cannot answer, and both suites pin the background-slot rule and its
+  fallback.
+  Files: `lib/files-preview.js`, `lib/files-picker-view.js`,
+  `tools/files-preview.test.js`, `tools/files-picker-view.test.js`.
+
+T6 · S1-S10 · parent · commit `docs: record the fragment band's role`
+  `docs/reference.md`'s margin paragraph and this document.
 
 ## Log
 
@@ -215,3 +235,20 @@ L6. Evidence, observed in this worktree:
   the ~400-line slice. The files panel is ONE unit (the pane's paint and the list's
   expectations are the same change), the board is another, and the delivery shape is
   one pull request whose review order is the commit order.
+
+L7. Release preparation found S4 shipped with the wrong kind of role, and fixes it
+before the tag. Evidence, observed by the parent with a probe against the host's own
+theme (`dark` of Pi 1.8.0): `theme.bg('customMessageLabel', 'X')` throws
+`Unknown theme color: customMessageLabel`, while `customMessageBg`,
+`selectedBg`, `searchMatchBg` and the `tool*Bg` family answer a real background.
+`guardedTheme()` in `lib/files-picker-view.js` swallowed that throw, so the panel did
+the worse thing: it painted NO band, silently, on every real theme, and only the
+suites' paint-anything fake theme made the tests green. S10 is added for it, the
+band becomes `customMessageBg` (the `▏` mark's background sibling, so band and mark
+still read as one colour family, which is what the user asked for), `paintCell`
+never throws, and the two suites now model the host's real `bg` answer.
+
+L8. Delivery, decided by the user: `feat/files-tasks-polish` lands as ONE pull
+request. The repository's own `pr-check` declines the asset's 400-line gate and its
+history ships features of this size (1,500 lines for `files-fragments-selection`), so
+the overage is the destination's policy, not an exception request.

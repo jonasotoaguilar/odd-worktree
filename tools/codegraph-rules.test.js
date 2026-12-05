@@ -17,6 +17,9 @@ const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8
 // T2/S6: the four native names the user fixed; `explore_code` is the gate of every text.
 const EXPLORE = 'explore_code';
 const ALL_TOOLS = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
+/** S1: the set a session holds when nothing is missing — the four and `affected_tests` — and no step is dropped. */
+const AFFECTED_TOOL = 'affected_tests';
+const FULL_TOOLS = [...ALL_TOOLS, AFFECTED_TOOL];
 // S17: the native `ls` rides the same overlay, so a text that names it needs the session to hold it too.
 const LS = 'ls';
 // T5: the spellings an earlier version used; a session holding only these gets no section any more.
@@ -247,7 +250,7 @@ describe('the seven texts on disk', () => {
       assert.doesNotMatch(text, /\bmemory\b|\bdecision\b|\bpast\b/i, `${variant} routes nothing to memory`);
     }
     const last = file('orchestrator').split('\n').find((line) => /^\d+\. Markdown docs, skills, ODD/.test(line));
-    assert.equal(last, '7. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.', 'S22: the last step maps one need to `read` and routes nothing');
+    assert.equal(last, '8. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.', 'S22: the last step maps one need to `read` and routes nothing');
     const first = file('orchestrator').split('\n').find((line) => /^1\. /.test(line));
     assert.equal(
       first,
@@ -325,9 +328,18 @@ describe('the tools each role names', () => {
     }
   });
 
-  test('the native tools the overlay declares are the four the texts name', () => {
+  // S1: only the two roles that run tests carry the test answer; the explorers and the judges never ask for it.
+  test('the test answer is named by the orchestrator, the worker and the verifier, and by nobody else', () => {
+    const named = { orchestrator: true, worker: true, verify: true };
+    for (const variant of rules.VARIANTS) {
+      const text = file(variant);
+      assert.equal(text.includes(`\`${AFFECTED_TOOL}\``), named[variant] === true, variant);
+    }
+  });
+
+  test('the native tools the overlay declares are the ones the texts name', () => {
     const { NATIVE_TOOL_NAMES } = require('../lib/codegraph-native-tools.js');
-    assert.deepEqual([...NATIVE_TOOL_NAMES], ALL);
+    assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'affected_tests'], 'S1: the fifth tool reaches the roles that run tests');
   });
 
   test('every role stays within a token budget', () => {
@@ -338,7 +350,7 @@ describe('the tools each role names', () => {
 
 describe('selection', () => {
   test('a primary session holding `explore_code` gets the orchestrator text', () => {
-    assert.equal(run({ selectedTools: [...ALL_TOOLS, LS] }, {}, ['node']), file('orchestrator'));
+    assert.equal(run({ selectedTools: [...FULL_TOOLS, LS] }, {}, ['node']), file('orchestrator'));
   });
 
   test('each gentle-shell agent gets its own text', () => {
@@ -351,13 +363,13 @@ describe('selection', () => {
       'jd-judge-b': 'judge',
     };
     for (const [agent, variant] of Object.entries(cases)) {
-      const { env, argv } = child(agent, [...ALL_TOOLS, LS]);
+      const { env, argv } = child(agent, [...FULL_TOOLS, LS]);
       assert.equal(run({ selectedTools: [] }, env, argv), file(variant), agent);
     }
   });
 
   test('a child whose name is unknown or unreadable gets the generic text', () => {
-    const unknown = child('some-other-agent', [...ALL_TOOLS, LS]);
+    const unknown = child('some-other-agent', [...FULL_TOOLS, LS]);
     assert.equal(run({ selectedTools: [] }, unknown.env, unknown.argv), file('generic'));
     assert.equal(run({ selectedTools: [] }, unknown.env, ['node', 'no-directory-here']), file('generic'));
   });
@@ -434,13 +446,13 @@ describe('gates', () => {
 describe('append-only injection', () => {
   test('existing harness text stays the prefix and the section follows it', () => {
     const harness = 'You are Pi.\n\n## ODD worktrees\n\nText.';
-    const out = run({ selectedTools: [...ALL_TOOLS, LS], appendSystemPrompt: harness }, {}, ['node']);
+    const out = run({ selectedTools: [...FULL_TOOLS, LS], appendSystemPrompt: harness }, {}, ['node']);
     assert.equal(out, `${harness}\n\n${file('orchestrator')}`);
   });
 
   test('a trailing newline keeps the separator minimal', () => {
     assert.equal(
-      run({ selectedTools: [...ALL_TOOLS, LS], appendSystemPrompt: 'Harness.\n' }, {}, ['node']),
+      run({ selectedTools: [...FULL_TOOLS, LS], appendSystemPrompt: 'Harness.\n' }, {}, ['node']),
       `Harness.\n\n${file('orchestrator')}`,
     );
   });
@@ -593,7 +605,7 @@ describe('index scope', () => {
   // is the child roles' business alone.
   test('a primary session keeps the orchestrator text outside any checkout', () => {
     const outside = make();
-    assert.equal(run({ selectedTools: [...ALL_TOOLS, LS] }, {}, ['node'], outside), file('orchestrator'));
+    assert.equal(run({ selectedTools: [...FULL_TOOLS, LS] }, {}, ['node'], outside), file('orchestrator'));
     assert.match(run({ selectedTools: [EXPLORE, LS] }, {}, ['node'], outside), /`explore_code`/);
     assert.equal(section(outside), undefined, 'a child role is still omitted there');
   });
@@ -641,7 +653,7 @@ describe('the text follows the tools the session holds', () => {
     for (const [agent, variant] of Object.entries(AGENTS)) {
       const { env, argv } = child(agent, [EXPLORE]);
       const text = run({ selectedTools: [] }, env, argv);
-      assert.doesNotMatch(text, /`(?:symbol_search|callers_of|impact_of)`/, variant);
+      assert.doesNotMatch(text, /`(?:symbol_search|callers_of|impact_of|affected_tests)`/, variant);
       assert.match(text, /`explore_code`/, `${variant} still names the gate`);
       // S13 and S16a: the `grep`/`find` step and the `read` step name no native tool, so they survive an
       // explore-only session.
@@ -666,7 +678,7 @@ describe('the text follows the tools the session holds', () => {
     const without = run({ selectedTools: ALL_TOOLS }, {}, ['node']);
     assert.ok(!without.includes(step), 'no `ls` step');
     assert.deepEqual(numbers(without), numbers(without).map((_, index) => index + 1), 'renumbers from 1');
-    assert.equal(run({ selectedTools: [...ALL_TOOLS, LS] }, {}, ['node']), file('orchestrator'), 'unchanged when held');
+    assert.equal(run({ selectedTools: [...FULL_TOOLS, LS] }, {}, ['node']), file('orchestrator'), 'unchanged when held');
   });
 
   test('a standalone line that acts with `ls` is dropped too', () => {
@@ -691,10 +703,10 @@ describe('the text follows the tools the session holds', () => {
     assert.equal(rules.toolBoundedText(text, [EXPLORE, LS]), text);
   });
 
-  test('a session holding all four native tools and `ls` leaves every text unchanged', () => {
-    assert.equal(run({ selectedTools: [...ALL_TOOLS, LS] }, {}, ['node']), file('orchestrator'));
+  test('a session holding every native tool and `ls` leaves every text unchanged', () => {
+    assert.equal(run({ selectedTools: [...FULL_TOOLS, LS] }, {}, ['node']), file('orchestrator'));
     for (const [agent, variant] of Object.entries(AGENTS)) {
-      const full = child(agent, [...ALL_TOOLS, LS]);
+      const full = child(agent, [...FULL_TOOLS, LS]);
       assert.equal(run({ selectedTools: [] }, full.env, full.argv), file(variant), agent);
     }
   });
@@ -816,7 +828,7 @@ describe('extension wiring', () => {
       const { hooks } = await loadExtension({});
       const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
       assert.ok(handlers.length >= 1, 'the section has a before_agent_start handler');
-      const options = { selectedTools: [...ALL_TOOLS, LS] };
+      const options = { selectedTools: [...FULL_TOOLS, LS] };
       const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-rules-wire-'));
       fs.mkdirSync(path.join(repo, '.git'));
       try {

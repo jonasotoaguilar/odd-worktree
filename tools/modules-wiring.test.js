@@ -294,7 +294,16 @@ describe('Codegraph+ wiring', () => {
   // T4: the four native names, only the ones each role text uses; no `mcp__codegraph` and no `ls`.
   const ALL_FOUR = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
   const THREE = ['explore_code', 'callers_of', 'impact_of'];
-  const settled = () => Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: [...(['gentle-ai-explore', 'gentle-ai-worker'].includes(name) ? ALL_FOUR : THREE)] }]));
+  // S1: the two roles that run tests also hold the test answer, and no other role does.
+  const WRITE_SET = [...ALL_FOUR, 'affected_tests'];
+  const VERIFY_SET = [...THREE, 'affected_tests'];
+  const setFor = (name) => {
+    if (name === 'gentle-ai-explore') return ALL_FOUR;
+    if (name === 'gentle-ai-worker') return WRITE_SET;
+    if (name === 'gentle-ai-verify') return VERIFY_SET;
+    return THREE;
+  };
+  const settled = () => Object.fromEntries(AGENT_NAMES.map((name) => [name, { add: [...setFor(name)] }]));
   const mcpFile = () => path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json');
   const toolsFile = () => path.join(process.env.GENTLE_PI_CONFIG_HOME, 'tools.json');
   const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -350,7 +359,7 @@ describe('Codegraph+ wiring', () => {
     assert.deepEqual(Object.keys(readJson(toolsFile())).sort(), AGENT_NAMES);
     // T4: no `mcp__codegraph` and no `ls` any more — the native names, per role.
     assert.deepEqual(readJson(toolsFile())['gentle-ai-explore'], { add: ALL_FOUR });
-    assert.deepEqual(readJson(toolsFile())['gentle-ai-verify'], { add: THREE }, 'the agents that never search get three');
+    assert.deepEqual(readJson(toolsFile())['gentle-ai-verify'], { add: VERIFY_SET }, 'the agents that never search get three, and the verifier the test answer');
   });
 
   test('turning it On without the CLI writes neither file', async () => {

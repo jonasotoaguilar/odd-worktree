@@ -1,6 +1,6 @@
 'use strict';
-// T3: the four native tools themselves — their names, field sets, model-facing prompt lines and the mapping of a call to
-// its remote tool. The stdio proxy behind them has its own suite (tools/codegraph-proxy.test.js), so the fake spawner here
+// T3: the native tools themselves — their names, field sets, model-facing prompt lines and the mapping of a call to
+// its remote tool, and for `affected_tests` to the CLI behind it. The stdio proxy behind them has its own suite (tools/codegraph-proxy.test.js), so the fake spawner here
 // is only what a call needs to answer: it records the request and replies through `behaviour`. The helper is duplicated,
 // not shared: a fixture file outside the delegated edit surfaces would have been the only shorter way.
 const { test } = require('node:test');
@@ -49,10 +49,11 @@ function setup(behaviour) {
   return { pi, sent, registered, call };
 }
 
-test('the four tools declare their names, fields, exposure and prompt lines', () => {
+test('the five tools declare their names, fields, exposure and prompt lines', () => {
   const { pi } = setup();
-  assert.deepEqual([...pi.tools.keys()].sort(), ['callers_of', 'explore_code', 'impact_of', 'symbol_search']);
+  assert.deepEqual([...pi.tools.keys()].sort(), ['affected_tests', 'callers_of', 'explore_code', 'impact_of', 'symbol_search']);
   const declared = {
+    affected_tests: { properties: ['files', 'projectPath'], required: ['files'] },
     explore_code: { properties: ['maxFiles', 'projectPath', 'query'], required: ['query'] },
     symbol_search: { properties: ['kind', 'limit', 'projectPath', 'query'], required: ['query'] },
     callers_of: { properties: ['file', 'limit', 'offset', 'projectPath', 'symbol'], required: ['symbol'] },
@@ -71,6 +72,46 @@ test('the four tools declare their names, fields, exposure and prompt lines', ()
     for (const text of [tool.description, tool.promptSnippet, ...tool.promptGuidelines]) assert.doesNotMatch(text, /codegraph/i, `${name} never names the backend`);
   }
   assert.deepEqual(pi.tools.get('symbol_search').parameters.properties.kind.enum, ['function', 'method', 'class', 'interface', 'type', 'variable', 'route', 'component']);
+});
+
+// S1, S2: `affected_tests` is the one tool with no daemon behind it: the CLI seam answers, and the tool turns it into the
+// paths the model runs next, one plain sentence when nothing reaches the change, and an `isError` when there was nothing
+// to ask or the command did not answer.
+test('affected_tests answers the paths the CLI printed, and one sentence when there are none', async () => {
+  const seen = [];
+  const pi = fakePi();
+  registerNativeTools(pi, {
+    env: {},
+    run: async (args, project, timeoutMs, options) => {
+      seen.push({ args, project, timeoutMs, options });
+      return { ok: true, stdout: 'tools/a.test.js\ntools/b.test.js\n' };
+    },
+  });
+  const tool = pi.tools.get('affected_tests');
+  const contexts = { cwd: '/work/repo' };
+  const answered = await tool.execute('call-1', { files: ['lib/a.js'] }, undefined, undefined, contexts);
+  assert.deepEqual(seen[0].args, ['affected', '-q', '--stdin']);
+  assert.equal(seen[0].project, '/work/repo');
+  assert.equal(seen[0].options.projectFlag, true);
+  assert.deepEqual(answered.content, [{ type: 'text', text: 'tools/a.test.js\ntools/b.test.js' }]);
+  assert.equal(answered.isError, undefined, 'a real answer is not an error');
+
+  const empty = fakePi();
+  registerNativeTools(empty, { env: {}, run: async () => ({ ok: true, stdout: '' }) });
+  const nothing = await empty.tools.get('affected_tests').execute('call-2', { files: ['docs/reference.md'] }, undefined, undefined, contexts);
+  assert.deepEqual(nothing.content, [{ type: 'text', text: 'No test file reaches those files.' }]);
+});
+
+test('affected_tests names its own two failures instead of throwing', async () => {
+  const pi = fakePi();
+  registerNativeTools(pi, { env: {}, run: async () => ({ ok: false, stdout: '' }) });
+  const failed = await pi.tools.get('affected_tests').execute('call-1', { files: ['lib/a.js'] }, undefined, undefined, { cwd: '/work/repo' });
+  assert.equal(failed.isError, true);
+  assert.match(failed.content[0].text, /could not answer/);
+
+  const noFiles = await pi.tools.get('affected_tests').execute('call-2', { files: [] }, undefined, undefined, { cwd: '/work/repo' });
+  assert.equal(noFiles.isError, true);
+  assert.match(noFiles.content[0].text, /needs the changed file paths/);
 });
 
 // T6 (S7, S9): the declaration description of `bash` is owned by the one native tool the model always holds for

@@ -1,7 +1,8 @@
 'use strict';
-// S2/S6/T4: `<config home>/tools.json` carries the four native CodeGraph tools, only the ones each agent's own role text
+// S2/S6/T4: `<config home>/tools.json` carries the native CodeGraph tools, only the ones each agent's own role text
 // uses, exactly while `Codegraph+` is On and the CLI is installed. `gentle-ai-explore` and `gentle-ai-worker` get all
-// four; `gentle-ai-verify` and the fix and judge agents get explore, callers and impact. A run also takes back what an
+// four, and the two roles that run tests — the worker and the verifier — also get `affected_tests` (S1); the fix and
+// judge agents get explore, callers and impact. A run also takes back what an
 // earlier version of this package wrote there — the `mcp__codegraph` server name in all six and the `ls` it added to
 // `gentle-ai-explore` — and Off takes every name this package owns out. Nothing else in the file is touched: other
 // agents, other tool names, `remove` lists and unknown keys stay, the indentation stays, an unchanged file is not
@@ -23,8 +24,17 @@ const EXPLORE = 'gentle-ai-explore';
 /** S6: the names each agent's role text uses, in the order a missing entry receives them. */
 const ALL_FOUR = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
 const THREE = ['explore_code', 'callers_of', 'impact_of'];
+/** S1: the test files a change reaches, held by the two roles that run tests. */
+const AFFECTED = 'affected_tests';
+const WRITE_SET = [...ALL_FOUR, AFFECTED];
+const VERIFY_SET = [...THREE, AFFECTED];
 const SEARCHERS = ['gentle-ai-explore', 'gentle-ai-worker'];
-const wantedFor = (agent) => (SEARCHERS.includes(agent) ? ALL_FOUR : THREE);
+const wantedFor = (agent) => {
+  if (agent === 'gentle-ai-explore') return ALL_FOUR;
+  if (agent === 'gentle-ai-worker') return WRITE_SET;
+  if (agent === 'gentle-ai-verify') return VERIFY_SET;
+  return THREE;
+};
 
 const scratch = [];
 const dir = () => {
@@ -40,7 +50,7 @@ const read = (home) => JSON.parse(fs.readFileSync(file(home), 'utf8'));
 const leftovers = (home) => fs.readdirSync(home).filter((name) => name !== 'tools.json');
 const allAdd = () => Object.fromEntries(AGENTS.map((name) => [name, { add: wantedFor(name) }]));
 
-test('the four native names, and the set each of the six agents holds', () => {
+test('the five native names, and the set each of the six agents holds', () => {
   assert.deepEqual([...agentTools.CODEGRAPH_AGENTS], AGENTS);
   assert.equal(agentTools.CODEGRAPH_SERVER_TOOL, SERVER, 'the name an earlier version wrote is still owned');
   assert.equal(agentTools.NATIVE_LS_TOOL, LS, 'and so is the `ls` it added');
@@ -55,7 +65,7 @@ describe('On: add only the names the role uses', () => {
     const result = await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
     assert.equal(result.status, 'created');
     assert.deepEqual(read(home), allAdd());
-    assert.deepEqual(read(home)['gentle-ai-verify'], { add: THREE }, 'the agents that never search get three');
+    assert.deepEqual(read(home)['gentle-ai-verify'], { add: VERIFY_SET }, 'the verifier gets the three and the test answer');
     assert.deepEqual(read(home)[EXPLORE], { add: ALL_FOUR });
     assert.deepEqual(leftovers(home), []);
   });
@@ -72,10 +82,10 @@ describe('On: add only the names the role uses', () => {
     assert.equal(result.status, 'updated');
     assert.deepEqual(read(home), {
       [EXPLORE]: { add: ['web_search', ...ALL_FOUR], remove: ['bash'], note: 'mine' },
-      'gentle-ai-worker': { add: ALL_FOUR },
+      'gentle-ai-worker': { add: WRITE_SET },
       'some-other-agent': { add: ['x'] },
       extra: 1,
-      'gentle-ai-verify': { add: THREE },
+      'gentle-ai-verify': { add: VERIFY_SET },
       'jd-fix-agent': { add: THREE },
       'jd-judge-a': { add: THREE },
       'jd-judge-b': { add: THREE },
@@ -107,7 +117,7 @@ describe('On: add only the names the role uses', () => {
     put(home, { [EXPLORE]: { add: [], remove: ['symbol_search'] }, 'gentle-ai-verify': { add: [], remove: ['impact_of'] } });
     await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
     assert.deepEqual(read(home)[EXPLORE], { add: ['explore_code', 'callers_of', 'impact_of'], remove: ['symbol_search'] });
-    assert.deepEqual(read(home)['gentle-ai-verify'], { add: ['explore_code', 'callers_of'], remove: ['impact_of'] });
+    assert.deepEqual(read(home)['gentle-ai-verify'], { add: ['explore_code', 'callers_of', AFFECTED], remove: ['impact_of'] });
     const other = dir();
     put(other, { [EXPLORE]: { add: [], remove: ['explore_code', 'symbol_search', 'callers_of', 'impact_of'] } });
     await agentTools.reconcileAgentTools({ configHome: other, enabled: true });
@@ -120,7 +130,7 @@ describe('On: add only the names the role uses', () => {
     await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
     assert.equal(read(home)[EXPLORE], 'x');
     assert.deepEqual(read(home)['gentle-ai-verify'], { add: 'mcp' });
-    assert.deepEqual(read(home)['gentle-ai-worker'], { add: ALL_FOUR });
+    assert.deepEqual(read(home)['gentle-ai-worker'], { add: WRITE_SET });
   });
 
   // S6/T4: the server name of an earlier version and its `ls` are taken back out of the six, a native name an agent's set
@@ -167,7 +177,7 @@ describe('Off: take every owned name out', () => {
     put(home, {
       [EXPLORE]: { add: [...ALL_FOUR, SERVER, LS, 'web_search'] },
       'gentle-ai-verify': { add: [SERVER_TOOL, 'explore_code'], remove: ['bash'] },
-      'gentle-ai-worker': { add: ALL_FOUR },
+      'gentle-ai-worker': { add: WRITE_SET },
       'some-other-agent': { add: [SERVER, LS, 'explore_code'] },
       extra: 1,
     });

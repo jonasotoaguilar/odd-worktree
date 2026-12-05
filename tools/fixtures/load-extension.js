@@ -34,12 +34,12 @@ const SRC = path.resolve(__dirname, '../../extensions/odd-worktree-tools.ts');
 // it: the one published object, never an import.
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 
-// T3/L12: the four native CodeGraph tool names the package registers. `expectedAgentTools(base)` is `base` plus those
-// four, sorted, exactly when the CodeGraph CLI resolves on this process's PATH — the same probe the extension's own
+// T3/L12 and S1: the native CodeGraph tool names the package registers. `expectedAgentTools(base)` is `base` plus those
+// five, sorted, exactly when the CodeGraph CLI resolves on this process's PATH — the same probe the extension's own
 // registration gate and `settleInstall` below use — and `base` (sorted) otherwise. Every suite that asserts a literal
 // tool list reads it from here, so none of them can drift from that gate: the list is the package's own tools with the
-// CLI absent, and the same list plus the four native ones with it installed.
-const NATIVE_TOOL_NAMES = Object.freeze(['explore_code', 'symbol_search', 'callers_of', 'impact_of']);
+// CLI absent, and the same list plus the five native ones with it installed.
+const NATIVE_TOOL_NAMES = Object.freeze(['explore_code', 'symbol_search', 'callers_of', 'impact_of', 'affected_tests']);
 
 function expectedAgentTools(base) {
   const names = Array.isArray(base) ? [...base] : [];

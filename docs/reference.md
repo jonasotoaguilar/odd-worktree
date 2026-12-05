@@ -2698,8 +2698,9 @@ work and uses its own terms:
 | verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for Markdown docs and text the graph omitted |
 | judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |
 
-The lines `explore` prints count as read, and a `(gap)` stands for the lines it left out. None of the rules explains how CodeGraph works: indexing,
-sync and init belong to the package and never to the agent. The tool is support, never authority: no
+The lines `explore` prints count as read, and a `(gap)` stands for the lines it left out: the worker
+reads it before editing the zone, every other role when the answer needs it. None of the rules
+explains how CodeGraph works: indexing, sync and init belong to the package and never to the agent. The tool is support, never authority: no
 rule lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
 `review-*` agents and sessions without the tool get no section.
 

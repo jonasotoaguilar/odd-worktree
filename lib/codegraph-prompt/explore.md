@@ -1,7 +1,7 @@
 ## Code exploration
 
 Match each need to its step in the assigned checkout:
-1. `explore_code` with every symbol or path you know, or a focused question about the behavior or flow; ask again with a symbol or path it surfaced when the answer is too broad or a new question opens; follow call paths from its result. The lines it prints count as read; `read` a `(gap)` it left out.
+1. `explore_code` with every symbol or path you know, or a focused question about the behavior or flow; ask again with a symbol or path it surfaced when the answer is too broad or a new question opens; follow call paths from its result. The lines it prints count as read; `read` a `(gap)` it left out when you need it.
 2. Only part of a name: `symbol_search`, then `explore_code` the match.
 3. Literal text: `grep`. File names or patterns: `find`.
 4. Who calls a symbol: `callers_of`; confirm with `explore_code` when the call may go through an injected object or a callback.

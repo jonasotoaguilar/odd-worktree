@@ -35,7 +35,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    what each may do.
 3. **The shipped surface is exactly eight commands, three tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/image-model`, `/issues`, `/prs`, `/tasks` — eight, with no diagnostics command among
+   `/files`, `/identity`, `/image-generation`, `/issues`, `/prs`, `/tasks` — eight, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create` and `worktree_list`, the
    worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
@@ -44,27 +44,37 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    outside every module switch, so `Worktrees+` Off keeps it. It registers no provider and runs
    no login command of its own, so a host with no `registerProvider` gets it too: the credential
    it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
-   on invocation. Its enum holds the model `/image-model` stored, PROVIDER-QUALIFIED
-   (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`), beside the
-   always-available `chatgpt-subscription`, and no value this build cannot dispatch: the enum and
-   its description are fixed at
-   registration — no per-turn refresh, model listing tool, status command, background probe or
-   local model; the picker that chooses a model is `/image-model`, its own command, which writes
-   that pick provider-qualified into Pi's own settings document so the tool offers exactly it, and
-   `codex:<routing id>` is dispatched through the subscription transport asking for THAT routing
-   model — and it accepts only an `OAuth`
-   credential from `openai-codex` and never falls back
+   on invocation. It has NO provider and NO model parameter (S16): it dispatches through the ONE
+   provider `/image-generation` selected, resolved once per call by `lib/image-generation/selection.js`
+   — the PROJECT document's provider while it is still ready or installed (a trusted project only),
+   else the GLOBAL document's, else the first ready external in roster order (`codex`, `openai`,
+   `google`, `openrouter`), else the first installed local model when the runtime binding
+   resolves, else nothing — with a replacement persisted as the block's `provider` key in the
+   document that held the dead value (global when nothing was stored), so a choice stays put and
+   a provider that becomes ready later never takes it over, and the model stored for that provider (or its own default) is what the call sends. The
+   schema and its description are fixed at
+   registration — no per-turn refresh, model listing tool, status command or background probe;
+   the picker that chooses a provider and a model is `/image-generation`, its own command, which writes
+   the provider and one model (and effort) per provider into Pi's own settings document, and
+   `codex` is dispatched through the subscription transport asking for the routing model stored
+   for it — and it accepts only an `OAuth`
+   credential from `codex-images` or `openai-codex` and never falls back
    to the chat login, an API key, an `openai` plan-sharing token or another provider, refuses a
    token with no `chatgpt_account_id` claim before dispatch, sends the prompt verbatim, and
-   returns the accepted PNG
+   returns the accepted image — `png` by default, or the `jpeg`/`webp` the two output options asked
+   for on a route whose wire can produce it, with the saved extension and MIME the format really is
+   and `details.alpha` read from that file's header (T32, S30)
    inline beside the path of the original it saved once in a fresh private OS-temp
-   directory (never project storage, never overwritten, never retried); `/image-model` is the
-   image model picker (T12) and not a tool: one command whose picker lists, in this order, the
+   directory (never project storage, never overwritten, never retried), naming its failure in one
+   fixed sentence: no provider configured, the selected provider's missing login or key, a
+   rejected credential, an exhausted quota or rate limit, a model the provider does not know, or
+   an image nobody can confirm — never by switching provider inside one call; `/image-generation` is the
+   image generation picker (T12) and not a tool: one command whose picker lists, in this order, the
    external providers Pi knows plus the `codex` routing ids with their readiness (`ready`,
    `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
    installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
    the publisher's own file metadata rather than measured here, so a shipped install is decided by
-   the digest — whose chosen model and `effort` are written one key at a time into Pi's own
+   the digest — whose chosen provider, model and `effort` are written one key at a time into Pi's own
    settings document through the byte-preserving splice of `lib/image-generation/settings.js`
    and never by reserializing it, and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
@@ -77,7 +87,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    by `fetch` itself), a declared length past the cap before any file exists, a resumed file
    already past it and a `200` answering its `Range` request (`resume_refused`), and leaving the
    digest to the store, so a `hash_mismatch` keeps the `.partial` for a resume — reporting bytes
-   always and a percentage only when a total is known (`image-model: downloading
+   always and a percentage only when a total is known (`image-generation: downloading
    <label> <n> downloaded` when it has none), and cancelling at `Escape` while installing
    nothing; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a
@@ -370,10 +380,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    shipped path means changing `files[]` and the package-surface test together.
    `docs/` is repo-only — it is not in the tarball — so a plugin author reads
    `docs/shell-api/` in the repository (the README links those GitHub paths), while
-   the suites ship beside the code they test, under `tools/`. `skills/` ships its ONE skill and
-   nothing else — `skills/image-generation/SKILL.md`, declared once through `pi.skills` — because
-   the image tool's contract is reused across sessions; it adds no `assets/` and no
-   `references/` directory.
+   the suites ship beside the code they test, under `tools/`. `skills/` ships its ONE skill —
+   `skills/image-generation/`, declared once through `pi.skills` — and that one skill is a workflow,
+   not a single file: `SKILL.md` (the router and the ten gated steps), four `references/` (the design
+   stage, each asset kind, transparency and formats, reproducibility), three `assets/` JSON files
+   (the art-bible schema and template, the manifest schema) and the Python `scripts/` its steps run.
+   `tools/package-surface.test.js` pins the exact file list, so nothing else can ride along, and the
+   scripts are skill content, never plugin code: the plugin is TypeScript and JavaScript only.
 9. **Fixed argv, never a shell string.** Every child (`git`, `gh`, package
    managers) gets a binary plus an argument array with a bounded timeout. Both
    `gh` seams — `lib/gh-issues.js` and `lib/gh-prs.js` — spawn through the same

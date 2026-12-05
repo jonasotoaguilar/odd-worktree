@@ -2180,7 +2180,7 @@ the row — `Card file` IS registered and nothing is selected, so the line opens
 
 `/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with four Off/On lines.
 All four are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
-`/identity`, `/image-model`, the image tool, every card) is transversal and has
+`/identity`, `/image-generation`, the image tool, every card) is transversal and has
 no switch.
 
 The page sits right after the host's `Sections` page and before `Keymaps`: the provider asks for that
@@ -3013,62 +3013,208 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
 
-## The image model command: `/image-model`
+## The image generation command: `/image-generation`
 
-One command, two sections, in this order. It is a COMMAND and not a tool (invariant 3): nothing here
-adds a name the agent can call, and what it changes about the image tool is the VALUE its `model`
-enum offers, never a new surface. It registers
-inside the shell API gate and outside every module switch, beside the login and the tool.
+One command, and its entry screen has exactly TWO focusable rows — `External providers` and
+`Local models` — each of which opens its own list. The old flat list made the two section HEADINGS
+focusable; they are headings no more. It is a COMMAND and not a tool (invariant 3): nothing here adds
+a name the agent can call, and what it changes about the image tool is WHICH provider that tool
+dispatches through and which model each provider sends, never a new surface. It registers inside the
+shell API gate and outside every module switch, beside the login and the tool.
 
-**The first section is the external roster.** Every provider Pi knows is listed with its readiness —
+**The panel is the one `/warp` draws (T27).** `lib/image-generation/picker-view.js` is a pure
+component — `state + key -> new state/effect`, `render(width) -> lines` — mounted through
+`ctx.ui.custom` as a bottom-anchored, full-width overlay: a rounded frame whose bold title carries
+the screen's count (`Image generation · 2 sections`, `Image generation · 4 providers`, `Image generation · 2 local
+models`), then TWO dim header lines, a blank row, the list with the focused row on the theme's
+selection band, a blank row, and the legend with bold keys and muted labels. Above every screen the
+two header lines are the SELECTED PROVIDER and the SELECTED MODEL: `provider: codex · project` /
+`model: gpt-6-astra`, `provider: codex · global`, `provider: local · global` /
+`model: Stable Diffusion 1.5` (the local model's label) or `provider: none` / `model: none`. The
+scope suffix names the DOCUMENT that supplies the provider (S31a): `· project` for the project value, `· global` for the global one, and
+no suffix when the resolver picked the provider itself (`resolved`) or nothing is selected (`none`).
+Both lines are resolved with the same `selection.resolveSelection` call the tool makes, from Pi's
+local readiness reads, the two stored scopes, the installed local models and this build's runtime
+binding, so the header can never disagree with what a call would use. The view truncates with an
+ellipsis rather than wrapping, never draws a line wider than the width it is given, uses no emoji and
+marks focus with `▸` as well as the theme band, so state is never carried by colour alone.
+
+**The keys, per screen.** The entry screen: `↑↓ move · enter open · esc close`. The external list:
+`↑↓ move · enter model · d global · s project · esc back`. The local list:
+`↑↓ move · enter install/remove · d global · s project · esc back`. `enter` on an external provider
+opens its model list — and, since S31b, only when that provider is READY; on one that is not, it
+closes the panel and hands the person to Pi's own `/login` (see the hand-off below). `enter` on a
+local row runs its install or removal. `d` makes the focused entry the GLOBAL default provider and
+`s` the PROJECT one, each only when it is ready (external) or installed with the runtime binding
+present (local); `s` is no longer a model key. A successful `d`/`s` confirms with one line naming
+the scope — `Image provider: <id> · saved in Pi's global image settings.` or `... project ...`.
+Otherwise `lib/image-generation/selection.js`'s `canSelect` sentence is posted as ONE line in the
+chat (`OpenAI is not connected or installed, so it cannot be the image provider.`, `Stable
+Diffusion 1.5 is not installed, so it cannot be the image provider.`) and nothing is written. An
+untrusted or unwritable project is its own fixed sentence — `This project is not trusted by Pi, so
+the image provider cannot be saved for it: use d for the global default or trust the project first.`
+— with nothing written to either document. A host with no `ctx.ui.custom` gets the same two levels
+through `ctx.ui.select`, with one explicit `Use as image provider: <label>` row per provider (`d`'s
+global capability), `Back` and `Cancel`, and the same login hand-off; only a host with no `select`
+either answers the one fixed picker failure sentence.
+
+**Two scopes, and the project wins (S31a).** `d` writes `provider` into Pi's GLOBAL document,
+`<agent dir>/settings.json`; `s` writes it into the PROJECT one, `<cwd>/.pi/settings.json`, and the
+project document is read and written only when Pi reports the project trusted. A generation resolves
+the SELECTED provider in this order: the project value while it is ready (external) or installed
+(local); else the global value under the same condition; else the resolver's own choice — the first
+ready external in roster order, then the first installed local model; else nothing. A provider that
+becomes ready later never takes over a stored one. When the resolver has to REPLACE a stored value
+that stopped being ready, the replacement is written to the document that held the dead value
+(project replaced -> project, global replaced -> global, nothing stored -> global), so it happens
+once and not on every call; a failed or refused write never blocks generation.
+
+**The login hand-off (S31b).** Pi 1.8 handles `/login` in the terminal before any extension can see
+it, exposes no function that starts a login and no function that stores a credential, so this
+package cannot start one. Instead, `enter` on an external provider that is NOT ready closes the
+panel, prefills the editor with `/login <id>` through `ctx.ui.setEditorText` and posts ONE notice —
+`Codex (ChatGPT subscription) is not connected: press Enter to run /login codex-images.` The person
+presses Enter once and lands in Pi's own login for that provider. The ids are the Pi provider ids
+the roster already carries: `codex` -> `codex-images` (the image login this package registers),
+`openai` -> `openai`, `google` -> `google`, `openrouter` -> `openrouter`. A host without
+`setEditorText` gets the same notice, which names the command to type. The package never writes a
+credential, never runs the login and never calls a Pi private module.
+
+**The external list is the roster.** Every provider Pi knows is listed with its readiness —
 `ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
 (`current: <id>`) when it belongs to that provider, otherwise that provider's own default
-(`default: <id>`). `codex` comes first and is the ChatGPT subscription, NOT `openai`: it carries no
-image model of its own, so its readiness is the `openai-codex` account login's (OAuth only) and its
-list is the ROUTING ids Pi's catalog reports for `openai-codex`, never a hardcoded list. Its default
+(`default: <id>`). One reader answers that status for the panel, the header, `canSelect`, the
+resolver and the tool (S32): a credential EXISTS when Pi's `getProviderAuthStatus(id)` reports
+`configured: true` and a `source` among the six the host's own `AuthStatus` declares — `stored`,
+`runtime`, `environment`, `fallback`, `models_json_key`, `models_json_command` (the older
+`env`/`command`/`api-key`/`oauth` spellings stay accepted as the same facts) — and whether it is an
+OAuth login is the separate `isUsingOAuth({ provider: id })`, falling back to the fixed rule per
+provider kind when the host cannot answer it. `codex` comes first and is the ChatGPT subscription,
+NOT `openai`: it carries no image model of its own, so its readiness is an OAuth login's on either
+`codex-images` or `openai-codex` (`no login` when neither is), and its list is the ROUTING ids Pi's
+catalog reports for `openai-codex`, never a hardcoded list. The three key providers are `ready` on a
+configured non-OAuth credential and `no key` otherwise — a plan-sharing OAuth login among them, since
+it carries no images — and `unconfigured` is a registry that cannot answer at all. Its default
 is the astra id (`gpt-6-astra`, the routing model the subscription transport asks for when a caller
-names none) when
-Pi lists it, else the newest listed by id version, else the session's own `openai-codex` model.
-`openai` then offers the `gpt-image` family, `google` the Gemini image ids and `openrouter` whatever
-image models Pi lists for it. Choosing a ready provider opens its model list; a provider that is
-not ready is SHOWN with its reason and cannot be chosen, and answers one fixed sentence ending
-`Nothing was changed.`
+names none) when Pi lists it, else the newest listed by id version, else the session's own
+`openai-codex` model. `openai` then offers the `gpt-image` family, `google` the Gemini image ids and
+`openrouter` whatever image models Pi lists for it. A provider that is not ready is SHOWN with its
+reason, and `enter` on it is the S31b login hand-off rather than a model list; `d`/`s` on it are
+refused with the `canSelect` sentence.
 
 **Then the effort.** After the model, the command offers that model's effort values when Pi's own
 metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels that map to
 something), and only the single `default` entry when it does not: a model that reports nothing is
-never given an invented level. A chosen level is stored as `effort`; choosing `default` writes
-nothing, so the block never holds a level the provider does not accept.
+never given an invented level. A chosen level is stored under that provider's effort key; choosing
+`default` writes nothing, so the block never holds a level the provider does not accept.
 
-**The write is Pi's own document, one key at a time.** The choice goes through
-`settings.writeImageSetting` — the byte-preserving single-key splice — into the `imageGeneration`
-block of Pi's global settings document, `<agent dir>/settings.json`. The value written is
-PROVIDER-QUALIFIED — `codex:<routing id>`, `openai:<model>`, `google:<model>` or
-`openrouter:<model>` — so the tool can attribute the pick without a model registry; a bare id is
-never written, and a bare id already in the document is never attributed back to a provider.
-Nothing is reserialized:
+**The chosen model is written to Pi's global document, one key at a time, and per provider.** A
+model pick goes through `settings.writeImageSetting` — the byte-preserving single-key splice — into
+the `imageGeneration` block of Pi's global settings document, `<agent dir>/settings.json`. Choosing a
+model writes THAT
+provider's own key — `codexModel`, `openaiModel`, `googleModel` or `openrouterModel`, the bare model
+id — and its effort beside it (`<provider>Effort`), so choosing a model for one provider never
+touches another provider's model and never changes the selected provider; the notification still
+names the pick provider-qualified (`openai:gpt-image-1-mini`) so a person reads the same spelling the
+tool reports. The SELECTED provider is the one key that has two scopes (S31a): `d` writes it to that
+same global document and `s` to `<cwd>/.pi/settings.json`. Nothing is reserialized:
 neighbouring keys, indentation, escapes and line endings stay byte-identical, and a document this
 command cannot splice is refused instead of rewritten. Both choices are collected BEFORE either
 write, so cancelling at any prompt writes nothing at all.
 
-**The second section is the local catalog.** Every entry of `lib/image-generation/local/catalog.js`
-is a row marked `local` with `installed` or `not installed` and its size — the exact byte count the
-publisher states before an install, the bytes on disk after it. Every entry states that file's own
-byte length AND its SHA-256, both read from the publisher's own metadata (`size` and `lfs.oid` of
-that one file) and not measured here, so a shipped model's install is decided by the digest
-(`check: 'hash'`) and the size window is never its only guard; a size that is merely rounded can be
-far enough off to refuse a real download, which is exactly what `/image-model` used to do. A
-not-installed row asks first, naming that byte count and digest, the memory requirement stated as
-`estimated, not a measured minimum`, the format, the
-family and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
-licence is one; only then does the transport run, offering ONE cancel path (`Escape`) that installs
-nothing. An installed row is removed after a confirmation naming the file and its
-size (`File: <name>`, `Size: <bytes>`), and only that file is removed.
+**The pre-T26 pair still works, and nothing has to be re-picked.** A document holding the older
+single `model` (`<provider>:<model>`, with its `effort`) is read as exactly that provider's model and
+effort (`settings.selectedProvider`, `modelForProvider`, `effortForProvider`), and it keeps
+selecting that provider until a newer key says otherwise. The old key is never rewritten or dropped:
+a read never writes, and the first new pick adds that provider's own key instead of replacing
+anything.
 
-**The install is ONE HTTPS download, and it is the store's transport.**
-`lib/image-generation/local/download.js` moves the bytes into the entry's `.partial` file — the
+**The local list is the catalog.** Every entry of `lib/image-generation/local/catalog.js`
+is a row that states what the model is FOR first, then its label, its installed state and its size:
+`local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB`. The
+focus is one of `general`, `pixel-art`, `game-assets` and `brand`, and a focus no entry carries is
+simply not shown — no model is invented to fill one. The size column states what an install would
+download NOW: the components that are not already present, and, for a preset, the base it needs when
+that base is not installed yet (the base alone is never downloaded twice). After an install the row
+reads `installed` with the bytes on disk.
+
+**The list is four entries, and every one of them can generate (S34).** T34 trimmed the catalog to
+what the runtime can really run, so nothing is offered that would install gigabytes and then fail:
+
+- `sd15` — Stable Diffusion 1.5, ONE 4.27 GB safetensors checkpoint, focus `general`, CreativeML
+  OpenRAIL-M. The smallest general model, and the only entry with a measured CPU figure (~9.3
+  s/iteration at 512×512 on an i5-12400).
+- `sdxl-base-1.0` — SDXL Base 1.0, ONE 6.94 GB checkpoint, focus `general`, CreativeML
+  OpenRAIL++-M. The 1024 px base, and the checkpoint the pixel-art preset reuses.
+- `pixel-art-xl` — Pixel Art XL, ONE 170.5 MB LoRA that `requires` `sdxl-base-1.0`, focus `pixel-art`,
+  CreativeML OpenRAIL-M. The direction preset: the 6.94 GB base is downloaded once and every preset
+  on it reuses that file.
+- `z-image-turbo` — Z-Image-Turbo, THREE files (a 3.68 GB Q4_0 diffusion GGUF, its 335 MB VAE and its
+  2.50 GB Qwen3-4B text encoder), focus `general`, Apache-2.0. The multipart entry, and the one the
+  diffusion + VAE + LLM roles are exercised on.
+
+The five that were dropped, with the reason each was dropped:
+
+- `sd-turbo` — non-commercial, 512 px, and superseded by `z-image-turbo`.
+- `flux1-schnell-q4` and `flux1-dev-q4` — diffusion-only: a FLUX GGUF carries no VAE, no CLIP-L and
+  no T5XXL, so neither entry can generate and neither could be completed by what the catalog names.
+- `flux-2dhd-pixel-art` and `flux1-dev-lora-logo-design` — LoRA presets that `require` the dropped
+  `flux1-dev-q4`, and inherit its non-commercial licence.
+
+The focus `brand` is therefore empty, and the rule above applies: the row is simply not drawn. NO
+shipped entry carries a non-commercial licence any more. Re-adding FLUX means ONE complete base
+entry first — diffusion + VAE + CLIP-L + T5XXL — and then its presets, in that order; a preset alone
+is never enough. The catalog itself states the same reasons, so the record survives in the data.
+
+**An entry is a list of FILES, plus the entries it reuses (S33b).** `components` is what the binding
+loads: each component states the binding ROLE it fills (`checkpoint` → `modelPath`, `diffusion` →
+`diffusionModelPath`, `vae`, `clip-l`, `clip-g`, `t5xxl`, `llm`, and `lora` → `generateImage`'s
+`loras`), its published file name, its own `source`, its EXACT published byte count and its own
+SHA-256 — both read from the publisher's own metadata (`size` and `lfs.oid` of that one file) and
+not measured here, so a shipped component's install is decided by the digest (`check: 'hash'`) and
+the size window is never its only guard. `requires` names other entries whose files it reuses: a
+LoRA preset owns only its adapter and requires its base checkpoint entry, so the 6.94 GB SDXL base is
+downloaded once and used by every preset on it. A single-file entry is a one-component entry, and
+its component's `file` is the very name it always had on disk, so an install from before this shape
+is still seen as installed. Amount the load-time validation: unique ids, a known focus, a known
+role, a plain (never nested) and unique file name, an `https` source, a positive byte count and a
+64-hex digest on every component, and a `requires` list that resolves with no cycle — a broken
+catalog is a `TypeError` at load, not a surprise mid-install. A not-installed row asks first:
+`Download:` the sum of the missing components, `Base: <label> · already installed` or `Base: <label> ·
+<n> downloaded with it` for a preset, one `File: <name> (<size>)` line per file it will fetch, the
+memory requirement stated as `estimated, not a measured minimum`, the format(s), the family, the
+focus and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
+licence is one, and — when the native runtime binding does not resolve — exactly one more line,
+`Runtime: missing · installs with the model` (S35); only then does the transport run, offering ONE
+cancel path (`Escape`) that installs nothing. An installed row is removed after a confirmation naming
+every file the entry OWNS and its size (`File: <name>`, `Size: <bytes>`) — a preset's base files
+belong to the base entry and are not touched — and a removal is refused while another INSTALLED
+entry requires it, with one fixed sentence: **<label> is needed by <other label>: remove that first.**
+
+**The runtime is a native npm package, and the first local install is where it becomes visible
+(S35).** Local generation needs `stable-diffusion-cpp-node-api` 0.15.0, an in-process N-API binding of
+stable-diffusion.cpp with PREBUILT binaries for linux-x64, linux-arm64, win32-x64, darwin-x64 and
+darwin-arm64 — so Node 18 or newer is the whole requirement on any of them, and no compiler and no
+distro package is needed. It is NOT a dependency of this package: the root manifest still names no
+`dependencies` at all, and nothing is written into it. The runtime lives beside Pi's own files, in
+`<agent dir>/npm` — the agent directory `PI_CODING_AGENT_DIR` names, else `~/.pi/agent`, the same one
+the settings document is read from. When the confirmation says the runtime is missing, confirming
+installs it ONCE, before a byte of weights: one `execFile` with a fixed argv and NO shell — `npm` on
+POSIX, `npm.cmd` on Windows, and then `install --prefix <agent dir>/npm
+stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error` — bounded at 120 seconds,
+with its output captured and never printed — no raw npm output, no stack and no path of the child's
+ever reaches a person. The binding is then probed AGAIN, and only a binding that now resolves lets the
+model download start. If npm is absent (`ENOENT`), the install fails, or the binding still does not
+resolve, nothing is downloaded and the entry stays not installed, with ONE fixed sentence naming the
+remedy and the exact command: **The local image runtime could not be installed, so no model was
+downloaded: run `npm install --prefix <agent dir>/npm stable-diffusion-cpp-node-api@0.15.0` and try
+again.** A cancelled confirmation installs neither the runtime nor the model, and a build whose
+binding already resolves never runs the installer at all.
+
+**The install is ONE HTTPS download per missing component, and it is the store's transport.**
+`lib/image-generation/local/download.js` moves the bytes into each component's `.partial` file — the
 registered command hands it the platform `fetch` unless a suite injects its own transport — and it
-makes ONE attempt per install, never a retry, asking with `Range: bytes=<size>-` from the bytes
+makes ONE attempt per component, never a retry, asking with `Range: bytes=<size>-` from the bytes
 already on disk and APPENDING each chunk as it arrives, so a multi-gigabyte model is never held in
 memory. A cancel REMOVES NOTHING: every byte received is a valid prefix, which is what makes the
 next install resume. The bound is the size the catalog states plus the store's own 2% window
@@ -3076,14 +3222,16 @@ next install resume. The bound is the size the catalog states plus the store's o
 a legitimate file down to a rounded figure; a declared length past that cap is refused before any
 file is created (`The model source declares more bytes than the catalog states; nothing was
 downloaded.`), and a stream that grows past it is stopped (`The download grew past the size the
-catalog states, so it was stopped.`). Only an `https:` source is fetched, and only when its host is
-the host of the catalog entry's own `source`: a non-`https` scheme is `Refused: that model source
-is not an https URL.`, a foreign host `Refused: that model source is not the host the catalog
+catalog states, so it was stopped.`). Only an `https:` source is fetched, and the URL and host come
+from the COMPONENT the request names in the catalog — a caller-supplied `source` is never read, and a
+file name the catalog does not state for that entry is refused before any request exists (`Refused:
+the catalog states no such file for that model.`): a non-`https` scheme is `Refused: that model
+source is not an https URL.`, a foreign host `Refused: that model source is not the host the catalog
 names.`, and a redirect is never followed (`The model source answered with a redirect; nothing was
 downloaded.`) — with ONE narrow exception, because every shipped model needs it. Every entry here
 is a Hugging Face LFS/Xet file, and the Hub answers `resolve/` with an HTTPS 302 to its operator
-CDN: measured on this tree's five entries, all five answered 302 to `us.aws.cdn.hf.co`, whose own
-answer was 200 — or 206 for a resumed `Range` — and never a second redirect. An entry whose own
+CDN: measured on the five original entries, all five answered 302 to `us.aws.cdn.hf.co`, whose own
+answer was 200 — or 206 for a resumed `Range` — and never a second redirect. A component whose own
 `source` is `https://huggingface.co` AND that states a pinned `sha256` may therefore reach at most
 TWO explicit redirects, each one an `https:` URL with no userinfo, no nondefault port and an EXACT
 hostname pinned in `download.js` from the publisher's own `https://huggingface.co/.well-known/
@@ -3109,13 +3257,13 @@ length it declared is `The download ended before the size the source declared, s
 and a `.partial` already past the cap is never extended (`The partial download is already larger
 than the catalog states; nothing was written.`). The abort is honoured at every await, so a stalled
 source wakes at once. With neither an injected transport nor a platform `fetch` there is nothing to
-download with, and the install answers `image-model cannot download that model: this build has no
+download with, and the install answers `image-generation cannot download that model: this build has no
 download transport. Nothing was downloaded.`
 
 **The footer reports bytes, and a percentage only when there is a total.** The line is
-`image-model: downloading <label> <percent>%` when a total is known — the length the source
+`image-generation: downloading <label> <percent>%` when a total is known — the length the source
 declares, or the catalog's stated size before the first byte arrives — and
-`image-model: downloading <label> <n> downloaded` when `percentOf` has none to divide by, so a
+`image-generation: downloading <label> <n> downloaded` when `percentOf` has none to divide by, so a
 source that declares no length never gets a percentage made up for it. The digest stays the STORE's
 check and never the transport's: a completed download whose bytes are not the one the entry's
 `sha256` names is refused with `The downloaded file is not the one the catalog states (sha256);
@@ -3126,12 +3274,14 @@ it.
 says `The download was cancelled; nothing was installed.`; a settings write that cannot happen says
 `The choice could not be saved in Pi's image settings document.`; the local store's own fixed
 sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
-`/image-model` takes no argument: what it reports, it reports through the picker.
+`/image-generation` takes no argument: what it reports, it reports through the picker.
 
-The one image tool offers the value this command stored, provider-qualified, beside the
-`chatgpt-subscription` default: the pick is not inert, and the command and the tool agree on one
-spelling. A value this command never wrote — a bare id, or a provider this build cannot dispatch —
-is not offered, and the tool never swaps it for another.
+The one image tool uses what this command selected: the provider it stored in the scope that wins
+(the project document over the global one), and the model stored for that provider — the pick is not
+inert, and the command and the tool agree on one spelling. A provider
+this build cannot dispatch is never selected, and the tool never swaps it for another one. When a
+stored provider stops being ready the tool falls back to the other scope and then to the resolver,
+and writes the replacement into the document that held the dead value — once, not on every call.
 
 ## The image tool: `image_generate`
 
@@ -3147,44 +3297,94 @@ registration, or one whose `codex-images` id another extension or a composed pro
 keeps the tool (invariant 3). Nothing is ever unregistered. No command, no
 `/login` of our own and no second account.
 
-**The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
-`model` is optional, and its values are the model `/image-model` stored — provider-qualified as
-`<provider>:<model>`, for `codex`, `openai`, `google` or `openrouter` — beside the always-available
-`chatgpt-subscription`; `saveDir` is optional and, when
-given, is the non-empty path of the directory to save the original in. `seed`, `size` and `steps` are
+**The schema names no provider and no model (S16).** `prompt` is required, a string, at most 32,000
+characters; `saveDir` is optional and, when
+given, is the non-empty path of the directory to save the original in; `background`
+(`transparent` | `opaque` | `auto`) and `outputFormat` (`png` | `jpeg` | `webp`) are optional and
+override the settings block's keys of the same names; `seed`, `size` and `steps` are
 optional and belong to the LOCAL route alone: `seed` is an integer from 0 to 4294967295, `size` one
-of the sizes the named local model states, and `steps` an integer in that model's own range. Those six
-are the ONLY parameters:
+of the sizes the selected local model states, and `steps` an integer in that model's own range. Those
+seven are the ONLY parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
 so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key is refused
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
-`prompt`, `model`, `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality,
-count or aspect-ratio control.** The
+`prompt`, `saveDir`, `background` and `outputFormat`, and `seed`, `size` and `steps` for a local model;
+it has no quality, count, aspect-ratio or provider control.** A call that carries `model` is refused with its own sentence,
+**image_generate has no `model` option: the image provider is the one selected in /image-generation, and
+its stored model is what a call sends. Nothing was sent.** — the provider cannot be chosen per call
+at all. The
 rejected value is
 never echoed and never silently dropped. A generation option on a route that cannot take it is
 refused with its own sentence, **image_generate takes `seed`, `size` and `steps` only with a local
-model: the subscription and provider routes take `prompt`, `model` and `saveDir`, and the image is
+model: the subscription and provider routes take `prompt` and `saveDir`, and the image is
 produced by the backend, which takes none of them. Nothing was sent.** — a backend that produces the
-image has no sampler, size or seed of ours to set, so the value is never quietly dropped. The enum
+image has no sampler, size or seed of ours to set, so the value is never quietly dropped. The schema
 and the description are fixed when the tool
 registers — no per-turn
 refresh, no model listing tool, no status command and no background probe. Registration makes
-exactly two reads: the settings block `/image-model` wrote, and one `require` in a `try` that asks
-whether the local runtime binding resolves. No CLI and no proxy exists in this build. The enum holds
-the stored pick only when this build can dispatch it: `codex:<routing id>` is the subscription
-transport asking for THAT routing model, `chatgpt-subscription` is that same transport on its own
-default, and a bare id `/image-model` never writes is not offered at all. An explicit `null` or any
-other type for `model` is refused rather than treated as absent, and a `saveDir` that is not a
+exactly one read: one `require` in a `try` that asks whether the local runtime binding resolves. No
+CLI and no proxy exists in this build. A `saveDir` that is not a
 non-empty string is refused with **image_generate takes `saveDir` as a non-empty string: omit it to
 save under Pi's generated-images directory, or name the directory to save in.**
 
-**Local models are the last values in the enum, and only the ones this build can really run.**
+**Two output options, dispatched only where the route can really honour them (T32, S30).**
+`background` and `outputFormat` override the settings block's keys of the same names — the per-call
+parameter wins, the stored value is used when the call omits it, and the default (`auto`, `png`) only
+when neither names one — and ONE capability table decides what each route may do with them:
+`lib/image-generation/providers/index.js`'s `ROUTE_CAPABILITIES` / `capabilitiesFor`.
+
+| route | `transparent` | `opaque` / `auto` | `png` | `jpeg` | `webp` |
+| --- | --- | --- | --- | --- | --- |
+| `codex` (ChatGPT subscription) | accepted, sent, png or webp only | accepted, sent | accepted, sent | accepted, sent | accepted, sent |
+| `openai` (images wire) | accepted, sent, png or webp only | accepted, sent | accepted, sent | accepted, sent | accepted, sent |
+| `google` | refused | accepted, not sent | accepted | refused | refused |
+| `openrouter` | refused | accepted, not sent | accepted | refused | refused |
+| `local:<id>` | refused | accepted, not sent | accepted | refused | refused |
+
+`transparent` is refused on a route without native alpha with the one sentence that names the remedy,
+**image_generate cannot make a transparent background on this provider: generate on a flat key colour
+(default #FF00FF) with `background` omitted and run scripts/key_to_alpha.py from the image-generation
+skill. Nothing was sent.**, and with jpeg anywhere with **image_generate cannot put a transparent
+background in a jpeg: use png or webp. Nothing was sent.** An `outputFormat` a route cannot produce is
+refused with **image_generate cannot produce <format> on this provider: it returns png. Nothing was
+sent.** (`<format>` is the word the call asked for: `jpeg` or `webp`), because this build has no image
+encoder and adds no dependency: it converts nothing and relabels nothing. A value outside either
+enum is refused before anything runs with **image_generate takes `background` as transparent, opaque
+or auto. Nothing was sent.** and **image_generate takes `outputFormat` as png, jpeg or webp. Nothing
+was sent.** Every one of these checks runs before the deadline, the destination and the request, so a
+refused option sends nothing, spends no quota, writes no settings and opens no directory; no route is
+ever swapped to one that could do it. `opaque` and `auto` are accepted everywhere and are simply not
+sent on a route whose wire has no such option (Google, OpenRouter and a local model are opaque
+whatever is asked), while on the subscription the two travel in the Responses `image_generation` tool
+declaration (`{ type, output_format, background }`) and on the openai wire as `output_format` /
+`background`.
+
+**The provider is resolved once per call, and the choice sticks (S15).** `lib/image-generation/
+selection.js` owns the rule, and it is pure over two injected inputs: the readiness of each external
+provider, read LOCALLY from Pi's registry (`getProviderAuthStatus` plus the separate `isUsingOAuth`,
+never `getProviderAuth`), and the installed local models plus whether the runtime binding resolves. In order: the STORED provider
+while it is still ready or installed; otherwise the first READY external in roster order (`codex`,
+`openai`, `google`, `openrouter`); otherwise the first INSTALLED local model; otherwise nothing. A
+provider that becomes ready LATER never takes over a stored one, so the person's choice survives
+another login. `codex` is ready when either of its two logins is configured as an OAuth login — the
+image login `codex-images` or the account login `openai-codex` — because both serve that route; a
+stored credential Pi reports as `configured: false` does not resolve and is `no login`, never ready. The resolved
+provider is PERSISTED as the block's `provider` key, and only when it changed; a document that cannot
+be written never blocks generation, it simply resolves the same provider again next call. Nothing is
+persisted for a request that is refused for another reason, and a failure never switches provider
+inside one call. `canSelect(entryId, { registry, locals })` is the same check S18's `d` key needs:
+`ok`, or one fixed sentence — **<label> is not connected or installed, so it cannot be the image
+provider.**, and **<model label> is not installed, so it cannot be the image provider.** for a local
+entry.
+
+**Local models are among the resolved candidates, and only the ones this build can really run.**
 `lib/image-generation/local/runtime.js` owns ONE local generation through an INJECTED binding — the
 N-API bindings of stable-diffusion.cpp, aligned to the npm package **`stable-diffusion-cpp-node-api`
 0.15.0**, whose name `BINDING_MODULE` holds and which is NEVER a dependency of `package.json`.
 `probeBinding()` is one `require` in a `try`, so a build without it has
-no local model at all: `local:<id>` enters the enum only when that binding resolves AND
-`local/store.js` lists the model as installed, in catalog order and after the external values. The
+no local model at all: a `local:<id>` candidate exists only when that binding resolves AND
+`local/store.js` lists the model as installed, in catalog order, and a stored local provider that is
+no longer installed is simply not a candidate. The
 binding's real shape, read from its published types rather than guessed, is
 `StableDiffusionContext.create({ modelPath, signal })` resolving a context (an asynchronous load, on a
 background thread), `context.generateImage({ prompt, negativePrompt, width, height, sampleParams: {
@@ -3211,6 +3411,23 @@ steps and seed therefore produce identical bytes, and a different seed produces 
 size and the step count come from the catalog entry's own `sizes` and `steps` when a call names
 neither; they are never borrowed from another family.
 
+**The entry says what the binding loads, and how it generates (S33b).** The context is created from
+the entry's components BY ROLE — a base checkpoint as `modelPath`, a standalone diffusion GGUF as
+`diffusionModelPath`, and `vaePath`, `clipLPath`, `clipGPath`, `t5xxlPath` and `llmPath` for the
+separate files, all resolved through the store's own listing of the entry's whole closure, so a
+preset also carries its base's file. Its LoRA files are not context options: they travel to the
+generation call as `loras: [{ path, multiplier }]`, with the multiplier the entry states (the model
+card's own recommended scale where it publishes one). The entry's trigger words or prompt prefix are
+prepended to the prompt EXACTLY once — a prompt that already starts with them is left alone — and its
+own `guidance` (the binding's `sampleParams.guidance.txtCfg`, documented as the "Text guidance scale
+(CFG)") and `sampler` (`sampleParams.sampleMethod`) ride with the step count, so a call that names
+none of them gets what that entry's documentation recommends instead of another family's figure. Each
+of those values is a published model card's or an sd.cpp doc example, marked as such in the catalog;
+a value no document states is `null` and the binding's own default applies. The tool's `steps`,
+`size` and `seed` still win over every default, with the validation above. Nothing about the rest of
+the runtime changed: the context is closed after every image, the seed handling, the PNG encoding and
+the cancellation path are the same.
+
 **Validation runs before the binding is touched, and every refusal names what that model accepts.**
 The runtime is asked only after the request passed, and each of these is one fixed sentence:
 
@@ -3223,9 +3440,9 @@ The runtime is asked only after the request passed, and each of these is one fix
 - a blank prompt: **The local runtime needs a nonblank prompt; nothing was generated.**
 
 Nothing is loaded and no directory is created for any of them. A model the store does not list answers `That local model is not installed,
-so nothing was generated; install it with /image-model and retry.`, and at the tool level an
-undeclared `local:<id>` is either that sentence or, with no binding at all, **image_generate cannot
-generate locally: the local image runtime is not installed, so no generated image was produced.**
+so nothing was generated; install it with /image-generation and retry.`, and a stored `local:<id>` that is
+not installed — or a build whose runtime binding does not resolve — is not even a candidate, so the
+call answers the no-provider sentence instead of claiming a local image.
 
 **One attempt, one stop path, and the subscription route's own rules.** A binding that throws, or
 answers nothing usable, is ONE fixed sentence — `The local runtime did not return a usable image;
@@ -3295,7 +3512,8 @@ way, a full disk — and a failed reservation both answer
 `image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was
 used.` — with the ERRNO CODE the OS reported and never its message, and with no error text, stack or
 `TypeError` reaching the caller. A refused request never creates anything: the destination is
-composed only after validation and the login have passed, so a refused prompt, model, `saveDir`, a generation option the chosen route cannot take, or
+composed only after validation and the resolved provider have been settled, so a refused prompt, a
+resolved provider, `saveDir`, a generation option the chosen route cannot take, or
 login leaves the file system untouched. The cleanup removes only the placeholder THIS call created
 and never the directory, so the session folder and a directory the caller named keep every image
 they already hold, and a name that is already taken is refused instead of overwritten. A write that
@@ -3308,9 +3526,14 @@ check it before using it. Nothing is retried.` What decides the wording is what 
 once cleanup has run, so no answer claims a file was discarded when it was kept. Nothing is ever
 retried — one call, one request.
 
-**Acceptance is a bounded header check, not a decode.** The bytes must carry the PNG signature, a
-13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384 pixels a side. The tool does not
-decode, re-encode or re-compress an image, and it makes no claim about pixels it never read; the
+**Acceptance is a bounded header check, not a decode.** The bytes must be the format the call asked
+for: for `png` the PNG signature, a 13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384
+pixels a side; for `jpeg` the start-of-image marker it opens with and the end-of-image marker it
+closes with; for `webp` the RIFF container, the `WEBP` form type, a first image chunk and a declared
+size the body really holds. On the two routes that can choose the format, bytes that are not that
+format are refused rather than relabelled — **image_generation could not confirm an image: the bytes
+are not a WebP this tool accepts: …** — and on the three that cannot (Google, OpenRouter, a local
+model) the bytes decide: a jpeg that came back is saved as a `.jpg` with `image/jpeg`. The tool does not decode, re-encode or re-compress an image, and it makes no claim about pixels it never read; the
 structural check — exactly one image with `IHDR`, `IDAT` and `IEND` — belongs to the transport. The
 8 MiB it holds is its DISPLAY AND STORAGE cap; because the transport's own default is 32 MiB, the
 tool forwards its lower bound as the request's `limits`, so nothing is downloaded only to be
@@ -3321,32 +3544,69 @@ the placeholder is removed, and the MIME is never claimed for bytes that do not 
 the byte count and `saved: <absolute path>`, then the line that says where the file really lives —
 `The original is saved at that path and is never overwritten. It lives in Pi's generated-images
 directory, in this session's own folder; pass "saveDir" to save it somewhere else.` — then the image
-itself as `{ type: "image", mimeType: "image/png", data }`, and details `{ path, mimeType, model,
-bytes }`. The absolute path is always the real one: a call that named a directory reads `It lives in
+itself as `{ type: "image", mimeType, data }` in the format the bytes really are (`image/png`,
+`image/jpeg` or `image/webp`), and details `{ path, mimeType, model, bytes, background, outputFormat,
+alpha }` (plus `seed` on the local route). `background` is the value that was used, `outputFormat` the
+format the file really is, and `alpha` the header read described below. The absolute path is always
+the real one: a call that named a directory reads `It lives in
 the directory this call named in "saveDir".`, and the no-session fallback reads `Pi reported no
 session id, so it lives in Pi's generated-images directory under one shared folder; …`. The basename
-is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` — and the file is never overwritten: a second
-request takes its own name in the same folder.
+is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` (`.jpg` or `.webp` when the file is one) — and
+the file is never overwritten: a second request takes its own name in the same folder.
+
+**A requested transparency is answered by the saved header, never by the prompt (T32, S24).**
+`lib/image-generation/alpha.js` is pure, synchronous and dependency free, and reads only the HEADER of
+the bytes the tool saved: a PNG is `present` for colour type 4 or 6 or when a `tRNS` chunk precedes
+the pixel data, `absent` for colour type 0, 2 or 3 without it; a WebP is `present` when a `VP8X`
+chunk's alpha flag (0x10) is set or a lossless `VP8L` says `alpha_is_used`, `absent` for `VP8X`
+without it and for a plain lossy `VP8 `; a JPEG is always `absent`; anything unreadable, truncated or
+of unknown shape is `unverified`, and no input makes it throw. When `background: 'transparent'` was
+requested and the file comes back `absent`, the image is still SAVED and returned — it cost a request
+— and the text carries **The file has no alpha channel although a transparent background was
+requested; run scripts/asset_report.py before using it.** beside the path. When the header says
+`present`, the text says only **The header of this file carries an alpha channel; only
+scripts/asset_report.py can prove that a pixel is actually transparent.** A header proves that a
+CHANNEL EXISTS, never that a pixel is transparent: fully opaque RGBA is `present` too, which is
+exactly why the pixels stay the script's to measure and the tool never claims transparency.
 
 **Failures are different sentences, and none carries a secret.** The tool reads only a fixed code
-off an adapter failure — never its message, name or body — and answers with its OWN line, so the
-three classes the design requires stay distinguishable: a missing login
-(`image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use
-the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.`),
-a rejected login or backend (`… was rejected. Run /login codex-images again and retry; no other
-billing is used.`, `… Run /login openai-codex again and retry; no other billing is used.`, `… was
-refused by the backend.`), and
-a generation nobody can confirm (`image generation could not confirm an image. Nothing was saved and
-nothing is retried.`). A login that has to be renewed and a token that identifies no subscription
+or an HTTP status off an adapter failure — never its message, name or body — and answers with its OWN
+line, so every class the design requires stays distinguishable (S20), told apart by status or code
+alone:
+
+- no provider configured: **image_generate has no image provider configured: connect one with /login
+  or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.**
+- the SELECTED provider lost its login or its key, in the roster's own words: **The selected image
+  provider <id> has no key; add Pi's <id> API key and retry. Nothing was sent.**, the same sentence
+  for a missing login and for an unconfigured provider;
+- an expired or rejected subscription or key (401/403): **image generation was rejected. Run /login
+  codex-images again and retry; no other billing is used.** for the subscription — or the same line
+  naming `/login openai-codex` when the account login is the one that was sent — and **image
+  generation was rejected by the <id> image provider; check that provider's credential in Pi.
+  Nothing was saved and nothing is retried.** for an external one;
+- an exhausted quota or rate limit (429, which is also Gemini's own `RESOURCE_EXHAUSTED`): **image
+  generation hit an exhausted quota or a rate limit at the image provider. Nothing was saved and
+  nothing is retried.**;
+- a model the provider does not know: the roster's own **The <id> image provider does not offer that
+  model; it offers …** before the send, and **The image provider does not know the model stored for
+  it: choose another model with /image-generation. Nothing was saved and nothing is retried.** for a 404
+  after it;
+- a generation nobody can confirm (the indeterminate class): **image generation could not confirm an
+  image. Nothing was saved and nothing is retried.**
+
+No failure ever switches provider inside one call: the provider is resolved once, before anything is
+sent. A login that has to be renewed and a token that identifies no subscription
 account (`account_missing`) each get their own re-login line too — `image generation needs its image
-login renewed. …` for the image login, `image generation needs the account login renewed. …` for the
+login renewed. Run /login codex-images again and retry; no other billing is used.` for the image
+login, `image generation needs the account login renewed. Run /login openai-codex again and retry;
+no other billing is used.` for the
 stored account login, and `image generation cannot use the stored token: it carries no subscription
 account. …` — and the account case is refused **before dispatch**: never labelled a missing login,
 never attributed to a provider, and never routed to another account. Every login sentence names ONLY
-the remedy its state can reach: both logins when neither is stored (the `codex-images` login first,
-the account login second), the image login when it is present but unusable or was rejected, and the
-account login when the image login is absent and THAT one is the one that failed. No other billing.
-No token, header, URL or raw body is ever printed.
+the remedy its state can reach: the image login when it is present but unusable or was rejected, and
+the account login when the image login is absent and THAT one is the one that failed; with neither
+login present there is no ready provider, so the answer is the no-provider sentence above. No other
+billing. No token, header, URL or raw body is ever printed.
 
 **The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills`: when
 to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call
@@ -3367,7 +3627,7 @@ third line of its own on that page, [`Card message`](#the-card-message-switch) (
 `chat`), which gates the user prompt card and the identity line. It adds no command or tool of its own, and the file
 picker's `alt+p` and the issues panel's `alt+i` are bound on the host directly
 rather than contributed to any shell surface. There is
-nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-model`, `/issues`, `/prs` and `/tasks` are
+nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/issues`, `/prs` and `/tasks` are
 always on: eight commands, and no diagnostics command among them — what the shell API has to say
 it says as one notice, once per process (invariant 32). Paths,
 branches and arguments reach `git` and `gh` as fixed argv arrays,

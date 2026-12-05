@@ -12572,7 +12572,7 @@ function registerImageLoginOnce(pi, ctx) {
 }
 
 function registerImageGeneration(pi) {
-  // T12 (S9, S10, S13): `/image-model` is its own surface beside the tool — the picker that
+  // T12 (S9, S10, S13): `/image-generation` is its own surface beside the tool — the picker that
   // writes the chosen model and its effort into Pi’s own settings document, and the local model
   // catalog with its install and remove. It registers first and on its own, because it needs no
   // provider registration and no host tool: a host that refuses the tool still gets the picker.

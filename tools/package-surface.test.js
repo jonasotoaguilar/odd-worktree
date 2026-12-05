@@ -14,10 +14,10 @@
 //
 // The bash activity is not a preference here: it is a design on this package's own shell
 // API `Card tool` line, so the shipped surface is exactly eight commands, two worktree tools
-// (plus the one image tool and the image model picker, which are not a worktree surface), TWO
+// (plus the one image tool and the image generation picker, which are not a worktree surface), TWO
 // sidebar sections and the two designs (`activity`, `color`). `/identity` is the name the person
 // stores for their own prompt card and the orchestrator prompt: transversal like `/files`, so no
-// module switch gates it. `/image-model` is the image model picker beside the image tool: also
+// module switch gates it. `/image-generation` is the image generation picker beside the image tool: also
 // transversal, and it writes nothing of its own — one key at a time into Pi's settings document.
 //
 // Everything here reads the observable surface: the registered command and
@@ -62,13 +62,37 @@ describe('manifest', () => {
     // native-shell API T5 (invariant 8): the shell API is this package's own code under `lib/`, so
     // there is no nested package and no negation: the list is the plain four entries again.
     // image-generation T3 (S4): `skills` joins the list because the ONE skill ships, declared once
-    // on the manifest's `pi.skills` — no second entry, no assets and no references.
+    // on the manifest's `pi.skills` — no second entry. T30 (S22-S29) widens what that one skill
+    // may hold: its router, four references, three schemas and templates, and the Python scripts
+    // its workflow runs; the exact file list is pinned below so nothing else can ride along.
     assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tools', 'README.md'],
       'files ships extensions, lib, skills, tools and README.md');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation'], 'exactly one skill directory');
-    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills', 'image-generation')).sort(), ['SKILL.md'],
-      'one SKILL.md and nothing else: no assets directory, no references directory');
+    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : [path.relative(path.join(ROOT, 'skills', 'image-generation'), full).split(path.sep).join('/')];
+    });
+    assert.deepEqual(walk(path.join(ROOT, 'skills', 'image-generation')).filter((file) => !file.includes('__pycache__')).sort(), [
+      'SKILL.md',
+      'assets/art-bible.schema.json',
+      'assets/art-bible.template.json',
+      'assets/asset-manifest.schema.json',
+      'references/alpha-and-formats.md',
+      'references/game-assets.md',
+      'references/project-art-bible.md',
+      'references/reproducibility.md',
+      'scripts/.gitignore',
+      'scripts/_common.py',
+      'scripts/art_bible.py',
+      'scripts/asset_manifest.py',
+      'scripts/asset_report.py',
+      'scripts/contact_sheet.py',
+      'scripts/key_to_alpha.py',
+      'scripts/pixel_normalize.py',
+      'scripts/sheet_tool.py',
+      'scripts/tile_check.py',
+    ], 'one SKILL.md, four references, three assets and the scripts the workflow runs, and nothing else');
     const skill = fs.readFileSync(path.join(ROOT, 'skills', 'image-generation', 'SKILL.md'), 'utf8');
     const front = skill.match(/^---\n([\s\S]*?)\n---\n/);
     assert.ok(front, 'the skill opens with YAML frontmatter');
@@ -82,6 +106,15 @@ describe('manifest', () => {
       ['Activation Contract', 'Hard Rules', 'Decision Gates', 'Execution Steps', 'Output Contract', 'References'],
       'the style guide\'s six sections, in its order',
     );
+    // the router names every file it ships, so no reference or script is dead weight, and its
+    // description stays one short line
+    const shippedByTheSkill = walk(path.join(ROOT, 'skills', 'image-generation'))
+      .filter((file) => /^(references|scripts)\//.test(file) && !file.includes('__pycache__') && !/(^|\/)(_common\.py|\.gitignore)$/.test(file));
+    for (const file of shippedByTheSkill) {
+      assert.ok(skill.includes(file.split('/').pop()), `SKILL.md names ${file}`);
+    }
+    assert.ok(descriptions[0].length - 'description: '.length <= 252, 'the description stays at 250 characters or less');
+    assert.equal(/\/image-model\b/.test(skill), false, 'the skill names the command /image-generation');
     assert.equal(PKG.peerDependencies['@earendil-works/pi-coding-agent'], '*');
     assert.equal(PKG.peerDependencies['@earendil-works/pi-tui'], '*');
     assert.ok(!('dependencies' in PKG), 'no runtime dependencies are installed');
@@ -210,13 +243,14 @@ describe('manifest', () => {
     for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-description.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
       assert.ok(shipped.includes(kept), `lib/${kept} is shipped`);
     }
-    // image-generation T12 (S9, S10, S13): the slice is this package's own code too, and every
-    // module it ships is named here — the login, the transport, the one tool, the settings block,
-    // the provider roster, the local catalog and store, and the `/image-model` picker. A new module
-    // is a new row here, not a quiet addition.
+    // image-generation T12 (S9, S10, S13) and T27 (S17-S19): the slice is this package's own code
+    // too, and every module it ships is named here — the login, the transport, the one tool, the
+    // settings block, the provider roster, the selected-provider resolver (T26), the local catalog
+    // and store, the `/image-generation` command and the pure panel view it mounts (T27), and the
+    // header alpha read of the saved bytes (T32). A new module is a new row here, not a quiet addition.
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
-      ['auth.js', 'command.js', 'local', 'providers', 'settings.js', 'subscription.js', 'tool.js'],
-      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the local catalog and the picker');
+      ['alpha.js', 'auth.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
+      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command, its pure panel view and the alpha header read');
     for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
       assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
     }
@@ -233,15 +267,15 @@ describe('registration', () => {
   // command is gone with `lib/shell-api/status.ts`, and the shell API registers no command of its
   // own. This plain-JS suite cannot import a `.ts` file, so the fixture stubs the shell API import
   // (a no-op factory) and what it observes here is the eight this package registers itself; the
-  // `shellApiExtension(pi)` call is pinned on the stubbed source below. `/image-model` is the image
-  // model picker (T12), transversal like `/identity`.
+  // `shellApiExtension(pi)` call is pinned on the stubbed source below. `/image-generation` is the image
+  // generation picker (T12), transversal like `/identity`.
   test('registers the eight commands, the two worktree tools and the one image tool', async () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
     // image-generation T17 (S14): the tool is registered even on a host that cannot take the
     // login provider, so an ordinary load registers it; the login entry is asserted separately.
     const { commands, tools, messageRenderers } = await loadExtension({});
     const registered = [...commands.keys()].sort();
-    assert.deepEqual(registered, ['files', 'identity', 'image-model', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
+    assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
     assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s three tools, plus the four native ones wherever the CLI is installed');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
@@ -390,15 +424,16 @@ describe('registration', () => {
     assert.deepEqual(summary('worktree_create'), { name: 'worktree_create', label: 'Worktree Create' });
     assert.deepEqual(summary('worktree_list'), { name: 'worktree_list', label: 'Worktree List' });
     assert.deepEqual(summary('image_generate'), { name: 'image_generate', label: 'Image Generate' });
-    // image-generation T15 (S11): the model list is fixed at registration and holds ONLY what this
-    // build can dispatch — the model `/image-model` stored, provider-qualified, beside the
-    // always-available subscription default — so no per-turn refresh, listing tool or status command
-    // answers differently. This host stores no pick, so the corrected shape here is that one value.
+    // image-generation T26 (S15, S16): the provider is selected in `/image-generation` and never per call, so
+    // the tool's schema holds no provider and no model: no enum, no listing tool and no per-turn
+    // refresh can answer differently.
     const image = tools.get('image_generate').parameters;
     assert.deepEqual(image.required, ['prompt']);
-    assert.deepEqual(image.properties.model.enum, ['chatgpt-subscription']);
-    assert.match(image.properties.model.description, /image-model/, 'the schema says where a second value would come from');
-    assert.match(tools.get('image_generate').description, /<provider>:<model>/, 'and the tool description names the spelling a pick carries');
+    assert.equal(Object.prototype.hasOwnProperty.call(image.properties, 'model'), false,
+      'the tool has no model parameter any more');
+    assert.deepEqual(Object.keys(image.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.match(tools.get('image_generate').description, /image-generation/, 'and the description names where the provider is chosen');
+    assert.match(tools.get('image_generate').description, /cannot choose a provider or a model/, 'saying a call cannot pick one');
   });
 
   // S3/S4: neither removal nor warp is an agent surface any more, so nothing the

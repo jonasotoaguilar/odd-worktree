@@ -163,8 +163,11 @@ describe('the section is prose on disk', () => {
   });
 
   test('the section stays inside the token budget it was shortened to', () => {
+    // 1,000 B is the budget this block holds: the delegation paragraph names both
+    // parameters in the words the model needs, and the write path above it keeps
+    // every rule. Anything above this is a rule that has to be argued for.
     const bytes = Buffer.byteLength(SECTION, 'utf8');
-    assert.ok(bytes <= 900, `${bytes} B, at most 900 B`);
+    assert.ok(bytes <= 1000, `${bytes} B, at most 1000 B`);
   });
 
   test('the section never instructs the agent to warp', () => {
@@ -190,11 +193,15 @@ describe('the section states the worktree policy', () => {
     assert.ok(text.indexOf('Never write in the primary checkout') < text.indexOf('Before the first write'), text);
   });
 
-  test('the three steps find the worktree, create it, and delegate with it', () => {
+  test('the two steps find the worktree and create it, and delegation names its checkout', () => {
     const text = prose();
     assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
     assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
-    assert.match(text, /3\. Pass that worktree as `workspace_root` to every agent you delegate to, reading or writing\./, text);
+    assert.match(text, /Delegate from the checkout where the task belongs\. For a different checkout in the same clone, set `workspace_root`\. For a separate Git repository, set `repository_root` with the user's confirmation\./, text);
+    // The rule is the checkout the task belongs to, never the worktree list: an
+    // independent repository is not one of this clone's checkouts.
+    assert.doesNotMatch(text, /reading or writing/, 'the reason for the delegation decides nothing');
+    assert.doesNotMatch(text, /3\. Pass that worktree/, 'delegation is not a step of the write path');
   });
 
   test('one ODD, one worktree, and the independent units run in parallel agents', () => {

@@ -101,9 +101,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    of `Worktrees+`); the two designs
    (`lib/bash-design.js`, `lib/diff-design.js`) on the two lines the shell API owns, one
    `Card tool` line over `bash`, `read`, `write`, `edit`, the three
-   read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the five CodeGraph tools (the
-   `codegraph` tool and the four native ones this package registers, `explore_code`, `symbol_search`, `callers_of`
-   and `impact_of`; the single `tool: "bash"` design on a shell API older
+   read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the five native CodeGraph tools this
+   package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of` and `affected_tests`; the single
+   `tool: "bash"` design on a shell API older
    than 0.6.0) and one `Card file` line over `write` and `edit`, the first claiming `write` and
    `edit` through a scope limited to skill and ODD paths so the file card's question is
    answered per call and the second claiming every other call of those two, which is
@@ -660,16 +660,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     delegated child warms the checkout it was
     given when that checkout already has an index, and several sessions on one route
     share the one daemon. (c) A compaction requests one sync, never an init. (d) After a
-    successful native `codegraph init` the package requests one coordinated sync in
-    the background and appends NOTHING to the tool result when it completes: the
-    tool's own content is the whole answer. Only a sync that did not complete appends
-    one short line naming that failure, with no `pi-odd-worktree:` prefix and no
-    second paragraph; a failed init keeps its error and starts no sync. (e) After a
     successful `edit` or `write` a debounced sync of
     that file's checkout is requested, unless a live daemon watches it. Every write
     goes through the one init lock and the per-project sync lease, so a queued,
     coalesced or failed run is never reported as synced. Verify and the judges (a
-    command tool and no file-writing tool) never start an index write. (f) A create
+    command tool and no file-writing tool) never start an index write. (e) A create
     prepares the checkout it produced or claimed, in the background, through
     `lib/codegraph-worktree.js`: the step starts
     once the checkout's hooks and setup chain were started, goes through this same
@@ -845,7 +840,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     self-framed tool gets the host's separator blank row above it, exactly as the
     file card's forwarded rows already do.
 
-    **The CodeGraph card owns the `codegraph` tool and the four native tools, and heads
+    **The CodeGraph card owns the `codegraph` tool and the five native tools, and heads
     them all with one combined heading.** `lib/codegraph-card.js` claims `codegraph`
     and the four tools this package registers — `explore_code`, `symbol_search`,
     `callers_of`, `impact_of` — by their registered names alone, read from

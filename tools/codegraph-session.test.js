@@ -36,10 +36,6 @@ function setup(overrides = {}) {
       calls.compaction.push(input);
       return 'synced';
     },
-    syncAfterNativeInit: async (input) => {
-      calls.init.push(input);
-      return 'completed';
-    },
     createEditSync: () => ({
       onToolResult: async (event, ctx) => {
         calls.edit.push([event, ctx]);
@@ -183,35 +179,6 @@ test('a compaction asks for one sync of the session checkout', async () => {
   assert.equal(calls.compaction[0].cwd, '/work/repo');
 });
 
-test('S4: a successful native init is followed by one coordinated sync and appends nothing to the result', async () => {
-  const { calls, run } = setup();
-  const patch = await run('tool_result', {
-    toolName: 'codegraph',
-    input: { operation: 'init' },
-    isError: false,
-    content: [{ type: 'text', text: 'initialized' }],
-  });
-  assert.equal(calls.init.length, 1);
-  assert.equal(calls.init[0].cwd, '/work/repo');
-  assert.equal(patch, undefined, "the tool's own content is the whole answer");
-});
-
-test('S4: a post-init sync that did not complete appends one short line naming the failure', async () => {
-  const { run } = setup({ impl: { syncAfterNativeInit: async () => 'failed' } });
-  const patch = await run('tool_result', {
-    toolName: 'codegraph',
-    input: { operation: 'init' },
-    isError: false,
-    content: [{ type: 'text', text: 'initialized' }],
-  });
-  assert.equal(patch.content.length, 2, 'one extra part, not a paragraph');
-  assert.deepEqual(patch.content[0], { type: 'text', text: 'initialized' }, 'the tool result keeps its own words first');
-  assert.equal(patch.content[1].text.includes('\n'), false, 'one line');
-  assert.doesNotMatch(patch.content[1].text, /pi-odd-worktree/);
-  assert.match(patch.content[1].text, /failed/);
-  assert.match(patch.content[1].text, /not confirmed current|may be behind/);
-});
-
 test('a failed init, another operation or another tool changes nothing and starts no sync', async () => {
   const { calls, run } = setup();
   for (const event of [
@@ -222,15 +189,6 @@ test('a failed init, another operation or another tool changes nothing and start
     assert.equal(await run('tool_result', event), undefined);
   }
   assert.equal(calls.init.length, 0);
-});
-
-test('S4: a read-only role gets the one skipped line and no sync', async () => {
-  const { calls, run } = setup({ env: { GENTLE_PI_AGENTS_CHILD: '1', GENTLE_PI_AGENTS_REQUESTED_TOOLS: 'read,bash,codegraph' } });
-  const patch = await run('tool_result', { toolName: 'codegraph', input: { operation: 'init' }, isError: false, content: [] });
-  assert.equal(calls.init.length, 0);
-  assert.equal(patch.content.length, 1);
-  assert.match(patch.content[0].text, /read-only/);
-  assert.equal(patch.content[0].text.includes('\n'), false, 'one short line');
 });
 
 test('an init aimed at another checkout is left to its own index', async () => {
@@ -290,7 +248,7 @@ test('a throwing collaborator never reaches the host', async () => {
   const boom = async () => {
     throw new Error('boom');
   };
-  const { run } = setup({ impl: { removeCodegraphServer: boom, prepareProject: boom, compactionSync: boom, syncAfterNativeInit: boom } });
+  const { run } = setup({ impl: { removeCodegraphServer: boom, prepareProject: boom, compactionSync: boom } });
   await assert.doesNotReject(async () => {
     await run('session_start', { reason: 'startup' });
     await run('session_compact', {});
@@ -305,12 +263,11 @@ test('a throwing collaborator never reaches the host', async () => {
 // one calls the handler and awaits it itself, which works just as well for a promise as for `undefined`.
 // Two handlers may answer with a promise:
 //
-//   - `tool_result`, whose only host-visible wait is the bounded post-init race (`POST_INIT_SYNC_WAIT_MS`);
-//   - `tool_call` (S2), whose promise is the bounded join of index work this process had ALREADY started —
+// Only one does: `tool_call` (S2), whose promise is the bounded join of index work this process had ALREADY started —
 //     Pi awaits that hook before the tool runs and blocks the tool when it throws (docs/extensions.md:3253),
 //     so it answers `undefined` whenever nothing is in flight and can neither throw nor answer a block.
 
-test('no lifecycle handler hands the host a promise, and only tool_result and tool_call answer with one', async () => {
+test('no lifecycle handler hands the host a promise, and only tool_call answers with one', async () => {
   const { pi, ctx } = setup();
   const events = {
     session_start: { reason: 'startup' },
@@ -322,8 +279,7 @@ test('no lifecycle handler hands the host a promise, and only tool_result and to
     for (const handler of handlers) {
       const returned = handler(events[name] || {}, ctx);
       if (name === 'tool_result') {
-        assert.equal(typeof returned?.then, 'function', 'tool_result is the one handler whose patch is the answer');
-        await returned;
+        assert.equal(returned, undefined, 'the edit sync runs off the host path: no patch, no promise');
         continue;
       }
       if (name === 'tool_call') {
@@ -406,7 +362,7 @@ test('a search call that lands in another checkout gets no reminder text', async
 // answers `undefined` for every other tool and whenever nothing is in flight, and the promise it does answer
 // with is bounded and never rejects.
 
-const searchCall = (toolName = 'codegraph', input = { operation: 'query' }) => ({ toolName, input, toolCallId: 'call-1' });
+const searchCall = (toolName = 'explore_code', input = { query: 'a' }) => ({ toolName, input, toolCallId: 'call-1' });
 
 function gateOf() {
   let release;
@@ -448,18 +404,6 @@ test('S2: a search joins the session-start preparation already in flight, and st
   assert.equal(preparations.length, 1, 'joining starts no preparation, sync, init or seed');
   assert.equal(calls.init.length, 0);
   assert.deepEqual(calls.edit, [], 'and nothing reaches the edit sync');
-});
-
-test('S2: a search joins a post-init sync already in flight', async () => {
-  const gate = gateOf();
-  const { pi, ctx, run } = setup({ impl: { syncAfterNativeInit: () => gate.gate } });
-  const result = run('tool_result', { toolName: 'codegraph', input: { operation: 'init' }, isError: false, content: [] });
-  await new Promise((resolve) => setImmediate(resolve));
-  const returned = pi.handlers.get('tool_call')[0](searchCall(), ctx);
-  assert.equal(typeof returned?.then, 'function', 'the index write the init hook started is joined');
-  gate.release('completed');
-  await result;
-  assert.equal(await returned, undefined);
 });
 
 test('S2: a search joins the compaction sync already in flight, bounded by the same budget', async () => {
@@ -560,7 +504,7 @@ test('S2: every other tool answers undefined at once, even while the index is be
   ]) {
     assert.equal(pi.handlers.get('tool_call')[0](event, ctx), undefined, JSON.stringify(event));
   }
-  assert.equal(typeof pi.handlers.get('tool_call')[0](searchCall('codegraph', { operation: 'explore' }), ctx)?.then, 'function', 'the two search operations are the ones that join');
+  assert.equal(typeof pi.handlers.get('tool_call')[0](searchCall('symbol_search', { query: 'a' }), ctx)?.then, 'function', 'the two search operations are the ones that join');
   gate.release({ index: { action: 'none', ok: true }, warm: 'skipped' });
 });
 

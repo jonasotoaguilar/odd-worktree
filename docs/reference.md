@@ -1550,7 +1550,7 @@ tool-renderer resolver, builds the host's own card (whatever `Card style` and
 drew. On a shell API that can put several tools on one line (`0.6.0` and later) that is ONE
 `Card tool` row covering `bash`, the three read-only shell tools `grep`, `find`, `ls`, `read`, `write` and
 `edit`, the four background-job tools (`bash_background`, `monitor`, `job_stop` and `job_list`) and the five
-CodeGraph tools — the `codegraph` tool and the four native ones this package registers (`explore_code`,
+CodeGraph tools — the five native ones this package registers (`explore_code`,
 `symbol_search`, `callers_of`, `impact_of`), which have cards of their own and are declared here so those cards can be
 asked about them; on an older shell API the same design is registered for `bash` alone, the row is
 `Card bash` and the rest are drawn by the host (or, for a read, a write or an edit on a skill or an ODD
@@ -2190,7 +2190,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (the four native tools, index, daemon, the MCP-entry removal, edit sync), and the native names it had added to the agents' `tools.json` are taken back out. The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (the five native tools, index, daemon, the MCP-entry removal, edit sync), and the native names it had added to the agents' `tools.json` are taken back out. The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
 | `Comments+` | **Off** | the [`## Code comments` block](#the--code-comments-block-in-the-system-prompt): the two rules that keep a comment to a fact the code cannot say itself. It reaches the primary session and a `gentle-ai-worker` child, and nothing else |
@@ -2733,19 +2733,18 @@ when the answer is too broad and asking again whenever a new question opens; `se
 `impact` before sizing, handing off or editing shared code; `read` for Markdown docs and the file text the graph
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
 are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text alone,
-the one role handed no paths — the other children receive the files they must read — and `bash` is named only
-where a role runs commands: the orchestrator's text, the worker's and the fix's. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+the one role handed no paths — the other children receive the files they must read — and only the orchestrator's text names `bash` for command execution. The three exploration menus (orchestrator, explore, generic) match each need to its step;
 verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
 work and uses its own terms:
 
 | Role | Workflow |
 | --- | --- |
-| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `read` for Markdown docs and text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
-| explore | the same four plus `read`, listing what a change reaches in the handoff |
-| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `read` the files it will edit (an ordinary edit too; the lines `explore` printed count as read for the rest, and a `(gap)` it left out is read before editing it); batching independent edits is its own base rule |
-| fix | `explore` the finding, `impact` and `callers` for what the fix must preserve, `read` the files it will edit |
-| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `callers`, `read` for Markdown docs and text the graph omitted |
-| judges | with an index that matches `initial_review_tree`: `impact`, `explore`, `callers`; `read` outside that list; scoped re-judgment leaves it aside |
+| orchestrator | explore, search, callers, then `impact` before sizing or a handoff (what it reaches informs the handoff; those files and tests are not authorized edits), `affected_tests` with the changed files when focused checks are unclear, `read` for Markdown docs and text the graph omitted, a skill or an ODD; `ls` for a directory's entries; batching independent lookups is its own base rule; sets `projectPath` |
+| explore | the four navigation tools plus `read`; use `impact` when the handoff needs to explain what a proposed change reaches |
+| worker | `explore` or `search` for the symbol first (`search` for part of a name or the old name after a rename, then `explore` the match), `impact` and `callers` on it before editing shared code (`callers` confirmed with `explore` for an injected object or a callback), `explore` by behavior to choose an existing implementation before adding code, `affected_tests` to find candidate tests for an interaction the planned checks miss, and report the gap in the handoff, `read` the files it will edit (an ordinary edit too; the lines `explore` printed count as read for the rest, and a `(gap)` it left out is read before editing it); batching independent edits is its own base rule |
+| fix | `explore` the finding, `callers` if the fix changes what callers rely on, `impact` for shared code, `read` the files it will edit |
+| verify | `explore` the affected code and its tests, `impact` to probe what a change reaches, `affected_tests` to find existing tests to read when a spec-derived probe needs examples, `callers`, `read` for Markdown docs and text the graph omitted |
+| judges | with an index that matches `initial_review_tree`, follow a regression hypothesis from the diff: `explore` for missing context, `callers` for a changed contract, `impact` when shared code can affect behavior beyond the diff; scoped re-judgment leaves the graph aside |
 
 The lines `explore` prints count as read, and a `(gap)` stands for the lines it left out: the worker
 reads it before editing the zone, every other role when the answer needs it. None of the rules
@@ -2794,7 +2793,6 @@ children, and none of it can fail or wait for the host.
 | A subagent child on a checkout of its own | The same decision for the checkout it was given, never a wider one: a linked worktree with no index is seeded from the main checkout's, any other git checkout with no `.codegraph` is initialised, and a path that already has an index is left alone. |
 | Before a CodeGraph search | The checkout the search is about — its `projectPath`, else the session's — is awaited while index work for it is already in flight. When that checkout has no index at all, the same decision runs for it first and the search waits under the cold budget: 45 s, `ODD_WORKTREE_CODEGRAPH_COLD_JOIN_MS`, `0` prepares nothing on demand. A read-only role starts no write. |
 | After a compaction | One background sync of an existing index, never an `init`. |
-| After a successful native `codegraph init` | One coordinated sync, in the background. A completed sync appends nothing to the tool result; a sync that did not complete appends one short line naming that failure. A failed init keeps its error and starts no sync. |
 | After a successful `edit` or `write` | A debounced sync of the checkout of the edited file (its git toplevel), unless a live daemon already watches that checkout. |
 
 **Coordination.** Every index write goes through one init lock and one per-project sync lease,
@@ -2896,7 +2894,7 @@ CodeGraph, so it belongs with the other cards of the `activity` design: with `ac
 paints, and with `native` (or a line that no longer covers these tools) every row is handed back to
 the chain exactly as it resolved — asked on every paint, inside the component the host already
 mounted, so flipping the line repaints the cards already on screen. The host resolves a tool's
-renderers once and never asks again, so the card claims the `codegraph` tool and the four native tools this
+renderers once and never asks again, so the card claims the `codegraph` tool and the five native tools this
 package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`) on
 every answer and the chain's own renderers, captured when it was built, draw the row while the line
 says anything else — including a renderer that throws, which falls back to the host's own fallback
@@ -2912,7 +2910,7 @@ every answer. `Codegraph+` off removes the CodeGraph wiring and its prompt text
 and leaves this card alone, and a shell API with no such reader at all paints nothing of it.
 
 With the CLI installed the package also draws CodeGraph's tool rows as a card on the same card
-substrate as the worktree tools: the `codegraph` tool, the four native tools this package
+substrate as the worktree tools: the `codegraph` tool, the five native tools this package
 registers — `explore_code`, `symbol_search`, `callers_of` and `impact_of`, whose registered
 names are the only spellings this card claims — and a `bash`
 call that runs CodeGraph: any
@@ -2925,7 +2923,7 @@ input after its program word (`codegraph status .` reads `· status .`), on one 
 collapsed and whole when expanded, with no operation label and no knobs: the command
 itself is its field.
 
-The `codegraph` tool and the four native tools share one heading shape. A native call reads
+The `codegraph` tool and the five native tools share one heading shape. A native call reads
 `<mark> <short name> · <field> (knobs)`: the short name the card paints (`explore`, `search`,
 `callers`, `impact` — never the registered one), and the argument the call's own definition names — its `query`
 for `explore` and `search`, its `symbol` for `callers` and `impact` — so a call reads

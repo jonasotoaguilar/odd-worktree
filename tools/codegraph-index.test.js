@@ -15,24 +15,19 @@ const {
   INIT_TIMEOUT_MS,
   KILL_ESCALATION_MS,
   KILL_WAIT_MS,
-  POST_INIT_SYNC_WAIT_MS,
   SYNC_TIMEOUT_MS,
   autoIndex,
   codegraphWritingIndex,
   findIndexRoot,
   indexOutcomeNotice,
   indexStartNotice,
-  initHookDecision,
-  isNativeInitResult,
   linkedWorktrees,
   noticeTools,
   planIndexAction,
-  postInitSyncNotice,
   prepareProject,
   runCodegraph,
   seedLinkedWorktrees,
   seedWorktreeIndex,
-  syncAfterNativeInit,
   warmOutcomeNotice,
   worktreeIndexAction,
   worktreeOf,
@@ -1549,7 +1544,6 @@ test('S5: the escalation fires inside the reporting grace, never instead of it',
 test('S2: the constant bounds of a run are the ones the commands use', () => {
   assert.equal(SYNC_TIMEOUT_MS, 120_000);
   assert.equal(INIT_TIMEOUT_MS, 600_000);
-  assert.equal(POST_INIT_SYNC_WAIT_MS, 10_000);
 });
 
 // ---- The notices (S2, S3) ----
@@ -1604,27 +1598,6 @@ test('S3: the warm-up outcome is reported apart from the index one', () => {
   assert.deepEqual(warmOutcomeNotice('failed', 'C:\\p'), { text: `CodeGraph warm-up failed in C:\\p`, level: 'warning' });
 });
 
-test('S4: a completed post-init sync appends nothing, and a sync that did not complete is one short line', () => {
-  assert.equal(postInitSyncNotice('completed'), undefined, 'the tool result stays the whole answer when the sync completed');
-  for (const outcome of ['pending', 'failed', 'unavailable', 'skipped-read-only']) {
-    const notice = postInitSyncNotice(outcome);
-    assert.equal(typeof notice, 'string', outcome);
-    assert.equal(notice.includes('\n'), false, `${outcome}: one line, no second paragraph`);
-    assert.doesNotMatch(notice, /pi-odd-worktree/, `${outcome}: no plugin prefix`);
-    assert.doesNotMatch(notice, /coordinated index sync completed/, `${outcome}: a completed sync is the only thing that says completed`);
-  }
-  assert.match(postInitSyncNotice('pending'), /pending/);
-  assert.match(postInitSyncNotice('pending'), /not confirmed current/);
-  assert.doesNotMatch(postInitSyncNotice('pending'), /synced|up to date/i);
-  assert.match(postInitSyncNotice('failed'), /failed; this index may be behind/);
-  assert.doesNotMatch(postInitSyncNotice('failed'), /synced/);
-  assert.match(postInitSyncNotice('unavailable'), /could not start/);
-  assert.match(postInitSyncNotice('unavailable'), /not confirmed current/);
-  assert.doesNotMatch(postInitSyncNotice('unavailable'), /synced/);
-  assert.match(postInitSyncNotice('skipped-read-only'), /read-only/);
-  assert.match(postInitSyncNotice('skipped-read-only'), /not confirmed current/);
-});
-
 test('S2: the index root is the nearest directory at or above the cwd holding the database', () => {
   const root = temp('cg-notice-');
   fs.mkdirSync(path.join(root, '.codegraph'), { recursive: true });
@@ -1656,146 +1629,6 @@ test('S2: the tools of a session are its selected ones plus the ones a child ask
 // ---- The observed native `init` (S3, S6) ----
 
 const nativeInit = (over) => ({ toolName: 'codegraph', isError: false, input: { operation: 'init' }, ...over });
-
-test('S3: only a successful native `codegraph init` is observed; every other call is left alone', () => {
-  assert.equal(isNativeInitResult(nativeInit()), true);
-  assert.equal(initHookDecision(nativeInit(), undefined), 'sync');
-  assert.equal(isNativeInitResult(nativeInit({ isError: true })), false);
-  assert.equal(initHookDecision(nativeInit({ isError: true }), undefined), 'skip-failed-init');
-  assert.equal(initHookDecision(nativeInit({ input: { operation: 'explore' } }), undefined), 'skip-not-a-native-init');
-  assert.equal(initHookDecision(nativeInit({ toolName: 'mcp__codegraph__codegraph_explore', input: {} }), undefined), 'skip-not-a-native-init');
-  assert.equal(initHookDecision(nativeInit({ toolName: 'bash', input: { command: 'codegraph init' } }), undefined), 'skip-not-a-native-init');
-});
-
-test('S6: a read-only role gets the read-only decision, every other role syncs', () => {
-  assert.equal(initHookDecision(nativeInit(), 'read-only'), 'skip-read-only');
-  assert.equal(initHookDecision(nativeInit(), 'explorer'), 'sync');
-  assert.equal(initHookDecision(nativeInit(), 'writer'), 'sync');
-  assert.equal(initHookDecision(nativeInit(), undefined), 'sync', 'the main session is not a read-only role');
-});
-
-test('S3: after a successful native init one coordinated sync runs and the result says completed', async () => {
-  const cwd = temp('cg-init-hook-');
-  const runs = [];
-  const seen = [];
-  const outcome = await syncAfterNativeInit({
-    cwd,
-    exists: () => true,
-    sync: runsHere(),
-    lock: null,
-    run: async (args) => {
-      runs.push(args);
-      return true;
-    },
-    log: (entry) => seen.push(entry.outcome),
-  });
-  assert.equal(outcome, 'completed');
-  assert.deepEqual(runs, [['sync', '-q']]);
-  assert.deepEqual(seen, ['init-sync-synced']);
-});
-
-test('S3: the outcome the hook waits for is bounded, and only a finished run is called completed', async () => {
-  const cwd = temp('cg-init-hook-wait-');
-  const started = Date.now();
-  const outcome = await syncAfterNativeInit({
-    cwd,
-    exists: () => true,
-    sync: { request: async () => ({ status: 'queued' }) },
-    run: async () => true,
-    waitMs: 20,
-  });
-  assert.equal(outcome, 'pending');
-  assert.ok(Date.now() - started < 2_000, 'the tool result does not wait for a full sync');
-});
-
-test("S3: a sync another session's run completed after this request is completed, not a sync of this session", async () => {
-  const cwd = temp('cg-init-hook-coalesced-');
-  let ran = false;
-  const outcome = await syncAfterNativeInit({
-    cwd,
-    exists: () => true,
-    sync: { request: async () => ({ status: 'coalesced' }) },
-    run: async () => {
-      ran = true;
-      return true;
-    },
-  });
-  assert.equal(outcome, 'completed');
-  assert.equal(ran, false);
-});
-
-test('S3: a failed sync is reported as failed, and the command really ran once', async () => {
-  const cwd = temp('cg-init-hook-failed-');
-  const runs = [];
-  const outcome = await syncAfterNativeInit({
-    cwd,
-    exists: () => true,
-    sync: runsHere(),
-    lock: null,
-    run: async (args) => {
-      runs.push(args);
-      return false;
-    },
-  });
-  assert.equal(outcome, 'failed');
-  assert.equal(runs.length, 1);
-});
-
-test('S3: unusable coordination is reported as unavailable and nothing is run beside it', async () => {
-  const cwd = temp('cg-init-hook-unavailable-');
-  let ran = false;
-  const outcome = await syncAfterNativeInit({
-    cwd,
-    exists: () => true,
-    sync: { request: async () => ({ status: 'unavailable' }) },
-    run: async () => {
-      ran = true;
-      return true;
-    },
-  });
-  assert.equal(outcome, 'unavailable');
-  assert.equal(ran, false, 'no uncoordinated sync may be started as a fallback');
-});
-
-test('S6: a read-only role starts no index write at all, and its tool result says why', async () => {
-  const cwd = temp('cg-init-hook-role-');
-  let asked = false;
-  const outcome = await syncAfterNativeInit({
-    cwd,
-    exists: () => true,
-    role: 'read-only',
-    sync: {
-      request: async () => {
-        asked = true;
-        return { status: 'coalesced' };
-      },
-    },
-    run: async () => {
-      throw new Error('must not run');
-    },
-  });
-  assert.equal(outcome, 'skipped-read-only');
-  assert.equal(asked, false, 'the coordination is not even asked');
-  assert.match(postInitSyncNotice(outcome), /read-only/);
-});
-
-test('S3: an init that left no index requests nothing, because syncing a missing index would fail', async () => {
-  const cwd = temp('cg-init-hook-noindex-');
-  let asked = false;
-  const outcome = await syncAfterNativeInit({
-    cwd,
-    exists: () => false,
-    sync: {
-      request: async () => {
-        asked = true;
-        return { status: 'coalesced' };
-      },
-    },
-    run: async () => true,
-  });
-  assert.equal(outcome, 'failed');
-  assert.equal(asked, false);
-});
 
 // ---- prepareProject: the index first, then whatever the caller warms (S2, S3) ----
 

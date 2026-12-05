@@ -277,7 +277,7 @@ describe('registration', () => {
     const registered = [...commands.keys()].sort();
     assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
-    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s three tools, plus the four native ones wherever the CLI is installed');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s three tools, plus the five native ones wherever the CLI is installed');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
   });
 
@@ -542,7 +542,7 @@ describe('removed surface', () => {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
       assert.equal(tools.has(gone), false, `no ${gone} tool`);
     }
-    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'the package\u2019s own tools are still the two worktree tools and the image tool, beside the four native ones where the CLI is installed');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'the package\u2019s own tools are still the two worktree tools and the image tool, beside the five native ones where the CLI is installed');
   });
 
   test('both worktree tools frame their own card, so the host draws no filled box under it', async () => {
@@ -569,7 +569,8 @@ describe('removed surface', () => {
     const lib = path.join(ROOT, 'lib');
     const shipped = fs.readdirSync(lib).filter((entry) => /^codegraph-/.test(entry)).sort();
     const allowed = [
-      'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-compaction.js', 'codegraph-daemon.js',
+      'codegraph-affected.js', 'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-compaction.js',
+      'codegraph-daemon.js',
       'codegraph-edit-sync.js', 'codegraph-index.js',
       'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-native-tools.js',
       'codegraph-paths.js', 'codegraph-prompt', 'codegraph-proxy.js',

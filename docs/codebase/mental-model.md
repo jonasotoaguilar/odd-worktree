@@ -12,8 +12,7 @@ optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — an
 value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
 `ls`, `read`, `write` and `edit`, the last two through a scope limited to
 skill and ODD paths, which is what lets the file cards ask about them, the four
-background-job tools, and the five CodeGraph tools — the `codegraph` tool and the four
-native ones this package registers) and the
+background-job tools, and the five native CodeGraph tools this package registers) and the
 `color` value of its `Card file` line (`write` and `edit`, drawn as an IDE pane
 in the active theme's own syntax roles) — and two stored values of its own behind two
 `Cards` rows: the user's name, kept by `/identity` in the shell API's store, which heads
@@ -131,7 +130,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | `/prs` | The pull-request `gh` client, the panel, its preview, the linked-issue click and the rail's pull-request count | `lib/gh-prs.js` |
 | Cards | The card substrate, the tool cards, the file cards and the two tool designs | `lib/shell-card.js` |
 | Prompt blocks | The `## ODD worktrees` text and the `## Code exploration` role texts | `lib/codegraph-rules.js` |
-| CodeGraph wiring | Index, lock, daemon, the four native tools, the agents' `tools.json`, the MCP entry it takes out, compaction, edit sync | `lib/codegraph-session.js` |
+| CodeGraph wiring | Index, lock, daemon, the five native tools, the agents' `tools.json`, the MCP entry it takes out, compaction, edit sync | `lib/codegraph-session.js` |
 | Tests | The plain-JS suites and their fixtures (`tools/*.test.js`), plus the shell API's own TypeScript suite (`tools/shell-api/*.test.ts`, `.test.mjs`) | `tools/*.test.js` |
 
 ## Core Invariants

@@ -183,6 +183,13 @@ function run(tool, params, options = {}) {
   return tool.execute('call-1', params, options.signal, options.onUpdate, options.ctx ?? sessionCtx());
 }
 
+// T26 (S15): the provider is resolved from Pi's own local readiness, so a test that expects the
+// subscription route has to report that login ready — an empty registry now means no provider.
+const READY_CODEX = Object.freeze({
+  getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'OAuth' } : {}),
+});
+const codexCtx = () => ({ ...sessionCtx(), modelRegistry: READY_CODEX });
+
 const textOf = (result) => result.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
 
 // The sentences this suite pins, verbatim: a refusal a person reads has to name what the model
@@ -195,11 +202,13 @@ const UNKNOWN_MODEL = 'The local catalog has no model with that id, so nothing w
 const NOT_INSTALLED = 'That local model is not installed, so nothing was generated; install it with /image-model and retry.';
 const FAILED = 'The local runtime did not return a usable image; nothing was saved and nothing is retried.';
 const CANCELLED = 'The local generation was cancelled before it finished; nothing was saved and nothing is retried.';
-const RUNTIME_MISSING = 'image_generate cannot generate locally: the local image runtime is not installed, so no generated image was produced.';
-const LOCAL_MODEL_MISSING = 'image_generate cannot use that local model: it is not installed, so no generated image was produced; install it with /image-model and retry.';
+// T26: a stored `local:<id>` that is not installed or has no runtime is no candidate at all, so the
+// two sentences that used to name that state at the tool level are gone; the runtime's OWN refusals
+// (an unknown id, a model the store cannot find) are still pinned below.
 const ABORTED = 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.';
 const RESERVE_REFUSED = 'image generation could not reserve space for the image (EEXIST). Nothing was sent, so no quota was used.';
-const LOCAL_ONLY = 'image_generate takes `seed`, `size` and `steps` only with a local model: the subscription and provider routes take `prompt`, `model` and `saveDir`, and the image is produced by the backend, which takes none of them. Nothing was sent.';
+const LOCAL_ONLY = 'image_generate takes `seed`, `size` and `steps` only with a local model: the subscription and provider routes take `prompt` and `saveDir`, and the image is produced by the backend, which takes none of them. Nothing was sent.';
+const NO_PROVIDER = 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-model. Nothing was sent.';
 const DEFAULT_SAVED_LINE = "The original is saved at that path and is never overwritten. It lives in Pi's generated-images directory, in this session's own folder; pass `saveDir` to save it somewhere else.";
 const CALL_DIR_SAVED_LINE = 'The original is saved at that path and is never overwritten. It lives in the directory this call named in `saveDir`.';
 
@@ -535,37 +544,41 @@ describe('the binding is optional and probed, never required (S12)', () => {
 
 // --- the tool's local route --------------------------------------------------------------
 
-describe('the tool offers local models only when the runtime resolves and the model is installed', () => {
-  test('with no binding the enum holds the subscription values alone', () => {
+describe('the tool offers a local model only when the runtime resolves and the model is installed', () => {
+  test('with no binding the schema is unchanged and nothing local can be selected', () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const { tool } = makeTool({ agentRoot, localBinding: null });
-    assert.deepEqual(tool.parameters.properties.model.enum, ['chatgpt-subscription'], 'an uninstalled runtime lists no local model');
+    // T26 (S16): there is no enum to hold a local value any more; what decides is the resolution.
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.match(tool.description, /local model/, 'and the description still names the local route');
   });
 
-  test('with a binding and an installed model the enum holds local:<id> after the external values', () => {
+  test('with a binding and an installed model the local model is what the resolution picks', async () => {
     const agentRoot = scratchRoot();
-    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { model: 'openai:gpt-image-1' } })}\n`);
     installModel(agentRoot, 'sd15', 'safetensors');
     installModel(agentRoot, 'sd-turbo', 'safetensors');
-    const { binding } = fakeBinding();
+    const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    assert.deepEqual(
-      tool.parameters.properties.model.enum,
-      ['openai:gpt-image-1', 'chatgpt-subscription', 'local:sd15', 'local:sd-turbo'],
-      'the external values first, then the installed local models in catalog order',
-    );
-    assert.match(tool.parameters.properties.model.description, /local:sd15/, 'the schema names the local values it offers');
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(result.details.model, 'local:sd15', 'the first installed model, in catalog order');
+    assert.equal(seen.generates, 1);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(agentRoot, 'settings.json'), 'utf8')).imageGeneration.provider, 'local:sd15',
+      'and the resolved provider is persisted');
   });
 
-  test('a binding with no installed model adds no local value', () => {
+  test('a binding with no installed model selects nothing', async () => {
     const agentRoot = scratchRoot();
-    const { binding } = fakeBinding();
+    const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    assert.deepEqual(tool.parameters.properties.model.enum, ['chatgpt-subscription']);
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), NO_PROVIDER);
+    assert.equal(seen.generates, 0);
   });
 
-  test('building the enum loads nothing and generates nothing', () => {
+  test('building the tool loads nothing and generates nothing', () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
@@ -574,26 +587,28 @@ describe('the tool offers local models only when the runtime resolves and the mo
     assert.equal(seen.generates, 0);
   });
 
-  test('a call naming a local model with no runtime is refused, and produces nothing', async () => {
+  test('a stored local model with no runtime is not a candidate, so nothing is configured', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15', 'safetensors');
+    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { provider: 'local:sd15' } })}\n`);
     const { tool, seen } = makeTool({ agentRoot, localBinding: null });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
+    const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
-    assert.equal(textOf(result), RUNTIME_MISSING);
+    assert.equal(textOf(result), NO_PROVIDER);
     assert.deepEqual(result.details, {});
     assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), [], 'no destination is created for a refused call');
-    assert.equal(seen.auth, 0, 'the subscription login is never read for a local model');
+    assert.equal(seen.auth, 0, 'the subscription login is never read');
     assert.equal(seen.request, 0);
   });
 
-  test('a call naming a local model that is not installed is refused before anything is opened', async () => {
+  test('a stored local model that is not installed is not a candidate either', async () => {
     const agentRoot = scratchRoot();
+    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { provider: 'local:sd15' } })}\n`);
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
+    const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
-    assert.equal(textOf(result), LOCAL_MODEL_MISSING);
+    assert.equal(textOf(result), NO_PROVIDER);
     assert.equal(seen.creates, 0);
     assert.equal(seen.generates, 0);
     assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), []);
@@ -610,7 +625,7 @@ describe('the three generation options are optional and only a local model takes
     test(`${name} is refused on the subscription route with the route's own sentence, and nothing is sent`, async () => {
       const agentRoot = scratchRoot();
       const { tool, seen } = makeTool({ agentRoot });
-      const result = await run(tool, { prompt: 'a red fox', [name]: value });
+      const result = await run(tool, { prompt: 'a red fox', [name]: value }, { ctx: codexCtx() });
       assert.equal(result.isError, true);
       assert.equal(textOf(result), LOCAL_ONLY);
       assert.equal(seen.auth, 0, 'the login is never read');
@@ -619,12 +634,17 @@ describe('the three generation options are optional and only a local model takes
     });
   }
 
-  test('a provider pick refuses them the same way, before its readiness is read', async () => {
+  test('a provider route refuses them the same way, before its readiness is read', async () => {
     const agentRoot = scratchRoot();
-    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { model: 'openai:gpt-image-1' } })}\n`);
-    const { tool, seen } = makeTool({ agentRoot });
+    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { provider: 'openai', openaiModel: 'gpt-image-1' } })}\n`);
+    // `openai` is ready in the resolution, and its own dispatch is never reached: the option wins.
+    const registry = {
+      getProviderAuthStatus: (provider) => (provider === 'openai' ? { configured: true, source: 'env' } : {}),
+      getProviderAuth: async () => { throw new Error('a refused option must not resolve a credential'); },
+    };
     for (const [name, value] of options) {
-      const result = await run(tool, { prompt: 'a red fox', model: 'openai:gpt-image-1', [name]: value });
+      const { tool, seen } = makeTool({ agentRoot });
+      const result = await run(tool, { prompt: 'a red fox', [name]: value }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
       assert.equal(result.isError, true, name);
       assert.equal(textOf(result), LOCAL_ONLY);
       assert.equal(seen.auth, 0);
@@ -637,7 +657,7 @@ describe('the three generation options are optional and only a local model takes
     const agentRoot = scratchRoot();
     const { tool } = makeTool({ agentRoot });
     const properties = tool.parameters.properties;
-    assert.deepEqual(Object.keys(properties).sort(), ['model', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.deepEqual(Object.keys(properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps'], 'and no model parameter: the provider is selected in /image-model');
     for (const name of ['seed', 'size', 'steps']) {
       assert.equal(properties[name].optional, true, `${name} is optional`);
       assert.match(properties[name].description, /local model/, `${name} says which models take it`);
@@ -653,7 +673,7 @@ describe('the three generation options are optional and only a local model takes
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15', seed: 0, size: '512x768', steps: 1 });
+    const result = await run(tool, { prompt: 'a red fox', seed: 0, size: '512x768', steps: 1 });
     assert.notEqual(result.isError, true, textOf(result));
     const request = seen.requests[0];
     assert.equal(request.prompt, 'a red fox');
@@ -672,7 +692,7 @@ describe('the three generation options are optional and only a local model takes
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
+    const result = await run(tool, { prompt: 'a red fox' });
     assert.notEqual(result.isError, true, textOf(result));
     assert.equal(seen.requests[0].width, 512);
     assert.equal(seen.requests[0].height, 512);
@@ -692,7 +712,7 @@ describe('the three generation options are optional and only a local model takes
       [{ steps: 51 }, SD15_STEPS],
       [{ seed: -1 }, SEED_REFUSED],
     ]) {
-      const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15', ...params });
+      const result = await run(tool, { prompt: 'a red fox', ...params });
       assert.equal(result.isError, true, JSON.stringify(params));
       assert.equal(textOf(result), expected);
       assert.equal(seen.generates, 0);
@@ -707,7 +727,7 @@ describe('the tool generates locally through the runtime and the subscription ro
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
+    const result = await run(tool, { prompt: 'a red fox' });
 
     assert.notEqual(result.isError, true, textOf(result));
     assert.equal(result.details.model, 'local:sd15');
@@ -730,8 +750,8 @@ describe('the tool generates locally through the runtime and the subscription ro
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const one = await run(tool, { prompt: 'a red fox', model: 'local:sd15', seed: 77 });
-    const two = await run(tool, { prompt: 'a red fox', model: 'local:sd15', seed: 77 });
+    const one = await run(tool, { prompt: 'a red fox', seed: 77 });
+    const two = await run(tool, { prompt: 'a red fox', seed: 77 });
     assert.notEqual(one.isError, true, textOf(one));
     assert.notEqual(two.isError, true, textOf(two));
     assert.notEqual(one.details.path, two.details.path, 'a generated name is never reused');
@@ -744,7 +764,7 @@ describe('the tool generates locally through the runtime and the subscription ro
     const project = scratchRoot();
     const { binding } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15', saveDir: path.join(project, 'assets') });
+    const result = await run(tool, { prompt: 'a red fox', saveDir: path.join(project, 'assets') });
     assert.notEqual(result.isError, true, textOf(result));
     assert.equal(path.dirname(result.details.path), path.join(project, 'assets'));
     assert.ok(textOf(result).includes(CALL_DIR_SAVED_LINE));
@@ -762,13 +782,13 @@ describe('the tool generates locally through the runtime and the subscription ro
       },
     };
     const local = makeTool({ agentRoot, localBinding: binding, io });
-    const localResult = await run(local.tool, { prompt: 'a red fox', model: 'local:sd15' });
+    const localResult = await run(local.tool, { prompt: 'a red fox' });
     assert.equal(localResult.isError, true);
     assert.equal(textOf(localResult), RESERVE_REFUSED);
     assert.equal(textOf(localResult).includes('raw OS text'), false, 'no OS message reaches the answer');
 
     const { tool: subscription } = makeTool({ agentRoot, io });
-    const subscriptionResult = await run(subscription, { prompt: 'a red fox' });
+    const subscriptionResult = await run(subscription, { prompt: 'a red fox' }, { ctx: codexCtx() });
     assert.equal(subscriptionResult.isError, true);
     assert.equal(textOf(subscriptionResult), RESERVE_REFUSED, 'the subscription route answers the same sentence');
   });
@@ -779,8 +799,8 @@ describe('the tool generates locally through the runtime and the subscription ro
     const { binding } = fakeBinding();
     const local = makeTool({ agentRoot, localBinding: binding });
     const subscription = makeTool({ agentRoot });
-    const localResult = await run(local.tool, { prompt: 'a red fox', model: 'local:sd15' });
-    const subscriptionResult = await run(subscription.tool, { prompt: 'a red fox' });
+    const localResult = await run(local.tool, { prompt: 'a red fox' });
+    const subscriptionResult = await run(subscription.tool, { prompt: 'a red fox' }, { ctx: codexCtx() });
     assert.notEqual(localResult.isError, true, textOf(localResult));
     assert.notEqual(subscriptionResult.isError, true, textOf(subscriptionResult));
     assert.equal(path.dirname(localResult.details.path), path.dirname(subscriptionResult.details.path));
@@ -795,7 +815,7 @@ describe('the tool generates locally through the runtime and the subscription ro
     // runtime's own fixed sentence is what the tool answers with.
     const { binding } = fakeBinding({ generate: () => [{ width: 512, height: 512, channel: 5, data: Buffer.alloc(10) }] });
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
+    const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), FAILED);
     assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the placeholder is cleaned up and no file is kept');
@@ -814,7 +834,7 @@ describe('the tool generates locally through the runtime and the subscription ro
       },
     });
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const pending = run(tool, { prompt: 'a red fox', model: 'local:sd15' }, { signal: controller.signal });
+    const pending = run(tool, { prompt: 'a red fox' }, { signal: controller.signal });
     await began;
     assert.equal(seen.generates, 1, 'the run started');
     controller.abort();
@@ -835,7 +855,7 @@ describe('the tool generates locally through the runtime and the subscription ro
       },
     });
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' });
+    const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
     assert.equal(textOf(result), FAILED);
     assert.equal(textOf(result).includes('RAW-NATIVE-ERROR'), false, 'no native error text reaches the answer');
@@ -848,20 +868,20 @@ describe('the tool generates locally through the runtime and the subscription ro
     installModel(agentRoot, 'sd15', 'safetensors');
     const { binding } = fakeBinding();
     const { tool, seen } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:sd15' }, { ctx: { ...sessionCtx(), modelRegistry: { getProviderAuthStatus() { throw new Error('no provider is read locally'); } } } });
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry: { getProviderAuthStatus() { throw new Error('no provider is read locally'); } } } });
     assert.notEqual(result.isError, true, textOf(result));
     assert.equal(seen.auth, 0);
     assert.equal(seen.request, 0);
   });
 
-  test('a local model is dispatched only when the value was declared', async () => {
+  test('a stored local model that is no longer installed is not dispatched', async () => {
     const agentRoot = scratchRoot();
-    installModel(agentRoot, 'sd15', 'safetensors');
+    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { provider: 'local:sd15' } })}\n`);
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', model: 'local:flux1-dev-q4' });
+    const result = await run(tool, { prompt: 'a red fox' });
     assert.equal(result.isError, true);
-    assert.equal(textOf(result), LOCAL_MODEL_MISSING);
+    assert.equal(textOf(result), NO_PROVIDER);
     assert.equal(seen.creates, 0);
   });
 });

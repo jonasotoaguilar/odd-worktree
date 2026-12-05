@@ -424,7 +424,7 @@ test('5. effort is offered only for a model that reports values, and only a leve
   });
   assert.equal(reporting.selectCalls[2].title, 'Codex (ChatGPT subscription) · gpt-6-astra effort', 'the model, then its effort');
   assert.deepEqual(reporting.selectCalls[2].options, ['low', 'medium', 'high', 'Cancel'], 'only the values the model reports');
-  assert.deepEqual(readBlock(f.settingsFile), { model: 'codex:gpt-6-astra', effort: 'high' });
+  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra', codexEffort: 'high' }, "the model and effort are stored under that provider's own keys");
   assert.deepEqual(texts(reporting), ['Image model: codex:gpt-6-astra · effort high · saved in Pi\'s global image settings.']);
 
   const plain = fixture();
@@ -440,12 +440,12 @@ test('5. effort is offered only for a model that reports values, and only a leve
     registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
   });
   assert.deepEqual(silent.selectCalls[2].options, ['default', 'Cancel'], 'a model that reports none offers only the default');
-  assert.deepEqual(readBlock(plain.settingsFile), { model: 'openai:gpt-image-1' }, 'the default is never stored as a level');
+  assert.deepEqual(readBlock(plain.settingsFile), { openaiModel: 'gpt-image-1' }, 'the default is never stored as a level');
 });
 
-// --- 5c. every pick is written provider-qualified ----------------------------------------
+// --- 5c. every pick is written under that provider's own key -----------------------------
 
-test('5c. every picker selection is stored provider-qualified, one spelling per provider', async () => {
+test('5c. every picker selection is stored under its own provider\'s key, never another provider\'s', async () => {
   const openrouterModel = { provider: 'openrouter', id: 'black-forest-labs/flux.2-pro', name: 'FLUX 2 Pro', type: 'image', input: ['text'] };
   const cases = [
     {
@@ -453,26 +453,30 @@ test('5c. every picker selection is stored provider-qualified, one spelling per 
       statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
       chat: { 'openai-codex': [{ id: 'gpt-6.2-sol', type: 'chat' }] },
       modelLine: 'gpt-6.2-sol · default',
-      stored: 'codex:gpt-6.2-sol',
+      stored: { codexModel: 'gpt-6.2-sol' },
+      label: 'codex:gpt-6.2-sol',
     },
     {
       row: 'OpenAI · ',
       statuses: { openai: { configured: true, source: 'env' } },
       modelLine: 'gpt-image-1-mini',
-      stored: 'openai:gpt-image-1-mini',
+      stored: { openaiModel: 'gpt-image-1-mini' },
+      label: 'openai:gpt-image-1-mini',
     },
     {
       row: 'Google Gemini · ',
       statuses: { google: { configured: true, source: 'env' } },
       modelLine: 'gemini-3-pro-image-preview',
-      stored: 'google:gemini-3-pro-image-preview',
+      stored: { googleModel: 'gemini-3-pro-image-preview' },
+      label: 'google:gemini-3-pro-image-preview',
     },
     {
       row: 'OpenRouter · ',
       statuses: { openrouter: { configured: true, source: 'oauth' } },
       image: [openrouterModel],
       modelLine: 'black-forest-labs/flux.2-pro · default',
-      stored: 'openrouter:black-forest-labs/flux.2-pro',
+      stored: { openrouterModel: 'black-forest-labs/flux.2-pro' },
+      label: 'openrouter:black-forest-labs/flux.2-pro',
     },
   ];
   for (const entry of cases) {
@@ -482,8 +486,8 @@ test('5c. every picker selection is stored provider-qualified, one spelling per 
       ui,
       registry: registry({ statuses: entry.statuses, chat: entry.chat, image: entry.image }),
     });
-    assert.deepEqual(readBlock(f.settingsFile), { model: entry.stored }, `${entry.row} stores ${entry.stored}`);
-    assert.deepEqual(texts(ui), [`Image model: ${entry.stored} · saved in Pi's global image settings.`]);
+    assert.deepEqual(readBlock(f.settingsFile), entry.stored, `${entry.row} stores ${JSON.stringify(entry.stored)}`);
+    assert.deepEqual(texts(ui), [`Image model: ${entry.label} · saved in Pi's global image settings.`], 'the notice keeps the provider-qualified spelling');
   }
 });
 
@@ -736,11 +740,13 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
     registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
   });
 
+  // T26: the pick lands under that provider's own key, so the pre-existing legacy "model" key is
+  // left exactly as its owner wrote it and only one new key is spliced in.
   const after = fs.readFileSync(f.settingsFile, 'utf8');
   assert.equal(
     after,
-    document.replace('"model": "openai:gpt-image-1"', '"model": "openai:gpt-image-1-mini"'),
-    'only the model value changed; indentation, the other keys and the tail are byte identical',
+    document.replace('        "model": "openai:gpt-image-1"', '        "model": "openai:gpt-image-1",\n        "openaiModel": "gpt-image-1-mini"'),
+    'only the new key was added; indentation, the other keys and the tail are byte identical',
   );
 });
 

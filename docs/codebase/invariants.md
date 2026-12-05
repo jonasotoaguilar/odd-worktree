@@ -43,27 +43,34 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    outside every module switch, so `Worktrees+` Off keeps it. It registers no provider and runs
    no login command of its own, so a host with no `registerProvider` gets it too: the credential
    it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
-   on invocation. Its enum holds the model `/image-model` stored, PROVIDER-QUALIFIED
-   (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`), beside the
-   always-available `chatgpt-subscription`, and no value this build cannot dispatch: the enum and
-   its description are fixed at
-   registration — no per-turn refresh, model listing tool, status command, background probe or
-   local model; the picker that chooses a model is `/image-model`, its own command, which writes
-   that pick provider-qualified into Pi's own settings document so the tool offers exactly it, and
-   `codex:<routing id>` is dispatched through the subscription transport asking for THAT routing
-   model — and it accepts only an `OAuth`
-   credential from `openai-codex` and never falls back
+   on invocation. It has NO provider and NO model parameter (S16): it dispatches through the ONE
+   provider `/image-model` selected, resolved once per call by `lib/image-generation/selection.js`
+   — the stored provider while it is still ready or installed, else the first ready external in
+   roster order (`codex`, `openai`, `google`, `openrouter`), else the first installed local model
+   when the runtime binding resolves, else nothing — with the resolved choice persisted as the
+   block's `provider` key so it stays put and a provider that becomes ready later never takes it
+   over, and the model stored for that provider (or its own default) is what the call sends. The
+   schema and its description are fixed at
+   registration — no per-turn refresh, model listing tool, status command or background probe;
+   the picker that chooses a provider and a model is `/image-model`, its own command, which writes
+   the provider and one model (and effort) per provider into Pi's own settings document, and
+   `codex` is dispatched through the subscription transport asking for the routing model stored
+   for it — and it accepts only an `OAuth`
+   credential from `codex-images` or `openai-codex` and never falls back
    to the chat login, an API key, an `openai` plan-sharing token or another provider, refuses a
    token with no `chatgpt_account_id` claim before dispatch, sends the prompt verbatim, and
    returns the accepted PNG
    inline beside the path of the original it saved once in a fresh private OS-temp
-   directory (never project storage, never overwritten, never retried); `/image-model` is the
+   directory (never project storage, never overwritten, never retried), naming its failure in one
+   fixed sentence: no provider configured, the selected provider's missing login or key, a
+   rejected credential, an exhausted quota or rate limit, a model the provider does not know, or
+   an image nobody can confirm — never by switching provider inside one call; `/image-model` is the
    image model picker (T12) and not a tool: one command whose picker lists, in this order, the
    external providers Pi knows plus the `codex` routing ids with their readiness (`ready`,
    `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
    installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
    the publisher's own file metadata rather than measured here, so a shipped install is decided by
-   the digest — whose chosen model and `effort` are written one key at a time into Pi's own
+   the digest — whose chosen provider, model and `effort` are written one key at a time into Pi's own
    settings document through the byte-preserving splice of `lib/image-generation/settings.js`
    and never by reserializing it, and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,

@@ -2972,8 +2972,8 @@ A journal with a line that does not fold is refused with one line and left untou
 ## The image model command: `/image-model`
 
 One command, two sections, in this order. It is a COMMAND and not a tool (invariant 3): nothing here
-adds a name the agent can call, and what it changes about the image tool is the VALUE its `model`
-enum offers, never a new surface. It registers
+adds a name the agent can call, and what it changes about the image tool is WHICH provider that tool
+dispatches through and which model each provider sends, never a new surface. It registers
 inside the shell API gate and outside every module switch, beside the login and the tool.
 
 **The first section is the external roster.** Every provider Pi knows is listed with its readiness —
@@ -2996,16 +2996,24 @@ something), and only the single `default` entry when it does not: a model that r
 never given an invented level. A chosen level is stored as `effort`; choosing `default` writes
 nothing, so the block never holds a level the provider does not accept.
 
-**The write is Pi's own document, one key at a time.** The choice goes through
+**The write is Pi's own document, one key at a time, and per provider.** The choice goes through
 `settings.writeImageSetting` — the byte-preserving single-key splice — into the `imageGeneration`
-block of Pi's global settings document, `<agent dir>/settings.json`. The value written is
-PROVIDER-QUALIFIED — `codex:<routing id>`, `openai:<model>`, `google:<model>` or
-`openrouter:<model>` — so the tool can attribute the pick without a model registry; a bare id is
-never written, and a bare id already in the document is never attributed back to a provider.
-Nothing is reserialized:
+block of Pi's global settings document, `<agent dir>/settings.json`. Choosing a model writes THAT
+provider's own key — `codexModel`, `openaiModel`, `googleModel` or `openrouterModel`, the bare model
+id — and its effort beside it (`<provider>Effort`), so choosing a model for one provider never
+touches another provider's model and never changes the selected provider; the notification still
+names the pick provider-qualified (`openai:gpt-image-1-mini`) so a person reads the same spelling the
+tool reports. Nothing is reserialized:
 neighbouring keys, indentation, escapes and line endings stay byte-identical, and a document this
 command cannot splice is refused instead of rewritten. Both choices are collected BEFORE either
 write, so cancelling at any prompt writes nothing at all.
+
+**The pre-T26 pair still works, and nothing has to be re-picked.** A document holding the older
+single `model` (`<provider>:<model>`, with its `effort`) is read as exactly that provider's model and
+effort (`settings.selectedProvider`, `modelForProvider`, `effortForProvider`), and it keeps
+selecting that provider until a newer key says otherwise. The old key is never rewritten or dropped:
+a read never writes, and the first new pick adds that provider's own key instead of replacing
+anything.
 
 **The second section is the local catalog.** Every entry of `lib/image-generation/local/catalog.js`
 is a row marked `local` with `installed` or `not installed` and its size — the exact byte count the
@@ -3084,10 +3092,9 @@ says `The download was cancelled; nothing was installed.`; a settings write that
 sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
 `/image-model` takes no argument: what it reports, it reports through the picker.
 
-The one image tool offers the value this command stored, provider-qualified, beside the
-`chatgpt-subscription` default: the pick is not inert, and the command and the tool agree on one
-spelling. A value this command never wrote — a bare id, or a provider this build cannot dispatch —
-is not offered, and the tool never swaps it for another.
+The one image tool uses what this command selected: the provider it stored, and the model stored for
+that provider — the pick is not inert, and the command and the tool agree on one spelling. A provider
+this build cannot dispatch is never selected, and the tool never swaps it for another one.
 
 ## The image tool: `image_generate`
 
@@ -3103,44 +3110,59 @@ registration, or one whose `codex-images` id another extension or a composed pro
 keeps the tool (invariant 3). Nothing is ever unregistered. No command, no
 `/login` of our own and no second account.
 
-**The schema is the whole model list.** `prompt` is required, a string, at most 32,000 characters;
-`model` is optional, and its values are the model `/image-model` stored — provider-qualified as
-`<provider>:<model>`, for `codex`, `openai`, `google` or `openrouter` — beside the always-available
-`chatgpt-subscription`; `saveDir` is optional and, when
+**The schema names no provider and no model (S16).** `prompt` is required, a string, at most 32,000
+characters; `saveDir` is optional and, when
 given, is the non-empty path of the directory to save the original in. `seed`, `size` and `steps` are
 optional and belong to the LOCAL route alone: `seed` is an integer from 0 to 4294967295, `size` one
-of the sizes the named local model states, and `steps` an integer in that model's own range. Those six
-are the ONLY parameters:
+of the sizes the selected local model states, and `steps` an integer in that model's own range. Those
+five are the ONLY parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
 so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key is refused
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
-`prompt`, `model`, `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality,
-count or aspect-ratio control.** The
+`prompt` and `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality, count,
+aspect-ratio or provider control.** A call that carries `model` is refused with its own sentence,
+**image_generate has no `model` option: the image provider is the one selected in /image-model, and
+its stored model is what a call sends. Nothing was sent.** — the provider cannot be chosen per call
+at all. The
 rejected value is
 never echoed and never silently dropped. A generation option on a route that cannot take it is
 refused with its own sentence, **image_generate takes `seed`, `size` and `steps` only with a local
-model: the subscription and provider routes take `prompt`, `model` and `saveDir`, and the image is
+model: the subscription and provider routes take `prompt` and `saveDir`, and the image is
 produced by the backend, which takes none of them. Nothing was sent.** — a backend that produces the
-image has no sampler, size or seed of ours to set, so the value is never quietly dropped. The enum
+image has no sampler, size or seed of ours to set, so the value is never quietly dropped. The schema
 and the description are fixed when the tool
 registers — no per-turn
 refresh, no model listing tool, no status command and no background probe. Registration makes
-exactly two reads: the settings block `/image-model` wrote, and one `require` in a `try` that asks
-whether the local runtime binding resolves. No CLI and no proxy exists in this build. The enum holds
-the stored pick only when this build can dispatch it: `codex:<routing id>` is the subscription
-transport asking for THAT routing model, `chatgpt-subscription` is that same transport on its own
-default, and a bare id `/image-model` never writes is not offered at all. An explicit `null` or any
-other type for `model` is refused rather than treated as absent, and a `saveDir` that is not a
+exactly one read: one `require` in a `try` that asks whether the local runtime binding resolves. No
+CLI and no proxy exists in this build. A `saveDir` that is not a
 non-empty string is refused with **image_generate takes `saveDir` as a non-empty string: omit it to
 save under Pi's generated-images directory, or name the directory to save in.**
 
-**Local models are the last values in the enum, and only the ones this build can really run.**
+**The provider is resolved once per call, and the choice sticks (S15).** `lib/image-generation/
+selection.js` owns the rule, and it is pure over two injected inputs: the readiness of each external
+provider, read LOCALLY from Pi's registry (`getProviderAuthStatus`, never `getProviderAuth`), and the
+installed local models plus whether the runtime binding resolves. In order: the STORED provider
+while it is still ready or installed; otherwise the first READY external in roster order (`codex`,
+`openai`, `google`, `openrouter`); otherwise the first INSTALLED local model; otherwise nothing. A
+provider that becomes ready LATER never takes over a stored one, so the person's choice survives
+another login. `codex` is ready when either of its two logins is configured — the image login
+`codex-images` or the account login `openai-codex` — because both serve that route. The resolved
+provider is PERSISTED as the block's `provider` key, and only when it changed; a document that cannot
+be written never blocks generation, it simply resolves the same provider again next call. Nothing is
+persisted for a request that is refused for another reason, and a failure never switches provider
+inside one call. `canSelect(entryId, { registry, locals })` is the same check S18's `d` key needs:
+`ok`, or one fixed sentence — **<label> is not connected or installed, so it cannot be the image
+provider.**, and **<model label> is not installed, so it cannot be the image provider.** for a local
+entry.
+
+**Local models are among the resolved candidates, and only the ones this build can really run.**
 `lib/image-generation/local/runtime.js` owns ONE local generation through an INJECTED binding — the
 N-API bindings of stable-diffusion.cpp, aligned to the npm package **`stable-diffusion-cpp-node-api`
 0.15.0**, whose name `BINDING_MODULE` holds and which is NEVER a dependency of `package.json`.
 `probeBinding()` is one `require` in a `try`, so a build without it has
-no local model at all: `local:<id>` enters the enum only when that binding resolves AND
-`local/store.js` lists the model as installed, in catalog order and after the external values. The
+no local model at all: a `local:<id>` candidate exists only when that binding resolves AND
+`local/store.js` lists the model as installed, in catalog order, and a stored local provider that is
+no longer installed is simply not a candidate. The
 binding's real shape, read from its published types rather than guessed, is
 `StableDiffusionContext.create({ modelPath, signal })` resolving a context (an asynchronous load, on a
 background thread), `context.generateImage({ prompt, negativePrompt, width, height, sampleParams: {
@@ -3179,9 +3201,9 @@ The runtime is asked only after the request passed, and each of these is one fix
 - a blank prompt: **The local runtime needs a nonblank prompt; nothing was generated.**
 
 Nothing is loaded and no directory is created for any of them. A model the store does not list answers `That local model is not installed,
-so nothing was generated; install it with /image-model and retry.`, and at the tool level an
-undeclared `local:<id>` is either that sentence or, with no binding at all, **image_generate cannot
-generate locally: the local image runtime is not installed, so no generated image was produced.**
+so nothing was generated; install it with /image-model and retry.`, and a stored `local:<id>` that is
+not installed — or a build whose runtime binding does not resolve — is not even a candidate, so the
+call answers the no-provider sentence instead of claiming a local image.
 
 **One attempt, one stop path, and the subscription route's own rules.** A binding that throws, or
 answers nothing usable, is ONE fixed sentence — `The local runtime did not return a usable image;
@@ -3251,7 +3273,8 @@ way, a full disk — and a failed reservation both answer
 `image generation could not reserve space for the image (ENOSPC). Nothing was sent, so no quota was
 used.` — with the ERRNO CODE the OS reported and never its message, and with no error text, stack or
 `TypeError` reaching the caller. A refused request never creates anything: the destination is
-composed only after validation and the login have passed, so a refused prompt, model, `saveDir`, a generation option the chosen route cannot take, or
+composed only after validation and the resolved provider have been settled, so a refused prompt, a
+resolved provider, `saveDir`, a generation option the chosen route cannot take, or
 login leaves the file system untouched. The cleanup removes only the placeholder THIS call created
 and never the directory, so the session folder and a directory the caller named keep every image
 they already hold, and a name that is already taken is refused instead of overwritten. A write that
@@ -3285,24 +3308,43 @@ is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` — and the file is nev
 request takes its own name in the same folder.
 
 **Failures are different sentences, and none carries a secret.** The tool reads only a fixed code
-off an adapter failure — never its message, name or body — and answers with its OWN line, so the
-three classes the design requires stay distinguishable: a missing login
-(`image generation needs the ChatGPT subscription login. Run /login codex-images and retry, or use
-the ChatGPT/Codex account login Pi already holds (/login openai-codex); no other billing is used.`),
-a rejected login or backend (`… was rejected. Run /login codex-images again and retry; no other
-billing is used.`, `… Run /login openai-codex again and retry; no other billing is used.`, `… was
-refused by the backend.`), and
-a generation nobody can confirm (`image generation could not confirm an image. Nothing was saved and
-nothing is retried.`). A login that has to be renewed and a token that identifies no subscription
+or an HTTP status off an adapter failure — never its message, name or body — and answers with its OWN
+line, so every class the design requires stays distinguishable (S20), told apart by status or code
+alone:
+
+- no provider configured: **image_generate has no image provider configured: connect one with /login
+  or add an API key in Pi, or install a local model with /image-model. Nothing was sent.**
+- the SELECTED provider lost its login or its key, in the roster's own words: **The selected image
+  provider <id> has no key; add Pi's <id> API key and retry. Nothing was sent.**, the same sentence
+  for a missing login and for an unconfigured provider;
+- an expired or rejected subscription or key (401/403): **image generation was rejected. Run /login
+  codex-images again and retry; no other billing is used.** for the subscription — or the same line
+  naming `/login openai-codex` when the account login is the one that was sent — and **image
+  generation was rejected by the <id> image provider; check that provider's credential in Pi.
+  Nothing was saved and nothing is retried.** for an external one;
+- an exhausted quota or rate limit (429, which is also Gemini's own `RESOURCE_EXHAUSTED`): **image
+  generation hit an exhausted quota or a rate limit at the image provider. Nothing was saved and
+  nothing is retried.**;
+- a model the provider does not know: the roster's own **The <id> image provider does not offer that
+  model; it offers …** before the send, and **The image provider does not know the model stored for
+  it: choose another model with /image-model. Nothing was saved and nothing is retried.** for a 404
+  after it;
+- a generation nobody can confirm (the indeterminate class): **image generation could not confirm an
+  image. Nothing was saved and nothing is retried.**
+
+No failure ever switches provider inside one call: the provider is resolved once, before anything is
+sent. A login that has to be renewed and a token that identifies no subscription
 account (`account_missing`) each get their own re-login line too — `image generation needs its image
-login renewed. …` for the image login, `image generation needs the account login renewed. …` for the
+login renewed. Run /login codex-images again and retry; no other billing is used.` for the image
+login, `image generation needs the account login renewed. Run /login openai-codex again and retry;
+no other billing is used.` for the
 stored account login, and `image generation cannot use the stored token: it carries no subscription
 account. …` — and the account case is refused **before dispatch**: never labelled a missing login,
 never attributed to a provider, and never routed to another account. Every login sentence names ONLY
-the remedy its state can reach: both logins when neither is stored (the `codex-images` login first,
-the account login second), the image login when it is present but unusable or was rejected, and the
-account login when the image login is absent and THAT one is the one that failed. No other billing.
-No token, header, URL or raw body is ever printed.
+the remedy its state can reach: the image login when it is present but unusable or was rejected, and
+the account login when the image login is absent and THAT one is the one that failed; with neither
+login present there is no ready provider, so the answer is the no-provider sentence above. No other
+billing. No token, header, URL or raw body is ever printed.
 
 **The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills`: when
 to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call

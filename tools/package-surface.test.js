@@ -212,11 +212,11 @@ describe('manifest', () => {
     }
     // image-generation T12 (S9, S10, S13): the slice is this package's own code too, and every
     // module it ships is named here — the login, the transport, the one tool, the settings block,
-    // the provider roster, the local catalog and store, and the `/image-model` picker. A new module
-    // is a new row here, not a quiet addition.
+    // the provider roster, the selected-provider resolver (T26), the local catalog and store, and the
+    // `/image-model` picker. A new module is a new row here, not a quiet addition.
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
-      ['auth.js', 'command.js', 'local', 'providers', 'settings.js', 'subscription.js', 'tool.js'],
-      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the local catalog and the picker');
+      ['auth.js', 'command.js', 'local', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
+      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog and the picker');
     for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
       assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
     }
@@ -390,15 +390,16 @@ describe('registration', () => {
     assert.deepEqual(summary('worktree_create'), { name: 'worktree_create', label: 'Worktree Create' });
     assert.deepEqual(summary('worktree_list'), { name: 'worktree_list', label: 'Worktree List' });
     assert.deepEqual(summary('image_generate'), { name: 'image_generate', label: 'Image Generate' });
-    // image-generation T15 (S11): the model list is fixed at registration and holds ONLY what this
-    // build can dispatch — the model `/image-model` stored, provider-qualified, beside the
-    // always-available subscription default — so no per-turn refresh, listing tool or status command
-    // answers differently. This host stores no pick, so the corrected shape here is that one value.
+    // image-generation T26 (S15, S16): the provider is selected in `/image-model` and never per call, so
+    // the tool's schema holds no provider and no model: no enum, no listing tool and no per-turn
+    // refresh can answer differently.
     const image = tools.get('image_generate').parameters;
     assert.deepEqual(image.required, ['prompt']);
-    assert.deepEqual(image.properties.model.enum, ['chatgpt-subscription']);
-    assert.match(image.properties.model.description, /image-model/, 'the schema says where a second value would come from');
-    assert.match(tools.get('image_generate').description, /<provider>:<model>/, 'and the tool description names the spelling a pick carries');
+    assert.equal(Object.prototype.hasOwnProperty.call(image.properties, 'model'), false,
+      'the tool has no model parameter any more');
+    assert.deepEqual(Object.keys(image.properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.match(tools.get('image_generate').description, /image-model/, 'and the description names where the provider is chosen');
+    assert.match(tools.get('image_generate').description, /cannot choose a provider or a model/, 'saying a call cannot pick one');
   });
 
   // S3/S4: neither removal nor warp is an agent surface any more, so nothing the

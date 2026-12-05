@@ -85,8 +85,10 @@ never added — every other surface keeps working.
    inside that slot check, like every other one — but it sits OUTSIDE the module switches,
    because image generation is not a worktree surface: `lib/image-generation/`'s one tool loads
    whatever the switches say, on every host — it registers no provider of its own and resolves
-   the Codex OAuth login Pi already holds when it runs. It adds no hook, probe or per-turn model
-   refresh. An ABSENT or INCOMPATIBLE object on the slot leaves this
+   the Codex OAuth login Pi already holds when it runs. Its provider is the one `/image-model`
+   selected, resolved once per call by `lib/image-generation/selection.js` from Pi's own local
+   readiness, and it takes no provider or model parameter at all. It adds no hook, probe or per-turn
+   model refresh. An ABSENT or INCOMPATIBLE object on the slot leaves this
    package's own surface unregistered, and the package says so once in its own words
    (invariant 32). Nothing else is deferred.
    Its `gh` gate is dispatched startup work under the generation the

@@ -623,7 +623,9 @@ test('a redirect is refused and followed nowhere', async () => {
 });
 
 test('an auth refusal and a backend refusal are distinct, and a refused body is never read', async () => {
-  for (const [status, code] of [[401, 'auth_rejected'], [403, 'auth_rejected'], [429, 'backend_rejected'], [400, 'backend_rejected'], [500, 'backend_rejected'], [503, 'backend_rejected']]) {
+  // T26 (S20): 429 and 404 are their own classes now — an exhausted quota or rate limit, and a
+  // routing model the service does not know — so the tool can tell them apart by status alone.
+  for (const [status, code] of [[401, 'auth_rejected'], [403, 'auth_rejected'], [404, 'model_unknown'], [429, 'rate_limited'], [400, 'backend_rejected'], [500, 'backend_rejected'], [503, 'backend_rejected']]) {
     const { body, record } = bodyOf([bytesOf(sse([{ type: 'error', error: { message: `leak-${status}` } }]))]);
     const { impl, calls } = stubFetch(responseOf(status, body));
     await expectFailure(call(impl), calls, code, [`leak-${status}`, String(status)]);

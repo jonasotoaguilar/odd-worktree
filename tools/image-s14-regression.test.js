@@ -13,8 +13,9 @@
 // C. The description names a login id ONLY inside a `/login` remedy, preferred first, and every
 //    refusal names only the remedy the state it reports can actually reach: the preferred login when
 //    the preferred login is present but unusable (blank or claimless token, failed lookup, a rejected
-//    request), the account login when the preferred login is genuinely absent and THAT one fails, and
-//    both only when neither is stored.
+//    request), and the account login when the preferred login is genuinely absent and THAT one fails.
+//    T26 (S15) adds the last state: with NEITHER login present there is no ready provider at all, so
+//    the tool answers the no-provider sentence and resolves no credential.
 //
 // Nothing here reaches the network or a real credential: the transport seam is faked and the host is
 // the plain fixture.
@@ -171,7 +172,10 @@ function registry(state) {
     },
     getProviderAuthStatus(id) {
       statusReads.push(id);
-      return { configured: (state[id] ?? { kind: 'absent' }).kind !== 'absent' };
+      const present = (state[id] ?? { kind: 'absent' }).kind !== 'absent';
+      // T26 (S15): the readiness that RESOLVES the provider is this status, and only an OAuth login
+      // is a subscription login, so the faked status names its source the way Pi reports one.
+      return { configured: present, source: 'OAuth' };
     },
   };
 }
@@ -239,12 +243,15 @@ test('S14: a fallback failure after genuine absence names the account login, and
   }
 });
 
-test('S14: no login at all names both remedies, preferred first', async () => {
+// T26 (S15) supersedes the "both remedies" state at the TOOL boundary: with no login at all there is
+// no ready provider, so the selection is empty and the answer is the no-provider sentence — which
+// names where to configure one instead of a login this tool could not resolve.
+test('S14: no login at all is the no-provider sentence, and no credential is read', async () => {
   const { result, text, calls, modelRegistry } = await callThroughRealWiring({});
   assert.equal(result.isError, true);
-  assertSameText(text, BOTH);
+  assertSameText(text, 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-model. Nothing was sent.');
   assert.equal(calls.length, 0, 'nothing is dispatched');
-  assert.deepEqual(modelRegistry.authReads, ['codex-images', 'openai-codex'], 'both are read, in order');
+  assert.deepEqual(modelRegistry.authReads, [], 'and no login is resolved at all');
 });
 
 test('S14: a rejected preferred credential names the preferred remedy, after exactly one dispatch', async () => {

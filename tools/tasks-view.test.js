@@ -1099,13 +1099,13 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.match(m.text(), /Backlog \(2\)/);
   });
 
+  // S2: the VIEW refuses a titleless save now, so the description is never promoted into the
+  // title by a round trip and nothing at all is handed over.
   test('a blank title hands over nothing, so the description never becomes the title', () => {
     const m = mount();
-    m.press('n', 'tab', 'b', 'o', 'd', 'y', 'ctrl+s', 'enter');
-    const action = m.actions.at(-1);
-    assert.equal(action.type, 'save');
-    assert.equal(action.text, '', 'the board refuses it instead of promoting the body');
-    assert.deepEqual(controller.parseTaskText(action.text), { title: '', description: '' });
+    m.press('n', 'tab', 'body', 'ctrl+s', 'enter');
+    assert.deepEqual(m.actions, [], 'nothing is handed over, so no round trip could promote the body');
+    assert.match(m.text(), /a task needs a title/);
   });
 
   test('a title with a carried break stays ONE line, and the description keeps its own', () => {
@@ -2671,5 +2671,226 @@ describe('the issue view (S7)', () => {
     assert.equal(save.type, 'save');
     assert.equal(save.id, 1);
     assert.equal(save.issue, 12);
+  });
+});
+
+// S1: the create/edit view's WRITER accepts text only. A keystroke carrying a control character —
+// the ESC of a terminal sequence, the \x03 of ctrl+c, any C0/C1 byte — a named key, a modified key
+// or a function key is never written, in the Title and in the Description alike. On the Title the
+// arrows do nothing but `↓`, which hands the focus to the Description.
+describe('the form writes text and nothing else (S1)', () => {
+  const titleRow = (m) => m.screen().find((line) => line.includes('Title'));
+
+  test('a terminal sequence and the ctrl+c byte never reach either field', () => {
+    const m = mount();
+    m.press('n', 'T');
+    m.press('\x1b[1;1;1B', '\x03');
+    assert.match(titleRow(m), /^│ › Title +T▏ +│$/, 'the title is byte-identical');
+    m.press('tab');
+    const before = formDescription(m.screen());
+    m.press('\x1b[1;1;1B', '\x03');
+    assert.deepEqual(formDescription(m.screen()), before, 'the description is byte-identical');
+    m.press('ctrl+s', 'enter');
+    const saved = m.actions.at(-1);
+    assert.equal(saved.type, 'save');
+    assert.deepEqual(controller.parseTaskText(saved.text), { title: 'T', description: GUIDE });
+  });
+
+  test('↓ on the title hands the focus to the description and writes nothing', () => {
+    const m = mount();
+    m.press('e');
+    assert.match(titleRow(m), /^│ › Title +Write docs▏/, 'the title starts focused');
+    m.press('down');
+    assert.match(titleRow(m), /^│ {3}Title +Write docs +│$/, 'the title is untouched, and lost the focus');
+    assert.match(m.screen().find((line) => line.includes('Description')), /^│ › Description/);
+    assert.deepEqual(formDescription(m.screen()), ['Document the board in the README.', 'Second line.▏'],
+      'the description kept its own caret, so `↓` wrote nothing into either field');
+    m.press('ctrl+s', 'enter');
+    const saved = m.actions.at(-1);
+    assert.equal(saved.id, 1);
+    assert.deepEqual(controller.parseTaskText(saved.text), {
+      title: 'Write docs', description: 'Document the board in the README.\nSecond line.',
+    });
+  });
+
+  test('↑, ←, →, home and end on the title do nothing at all', () => {
+    const m = mount();
+    m.press('e');
+    const before = m.screen();
+    m.press('up', 'left', 'right', 'home', 'end');
+    assert.deepEqual(m.screen(), before, 'nothing was typed and nothing moved');
+    assert.deepEqual(m.actions, [], 'and nothing was handed to the board');
+    m.press('tab');
+    assert.match(m.screen().find((line) => line.includes('Description')), /^│ › Description/,
+      'the focus was still on the title, so tab is what moved it');
+  });
+
+  test('a pasted block still lands, folded in the title and whole in the description', () => {
+    const m = mount();
+    m.press('n');
+    m.press('Buy\nNow');
+    m.press('tab');
+    m.press('one\ntwo');
+    m.press('ctrl+s', 'enter');
+    assert.deepEqual(controller.parseTaskText(m.actions.at(-1).text), {
+      title: 'Buy Now',
+      description: `${GUIDE}\none\ntwo`,
+    });
+  });
+});
+
+// S2: a confirmed save whose title is empty writes NOTHING, keeps the view and everything typed in
+// it, puts the focus back on the Title and says why in the board's own words, as ONE line inside
+// the view. The line goes away by itself once the title has text.
+describe('a titleless save is refused, in the board\'s own words (S2)', () => {
+  const titleRow = (m) => m.screen().find((line) => line.includes('Title'));
+  const noticeRows = (m) => m.screen().filter((line) => line.includes('a task needs a title'));
+
+  test('confirming a save with no title hands nothing over and keeps the form', () => {
+    const m = mount();
+    m.press('n', 'tab');
+    m.press('body');
+    m.press('ctrl+s', 'enter');
+    assert.deepEqual(m.actions, [], 'the refusal is the view\'s, so nothing is handed over');
+    assert.match(m.text(), /New task/, 'the view never closes');
+    assert.equal(m.closed(), 0);
+    assert.equal(noticeRows(m).length, 1, `the board's sentence, once: ${m.text()}`);
+    assert.match(noticeRows(m)[0], /^│ a task needs a title +│$/);
+    assert.match(titleRow(m), /^│ › Title +▏ +│$/, 'the focus is back on the Title');
+    assert.ok(m.screen().some((line) => /^│ {3}body +│$/.test(line)),
+      'and the description is as it was, without its caret: the Title has the focus');
+    assert.doesNotMatch(footerOf(m.screen(170)), /enter create/, 'the confirmation is gone');
+    assert.match(footerOf(m.screen(170)), /ctrl\+s save/, 'and the form\'s own keys are back');
+    // The line goes away by itself once the title has text, and the next save writes.
+    m.press('B');
+    assert.equal(noticeRows(m).length, 0, 'the line went away with the first letter');
+    assert.match(titleRow(m), /^│ › Title +B▏/);
+    m.press('ctrl+s', 'enter');
+    const saved = m.actions.at(-1);
+    assert.equal(saved.type, 'save');
+    assert.deepEqual(controller.parseTaskText(saved.text), { title: 'B', description: `${GUIDE}\nbody` });
+  });
+
+  test('a whitespace-only title is the same refusal, and an edit that cleared its title too', () => {
+    const spaces = mount();
+    spaces.press('n', '   ', 'ctrl+s', 'enter');
+    assert.deepEqual(spaces.actions, []);
+    assert.match(spaces.text(), /New task/);
+    assert.equal(noticeRows(spaces).length, 1);
+
+    const editing = mount();
+    editing.press('e', 'alt+c', 'ctrl+s', 'enter');
+    assert.deepEqual(editing.actions, [], 'an edit is refused the same way');
+    assert.match(editing.text(), /Edit task #1/, 'and keeps its view');
+    assert.equal(noticeRows(editing).length, 1);
+    assert.match(titleRow(editing), /^│ › Title +▏ +│$/);
+  });
+});
+
+// S3: the issue view's `alt+c create` names the task as one that must CREATE its issue. The mark
+// lives in the form, the create heading wears it, and any issue the form held is cleared: a task
+// relates an existing issue or creates its own, never both.
+describe('the create flow marks a task that creates its issue (S3)', () => {
+  const ISSUES = [{ number: 12, title: 'Broken pane' }, { number: 7, title: 'Slow board' }];
+  const ready = { loading: false, rows: ISSUES, error: null };
+  const OPEN = 'alt+i';
+  const CREATE = 'alt+c';
+  const heading = (m) => m.screen()[1];
+
+  test('alt+c create marks the form, clears the issue and returns to the tagged create view', () => {
+    const m = mount({ issues: ready });
+    m.press('n', 'B', 'u', 'y');
+    m.press(OPEN, 'enter');
+    assert.match(m.text(), /issue: #12/, 'the create view holds an issue first');
+    m.press(OPEN);
+    assert.match(boxFooter(m.screen()), /alt\+c create/, 'the key is offered, under its own words');
+    m.press(CREATE);
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the choice is a step of the same view, and it is done');
+    assert.match(heading(m), /^│ New task \(creates the issue\) +│$/);
+    assert.doesNotMatch(m.text(), /issue: #12/, 'the issue it held is cleared: it creates its own');
+    assert.match(m.screen().find((line) => line.includes('Title')), /^│ › Title +Buy▏/,
+      'both fields are exactly as they were');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues', 'load-issues'],
+      'nothing is written by the mark');
+    m.press('ctrl+s', 'enter');
+    const save = m.actions.at(-1);
+    assert.equal(save.type, 'save');
+    assert.equal(save.id, null);
+    assert.equal(save.issue, null);
+    assert.equal(save.createIssue, true);
+  });
+
+  test('the mark alone is what hands createIssue over, and the plain create view does not', () => {
+    const plain = mount({ issues: ready });
+    plain.press('n');
+    assert.match(heading(plain), /^│ New task +│$/, 'the plain create heading carries no tag');
+    plain.press('B', 'ctrl+s', 'enter');
+    assert.equal(plain.actions.at(-1).createIssue, false, 'no mark, no instruction');
+
+    const marked = mount({ issues: ready });
+    marked.press('n', 'B', OPEN, CREATE, 'ctrl+s', 'enter');
+    const save = marked.actions.at(-1);
+    assert.equal(save.type, 'save');
+    assert.equal(save.createIssue, true);
+    assert.equal(save.issue, null);
+  });
+
+  test('alt+u clears the mark, and its entry is offered while the mark is set', () => {
+    const m = mount({ issues: ready });
+    m.press('n', 'B', OPEN, CREATE);
+    assert.match(heading(m), /New task \(creates the issue\)/);
+    assert.match(boxFooter(m.screen()), /alt\+u unassign/, 'the mark is something to unassign');
+    m.press('alt+u');
+    assert.doesNotMatch(m.text(), /creates the issue/);
+    assert.match(heading(m), /^│ New task +│$/);
+    assert.doesNotMatch(boxFooter(m.screen()), /alt\+u unassign/, 'nothing left to unassign, so no key');
+    m.press('ctrl+s', 'enter');
+    assert.equal(m.actions.at(-1).createIssue, false);
+  });
+
+  test('alt+u inside the issue view clears the mark as it clears an issue', () => {
+    const m = mount({ issues: ready });
+    m.press('n', 'B', OPEN, CREATE);
+    m.press(OPEN);
+    assert.match(boxFooter(m.screen()), /alt\+u unassign/);
+    m.press('alt+u');
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the key closes the issue view back into the form');
+    assert.doesNotMatch(m.text(), /creates the issue/);
+    assert.match(heading(m), /^│ New task +│$/);
+  });
+
+  test('assigning an issue clears the mark, with enter and with c copy', () => {
+    const assigned = mount({ issues: ready });
+    assigned.press('n', 'B', OPEN, CREATE);
+    assigned.press(OPEN, 'enter');
+    assert.match(assigned.text(), /issue: #12/);
+    assert.doesNotMatch(assigned.text(), /creates the issue/, 'a related issue and the mark never coexist');
+    assigned.press('ctrl+s', 'enter');
+    assert.equal(assigned.actions.at(-1).issue, 12);
+    assert.equal(assigned.actions.at(-1).createIssue, false);
+
+    const copied = mount({ issues: ready });
+    copied.press('n', OPEN, CREATE);
+    copied.press(OPEN, 'c');
+    copied.view.setIssueDraft({ ok: true, issue: { number: 7, title: 'Slow board', body: 'It takes 3s.' } });
+    assert.doesNotMatch(copied.text(), /creates the issue/);
+    copied.press('ctrl+s', 'enter');
+    assert.equal(copied.actions.at(-1).issue, 7);
+    assert.equal(copied.actions.at(-1).createIssue, false);
+  });
+
+  test('an edit form never offers the key, never carries the tag and never hands the mark over', () => {
+    const m = mount({ issues: ready });
+    m.press('e', OPEN);
+    assert.doesNotMatch(boxFooter(m.screen()), /alt\+c create/);
+    m.press(CREATE);
+    assert.match(m.text(), /Pick an issue for #1/, 'the key is not offered, and it does nothing');
+    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
+    m.press('escape');
+    assert.match(heading(m), /^│ Edit task #1 +│$/, 'the edit heading is unchanged');
+    m.press('ctrl+s', 'enter');
+    const save = m.actions.at(-1);
+    assert.equal(save.id, 1);
+    assert.equal(save.createIssue, false, 'the mark is create-only');
   });
 });

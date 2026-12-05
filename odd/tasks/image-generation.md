@@ -175,3 +175,9 @@ Decided from the review of agent-sprite-forge, spritesheet-expert-skill, layerai
 - [ ] T37 (S38) worker: the bible schema and template with `subjects[]`, the optional game sections, `art_bible.py`/`asset_manifest.py`/`asset_report.py` reading them, the scripts' tests, and the schema docs.
 - [ ] T38 (S37, S39) worker: `SKILL.md` reduced to the transversal workflow and the router, plus the five new references. Depends on T37's field names.
 - [ ] T39 (S37) parent: the exact file list in `tools/package-surface.test.js`, the docs and the README once the references exist.
+
+## S40 and T40: recording an opaque asset may not fail on a transparency check
+
+- S40. Evidence (T38): `asset_manifest.py record` runs an unconditional transparency check, so every opaque asset — a web hero, an OG card, a product shot, an illustration, a comic panel — records `checks.ok: false` and can never be approved. That is the script imposing one kind's gate on all of them. Required: `record` requires an alpha channel only when asked (`--require-alpha`), the default is the kind-neutral gate (size, baked checkerboard, colour count), and `SKILL.md` step 9 plus the references that own an opaque kind say to pass `--require-alpha` exactly when the asset's mode is `native_alpha` or `chroma_key`. An asset recorded without the flag says so in its `checks`, so nobody mistakes "not required" for "passed".
+
+- [ ] T40 (S40) worker: `record --require-alpha` and the tests that pin both paths, the one sentence in `SKILL.md`, and the opaque references' gates.

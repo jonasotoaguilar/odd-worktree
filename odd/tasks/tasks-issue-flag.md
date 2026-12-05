@@ -118,7 +118,11 @@ comma for an unmarked card and by `, create the related issue` for a marked one,
 for a paragraph byte-identical to the one dispatched today and today's sentence reads
 `…from what it found, and start working on it.`; the mark is create-only, so no edit can set or
 take it away; and `TITLE_REQUIRED` is exported by `lib/tasks-board.js` so the view paints the one
-sentence the board refuses with. Suite: `node --test tools/*.test.js` in this worktree — 4903
-tests, 29 failures, all of them pre-existing environment cases reproduced on the base commit
-`8e4b3bb` (skill-triggers, worktree-guard, worktree-write-guard, user-identity, skill-read-guard,
-prs-t15-independent), plus the focused suites green: 496 tasks tests, 226 files tests.
+sentence the board refuses with. Suite, measured twice: base `8e4b3bb`
+unpacked with `git archive` into the OS temp directory — 4875 tests, 0 failures, 40 skipped (35
+`worktree-*-guard` cases skip outside a real checkout); this branch in its own worktree — 4903
+tests, 4897 pass, 0 failures, 5 skipped, 1 todo. The 24-29 failures two workers reported came from
+two suites running at once in the same worktree, not from the code: every one of those files passes
+alone. One real collateral of S6 surfaced that way and is fixed: `tools/worktree-write-guard.test.js`
+probes "a directory that exists, a file that does not" under `lib/odd-prompt/`, so the fixture moved
+to `lib/worktree-prompt/`.

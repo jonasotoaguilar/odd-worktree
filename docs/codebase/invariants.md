@@ -382,8 +382,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `docs/shell-api/` in the repository (the README links those GitHub paths), while
    the suites ship beside the code they test, under `tools/`. `skills/` ships its ONE skill —
    `skills/image-generation/`, declared once through `pi.skills` — and that one skill is a workflow,
-   not a single file: `SKILL.md` (the router and the ten gated steps), four `references/` (the design
-   stage, each asset kind, transparency and formats, reproducibility), three `assets/` JSON files
+   not a single file: `SKILL.md` (the router and the ten gated steps), nine `references/` (the six kind
+   references — game assets, brand, web, icon families, product and marketing, illustration and story —
+   plus the design stage, transparency and formats, and reproducibility), three `assets/` JSON files
    (the art-bible schema and template, the manifest schema) and the Python `scripts/` its steps run.
    `tools/package-surface.test.js` pins the exact file list, so nothing else can ride along, and the
    scripts are skill content, never plugin code: the plugin is TypeScript and JavaScript only.

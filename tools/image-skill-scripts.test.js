@@ -669,6 +669,104 @@ describe('art_bible.py', () => {
     assert.match(broken.data.errors.join(' '), /style\/render/);
   });
 
+  it('validates the brand template, whose only asset-bearing list is subjects[]', () => {
+    const template = path.join(ASSETS, 'art-bible.template-brand.json');
+    const clean = runJson('art_bible.py', ['validate', '--bible', template]);
+    assert.equal(clean.code, 0, clean.data ? clean.data.errors.join('; ') : clean.stderr);
+    assert.deepEqual(clean.data.errors, []);
+    assert.deepEqual(clean.data.warnings, []);
+    const bible = JSON.parse(fs.readFileSync(template, 'utf8'));
+    assert.equal(bible.subjects.length, 1, 'the brand template carries exactly one subject');
+    assert.equal(bible.subjects[0].kind, 'icon-family');
+    assert.deepEqual(clean.data.assets, [bible.subjects[0].id]);
+    for (const gameOnly of ['characters', 'environments', 'architecture', 'animation']) {
+      assert.equal(Object.prototype.hasOwnProperty.call(bible, gameOnly), false, gameOnly + ' is absent');
+    }
+  });
+
+  it('refuses a bible that carries no asset-bearing list', () => {
+    const dir = scratch('no-asset-list');
+    const bible = JSON.parse(fs.readFileSync(path.join(ASSETS, 'art-bible.template-brand.json'), 'utf8'));
+    delete bible.subjects;
+    const biblePath = path.join(dir, 'art-bible.json');
+    fs.writeFileSync(biblePath, JSON.stringify(bible, null, 2) + '\n');
+    const refused = runJson('art_bible.py', ['validate', '--bible', biblePath]);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.data.errors.length, 1, 'one clear error, not one for each missing section');
+    assert.match(refused.data.errors[0], /characters, environments or subjects/);
+  });
+
+  it('resolves a subject and composes its prompt deterministically with the verbatim locks', () => {
+    const template = path.join(ASSETS, 'art-bible.template-brand.json');
+    const args = ['prompt', '--bible', template, '--asset', 'aster-app-icon', '--delta', 'the 16 px monochrome cut'];
+    const first = runJson('art_bible.py', args);
+    assert.equal(first.code, 0, first.stderr);
+    const again = runJson('art_bible.py', args);
+    assert.equal(again.data.prompt, first.data.prompt, 'the same bible and subject give the same bytes');
+    assert.equal(again.data.prompt_sha256, first.data.prompt_sha256);
+    assert.equal(
+      first.data.prompt_sha256,
+      crypto.createHash('sha256').update(first.data.prompt, 'utf8').digest('hex'),
+    );
+
+    const bible = JSON.parse(fs.readFileSync(template, 'utf8'));
+    const subject = bible.subjects[0];
+    const blocks = first.data.prompt.split('\n\n');
+    assert.deepEqual(
+      blocks.map((block) => block.split('\n')[0]),
+      ['USE CASE', 'ASSET', 'VIEW', 'STYLE LOCK', 'SUBJECT', 'LOCKS', 'DELTA', 'EXCLUDE'],
+    );
+    assert.equal(blocks[1], 'ASSET\n' + subject.id + ' (' + subject.kind + ')');
+    assert.equal(blocks[2], 'VIEW\n' + subject.required_views.join(', '));
+    assert.equal(blocks[3], 'STYLE LOCK\n' + bible.locks.style_lock, 'the style lock is byte-identical');
+    const line = blocks[4].slice('SUBJECT\n'.length);
+    assert.equal(line.startsWith(subject.brief), true, 'the subject brief leads the block');
+    assert.equal(line.includes(subject.identity_recap), true, 'the identity recap is used verbatim');
+    assert.equal(line.includes('shape: ' + subject.shape), true);
+    assert.equal(line.includes('materials: ' + subject.materials.join(', ')), true);
+    assert.doesNotMatch(line, /lighting:|tile size:|role:|silhouette:/, 'no block is invented for a missing field');
+    assert.equal(blocks[6], 'DELTA\nthe 16 px monochrome cut');
+    assert.equal(blocks[7], 'EXCLUDE\n' + bible.locks.exclude, 'the exclude block stays last and byte-identical');
+  });
+
+  it('warns about a subject hero_ref that does not exist, and errors with --strict', () => {
+    const dir = scratch('subject-hero-ref');
+    const bible = JSON.parse(fs.readFileSync(path.join(ASSETS, 'art-bible.template-brand.json'), 'utf8'));
+    bible.subjects[0].hero_ref = 'art/references/aster-hero.png';
+    const biblePath = path.join(dir, 'art-bible.json');
+    fs.writeFileSync(biblePath, JSON.stringify(bible, null, 2) + '\n');
+    const warned = runJson('art_bible.py', ['validate', '--bible', biblePath]);
+    assert.equal(warned.code, 0, warned.data.errors.join('; '));
+    assert.deepEqual(warned.data.errors, []);
+    assert.equal(warned.data.warnings.length, 1);
+    assert.match(warned.data.warnings[0], /hero_ref: art\/references\/aster-hero\.png does not exist/);
+    const strict = runJson('art_bible.py', ['validate', '--bible', biblePath, '--strict']);
+    assert.equal(strict.code, 1);
+    assert.match(strict.data.errors.join(' '), /aster-hero\.png does not exist/);
+  });
+
+  it('refuses the same id in two asset-bearing lists', () => {
+    const dir = scratch('duplicate-subject-id');
+    const bible = JSON.parse(fs.readFileSync(path.join(ASSETS, 'art-bible.template-brand.json'), 'utf8'));
+    bible.characters = [
+      {
+        id: bible.subjects[0].id,
+        role: 'placeholder',
+        silhouette: 'a rounded square',
+        palette: ['#0E1B2A'],
+        signature_details: ['one star'],
+        proportions: 'square',
+        required_views: ['front'],
+        identity_recap: 'a placeholder that reuses the subject id',
+      },
+    ];
+    const biblePath = path.join(dir, 'art-bible.json');
+    fs.writeFileSync(biblePath, JSON.stringify(bible, null, 2) + '\n');
+    const result = runJson('art_bible.py', ['validate', '--bible', biblePath]);
+    assert.equal(result.code, 1);
+    assert.match(result.data.errors.join(' '), /duplicate id "aster-app-icon"/);
+  });
+
   it('composes the locked prompt deterministically with the locks bracketing it', () => {
     const project = projectFixture();
     const biblePath = path.join(project, 'art', 'art-bible.json');
@@ -803,6 +901,95 @@ describe('asset_manifest.py', () => {
     assert.equal(replaced.code, 0, replaced.stderr);
     const assets = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets;
     assert.equal(assets.length, 1);
+  });
+
+  it('records a subject asset under its subject kind', () => {
+    const project = scratch('brand-project');
+    fs.mkdirSync(path.join(project, 'art'), { recursive: true });
+    fs.copyFileSync(path.join(ASSETS, 'art-bible.template-brand.json'), path.join(project, 'art', 'art-bible.json'));
+    const asset = path.join(project, 'art', 'assets', 'icon-family', 'aster-app-icon-primary.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('sprite'), asset);
+    const manifest = path.join(project, 'art', 'asset-manifest.json');
+    const recorded = runJson('asset_manifest.py', recordArgs(asset, manifest, [
+      '--id', 'aster-app-icon-primary', '--kind', 'icon-family', '--route', 'local',
+    ]), { cwd: project });
+    assert.equal(recorded.code, 0, recorded.stderr);
+    const entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.equal(entry.id, 'aster-app-icon-primary');
+    assert.equal(entry.kind, 'icon-family');
+    assert.equal(entry.bible_version, 1);
+    assert.equal(recorded.data.entry.sha256, sha256File(asset));
+    const clean = runJson('asset_manifest.py', ['check', '--manifest', manifest], { cwd: project });
+    assert.equal(clean.code, 0, clean.stderr);
+    assert.deepEqual(clean.data.stale, []);
+  });
+
+  // image-generation T40 (S40): the alpha gate is ASKED for, never assumed. An opaque surface — a
+  // hero, a card, a shot, an illustration, a panel — has no transparency to prove, so the
+  // kind-neutral gate records it clean and the entry says the gate was not required. That entry
+  // carries no alpha verdict at all, so "not required" can never be read as "passed".
+  it('records an opaque PNG without an alpha gate and fails it with --require-alpha', () => {
+    const project = projectFixture();
+    const asset = path.join(project, 'art', 'assets', 'web-surface', 'aster-hero.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('opaque'), asset);
+    assert.equal(info(asset).split(' ')[1], 'RGB', 'the fixture carries no alpha channel');
+    const manifest = path.join(project, 'art', 'asset-manifest.json');
+    const args = ['--id', 'aster-hero', '--kind', 'web-surface'];
+
+    const opaque = runJson('asset_manifest.py', recordArgs(asset, manifest, args), { cwd: project });
+    assert.equal(opaque.code, 0, opaque.stderr);
+    assert.equal(opaque.data.entry.checks.ok, true);
+    let entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.deepEqual(entry.checks, { alpha_required: false, ok: true, problems: [] },
+      'an opaque asset records the kind-neutral gate and no alpha verdict');
+
+    const gated = runJson('asset_manifest.py', recordArgs(asset, manifest, args.concat(['--require-alpha', '--force'])), { cwd: project });
+    assert.equal(gated.code, 0, gated.stderr);
+    entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.equal(entry.checks.ok, false, 'the same file fails once transparency is required');
+    assert.equal(entry.checks.alpha_required, true);
+    assert.match(entry.checks.problems.join(' '), /no alpha channel/);
+  });
+
+  it('records a keyed sprite as passing when --require-alpha is asked for', () => {
+    const project = projectFixture();
+    const asset = path.join(project, 'art', 'assets', 'character', 'hero.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('sprite'), asset);
+    const manifest = path.join(project, 'art', 'asset-manifest.json');
+
+    const recorded = runJson('asset_manifest.py', recordArgs(asset, manifest, [
+      '--id', 'hero', '--kind', 'character', '--require-alpha',
+    ]), { cwd: project });
+    assert.equal(recorded.code, 0, recorded.stderr);
+    const entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.deepEqual(entry.checks, { alpha_required: true, ok: true, problems: [] },
+      'a real alpha channel with a fully transparent pixel passes the gate it was asked for');
+  });
+
+  it('refuses a baked checkerboard with and without --require-alpha', () => {
+    const project = projectFixture();
+    const asset = path.join(project, 'art', 'assets', 'scene', 'aster-illustration.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('checker'), asset);
+    const manifest = path.join(project, 'art', 'asset-manifest.json');
+    const args = ['--id', 'aster-illustration', '--kind', 'scene'];
+
+    const neutral = runJson('asset_manifest.py', recordArgs(asset, manifest, args), { cwd: project });
+    assert.equal(neutral.code, 0, neutral.stderr);
+    let entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.equal(entry.checks.ok, false);
+    assert.equal(entry.checks.alpha_required, false);
+    assert.match(entry.checks.problems.join(' '), /baked checkerboard/);
+
+    const gated = runJson('asset_manifest.py', recordArgs(asset, manifest, args.concat(['--require-alpha', '--force'])), { cwd: project });
+    assert.equal(gated.code, 0, gated.stderr);
+    entry = JSON.parse(fs.readFileSync(manifest, 'utf8')).assets[0];
+    assert.equal(entry.checks.ok, false);
+    assert.equal(entry.checks.alpha_required, true);
+    assert.match(entry.checks.problems.join(' '), /baked checkerboard/);
   });
 
   it('reports a deleted asset and approves a recorded one', () => {

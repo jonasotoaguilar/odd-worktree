@@ -1,6 +1,8 @@
 # Generating the assets
 
-What this is for: the concrete recipe for each kind of game asset — what the brief must say, which prompt blocks vary, what size and grid to aim at, which background mode the route can actually give, the measurement that decides pass or fail, and the fix for each way it usually fails. Open it at `SKILL.md` step 3, once the bible validates and the kind is named.
+What this is for: the concrete recipe for each kind of game asset — what the brief must say, which prompt blocks vary, what size and grid to aim at, which background mode the route can actually give, the measurement that decides pass or fail, and the fix for each way it usually fails. Open it at `SKILL.md` step 1, once the bible validates and the kind is named.
+
+This is the reference for game kinds only. Every other kind has its own: `references/brand-assets.md` for a brand's raster work, `references/web-assets.md` for a page or a post, `references/icon-families.md` for an interface icon set, `references/product-and-marketing.md` for a product or an ad, `references/illustration-and-story.md` for an illustration or a sequence.
 
 Every section below has the same six parts, in this order: brief fields, prompt recipe, size and grid, background mode, measured gates, failures and their routing. Read the section for your kind, not the whole file.
 
@@ -13,7 +15,9 @@ Commands use the same convention as `SKILL.md`: `python3 "$SKILL/scripts/<name>.
 3. One hero first: one call, verify it against the bible by eye, and only then produce the rest of the set.
 4. Every asset records its own recipe; a set is a list of recipes, never "the same but different".
 
-The bible holds `characters[]` and `environments[]` only. A prop, tile, icon, UI element, effect or portrait is composed from the environment entry it lives in (`--asset tower-hall`) with a delta clause that names the object, its size and its view, for example `--delta "the only subject is a single 16x16 iron floor grate seen from directly above, no walls, no character"`. The SUBJECT block will then describe the host place rather than the object: that is a known limit of the current schema, not something to hide, and the measured gates below are what keep the object on spec.
+The bible carries three asset-bearing lists: `characters[]`, `environments[]` and `subjects[]`. An object that is its own subject — a prop with its own palette, an icon, a UI element, an effect — gets its own `subjects[]` entry (`kind: product` or `kind: scene`) with its brief, shape and materials, and is then composed with `--asset <subject-id>` like any other asset; that is the route to prefer, because the entry carries the object's own colours and form.
+
+The host-environment route stays for a game prop whose palette and light genuinely belong to the place it lives in: compose it from the environment entry (`--asset tower-hall`) with a delta clause that names the object, its size and its view, for example `--delta "the only subject is a single 16x16 iron floor grate seen from directly above, no walls, no character"`. The SUBJECT block then describes the host place rather than the object, which is the price of that route: the measured gates below are what keep the object on spec.
 
 The tool cannot be told a size on the subscription or provider routes: `size`, `steps` and `seed` are local-only and are refused elsewhere with one fixed sentence. So a hosted route returns whatever it returns, and the pixel-accurate size comes from regridding afterwards (`pixel_normalize.py`), never from asking.
 
@@ -96,7 +100,7 @@ A `oneshot` action still needs its first and last frames measured: the seam chec
 
 **Brief.** The object in one noun phrase, its gameplay read at final size, its cell size (often 8x8, 16x16 or 24x24), the view (usually a three-quarter or straight-on icon read, not the world camera), and its family ("all consumables are round-capped bottles with a coloured liquid").
 
-**Prompt.** Host environment id plus a DELTA that names the single object, its material and its read: `--delta "the only subject is one 16x16 brass key seen straight on, thick bow, readable at 16 px, no background apart from the flat key colour"`. Props are composed, not invented in the prompt, because the host entry carries the palette and the lighting.
+**Prompt.** The object's own `subjects[]` id when it has one, otherwise the host environment id, plus a DELTA that names the single object, its material and its read: `--delta "the only subject is one 16x16 brass key seen straight on, thick bow, readable at 16 px, no background apart from the flat key colour"`. Props are composed from a bible entry, not invented in the prompt, because that entry carries the palette and the lighting — the object's own when it is its own subject, the place's when it is a prop of that place.
 
 **Size and grid.** Generate large, regrid to the cell, and quantise to the palette: `pixel_normalize.py ... --logical-size 16x16 --colors 8 --binary-alpha 128`. An icon set is one family: draw the first, approve it, then every later icon is a delta on the same host with the same view words.
 

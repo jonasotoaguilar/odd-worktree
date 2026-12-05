@@ -65,10 +65,15 @@ and `/prs` only where `gh` is on `PATH` — the agent is offered `worktree_creat
 `worktree_list` and `image_generate` (the image tool reads the login Pi's own `/login` menu holds — `codex-images` once the extension has registered it at session start, or the ChatGPT/Codex account login it already holds, `/login openai-codex` — and needs nothing of its own), a Gentle Shell whose rail is drawn shows a `GITHUB` section for this checkout and an
 `ODD` section listing the ODDs the session is working on, and its `/gentle:customize` → `Cards` page
 offers `activity` on its `Card tool` line and `chat` on its own `Card message` line. The one skill
-ships as `skills/image-generation/`: a generation workflow (`SKILL.md`), four references (the project art
-bible, each game-asset kind, transparency and formats, reproducibility), JSON schemas and a template for the
-per-project `art/art-bible.json` and `art/asset-manifest.json`, and eight Pillow-only Python scripts that
-measure and finish an asset (real alpha, key-colour removal, pixel regridding, sheet packing, tile proofs).
+ships as `skills/image-generation/`: a generation workflow whose `SKILL.md` is a router — activation,
+the hard rules, one decision table, ten gated steps, the output contract — and six kind references it
+sends to (game assets, raster brand work, web and social surfaces, product and UI icon families, product
+shots and marketing, illustration and story), beside the three transversal ones (the project art bible,
+transparency and formats, reproducibility); JSON schemas and two templates for the per-project
+`art/art-bible.json` (a game and a non-game example) plus the `art/asset-manifest.json` schema; and
+eight Pillow-only Python scripts that compose from the bible and measure and finish an asset (real alpha
+only when it is asked for, key-colour removal, pixel regridding, sheet packing, tile proofs), and a
+`hooks/triggers.json` whose `prompt` phrases remind the model to read the skill when a person asks for an image.
 
 ### Shell API version
 

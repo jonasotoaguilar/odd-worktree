@@ -2212,6 +2212,8 @@ of `<agent dir>/mcp.json`, so the native tools replace it, and the CodeGraph age
 
 ## Skill triggers
 
+This package's own skill uses one: `skills/image-generation/hooks/triggers.json` declares twenty `prompt` phrases, English and Spanish, and no tool rule — a person who runs those scripts or opens the design file has already read the skill, so a `bash` or `write` guard would only refuse work that is already informed.
+
 A skill can declare the tool calls that should remind the model to read it. The declaration is DATA next to the
 skill's own `SKILL.md`, inside a `hooks` folder, and it is the only file read:
 
@@ -3616,9 +3618,32 @@ the account login when the image login is absent and THAT one is the one that fa
 login present there is no ready provider, so the answer is the no-provider sentence above. No other
 billing. No token, header, URL or raw body is ever printed.
 
-**The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills`: when
-to generate, when to write source instead, the subscription-only rule, the verbatim prompt, one call
-without a silent rerun, and what to do with the saved original.
+**The skill.** `skills/image-generation/SKILL.md` ships with the package through `pi.skills` and is a
+ROUTER: the activation contract, the hard rules that hold for any raster image, a decision table that
+sends each request to the one reference that owns it, the ten gated steps, and the output contract. The
+six kind references are `game-assets.md`, `brand-assets.md`, `web-assets.md`, `icon-families.md`,
+`product-and-marketing.md` and `illustration-and-story.md`, with `project-art-bible.md`,
+`alpha-and-formats.md` and `reproducibility.md` beside them; a kind-specific command belongs to the
+reference that owns it, and one row of the table still sends work OUT of this skill: a mark, icon or
+favicon built from paths is code plus the design skill's logo workflow, never image generation. The
+design file is the one in the paragraph below — `subjects[]` for a project that is not a game, the game
+sections optional. Recording is kind-neutral (S40): `scripts/asset_manifest.py record` requires real
+transparency only with `--require-alpha`, an opaque asset records without it, and that entry carries
+`alpha_required: false` with no alpha verdict, so "not required" is never read as "passed".
+
+**The project design file (S38).** `skills/image-generation/assets/art-bible.schema.json` pins
+`art/art-bible.json`: `version`, `revisions`, `concept`, `style`, `technical` and `locks` are
+required, and the asset-bearing lists are `characters[]`, `environments[]` and `subjects[]`, of
+which at least one must be present — `scripts/art_bible.py validate` refuses a document that
+carries none with one error. The game-only `architecture` and `animation` blocks are optional, so
+a brand, web, icon or product project validates with `subjects[]` alone. A subject carries `id`,
+`kind` (`brand`, `product`, `icon-family`, `web-surface` or `scene`) and `brief`, plus the optional
+`palette`, `shape`, `materials`, `required_views`, `hero_ref` and `identity_recap`; ids are unique
+across all three lists, a `hero_ref` no file answers is a warning and an error with `--strict`, and
+`art_bible.py prompt --asset <id>` resolves a subject exactly as it resolves a character: ASSET is
+`<id> (<kind>)`, SUBJECT is the `brief` plus `shape`/`materials` and `identity_recap` when they are
+present, and no block is invented for a field the subject lacks. `art-bible.template.json` is the
+game example and `art-bible.template-brand.json` the icon-family one; both validate.
 
 ## Deliberately absent
 

@@ -1,18 +1,28 @@
 # The project art bible: the design stage
 
-What this is for: turning an idea into the locked decisions every asset of one project is generated from, and holding those decisions in one file so a sprite drawn in week six matches the one drawn in week one. Open it when the project has no `art/art-bible.json`, when a character, environment or style decision enters the project, when something must stay consistent across many images, or when the person asks why two assets look like they came from different games.
+What this is for: turning an idea into the locked decisions every asset of one project is generated from, and holding those decisions in one file so a sprite drawn in week six matches the one drawn in week one. Open it when the project has no `art/art-bible.json`, when a subject, character, environment or style decision enters the project, when something must stay consistent across many images, or when the person asks why two assets look like they came from different projects.
 
-The file is `art/art-bible.json` in the person's project — never in this package. Its schema is `skills/image-generation/assets/art-bible.schema.json` and its starting point `art-bible.template.json`. Commands and gates live in `SKILL.md`; this file owns what goes INTO each field, the order to decide them in, and when a decision may change.
+The file is `art/art-bible.json` in the person's project — never in this package. Its schema is `skills/image-generation/assets/art-bible.schema.json` and its starting point `art-bible.template.json`, which is a game example: a project that is not a game replaces its asset-bearing lists with `subjects[]`. Commands and gates live in `SKILL.md`; this file owns what goes INTO each field, the order to decide them in, and when a decision may change.
+
+A document must carry at least one asset-bearing list — `characters`, `environments` or `subjects` — and `art_bible.py validate` refuses one that carries none. The game sections are optional from top to bottom.
 
 ## Order of work
 
-Design in this order, and do not start at the end: concept → visual style → characters → environments and architecture → animation → technical contract → locks. Each step constrains the next, and a style decision made after ten assets exist costs ten regenerations.
+Design in this order, and do not start at the end: concept → visual style → the asset-bearing list → the game sections, when there are any → technical contract → locks. Each step constrains the next, and a style decision made after ten assets exist costs ten regenerations.
 
-The rule behind the order: the closer a decision sits to the surface a player sees every frame (silhouette, palette, scale), the earlier it must be fixed. Everything a model can vary freely (a detail on a belt, a crack in a wall) is left out of the bible on purpose.
+Which list you start from depends on the project, and nothing else in this file is a prerequisite for it:
+
+| The project | The lists it carries | Sections it skips |
+| --- | --- | --- |
+| Not a game: a brand, a site, an icon set, a product, an illustration | `subjects[]` | `characters`, `environments`, `architecture`, `animation` |
+| A game | `characters[]` and `environments[]` for its cast and its places, `subjects[]` for the objects that are their own subject | none |
+| A game whose objects are all composed from their places | `characters[]` and `environments[]` | `subjects` |
+
+The rule behind the order: the closer a decision sits to the surface a person sees every frame (silhouette, palette, scale), the earlier it must be fixed. Everything a model can vary freely (a detail on a belt, a crack in a wall) is left out of the bible on purpose.
 
 ## Concept and pillars
 
-Ask: what is the game in one sentence, what genre and camera, what three feelings should a screenshot produce, which three published works are the closest reference and which one thing is borrowed from each, and what must this game never look like.
+Ask: what is this project in one sentence, what genre or category and camera, what three feelings should a finished image produce, which three published works are the closest reference and which one thing is borrowed from each, and what must this project never look like.
 
 Decide: a pitch that fits in one line, a tone in adjectives rather than nouns, three pillars where each is a rule a future asset can fail, and an explicit avoid list — the avoid list becomes half of every prompt's exclusion block, so it must name failure modes ("photorealistic skin", "lens flare"), not genres.
 
@@ -29,6 +39,32 @@ Decide: a palette as named roles with hex values — `ink`, `shadow`, `mid`, `li
 Fields: all of `style.*`: `render` (`pixel`, `hd`, `painted`, `vector`), `palette[]` as `{role, hex}`, `shape_language`, `line_weight`, `shading`, `lighting_direction`, `materials[]`, `projection`, `camera`, `pixel_grid`, `target_resolution`, `scale_unit`.
 
 Example: `render: "pixel"`, palette five roles from `#12121C` to `#F2C14E`, `line_weight: "1 px outer contour, no inner contour"`, `lighting_direction: "top-left"`, `target_resolution: "64x64"`.
+
+## Subject design
+
+The `subjects[]` list is the kind-neutral one: it holds a brand's mark, a product, an icon family, a web surface or a scene. It is what a project that is not a game starts from, and it is how a game records an object that carries its own palette and light. `art_bible.py prompt --asset <subject-id>` resolves a subject exactly as it resolves a character: the same eight blocks, the same locks, the same delta discipline.
+
+Ask: what is this thing in one sentence; which of the five kinds is it; which palette roles does it use; what shape does its silhouette or composition make; what is it made of; which views or slots does it ship in; and which one sentence describes it in every future prompt.
+
+Decide each field once, because each one lands somewhere specific in the prompt:
+
+| Field | Required | Where it goes |
+| --- | --- | --- |
+| `id` | yes | the `--asset` value; the ASSET block reads `<id> (<kind>)` |
+| `kind` | yes | one of `brand`, `product`, `icon-family`, `web-surface`, `scene`; the second half of the ASSET line, and the row that sends the work to its reference |
+| `brief` | yes | the first sentence of the SUBJECT block: the thing, its parts and its read, in one sentence |
+| `shape` | no | appended to SUBJECT as `shape: ...` — the silhouette or the composition rule |
+| `materials` | no | appended to SUBJECT as `materials: ...` — what it is made of, in words a render can shade |
+| `identity_recap` | no | appended to SUBJECT verbatim after the brief; it is the sentence every later call must reuse, so it is written once and never reworded |
+| `required_views` | no | the VIEW block; without it the block reads `single view`, which is the honest default for a raster surface |
+| `palette` | no | not in the prompt: the colours come from `style.palette` through the style lock. Keep the subject's roles consistent with the project palette by hand, because no script compares the two |
+| `hero_ref` | no | the approved file under `art/references/`; `validate` warns when it does not exist and `--strict` makes it an error |
+
+Example: `aster-mark`, `kind: "brand"`, brief "the Aster mark: a single page turned into an open curve, one accent dot", shape "one continuous stroke, equal thickness, generous margin", `identity_recap: "the Aster mark"`. The composed prompt then opens with `ASSET / aster-mark (brand)` and its SUBJECT block reads "the Aster mark: a single page turned into an open curve, one accent dot; the Aster mark; shape: one continuous stroke, equal thickness, generous margin".
+
+## The game sections
+
+`characters`, `environments`, `architecture` and `animation` are the game sections, and every one of them is optional. Read them when the project is a game; skip them when it is not, and carry `subjects[]` instead. A game may use both kinds of list: `characters` for the cast, `environments` for the places, `subjects` for the objects that are their own subject rather than a piece of a place.
 
 ## Character design
 
@@ -121,16 +157,16 @@ A change that every asset in the family must carry (a new cloak colour, a new ou
 - Bump for: a palette role change, a lock change, a grid or scale change, a new required view or action. Do not bump for: a new character or environment entry, a new layer list, or a mood tweak no shipped asset depends on.
 - Either way the file's bytes changed, so `asset_manifest.py check` lists every entry recorded earlier as stale: it compares the sha256 of the whole bible file, not of the section you touched. That list is the honest report, not a bug — read it with the revision note, decide per asset whether to regenerate or to accept it as it is, and say which in the report. Re-recording an asset (`record --force`) is what refreshes its `bible_sha256`.
 
-## Interview first: a new character or environment
+## Interview first: a new subject, character or environment
 
-Before the first image of a new character or environment, run the interview, not the generator. Ask the questions in the section above that owns that kind — silhouette and proportions for a character, mood, materials, tile size and layers for an environment — and put the answers in the bible.
+Before the first image of a new subject, character or environment, run the interview, not the generator. Ask the questions in the section above that owns that kind — brief, kind, shape and materials for a subject; silhouette and proportions for a character; mood, materials, tile size and layers for an environment — and put the answers in the bible.
 
 Then the admission gate, which is the only way an asset becomes a reference:
 
 1. The asset exists in `art/staging` and has been looked at.
 2. Its measurements pass at the asset's own spec (`asset_report.py`, plus `tile_check.py` or `sheet_tool.py loop-check` where the kind needs it).
 3. It moves to `art/assets/<kind>` as a new file, never over an existing one.
-4. `asset_manifest.py record` wrote it FROM that path, and the entry's `checks.ok` is true — a record pointing into staging stops verifying the moment staging is cleaned.
+4. `asset_manifest.py record` wrote it FROM that path, and the entry's `checks.ok` is true — a record pointing into staging stops verifying the moment staging is cleaned. An opaque asset records without `--require-alpha`, and its entry says `alpha_required: false`; `SKILL.md` step 9 says so, and the report carries it.
 5. The person approved it: `asset_manifest.py approve --id <id> --by <person>`.
 6. Only now may it be named as a hero: `hero_ref` set, or used as the reference of another asset.
 

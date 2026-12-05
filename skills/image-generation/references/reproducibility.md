@@ -29,7 +29,7 @@ One entry per asset in `art/asset-manifest.json`, written only by `asset_manifes
 
 | Field | Meaning | Where it comes from |
 | --- | --- | --- |
-| `id`, `kind` | the asset identity and its kind | `--id`, `--kind` (`character`, `environment`, `prop`, `tile`, `ui`, `effect`, `icon`, `other`) |
+| `id`, `kind` | the asset identity and its kind | `--id`, `--kind` (`character`, `environment`, `prop`, `tile`, `ui`, `effect`, `icon`, `other`, and the subject kinds `brand`, `product`, `icon-family`, `web-surface`, `scene`) |
 | `path` | the file the entry describes, as recorded; a relative path is read against the working directory, the project root and the manifest's own directory, in that order | the positional path |
 | `sha256`, `width`, `height` | the exact bytes and size that were measured | the file itself, never your notes |
 | `alpha` | `mode`, `has_alpha`, `transparent`, `partial`, `opaque`, `fringe_share`, `colors` | measured at record time |
@@ -45,7 +45,7 @@ One entry per asset in `art/asset-manifest.json`, written only by `asset_manifes
 | `recipe.prompt`, `prompt_sha256` | the exact prompt text and its hash | `--prompt-file`, the file you wrote at step 4 |
 | `recipe.references` | the reference image paths actually attached | `--reference`, repeatable; today the tool attaches none, so it stays empty |
 | `recipe.parent_sha256` | the file this asset was derived from | `--parent` |
-| `checks` | `ok` and the `problems` measured at record time | the same measurement `asset_report.py` runs |
+| `checks` | `ok`, `problems` and `alpha_required` measured at record time; `alpha_required` is true only when `--require-alpha` was passed, and the transparency rule applies only then | the same measurement `asset_report.py` runs, with `--require-alpha` when the asset is `native_alpha` or `chroma_key` |
 | `approved_by` | the person who approved it | `approve --by` |
 
 `--route` takes `local`, `gemini`, `google`, `subscription`, `openai` or `openrouter`. The ChatGPT subscription is recorded as `subscription` with `--provider codex`; the provider id alone is not a route name and would leave the tier empty.

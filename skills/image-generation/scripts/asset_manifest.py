@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""asset_manifest.py — one sidecar record per asset (S28, S29).
+"""asset_manifest.py — one sidecar record per asset (S28, S29, S38).
 
 `record` measures the file with Pillow, hashes it, copies the art bible version and hash it was made
-under, and stores the recipe the flags describe. `check` lists the assets made under an older bible,
-the ones whose file is gone and the ones whose bytes changed. `approve` is the deliberate step that
-moves a draft to approved, and it never approves a file that is missing or changed.
+under, and stores the recipe the flags describe. Its own gate is kind-neutral: it records the measured
+size and colour count, refuses a baked checkerboard, and requires real transparency only when
+`--require-alpha` asks for it — so an opaque asset records clean, and its `checks` carries
+`alpha_required: false` with no alpha verdict, so "not required" is never read as "passed". `check`
+lists the assets made under an older bible, the ones whose file is gone and the ones whose bytes
+changed. `approve` is the deliberate step that moves a draft to approved, and it never approves a file
+that is missing or changed.
+
+`--kind` accepts the game kinds and the bible's own `subjects[].kind` values, so a brand, product,
+icon family, web surface or scene asset records exactly like a character does.
 """
 
 import argparse
@@ -18,7 +25,21 @@ import _common  # noqa: E402
 TOOL = "asset_manifest"
 DEFAULT_MANIFEST = os.path.join("art", "asset-manifest.json")
 DEFAULT_BIBLE = os.path.join("art", "art-bible.json")
-KINDS = ("character", "environment", "prop", "tile", "ui", "effect", "icon", "other")
+KINDS = (
+    "character",
+    "environment",
+    "prop",
+    "tile",
+    "ui",
+    "effect",
+    "icon",
+    "other",
+    "brand",
+    "product",
+    "icon-family",
+    "web-surface",
+    "scene",
+)
 TIERS = {
     "local": "local",
     "gemini": "gemini",
@@ -57,9 +78,10 @@ def resolve_asset_path(stored, manifest_path):
     return None
 
 
-def measure_checks(image):
+def measure_checks(image, require_alpha):
+    """The kind-neutral gate, plus the transparency rule only when it was asked for (S40)."""
     facts = _common.analyse(image)
-    problems = list(_common.transparency_problems(facts))
+    problems = list(_common.transparency_problems(facts)) if require_alpha else []
     checkerboard = _common.detect_checkerboard(image)
     if checkerboard:
         problems.append(
@@ -71,7 +93,7 @@ def measure_checks(image):
                 int(round(checkerboard["share"] * 100)),
             )
         )
-    return facts, {"ok": not problems, "problems": problems}
+    return facts, {"ok": not problems, "problems": problems, "alpha_required": bool(require_alpha)}
 
 
 def record(args):
@@ -91,7 +113,7 @@ def record(args):
     manifest = load_manifest(manifest_path)
 
     image = _common.open_image(args.path, "asset file")
-    facts, checks = measure_checks(image)
+    facts, checks = measure_checks(image, args.require_alpha)
     prompt = ""
     if args.prompt_file:
         prompt = _common.read_text(args.prompt_file, "prompt file")
@@ -259,6 +281,7 @@ def main(argv):
     recording.add_argument("--reference", action="append", help="a reference image path (repeatable)")
     recording.add_argument("--parent", help="the file this asset was edited from")
     recording.add_argument("--force", action="store_true", help="replace an entry with the same id")
+    recording.add_argument("--require-alpha", action="store_true", help="fail unless real transparency is present (a native_alpha or chroma_key asset)")
     recording.add_argument("--json", action="store_true", help="print exactly one JSON object")
 
     checking = subparsers.add_parser("check", help="list stale, missing and changed assets")

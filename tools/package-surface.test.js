@@ -63,8 +63,9 @@ describe('manifest', () => {
     // there is no nested package and no negation: the list is the plain four entries again.
     // image-generation T3 (S4): `skills` joins the list because the ONE skill ships, declared once
     // on the manifest's `pi.skills` — no second entry. T30 (S22-S29) widens what that one skill
-    // may hold: its router, four references, three schemas and templates, and the Python scripts
-    // its workflow runs; the exact file list is pinned below so nothing else can ride along.
+    // may hold: its router, its references, its three assets and the Python scripts its workflow
+    // runs; T38/T39 (S37, S39) make that router six kind references wide, so the exact file list is
+    // pinned below and nothing else can ride along.
     assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tools', 'README.md'],
       'files ships extensions, lib, skills, tools and README.md');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
@@ -76,12 +77,19 @@ describe('manifest', () => {
     assert.deepEqual(walk(path.join(ROOT, 'skills', 'image-generation')).filter((file) => !file.includes('__pycache__')).sort(), [
       'SKILL.md',
       'assets/art-bible.schema.json',
+      'assets/art-bible.template-brand.json',
       'assets/art-bible.template.json',
       'assets/asset-manifest.schema.json',
+      'hooks/triggers.json',
       'references/alpha-and-formats.md',
+      'references/brand-assets.md',
       'references/game-assets.md',
+      'references/icon-families.md',
+      'references/illustration-and-story.md',
+      'references/product-and-marketing.md',
       'references/project-art-bible.md',
       'references/reproducibility.md',
+      'references/web-assets.md',
       'scripts/.gitignore',
       'scripts/_common.py',
       'scripts/art_bible.py',
@@ -92,7 +100,7 @@ describe('manifest', () => {
       'scripts/pixel_normalize.py',
       'scripts/sheet_tool.py',
       'scripts/tile_check.py',
-    ], 'one SKILL.md, four references, three assets and the scripts the workflow runs, and nothing else');
+    ], 'one SKILL.md, three kind-neutral references and the six kind references, three assets and the scripts the workflow runs, and nothing else');
     const skill = fs.readFileSync(path.join(ROOT, 'skills', 'image-generation', 'SKILL.md'), 'utf8');
     const front = skill.match(/^---\n([\s\S]*?)\n---\n/);
     assert.ok(front, 'the skill opens with YAML frontmatter');
@@ -124,6 +132,38 @@ describe('manifest', () => {
     assert.equal(PKG.scripts.test, 'node --test tools/*.test.js', 'the plain-JS gate is unchanged');
     assert.equal(PKG.scripts['test:shell-api'], 'node --test tools/shell-api/*.test.ts tools/shell-api/*.test.mjs',
       'the shell API suite has its own script');
+  });
+
+  // Skill triggers (docs/reference.md "Skill triggers"): the image skill declares the prompts that
+  // should remind the model to read it, the manifest is DATA the plugin parses, and nothing else in
+  // it fires. A prompt phrase reminds; a phrase that only mentions an image does not.
+  test('the image skill declares the prompt triggers that remind the model to read it', () => {
+    const triggers = require('../lib/skill-triggers.js');
+    const file = path.join(ROOT, 'skills', 'image-generation', 'hooks', 'triggers.json');
+    const manifest = triggers.parseTriggersManifest(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(
+      Object.entries(manifest).filter(([, entries]) => Array.isArray(entries) && entries.length > 0).map(([kind]) => kind),
+      ['prompt'],
+      'only prompt triggers are declared: running a script or opening the bible already means the skill was read',
+    );
+    // one reminder per session, so every case starts from a fresh one
+    const reminded = (text) => {
+      const session = triggers.createTriggerSession();
+      triggers.setSkills(session, [{
+        name: 'image-generation',
+        filePath: 'SKILL.md',
+        baseDir: path.join(ROOT, 'skills', 'image-generation'),
+      }]);
+      return triggers.notePrompt(session, text).map((reminder) => reminder.name);
+    };
+    assert.deepEqual(reminded('generá una imagen de un sprite para el juego'), ['image-generation'],
+      'a request for an image reminds');
+    assert.deepEqual(reminded('pixel art'), ['image-generation'], 'and a named asset kind reminds');
+    assert.deepEqual(reminded('Spritesheet para el jefe'), ['image-generation'], 'accents and case do not matter');
+    assert.deepEqual(reminded('abrí la imagen que generamos ayer'), [],
+      'mentioning an existing image does not remind');
+    assert.deepEqual(reminded('hacé un logo vectorial del proyecto'), [],
+      'vector logo work belongs to code, not to this skill');
   });
 
   // native-shell API T5 (invariant 1): there is ONE package manifest. The shell API is code inside

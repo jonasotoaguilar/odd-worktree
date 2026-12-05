@@ -9,7 +9,7 @@ Before the first write, yours or an agent's:
 2. If not, `worktree_create` (`copy_changes: true` when the current checkout's pending changes belong
    to that work).
 
-Delegate from the task's checkout: `workspace_root` for this clone, `repository_root` for another
+Delegate to where the work lives: `workspace_root` for this clone, `repository_root` for another
 repository.
 
 One ODD, one worktree: a request and its follow-ups share it, an unrelated request gets its own.

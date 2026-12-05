@@ -171,7 +171,21 @@ describe('the sessions it reaches (S4)', () => {
       assert.equal(options.appendSystemPrompt, undefined, agent);
     }
     assert.equal(prompt.workerChildOf(argvOf('gentle-ai-worker')), true);
-    assert.equal(prompt.workerChildOf(['node', '/tmp/gentle-pi-subagent-gentle-ai-worker/instructions.md']), true);
+  });
+
+  test('an argument that only mentions a worker path is not the child identity', () => {
+    const explorePrompt = '/tmp/gentle-pi-subagent-gentle-ai-explore-9f/instructions.md';
+    for (const extra of [
+      'Read /tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/agent.md for context.',
+      'Read /tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/instructions.md for context.',
+      '/tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/agent.md',
+      'instructions.md',
+    ]) {
+      const options = {};
+      run(primaryEvent(options), { env: CHILD_ENV, argv: ['node', explorePrompt, extra] });
+      assert.equal(options.appendSystemPrompt, undefined, extra);
+      assert.equal(prompt.workerChildOf(['node', explorePrompt, extra]), false, extra);
+    }
   });
 
   test('a child whose agent cannot be read from its argv gets nothing', () => {

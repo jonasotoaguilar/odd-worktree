@@ -82,3 +82,13 @@ host's own `<agent>-<mkdtemp suffix>` directory, one token of letters and digits
 `-review` child is not the worker. S5 looks for the marker in `systemPrompt` too. Both pinned at
 the hook level in `tools/modules-wiring.test.js` and at the module level in
 `tools/comments-prompt.test.js`; the invariant rosters are corrected.
+
+L6 (evidence, verifier, `b95aa42`): S4 was still unmet — `workerChildOf` scanned every argument, so an
+explore child whose task text merely MENTIONED `/tmp/gentle-pi-subagent-gentle-ai-worker-<x>/agent.md`
+got the block, and an unsuffixed directory was accepted. S7 was still unmet in two places:
+`docs/reference.md` and `docs/codebase/code-map.md` still named `agentNameFromArgv` as the source.
+
+L7 (fix, parent): only the host's own prompt file counts — an absolute argument with no whitespace,
+named `instructions.md`, inside `gentle-pi-subagent-gentle-ai-worker-<random>` (`lib/agents-runner.ts`
+builds exactly that with `mkdtempSync`). An argument without the suffix, without the basename, or with
+whitespace in it is ignored. Pinned at both levels, and the two docs now name `workerChildOf`.

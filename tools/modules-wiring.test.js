@@ -251,10 +251,17 @@ describe('Comments+', () => {
     const savedArgv = process.argv;
     try {
       process.env.GENTLE_PI_AGENTS_CHILD = '1';
-      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-review-k9B42z/agent.md'];
+      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-review-k9B42z/instructions.md'];
       assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
-      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-k9B42z/agent.md'];
+      process.argv = [...savedArgv, '/tmp/gentle-pi-subagent-gentle-ai-worker-k9B42z/instructions.md'];
       assert.match(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
+      // The child's own prompt, plus a task text that mentions a worker path: still not the worker.
+      process.argv = [
+        ...savedArgv,
+        '/tmp/gentle-pi-subagent-gentle-ai-explore-9f/instructions.md',
+        'Read /tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/agent.md for context.',
+      ];
+      assert.doesNotMatch(await promptOf(await load({ ...BOTH, comments: true }), []), /## Code comments/);
     } finally {
       process.argv = savedArgv;
       if (savedChild === undefined) delete process.env.GENTLE_PI_AGENTS_CHILD;

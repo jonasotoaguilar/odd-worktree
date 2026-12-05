@@ -2700,10 +2700,12 @@ already carries `## Code comments` is left alone, so the block appears at most o
 
 It reaches exactly two sessions. The primary session gets it, unless the event names an agent (a
 named-agent event carries the text of a session of its own). A child session (`GENTLE_PI_AGENTS_CHILD=1`)
-gets it only when its agent is `gentle-ai-worker`, read from the child's own `process.argv` through
-`agentNameFromArgv` in `lib/codegraph-rules.js` — the same read `## Code exploration` makes — so
-`gentle-ai-explore`, `gentle-ai-verify`, the judges, a `review-*` child and an agent name the package
-cannot read get nothing. `Comments+` is the only control: this block does **not** honour
+gets it only when its agent is `gentle-ai-worker`, read here from the child's own
+`process.argv` by `workerChildOf` in `lib/comments-prompt.js`: only the host's own prompt file counts —
+an absolute path with no whitespace, named `instructions.md`, inside a
+`gentle-pi-subagent-gentle-ai-worker-<random>` directory — so `gentle-ai-explore`, `gentle-ai-verify`,
+the judges, a `review-*` child, a `gentle-ai-worker-review` child and an argument that merely mentions
+such a path get nothing. `Comments+` is the only control: this block does **not** honour
 `ODD_WORKTREE_PROMPT=0`, which keeps suppressing only the blocks that already did.
 
 ## The `## Code exploration` block in the system prompt

@@ -163,11 +163,12 @@ describe('the section is prose on disk', () => {
   });
 
   test('the section stays inside the token budget it was shortened to', () => {
-    // 930 B is the budget this block holds: the delegation paragraph names the decision
-    // and both parameters, and the write path above it keeps every rule. Anything above
-    // this is a rule that has to be argued for.
+    // 900 B is the budget this block holds: the delegation paragraph names the decision
+    // and both parameters, and the write path above it keeps every rule. A scope or a gate
+    // a tool already declares is not repeated here, so the budget did not move. Anything
+    // above this is a rule that has to be argued for.
     const bytes = Buffer.byteLength(SECTION, 'utf8');
-    assert.ok(bytes <= 930, `${bytes} B, at most 930 B`);
+    assert.ok(bytes <= 900, `${bytes} B, at most 900 B`);
   });
 
   test('the section never instructs the agent to warp', () => {
@@ -197,10 +198,11 @@ describe('the section states the worktree policy', () => {
     const text = prose();
     assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
     assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
-    assert.match(text, /Delegate from the checkout the task belongs to: `workspace_root` for another checkout of this clone, `repository_root` for another repository\./, text);
-    // The consent `repository_root` needs is the tool's own declaration and the runtime
-    // gate that enforces it, so the block names the parameter and repeats neither.
+    assert.match(text, /Delegate from the task's checkout: `workspace_root` for this clone, `repository_root` for another repository\./, text);
+    // What each parameter accepts, and the consent `repository_root` needs, are that
+    // tool's own declaration and the runtime gate behind it: the block names the choice.
     assert.doesNotMatch(text, /confirmation/, 'the prompt states the choice, not the gate');
+    assert.doesNotMatch(text, /and its worktrees/, 'the scope of `workspace_root` is its declaration\'s');
     // The rule is the checkout the task belongs to, never the worktree list: an
     // independent repository is not one of this clone's checkouts.
     assert.doesNotMatch(text, /reading or writing/, 'the reason for the delegation decides nothing');

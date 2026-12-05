@@ -169,6 +169,9 @@ async function run(f, extra = {}) {
     // No local runtime in a suite: the binding decides only whether an installed local model is
     // selectable, and every one of these tests is about the picker, not about local generation.
     binding: null,
+    // T35: the runtime install is a seam here too, so no test runs npm. The default answers "fine"
+    // so the model download follows it; the T35 tests inject the runner they are proving.
+    ensureRuntime: async () => ({ ok: true }),
     ...extra,
   });
 }
@@ -237,20 +240,6 @@ function tinyCatalog() {
     },
   ];
 }
-
-// The bytes of each fixture component, by its published name: one run can fetch a base and an
-// adapter, each with its own size and digest.
-function transportByFile(sizes) {
-  const calls = [];
-  const transport = async (request) => {
-    calls.push(request);
-    fs.writeFileSync(request.target, Buffer.alloc(sizes[request.file]));
-  };
-  transport.calls = calls;
-  return transport;
-}
-
-const TINY_SIZES = Object.freeze({ 'tiny.safetensors': 4096, 'tiny-nc.safetensors': 8192 });
 
 function transportWriting(bytes, hooks = {}) {
   const calls = [];
@@ -632,38 +621,35 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
 test('7. the install confirmation states size, estimated RAM, format, family and licence first', async () => {
   const f = fixture();
   const ui = picker({
-    selects: ['Local models', (options) => options.find((line) => line.includes('SD-Turbo'))],
+    selects: ['Local models', (options) => options.find((line) => line.includes('SDXL Base 1.0'))],
     confirms: [false],
   });
-  const transport = transportWriting(5214561328);
-  await run(f, { ui, registry: registry(), catalog: catalog.LOCAL_MODELS, transport });
+  await run(f, { ui, registry: registry(), catalog: catalog.LOCAL_MODELS });
 
   assert.equal(ui.confirmCalls.length, 1);
   const message = ui.confirmCalls[0].message;
-  assert.equal(ui.confirmCalls[0].title, 'Install SD-Turbo?');
-  // The publisher's exact byte count, rendered. The old 2.57 GB was a rounded figure that would have
-  // refused the real 5,214,561,328-byte download before a single byte arrived.
-  assert.equal(catalog.confirmationData(catalog.localModel('sd-turbo')).downloadBytes, 5214561328,
+  assert.equal(ui.confirmCalls[0].title, 'Install SDXL Base 1.0?');
+  // The publisher's exact byte count, rendered: the figure a person accepts is the figure the
+  // download is held to.
+  assert.equal(catalog.confirmationData(catalog.localModel('sdxl-base-1.0')).downloadBytes, 6938078334,
     'the confirmation is built from the file\'s own byte length');
-  assert.match(message, /^Download: 5\.21 GB$/m, 'the download size');
-  assert.match(message, /^Memory: 4 GB of RAM \(estimated, not a measured minimum\)$/m, 'the memory figure, as an estimate');
+  assert.match(message, /^Download: 6\.94 GB$/m, 'the download size');
+  assert.match(message, /^Memory: 8 GB of RAM \(estimated, not a measured minimum\)$/m, 'the memory figure, as an estimate');
   assert.match(message, /^Format: safetensors$/m);
-  assert.match(message, /^Family: stable-diffusion$/m);
-  assert.match(message, /^Licence: .+$/m);
+  assert.match(message, /^Family: stable-diffusion-xl$/m);
+  assert.match(message, /^Licence: CreativeML OpenRAIL\+\+-M$/m);
+  assert.equal(/NON-COMMERCIAL/.test(message), false, 'a commercial licence is never called non-commercial');
 
-  // The non-commercial licence is stated as such, before the download is even accepted.
-  assert.match(message, /^Commercial use: not allowed; this licence is NON-COMMERCIAL\.$/m);
-  assert.equal(transport.calls.length, 0, 'declining the confirmation downloads nothing');
-
-  const commercial = fixture();
-  const commercialUi = picker({
-    selects: ['Local models', (options) => options.find((line) => line.includes('Stable Diffusion 1.5'))],
+  // T34: no SHIPPED entry carries a non-commercial licence any more, so the line that says so is
+  // exercised on the fixture entry that does. Nothing about the rule is dropped with the entry.
+  const nonCommercial = fixture();
+  const nonCommercialUi = picker({
+    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Non-Commercial'))],
     confirms: [false],
   });
-  await run(commercial, { ui: commercialUi, registry: registry(), catalog: catalog.LOCAL_MODELS });
-  const commercialMessage = commercialUi.confirmCalls[0].message;
-  assert.match(commercialMessage, /^Download: 4\.27 GB$/m);
-  assert.equal(/NON-COMMERCIAL/.test(commercialMessage), false, 'a commercial licence is never called non-commercial');
+  await run(nonCommercial, { ui: nonCommercialUi, registry: registry(), catalog: tinyCatalog() });
+  assert.match(nonCommercialUi.confirmCalls[0].message, /^Commercial use: not allowed; this licence is NON-COMMERCIAL\.$/m,
+    'the non-commercial licence is stated as such, before the download is even accepted');
   assertNoHostText(ui, f);
 });
 
@@ -754,19 +740,18 @@ test('9b. every local row shows its focus before its label, in one compact line'
   assert.equal(rows.length, catalog.LOCAL_MODELS.length);
 
   // The focus word comes first, and it is the entry's own: no model is invented for a focus that has
-  // none, and `game assets` is therefore absent while nothing carries it.
+  // none. T34 (S34) left `brand` with no entry at all, and `game assets` had none either, so neither
+  // word appears on a row.
   assert.deepEqual(rows, [
     'local · general · Stable Diffusion 1.5 · not installed · 4.27 GB',
-    'local · general · SD-Turbo · not installed · 5.21 GB',
     'local · general · SDXL Base 1.0 · not installed · 6.94 GB',
-    'local · general · FLUX.1 schnell (GGUF Q4_K_S) · not installed · 6.78 GB',
-    'local · general · FLUX.1 dev (GGUF Q4_K_S) · not installed · 6.81 GB',
     // A preset states only what it would download NOW: the adapter, then the base it does not have.
     'local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB',
-    'local · pixel art · 2DHD Pixel Art (FLUX + LoRA) · not installed · 451.2 MB + base 6.81 GB',
-    'local · brand · Logo Design (FLUX + LoRA) · not installed · 38.4 MB + base 6.81 GB',
     'local · general · Z-Image-Turbo (GGUF Q4_0) · not installed · 6.52 GB',
   ]);
+  assert.equal(rows.some((row) => row.startsWith('local · brand · ')), false, 'the empty brand focus is not offered');
+  assert.equal(rows.some((row) => row.startsWith('local · game assets · ')), false, 'nor a focus nothing carries');
+  assert.equal(catalog.focusLabelOf({ focus: 'brand' }), 'brand', 'and the word still answers for a focus nothing uses');
   for (const row of rows) {
     assert.ok(row.length <= 100, 'a row fits the panel width a person sees');
   }
@@ -814,32 +799,37 @@ test('9c. a preset\'s confirmation states the base, the files and the total, and
   assertNoHostText(warmUi, warm);
 });
 
-// --- 9d. T29: the base of an installed preset cannot be removed ----------------------------
+// --- 9d. T29/T34: the base of an installed preset cannot be removed -------------------------
 
 test('9d. removing a base that an installed preset needs is refused with one fixed sentence', async () => {
   const f = fixture();
-  const catalogEntries = tinyCatalog();
-  await store.installModel({ root: f.modelsRoot, id: 'tiny-nc', catalog: catalogEntries, transport: transportByFile(TINY_SIZES) });
+  // The shipped pair after T34: `pixel-art-xl` requires `sdxl-base-1.0`, so the base cannot go first.
+  // The files are placeholders — the store lists an entry by the names its components state.
+  fs.mkdirSync(f.modelsRoot, { recursive: true });
+  fs.writeFileSync(path.join(f.modelsRoot, 'sdxl-base-1.0.safetensors'), Buffer.alloc(2048));
+  fs.writeFileSync(path.join(f.modelsRoot, 'pixel-art-xl.safetensors'), Buffer.alloc(1024));
 
   const ui = picker({
-    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))],
+    selects: ['Local models', (options) => options.find((line) => line.includes('SDXL Base 1.0'))],
     confirms: [true],
   });
-  await run(f, { ui, registry: registry(), catalog: catalogEntries });
+  await run(f, { ui, registry: registry(), catalog: catalog.LOCAL_MODELS });
 
-  assert.deepEqual(texts(ui), ['Tiny Model is needed by Tiny Non-Commercial: remove that first.']);
-  assert.equal(ui.confirmCalls[0].title, 'Remove Tiny Model?', 'the confirmation is asked, and the store answers');
-  assert.deepEqual(fs.readdirSync(f.modelsRoot).sort(), ['tiny-nc.safetensors', 'tiny.safetensors'],
+  assert.deepEqual(texts(ui), ['SDXL Base 1.0 is needed by Pixel Art XL (SDXL + LoRA): remove that first.']);
+  assert.equal(ui.confirmCalls[0].title, 'Remove SDXL Base 1.0?', 'the confirmation is asked, and the store answers');
+  assert.deepEqual(fs.readdirSync(f.modelsRoot).sort(), ['pixel-art-xl.safetensors', 'sdxl-base-1.0.safetensors'],
     'nothing was deleted');
 
   // The preset itself can still be removed, and its confirmation lists only its own file.
   const presetUi = picker({
-    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Non-Commercial'))],
+    selects: ['Local models', (options) => options.find((line) => line.startsWith('local · pixel art ·'))],
     confirms: [true],
   });
-  await run(f, { ui: presetUi, registry: registry(), catalog: catalogEntries });
-  assert.match(presetUi.confirmCalls[0].message, /^File: tiny-nc\.safetensors$/m);
-  assert.deepEqual(fs.readdirSync(f.modelsRoot), ['tiny.safetensors'], 'the base is still installed');
+  await run(f, { ui: presetUi, registry: registry(), catalog: catalog.LOCAL_MODELS });
+  assert.match(presetUi.confirmCalls[0].message, /^File: pixel-art-xl\.safetensors$/m);
+  assert.match(presetUi.confirmCalls[0].message, /^Size: 1024 B$/m);
+  assert.deepEqual(fs.readdirSync(f.modelsRoot), ['sdxl-base-1.0.safetensors'], 'the base is still installed');
+  assert.deepEqual(texts(presetUi), ['Pixel Art XL (SDXL + LoRA) was removed.']);
 });
 
 // --- 10. the refusal sentences ----------------------------------------------------------
@@ -1305,4 +1295,221 @@ test('17e. enter on a ready provider still opens its model choice and writes tha
   assert.equal(ui.selectCalls[0].title, 'Codex (ChatGPT subscription) model', 'the model list, not a login');
   assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra' });
   assert.deepEqual(ui.editor, [], 'a ready provider needs no login hand-off');
+});
+
+// --- 18. T35 (S35): the local runtime installs with the first local model ------------------
+
+// The ONE extra confirmation line, and the ONE failure sentence, both pinned verbatim: a person
+// reads them, and the sentence carries the exact manual command with the path filled in.
+const RUNTIME_LINE = 'Runtime: missing · installs with the model';
+const RUNTIME_COMMAND = (prefix) => `npm install --prefix ${prefix} stable-diffusion-cpp-node-api@0.15.0`;
+const RUNTIME_FAILED = (prefix) => `The local image runtime could not be installed, so no model was downloaded: run \`${RUNTIME_COMMAND(prefix)}\` and try again.`;
+
+// The installed prefix: the agent directory `settings.js` resolves, plus one name.
+const prefixOf = (f) => path.join(f.agent, 'npm');
+const readyBinding = () => ({ StableDiffusionContext: class { static create() {} } });
+
+// The local list's row for one fixture entry, whatever its state reads.
+const tinyRow = (options) => options.find((line) => line.includes('Tiny Model'));
+
+test('18. the confirmation states the missing runtime only when the binding does not resolve', async () => {
+  const missing = fixture();
+  const missingUi = picker({ selects: ['Local models', tinyRow], confirms: [false] });
+  await run(missing, { ui: missingUi, registry: registry(), catalog: tinyCatalog() });
+  assert.match(missingUi.confirmCalls[0].message, new RegExp(`^${RUNTIME_LINE}$`, 'm'),
+    'a binding this build does not have is one line the person reads before saying yes');
+
+  // A binding that resolves is never mentioned, and the runner is never reached for it.
+  const present = fixture();
+  let runs = 0;
+  const presentUi = picker({ selects: ['Local models', tinyRow], confirms: [false] });
+  await run(present, {
+    ui: presentUi,
+    registry: registry(),
+    catalog: tinyCatalog(),
+    binding: readyBinding(),
+    ensureRuntime: async () => {
+      runs += 1;
+      return { ok: true };
+    },
+  });
+  assert.equal(/Runtime:/.test(presentUi.confirmCalls[0].message), false, 'no line when the binding resolves');
+  assert.equal(runs, 0, 'and no install is attempted');
+});
+
+test('18b. a confirmed install installs the runtime once, and only then downloads the model', async () => {
+  const f = fixture();
+  const order = [];
+  const ui = picker({ selects: ['Local models', tinyRow], confirms: [true] });
+  const transport = transportWriting(4096, { beforeWrite: () => order.push('download') });
+  let installs = 0;
+
+  await run(f, {
+    ui,
+    registry: registry(),
+    catalog: tinyCatalog(),
+    transport,
+    ensureRuntime: async () => {
+      installs += 1;
+      order.push('runtime');
+      return { ok: true };
+    },
+  });
+
+  assert.equal(installs, 1, 'exactly one runtime install, however many models a person installs later');
+  assert.deepEqual(order, ['runtime', 'download'], 'the runtime comes before a single byte of weights');
+  assert.equal(transport.calls.length, 1);
+  assert.deepEqual(store.listInstalled(f.modelsRoot, tinyCatalog()).map((entry) => entry.id), ['tiny']);
+  assert.deepEqual(texts(ui), ['Tiny Model is installed.']);
+});
+
+test('18c. no npm, a failed install and a binding that still does not resolve each download nothing', async () => {
+  for (const reason of ['no-npm', 'install-failed', 'still-missing']) {
+    const f = fixture();
+    const sentence = RUNTIME_FAILED(prefixOf(f));
+    const ui = picker({ selects: ['Local models', tinyRow], confirms: [true] });
+    const transport = transportWriting(4096);
+
+    await run(f, {
+      ui,
+      registry: registry(),
+      catalog: tinyCatalog(),
+      transport,
+      ensureRuntime: async () => ({ ok: false, reason, message: sentence }),
+    });
+
+    assert.deepEqual(texts(ui), [sentence], `${reason}: one fixed sentence naming the manual command`);
+    assert.equal(ui.notifications[0].level, 'error');
+    assert.equal(/at .*:[0-9]+:[0-9]+/.test(ui.notifications[0].text), false, `${reason}: never a stack`);
+    assert.equal(transport.calls.length, 0, `${reason}: the transport is never called`);
+    assert.equal(fs.existsSync(path.join(f.modelsRoot, 'tiny.safetensors')), false, `${reason}: no model file exists`);
+    assert.deepEqual(store.listInstalled(f.modelsRoot, tinyCatalog()), [], `${reason}: the entry stays not installed`);
+  }
+});
+
+test('18d. the default runner spawns npm with one fixed argv and no shell, npm.cmd included on win32', async () => {
+  const runtimeInstall = require('../lib/image-generation/local/runtime-install.js');
+  const prefix = prefixOf(fixture());
+
+  for (const [platform, command] of [['linux', 'npm'], ['darwin', 'npm'], ['win32', 'npm.cmd']]) {
+    const calls = [];
+    const execFile = (file, args, options, callback) => {
+      calls.push({ file, args, options });
+      callback(null, '', '');
+    };
+    const answer = await runtimeInstall.createNpmInstall({ execFile, platform })({ prefix });
+    assert.equal(answer.ok, true, `${platform}: a clean exit is an answer, not yet success`);
+    assert.equal(calls.length, 1, `${platform}: one attempt, never a retry`);
+    assert.equal(calls[0].file, command, `${platform}: the npm that platform has`);
+    assert.deepEqual(calls[0].args, [
+      'install',
+      '--prefix',
+      prefix,
+      'stable-diffusion-cpp-node-api@0.15.0',
+      '--no-audit',
+      '--no-fund',
+      '--loglevel',
+      'error',
+    ], `${platform}: the fixed argv, and no command string anywhere`);
+    assert.equal(calls[0].options.shell, false, 'never a shell: nothing parses this');
+    assert.equal(calls[0].options.timeout, 120000, 'bounded');
+    assert.equal(calls[0].options.stdio[0], 'ignore', 'the child is given no stdin');
+  }
+
+  // `ENOENT` is the missing-npm answer, and the child's own output is never kept or printed.
+  const execFile = (_file, _args, _options, callback) => {
+    const error = Object.assign(new Error('spawn npm ENOENT'), { code: 'ENOENT' });
+    callback(error, '', 'RAW NPM STDERR THAT MUST NEVER BE PRINTED');
+  };
+  const answer = await runtimeInstall.createNpmInstall({ execFile, platform: 'linux' })({ prefix });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.error.code, 'ENOENT');
+  assert.equal(JSON.stringify(answer).includes('RAW NPM STDERR'), false, 'the child\'s stderr is not carried either');
+});
+
+test('18e. ensureRuntime answers exactly the three reasons, and success only when the binding resolves', async () => {
+  const runtimeInstall = require('../lib/image-generation/local/runtime-install.js');
+  const env = { PI_CODING_AGENT_DIR: fixture().agent };
+  const prefix = runtimeInstall.installPrefix(env);
+  assert.equal(prefix, path.join(env.PI_CODING_AGENT_DIR, 'npm'), 'the agent directory settings.js resolves, plus one name');
+
+  const created = [];
+  const fsSeam = { mkdirSync: (target, options) => created.push([target, options]) };
+
+  // Already resolvable: no install and no directory made.
+  let installs = 0;
+  assert.deepEqual(await runtimeInstall.ensureRuntime({
+    env,
+    fs: fsSeam,
+    probe: readyBinding,
+    install: async () => {
+      installs += 1;
+      return { ok: true };
+    },
+  }), { ok: true });
+  assert.equal(installs, 0, 'a binding that resolves is never installed over');
+  assert.deepEqual(created, []);
+
+  // Success: the prefix is created, one install runs, and the re-probe is what decides.
+  let probes = 0;
+  assert.deepEqual(await runtimeInstall.ensureRuntime({
+    env,
+    fs: fsSeam,
+    probe: () => ((probes += 1) > 1 ? readyBinding() : null),
+    install: async (request) => {
+      assert.equal(request.prefix, prefix);
+      assert.equal(request.package, 'stable-diffusion-cpp-node-api@0.15.0');
+      return { ok: true };
+    },
+  }), { ok: true });
+  assert.ok(probes >= 2, 'the binding is probed again after the install');
+  assert.deepEqual(created, [[prefix, { recursive: true }]], 'the install lands inside Pi\'s agent directory');
+
+  // The three failures, each with the one sentence and the manual command filled in.
+  const cases = [
+    [{ ok: false, error: Object.assign(new Error('spawn npm ENOENT'), { code: 'ENOENT' }) }, 'no-npm'],
+    [{ ok: false, error: new Error('npm exited 1') }, 'install-failed'],
+    [{ ok: true }, 'still-missing'],
+  ];
+  for (const [answer, reason] of cases) {
+    const failure = await runtimeInstall.ensureRuntime({ env, fs: fsSeam, probe: () => null, install: async () => answer });
+    assert.equal(failure.ok, false, reason);
+    assert.equal(failure.reason, reason);
+    assert.equal(failure.message, RUNTIME_FAILED(prefix), `${reason}: the one sentence, with the path filled in`);
+    assert.equal(failure.message.includes('\n'), false, `${reason}: one line`);
+  }
+
+  // A prefix that cannot be created is `install-failed` before anything is spawned.
+  const unwritable = await runtimeInstall.ensureRuntime({
+    env,
+    probe: () => null,
+    install: async () => {
+      throw new Error('must not run');
+    },
+    fs: { mkdirSync: () => { throw new Error('EACCES'); } },
+  });
+  assert.equal(unwritable.reason, 'install-failed');
+  assert.equal(unwritable.message, RUNTIME_FAILED(prefix));
+});
+
+test('18f. a cancelled confirmation installs neither the runtime nor the model', async () => {
+  const f = fixture();
+  let installs = 0;
+  const ui = picker({ selects: ['Local models', tinyRow], confirms: [false] });
+  const transport = transportWriting(4096);
+
+  await run(f, {
+    ui,
+    registry: registry(),
+    catalog: tinyCatalog(),
+    transport,
+    ensureRuntime: async () => {
+      installs += 1;
+      return { ok: true };
+    },
+  });
+
+  assert.equal(installs, 0, 'the runtime runner is never reached');
+  assert.equal(transport.calls.length, 0, 'and no model is downloaded');
+  assert.deepEqual(texts(ui), []);
 });

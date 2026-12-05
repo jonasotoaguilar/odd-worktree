@@ -310,9 +310,9 @@ describe('the local runtime generates once through the injected binding (S12)', 
 
   test('the steps a call names reach the sampler exactly, 1 included', async () => {
     const agentRoot = scratchRoot();
-    installModel(agentRoot, 'sd-turbo');
+    installModel(agentRoot, 'sd15');
     const { binding, seen } = fakeBinding();
-    await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd-turbo', prompt: 'a red fox', steps: 1, seed: 4 }).request, modelsRoot: modelsRootOf(agentRoot) });
+    await runtime.generateLocal({ binding, request: runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox', steps: 1, seed: 4 }).request, modelsRoot: modelsRootOf(agentRoot) });
     assert.equal(seen.requests[0].sampleParams.sampleSteps, 1);
   });
 
@@ -451,16 +451,20 @@ describe('the local runtime validates before it touches the binding (S12)', () =
     const already = runtime.readLocalRequest({ id: 'pixel-art-xl', prompt: 'Pixel art, a cute corgi' });
     assert.equal(already.request.prompt, 'Pixel art, a cute corgi', 'the same prefix, already there, is left alone');
 
-    const logo = runtime.readLocalRequest({ id: 'flux1-dev-lora-logo-design', prompt: 'a coffee cup' });
-    assert.equal(logo.request.prompt, 'wablogo, logo, Minimalist, a coffee cup');
     assert.equal(runtime.readLocalRequest({ id: 'sd15', prompt: 'a red fox' }).request.prompt, 'a red fox',
       'a model with no trigger leaves the prompt exactly as given');
+    assert.equal(runtime.readLocalRequest({ id: 'z-image-turbo', prompt: 'a red fox' }).request.prompt, 'a red fox',
+      'and so does the multipart entry, which states no trigger either');
   });
 
+  // T34 (S34): `z-image-turbo` is the entry whose own step range and sizes differ from SD 1.5's, so
+  // it is what states that the per-entry figures are read from the entry and never from a family.
   test('the Turbo entry has its own steps and the same family sizes', () => {
-    assert.equal(runtime.readLocalRequest({ id: 'sd-turbo', prompt: 'a red fox', steps: 4 }).ok, true);
-    assert.equal(runtime.readLocalRequest({ id: 'sd-turbo', prompt: 'a red fox', steps: 30 }).message,
-      'The SD-Turbo local model takes `steps` as an integer from 1 to 4; that value was not generated.');
+    assert.equal(runtime.readLocalRequest({ id: 'z-image-turbo', prompt: 'a red fox', steps: 8 }).ok, true);
+    assert.equal(runtime.readLocalRequest({ id: 'z-image-turbo', prompt: 'a red fox', steps: 51 }).message,
+      'The Z-Image-Turbo (GGUF Q4_0) local model takes `steps` as an integer from 1 to 50; that value was not generated.');
+    assert.equal(runtime.readLocalRequest({ id: 'z-image-turbo', prompt: 'a red fox' }).request.steps, 8,
+      'the card\'s 8 NFEs are that entry\'s default');
   });
 });
 
@@ -641,7 +645,7 @@ describe('the tool offers a local model only when the runtime resolves and the m
   test('with a binding and an installed model the local model is what the resolution picks', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15');
-    installModel(agentRoot, 'sd-turbo');
+    installModel(agentRoot, 'sdxl-base-1.0');
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
     const result = await run(tool, { prompt: 'a red fox' });

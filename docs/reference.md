@@ -3029,9 +3029,9 @@ the screen's count (`Image generation · 2 sections`, `Image generation · 4 pro
 models`), then TWO dim header lines, a blank row, the list with the focused row on the theme's
 selection band, a blank row, and the legend with bold keys and muted labels. Above every screen the
 two header lines are the SELECTED PROVIDER and the SELECTED MODEL: `provider: codex · project` /
-`model: gpt-6-astra`, `provider: codex · global`, `provider: local · global` / `model: SD-Turbo` (the
-local model's label) or `provider: none` / `model: none`. The scope suffix names the DOCUMENT that
-supplies the provider (S31a): `· project` for the project value, `· global` for the global one, and
+`model: gpt-6-astra`, `provider: codex · global`, `provider: local · global` /
+`model: Stable Diffusion 1.5` (the local model's label) or `provider: none` / `model: none`. The
+scope suffix names the DOCUMENT that supplies the provider (S31a): `· project` for the project value, `· global` for the global one, and
 no suffix when the resolver picked the provider itself (`resolved`) or nothing is selected (`none`).
 Both lines are resolved with the same `selection.resolveSelection` call the tool makes, from Pi's
 local readiness reads, the two stored scopes, the installed local models and this build's runtime
@@ -3138,6 +3138,34 @@ download NOW: the components that are not already present, and, for a preset, th
 that base is not installed yet (the base alone is never downloaded twice). After an install the row
 reads `installed` with the bytes on disk.
 
+**The list is four entries, and every one of them can generate (S34).** T34 trimmed the catalog to
+what the runtime can really run, so nothing is offered that would install gigabytes and then fail:
+
+- `sd15` — Stable Diffusion 1.5, ONE 4.27 GB safetensors checkpoint, focus `general`, CreativeML
+  OpenRAIL-M. The smallest general model, and the only entry with a measured CPU figure (~9.3
+  s/iteration at 512×512 on an i5-12400).
+- `sdxl-base-1.0` — SDXL Base 1.0, ONE 6.94 GB checkpoint, focus `general`, CreativeML
+  OpenRAIL++-M. The 1024 px base, and the checkpoint the pixel-art preset reuses.
+- `pixel-art-xl` — Pixel Art XL, ONE 170.5 MB LoRA that `requires` `sdxl-base-1.0`, focus `pixel-art`,
+  CreativeML OpenRAIL-M. The direction preset: the 6.94 GB base is downloaded once and every preset
+  on it reuses that file.
+- `z-image-turbo` — Z-Image-Turbo, THREE files (a 3.68 GB Q4_0 diffusion GGUF, its 335 MB VAE and its
+  2.50 GB Qwen3-4B text encoder), focus `general`, Apache-2.0. The multipart entry, and the one the
+  diffusion + VAE + LLM roles are exercised on.
+
+The five that were dropped, with the reason each was dropped:
+
+- `sd-turbo` — non-commercial, 512 px, and superseded by `z-image-turbo`.
+- `flux1-schnell-q4` and `flux1-dev-q4` — diffusion-only: a FLUX GGUF carries no VAE, no CLIP-L and
+  no T5XXL, so neither entry can generate and neither could be completed by what the catalog names.
+- `flux-2dhd-pixel-art` and `flux1-dev-lora-logo-design` — LoRA presets that `require` the dropped
+  `flux1-dev-q4`, and inherit its non-commercial licence.
+
+The focus `brand` is therefore empty, and the rule above applies: the row is simply not drawn. NO
+shipped entry carries a non-commercial licence any more. Re-adding FLUX means ONE complete base
+entry first — diffusion + VAE + CLIP-L + T5XXL — and then its presets, in that order; a preset alone
+is never enough. The catalog itself states the same reasons, so the record survives in the data.
+
 **An entry is a list of FILES, plus the entries it reuses (S33b).** `components` is what the binding
 loads: each component states the binding ROLE it fills (`checkpoint` → `modelPath`, `diffusion` →
 `diffusionModelPath`, `vae`, `clip-l`, `clip-g`, `t5xxl`, `llm`, and `lora` → `generateImage`'s
@@ -3156,11 +3184,32 @@ catalog is a `TypeError` at load, not a surprise mid-install. A not-installed ro
 <n> downloaded with it` for a preset, one `File: <name> (<size>)` line per file it will fetch, the
 memory requirement stated as `estimated, not a measured minimum`, the format(s), the family, the
 focus and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
-licence is one; only then does the transport run, offering ONE cancel path (`Escape`) that installs
-nothing. An installed row is removed after a confirmation naming every file the entry OWNS and its
-size (`File: <name>`, `Size: <bytes>`) — a preset's base files belong to the base entry and are not
-touched — and a removal is refused while another INSTALLED entry requires it, with one fixed
-sentence: **<label> is needed by <other label>: remove that first.**
+licence is one, and — when the native runtime binding does not resolve — exactly one more line,
+`Runtime: missing · installs with the model` (S35); only then does the transport run, offering ONE
+cancel path (`Escape`) that installs nothing. An installed row is removed after a confirmation naming
+every file the entry OWNS and its size (`File: <name>`, `Size: <bytes>`) — a preset's base files
+belong to the base entry and are not touched — and a removal is refused while another INSTALLED
+entry requires it, with one fixed sentence: **<label> is needed by <other label>: remove that first.**
+
+**The runtime is a native npm package, and the first local install is where it becomes visible
+(S35).** Local generation needs `stable-diffusion-cpp-node-api` 0.15.0, an in-process N-API binding of
+stable-diffusion.cpp with PREBUILT binaries for linux-x64, linux-arm64, win32-x64, darwin-x64 and
+darwin-arm64 — so Node 18 or newer is the whole requirement on any of them, and no compiler and no
+distro package is needed. It is NOT a dependency of this package: the root manifest still names no
+`dependencies` at all, and nothing is written into it. The runtime lives beside Pi's own files, in
+`<agent dir>/npm` — the agent directory `PI_CODING_AGENT_DIR` names, else `~/.pi/agent`, the same one
+the settings document is read from. When the confirmation says the runtime is missing, confirming
+installs it ONCE, before a byte of weights: one `execFile` with a fixed argv and NO shell — `npm` on
+POSIX, `npm.cmd` on Windows, and then `install --prefix <agent dir>/npm
+stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error` — bounded at 120 seconds,
+with its output captured and never printed — no raw npm output, no stack and no path of the child's
+ever reaches a person. The binding is then probed AGAIN, and only a binding that now resolves lets the
+model download start. If npm is absent (`ENOENT`), the install fails, or the binding still does not
+resolve, nothing is downloaded and the entry stays not installed, with ONE fixed sentence naming the
+remedy and the exact command: **The local image runtime could not be installed, so no model was
+downloaded: run `npm install --prefix <agent dir>/npm stable-diffusion-cpp-node-api@0.15.0` and try
+again.** A cancelled confirmation installs neither the runtime nor the model, and a build whose
+binding already resolves never runs the installer at all.
 
 **The install is ONE HTTPS download per missing component, and it is the store's transport.**
 `lib/image-generation/local/download.js` moves the bytes into each component's `.partial` file — the

@@ -193,15 +193,10 @@ describe('the local catalog (S9, S12, S25)', () => {
   test('is the curated, ordered list S9 offers, with one entry per required identity', () => {
     assert.deepEqual(LOCAL_MODELS.map((entry) => entry.id), [
       'sd15',
-      'sd-turbo',
       'sdxl-base-1.0',
-      'flux1-schnell-q4',
-      'flux1-dev-q4',
       'pixel-art-xl',
-      'flux-2dhd-pixel-art',
-      'flux1-dev-lora-logo-design',
       'z-image-turbo',
-    ], 'the curated order, stable ids, the five originals first');
+    ], 'the curated order and stable ids after T34 (S34): the two general bases, the preset on one of them, and the multipart turbo');
   });
 
   test('every entry states what S9 must show before a download', () => {
@@ -274,51 +269,26 @@ describe('the local catalog (S9, S12, S25)', () => {
 
   // The publisher's own numbers, not a measurement of ours: the Hugging Face tree API reports each
   // file's `size` (its byte length) and its `lfs.oid`, which IS that file's SHA-256. A rounded size
-  // is not a byte count: SD-Turbo's old 2,570,000,000 would have refused the real 5,214,561,328-byte
-  // download outright, so that entry was broken rather than imprecise.
+  // is not a byte count: an old 2,570,000,000 for a 5,214,561,328-byte file would have refused the
+  // real download outright, so that entry was broken rather than imprecise.
   const PUBLISHED = Object.freeze({
     sd15: [{
       file: 'sd15.safetensors',
       bytes: 4265146304,
       sha256: '6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa',
     }],
-    'sd-turbo': [{
-      file: 'sd-turbo.safetensors',
-      bytes: 5214561328,
-      sha256: '3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549',
-    }],
     'sdxl-base-1.0': [{
       file: 'sdxl-base-1.0.safetensors',
       bytes: 6938078334,
       sha256: '31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b',
     }],
-    'flux1-schnell-q4': [{
-      file: 'flux1-schnell-q4.gguf',
-      bytes: 6783943712,
-      sha256: '4fd16477b3a5296d0cf722c4b92a9fd7f30d09ac7495826e4465d8de9c9fd973',
-    }],
-    'flux1-dev-q4': [{
-      file: 'flux1-dev-q4.gguf',
-      bytes: 6805988640,
-      sha256: '75bb19459b5240c9f373b5af527584af15b675867fa142efadf7478d6abbf62b',
-    }],
-    // T29's verified additions, each re-read from the tree API on 2026-12-05. The five above kept
-    // their ids, file names, byte counts and digests untouched, so an install from before T29 is still
-    // seen as installed.
+    // T29's verified additions, each re-read from the tree API on 2026-12-05. The kept entries hold
+    // their ids, file names, byte counts and digests untouched by T34, so an install from before is
+    // still seen as installed.
     'pixel-art-xl': [{
       file: 'pixel-art-xl.safetensors',
       bytes: 170543052,
       sha256: '4234637cb80c998f41e348e6a6cb6bc20d8d038b2b0f256b6129b3b5e353eef7',
-    }],
-    'flux-2dhd-pixel-art': [{
-      file: 'flux_dev_2DHD_pixel_art.safetensors',
-      bytes: 451202720,
-      sha256: '5d31e317dc0b6a8d77fa39c7fa9b27b6cac771c904540e97801dd8b1c89f7a1c',
-    }],
-    'flux1-dev-lora-logo-design': [{
-      file: 'FLUX-dev-lora-Logo-Design.safetensors',
-      bytes: 38404800,
-      sha256: '53f44b6f4e4f9e20313ac7686190bd64292a872354ebd457c9480a6846c5051b',
     }],
     'z-image-turbo': [
       {
@@ -375,25 +345,26 @@ describe('the local catalog (S9, S12, S25)', () => {
     assert.equal(sd15.minRamBytes, 4000000000);
     assert.match(sd15.license, /openrail/i, 'SD 1.5 ships under its OpenRAIL license');
 
-    const turbo = localModel('sd-turbo');
-    assert.equal(turbo.cpuPractical, null, 'no measured or published CPU figure for SD-Turbo: marked, not guessed');
-    // Read off the model card, SD-Turbo is NOT permissive: Stability AI ships it under a
-    // non-commercial research license, and the catalog states what the weights actually carry.
-    assert.match(turbo.license, /non-commercial/i, 'SD-Turbo is non-commercial');
-
     const sdxl = localModel('sdxl-base-1.0');
+    assert.equal(formatsOf(sdxl), 'safetensors');
+    assert.equal(componentsOf(sdxl)[0].role, 'checkpoint', 'the SDXL base fills modelPath too, and is the file its preset reuses');
     assert.equal(sdxl.cpuPractical, null, 'no measured or published CPU figure for SDXL either');
 
-    const schnell = localModel('flux1-schnell-q4');
-    assert.equal(formatsOf(schnell), 'gguf', 'the quantized FLUX weights are the identity, not converted ones');
-    assert.equal(componentsOf(schnell)[0].role, 'diffusion', 'a standalone FLUX GGUF fills diffusionModelPath');
-    assert.match(schnell.license, /apache-2\.0/i);
-    assert.equal(schnell.cpuPractical, null, 'FLUX GGUF loads on CPU but has no published figure: marked, not guessed');
+    // T34 (S34): the two wirings this catalog exists for are still exercised. The LoRA preset on its
+    // base checkpoint covers `loras` + `modelPath`, and the multipart entry covers the diffusion
+    // file, its VAE and its text encoder.
+    const preset = localModel('pixel-art-xl');
+    assert.equal(formatsOf(preset), 'safetensors');
+    assert.equal(componentsOf(preset)[0].role, 'lora', 'a LoRA arrives as generateImage\'s `loras`, never as a context option');
+    assert.deepEqual(preset.requires, ['sdxl-base-1.0'], 'and it is loaded on the base checkpoint it names');
+    assert.match(preset.license, /openrail/i);
 
-    const dev = localModel('flux1-dev-q4');
-    assert.equal(formatsOf(dev), 'gguf');
-    assert.match(dev.license, /NON-COMMERCIAL/, 'FLUX.1-dev is marked NON-COMMERCIAL in its license field');
-    assert.equal(dev.cpuPractical, null);
+    const turbo = localModel('z-image-turbo');
+    assert.equal(formatsOf(turbo), 'gguf + safetensors', 'the quantized weights are the identity, not converted ones');
+    assert.deepEqual(componentsOf(turbo).map((component) => component.role), ['diffusion', 'vae', 'llm'],
+      'a standalone diffusion file, its VAE and its text encoder, each filling its own binding option');
+    assert.match(turbo.license, /apache-2\.0/i);
+    assert.equal(turbo.cpuPractical, null, 'no published per-image CPU figure: marked, not guessed');
   });
 
   // S33a: every entry carries a focus, and the four focus values are the ones the panel can name. A
@@ -408,19 +379,17 @@ describe('the local catalog (S9, S12, S25)', () => {
       LOCAL_MODELS.map((entry) => [entry.id, entry.focus]),
       [
         ['sd15', 'general'],
-        ['sd-turbo', 'general'],
         ['sdxl-base-1.0', 'general'],
-        ['flux1-schnell-q4', 'general'],
-        ['flux1-dev-q4', 'general'],
         ['pixel-art-xl', 'pixel-art'],
-        ['flux-2dhd-pixel-art', 'pixel-art'],
-        ['flux1-dev-lora-logo-design', 'brand'],
         ['z-image-turbo', 'general'],
       ],
-      'the five originals are general; the studied presets carry the focus they were chosen for',
+      'the two general bases, the direction preset that gives the panel its pixel art, and the multipart turbo',
     );
     assert.equal(focusLabelOf(localModel('pixel-art-xl')), 'pixel art');
-    assert.equal(focusLabelOf(localModel('flux1-dev-lora-logo-design')), 'brand');
+    // T34 (S34): the `brand` preset went with the FLUX base it required, so no entry carries that
+    // focus any more — the panel draws no brand row, and no model is invented to fill it.
+    assert.deepEqual(LOCAL_MODELS.filter((entry) => entry.focus === 'brand'), [], 'no entry carries the brand focus');
+    assert.equal(focusLabelOf({ focus: 'brand' }), 'brand', 'the word still answers for a document that names it');
   });
 
   // S33b: the generation defaults each entry carries, with the document each value came from.
@@ -437,34 +406,31 @@ describe('the local catalog (S9, S12, S25)', () => {
     }
 
     const loraPresets = LOCAL_MODELS.filter((entry) => componentsOf(entry).some((component) => component.role === 'lora'));
-    assert.deepEqual(loraPresets.map((entry) => entry.id), ['pixel-art-xl', 'flux-2dhd-pixel-art', 'flux1-dev-lora-logo-design']);
+    assert.deepEqual(loraPresets.map((entry) => entry.id), ['pixel-art-xl'], 'the one LoRA preset left after T34');
     assert.equal(localModel('pixel-art-xl').promptPrefix, 'pixel art', 'the card\'s instance prompt');
     assert.equal(localModel('pixel-art-xl').loraMultiplier, 1, 'the card: "Works with 0.9 and 1.0"');
-    assert.equal(localModel('flux-2dhd-pixel-art').promptPrefix, 'totk style', 'the card\'s trigger');
-    assert.equal(localModel('flux1-dev-lora-logo-design').promptPrefix, 'wablogo, logo, Minimalist');
-    assert.equal(localModel('flux1-dev-lora-logo-design').loraMultiplier, 0.8, 'the card: "The recommended scale is 0.8"');
     // Strictly the documented examples, never a measurement.
     assert.equal(localModel('sd15').guidance, 7, 'sd.cpp\'s SD 1.5 script: cfg_scale = 7.0');
     assert.equal(localModel('sd15').sampler, 'euler_a');
-    assert.equal(localModel('flux1-dev-q4').guidance, 1, 'sd.cpp\'s FLUX docs: --cfg-scale 1');
+    assert.equal(localModel('sdxl-base-1.0').guidance, 7, 'sd.cpp\'s SDXL script: cfg_scale = 7.0');
     assert.equal(localModel('z-image-turbo').steps.default, 8, 'the model card: 8 NFEs');
     assert.equal(localModel('z-image-turbo').guidance, 1, 'sd.cpp\'s Z-Image-Turbo example: --cfg-scale 1.0');
+    assert.equal(localModel('z-image-turbo').sampler, 'euler');
   });
 
-  // S33b: an entry that reuses another entry's files says so, and a preset carries ONLY its own file.
-  test('presets require their base entry and own only their own adapter', () => {
+  // S33b, after T34: an entry that reuses another entry's files says so, and it carries ONLY its own
+  // file. `pixel-art-xl` is the one preset left, and the reuse rule is stated on it.
+  test('a preset requires its base entry and owns only its own adapter', () => {
     const preset = localModel('pixel-art-xl');
-    assert.deepEqual(preset.requires, ['sdxl-base-1.0']);
+    assert.deepEqual(preset.requires, ['sdxl-base-1.0'], 'the 6.94 GB base is downloaded once and reused');
     assert.deepEqual(componentsOf(preset).map((component) => component.role), ['lora']);
     assert.deepEqual(
       filesOf(preset, LOCAL_MODELS).map((item) => [item.component.file, item.owner.id]),
       [['sdxl-base-1.0.safetensors', 'sdxl-base-1.0'], ['pixel-art-xl.safetensors', 'pixel-art-xl']],
       'the base checkpoint is fetched first and reused, never duplicated',
     );
-    assert.equal(localModel('flux-2dhd-pixel-art').requires[0], 'flux1-dev-q4');
-    assert.equal(localModel('flux1-dev-lora-logo-design').requires[0], 'flux1-dev-q4');
     assert.deepEqual(componentsOf(localModel('z-image-turbo')).map((component) => component.role), ['diffusion', 'vae', 'llm']);
-    assert.deepEqual(localModel('z-image-turbo').requires, []);
+    assert.deepEqual(localModel('z-image-turbo').requires, [], 'the multipart entry needs no other entry: it carries its own VAE and encoder');
   });
 
   test('marks the memory figure as an estimate, never as a measured minimum', () => {
@@ -476,9 +442,10 @@ describe('the local catalog (S9, S12, S25)', () => {
   });
 
   test('only the models whose license forbids it say NON-COMMERCIAL', () => {
+    // T34 (S34): every entry that carried a non-commercial licence was either SD-Turbo or a FLUX
+    // preset, and all of them are gone, so nothing in the shipped catalog claims one.
     const named = LOCAL_MODELS.filter((entry) => /NON-COMMERCIAL/.test(entry.license)).map((entry) => entry.id);
-    assert.deepEqual(named, ['sd-turbo', 'flux1-dev-q4', 'flux-2dhd-pixel-art', 'flux1-dev-lora-logo-design'],
-      'every FLUX.1 dev preset inherits the non-commercial licence it is trained under');
+    assert.deepEqual(named, [], 'no shipped entry is non-commercial any more');
   });
 
   test('resolves one entry by id and nothing else', () => {
@@ -509,7 +476,7 @@ describe('the local catalog (S9, S12, S25)', () => {
 
     assert.equal(formatBytes(componentsOf(entry)[0].downloadBytes), '4.27 GB');
     assert.equal(formatBytes(4000000000), '4 GB');
-    assert.equal(formatBytes(componentsOf(localModel('flux1-dev-q4'))[0].downloadBytes), '6.81 GB');
+    assert.equal(formatBytes(componentsOf(localModel('pixel-art-xl'))[0].downloadBytes), '170.5 MB');
     assert.equal(formatBytes(componentsOf(localModel('sdxl-base-1.0'))[0].downloadBytes), '6.94 GB');
     assert.equal(formatBytes(950000000), '950 MB');
     assert.equal(formatBytes(0), 'unknown');
@@ -555,12 +522,33 @@ describe('the local catalog (S9, S12, S25)', () => {
   });
 
   // S9's confirmation renders the exact byte count the publisher states, so the figure a person
-  // accepts is the figure the download is held to. SD-Turbo is the entry whose old rounded figure was
-  // less than half the file's real byte count.
+  // accepts is the figure the download is held to.
   test('renders the exact published byte count in a confirmation', () => {
-    const data = confirmationData(localModel('sd-turbo'));
-    assert.equal(data.downloadBytes, 5214561328, 'the publisher\'s own byte length');
-    assert.equal(data.downloadSize, '5.21 GB', 'rendered from those bytes, never from a rounded figure');
+    const data = confirmationData(localModel('sdxl-base-1.0'));
+    assert.equal(data.downloadBytes, 6938078334, 'the publisher\'s own byte length');
+    assert.equal(data.downloadSize, '6.94 GB', 'rendered from those bytes, never from a rounded figure');
+  });
+
+  // T34 (S34): the list is exactly these four, every one of them focused, and nothing in it names an
+  // entry the trim dropped — a `requires` that does not resolve is a load-time TypeError, so this is
+  // that rule stated as a person reads the catalog.
+  test('the catalog is exactly four entries, each with a focus, and requires nothing that was dropped', () => {
+    const dropped = ['sd-turbo', 'flux1-schnell-q4', 'flux1-dev-q4', 'flux-2dhd-pixel-art', 'flux1-dev-lora-logo-design'];
+    assert.deepEqual(LOCAL_MODELS.map((entry) => entry.id), ['sd15', 'sdxl-base-1.0', 'pixel-art-xl', 'z-image-turbo'],
+      'exactly four entries');
+    for (const entry of LOCAL_MODELS) {
+      assert.ok(FOCUSES.includes(entry.focus), `${entry.id} states a focus`);
+      assert.ok(focusLabelOf(entry).trim().length > 0, `${entry.id} has a word the row shows`);
+      for (const requiredId of entry.requires) {
+        assert.equal(dropped.includes(requiredId), false, `${entry.id} requires ${requiredId}, which was dropped`);
+        assert.notEqual(localModel(requiredId), null, `${entry.id} requires an entry that exists`);
+      }
+      for (const component of componentsOf(entry)) {
+        assert.equal(dropped.includes(component.file), false, `${entry.id} ships no file of a dropped entry`);
+      }
+    }
+    assert.doesNotThrow(() => validateCatalog(LOCAL_MODELS), 'and the trimmed catalog still validates');
+    assert.deepEqual(LOCAL_MODELS.filter((entry) => entry.focus === 'brand'), [], 'the empty brand focus stays empty');
   });
 });
 
@@ -587,21 +575,24 @@ describe('the local store (S9, S33b)', () => {
       [['checkpoint', 'sd15.safetensors']], 'the one file this entry owns');
   });
 
-  // T29's compatibility rule: the five original entries kept their on-disk names, so a model installed
-  // before this unit is still seen as installed. The names are the check — a 4 GB fixture is not.
+  // T29's compatibility rule: an entry that was always one file keeps its on-disk name, so a model
+  // installed before multi-file entries is still seen as installed. The names are the check — a 4 GB
+  // fixture is not.
   test('an install from before multi-file entries is still seen as installed', () => {
-    for (const entry of LOCAL_MODELS.slice(0, 5)) {
+    const single = LOCAL_MODELS.filter((entry) => componentsOf(entry).length === 1 && componentsOf(entry)[0].role === 'checkpoint');
+    assert.deepEqual(single.map((entry) => entry.id), ['sd15', 'sdxl-base-1.0'], 'the two single-file checkpoints, which is the shape an older install wrote');
+    for (const entry of single) {
       assert.deepEqual(componentsOf(entry).map((component) => component.file), [`${entry.id}.${formatsOf(entry)}`],
         `${entry.id} keeps the file name an older install wrote`);
     }
     const root = makeRoot();
-    fs.writeFileSync(path.join(root, 'flux1-dev-q4.gguf'), Buffer.alloc(5));
-    assert.deepEqual(store.listInstalled(root).map((entry) => entry.id), ['flux1-dev-q4'],
+    fs.writeFileSync(path.join(root, 'sdxl-base-1.0.safetensors'), Buffer.alloc(5));
+    assert.deepEqual(store.listInstalled(root).map((entry) => entry.id), ['sdxl-base-1.0'],
       'a single-file install from before is listed as installed');
-    assert.deepEqual(store.removeModel({ root, id: 'flux1-dev-q4' }), {
-      id: 'flux1-dev-q4',
-      path: path.join(root, 'flux1-dev-q4.gguf'),
-      paths: [path.join(root, 'flux1-dev-q4.gguf')],
+    assert.deepEqual(store.removeModel({ root, id: 'sdxl-base-1.0' }), {
+      id: 'sdxl-base-1.0',
+      path: path.join(root, 'sdxl-base-1.0.safetensors'),
+      paths: [path.join(root, 'sdxl-base-1.0.safetensors')],
     }, 'and can be removed by the same name');
     assert.deepEqual(fs.readdirSync(root), []);
   });

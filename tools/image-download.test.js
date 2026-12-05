@@ -535,6 +535,8 @@ test('12. /image-generation downloads through this transport, with progress and 
     modelsRoot: f.modelsRoot,
     catalog: TINY_CATALOG,
     binding: null,
+    // T35: the runtime install is a seam, so this suite never runs npm; the download is what it proves.
+    ensureRuntime: async () => ({ ok: true }),
     fetchImpl,
     ui,
   });
@@ -566,6 +568,8 @@ test('13. the progress line shows bytes, not a percentage, when the source decla
     modelsRoot: f.modelsRoot,
     catalog: TINY_CATALOG,
     binding: null,
+    // T35: the runtime install is a seam, so this suite never runs npm; the download is what it proves.
+    ensureRuntime: async () => ({ ok: true }),
     fetchImpl,
     ui,
   });

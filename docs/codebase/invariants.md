@@ -1398,6 +1398,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `before_agent_start` — what Pi actually loaded — never `.atl`; a `disable-model-invocation: true`
     skill contributes no reminder (S9).
 
+    **The whole half is the PRIMARY session's alone** (S13): a delegated child — `GENTLE_PI_AGENTS_CHILD=1`
+    — reads no manifest, refuses no call and receives no reminder, because the orchestrator that
+    launched it is what tells it to read a skill, by naming the document, the task and the specs. It is
+    the same split the two worktree guards make, and every one of the five observations returns at that
+    gate before it touches a manifest.
+
     **All of it follows `Skills+`** (S7, OFF by default): with the module off — or a store that cannot
     be read — no manifest is read, no handler is registered and no message is ever sent, and no
     worktree surface moves either way. `tools/skill-triggers.test.js` pins each rule through the

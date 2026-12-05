@@ -3058,6 +3058,9 @@ function skillTriggerSessionOf() {
 // returning nothing leaves the run exactly as the host proposed it.
 function noteSkillTriggerSkills(event) {
   try {
+    // S13: the reminder half is the PRIMARY session's, so a delegated child returns before the
+    // skill list is even read.
+    if (oddChildSession()) return undefined;
     const options = event && typeof event === "object" ? event.systemPromptOptions : null;
     const skills = options && Array.isArray(options.skills) ? options.skills : [];
     const session = skillTriggerSessionOf();
@@ -3082,6 +3085,8 @@ function noteSkillTriggerSkills(event) {
 // signal, because invariant 22 already refuses a `bash` reader of a skill file and names `read`.
 function noteSkillTriggerRead(event, ctx) {
   try {
+    // S13: a child has no pending skill to settle.
+    if (oddChildSession()) return undefined;
     if (!event || event.toolName !== "read" || event.isError === true) return undefined;
     const input = event.input || {};
     if (typeof input.path !== "string") return undefined;
@@ -3100,6 +3105,9 @@ function noteSkillTriggerRead(event, ctx) {
 // per call, so two skills that want the same moment refuse it in turn instead of burying the reason.
 function noteSkillTriggerCall(event, ctx) {
   try {
+    // S13: a delegated child is never refused for a skill; the orchestrator that launched it is
+    // what tells it to read one, by naming the document, the task and the specs.
+    if (oddChildSession()) return undefined;
     if (!event || typeof event !== "object" || typeof event.toolName !== "string") return undefined;
     const input = event.input && typeof event.input === "object" ? event.input : {};
     const cwd = ctx && typeof ctx === "object" && typeof ctx.cwd === "string" ? ctx.cwd : undefined;
@@ -3122,6 +3130,8 @@ function noteSkillTriggerCall(event, ctx) {
 // SKILL.md read signal above rides the same event and is not this rule.
 function noteSkillTriggerResult(event, ctx, pi) {
   try {
+    // S13: no reminder rides a result of a delegated child.
+    if (oddChildSession()) return undefined;
     if (!event || typeof event !== "object" || typeof event.toolName !== "string") return undefined;
     const input = event.input && typeof event.input === "object" ? event.input : {};
     const cwd = ctx && typeof ctx === "object" && typeof ctx.cwd === "string" ? ctx.cwd : undefined;
@@ -3143,6 +3153,8 @@ function noteSkillTriggerResult(event, ctx, pi) {
 // treats a return value as a decision, so it answers `undefined` and nothing else.
 function noteSkillTriggerInput(event) {
   try {
+    // S13: an invocation settles nothing in a child, which holds no pending skill.
+    if (oddChildSession()) return undefined;
     const text = event && typeof event === "object" && typeof event.text === "string" ? event.text : "";
     skillTriggers().noteUserInput(skillTriggerSessionOf(), text);
   } catch {
@@ -12894,6 +12906,10 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // user prompt are what the skill's own manifest is matched against. One reminder per skill per
   // session at most, sent as user-facing text. With `Skills+` off — its default — none of these
   // observations exists, so no manifest is read and no message is ever sent.
+  // S13: the half is the PRIMARY session's alone. A delegated child is handed what to read by the
+  // orchestrator that launched it — the feature document, the task, the specs — so every handler
+  // below returns at its `oddChildSession()` gate before it reads a manifest, refuses a call or
+  // sends a reminder.
   //
   // The `input` observation is registered LAST, after every input guard this package registers,
   // so a reminder is never sent for an input a later guard goes on to veto.

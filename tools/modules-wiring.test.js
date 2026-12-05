@@ -146,6 +146,71 @@ describe('Skills+', () => {
   });
 });
 
+// A delegated child is handed what to read by the orchestrator that launched it (the feature
+// document, the task and the specs), so the skill-trigger reminders are the PRIMARY session's
+// alone — the same split the two worktree guards already make. This block is the witness: one
+// skill whose manifest fires both ways, run through the extension twice, once as a primary
+// session and once with `GENTLE_PI_AGENTS_CHILD=1`.
+describe('the skill triggers belong to the primary session', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'modules-wiring-skill-'));
+  fs.mkdirSync(path.join(base, 'hooks'));
+  fs.writeFileSync(path.join(base, 'hooks', 'triggers.json'), JSON.stringify({
+    prompt: ['abrí el pr'],
+    bash: [{ match: ['gh pr create'], when: 'before' }, 'gh pr merge'],
+  }));
+  after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const SKILL = Object.freeze({
+    name: 'chained-pr',
+    filePath: path.join(base, 'SKILL.md'),
+    baseDir: base,
+    disableModelInvocation: false,
+  });
+
+  /** One fresh session: the reminder the run start carries, or the `before` refusal of a command. */
+  async function observe(child, moment) {
+    const savedChild = process.env.GENTLE_PI_AGENTS_CHILD;
+    if (child) process.env.GENTLE_PI_AGENTS_CHILD = '1';
+    else delete process.env.GENTLE_PI_AGENTS_CHILD;
+    try {
+      const loaded = await load({ skills: true, worktrees: true, codegraph: true });
+      let reminder;
+      let refusal;
+      for (const [name, handler] of loaded.hooks) {
+        if (name !== 'before_agent_start') continue;
+        const answer = await handler({
+          messageType: 'user',
+          // A `moment` case hands the run a prompt its own rule does not match, so the skill is
+          // still `pending` when the command reaches the other half.
+          prompt: moment === 'prompt' ? 'dale, abrí el pr' : 'dale, seguí',
+          systemPromptOptions: { skills: [SKILL] },
+        }, { cwd: REPO });
+        if (answer && answer.message) reminder = answer.message.content;
+      }
+      for (const [name, handler] of loaded.hooks) {
+        if (name !== 'tool_call') continue;
+        const answer = await handler({ toolName: 'bash', input: { command: 'gh pr create --fill' } }, { cwd: REPO });
+        if (answer && answer.block === true) refusal = answer.reason;
+      }
+      // Settling is per skill, so the first moment that matches is the one that reminds: a case
+      // reads the moment it asserts and never both.
+      return moment === 'prompt' ? { reminder } : { refusal };
+    } finally {
+      if (savedChild === undefined) delete process.env.GENTLE_PI_AGENTS_CHILD;
+      else process.env.GENTLE_PI_AGENTS_CHILD = savedChild;
+    }
+  }
+
+  test('a primary session gets both reminders', async () => {
+    assert.match((await observe(false, 'prompt')).reminder ?? '', /chained-pr/, 'the prompt rule speaks at the run start');
+    assert.match((await observe(false, 'bash')).refusal ?? '', /chained-pr/, 'the `before` rule refuses the command once');
+  });
+
+  test('a subagent child gets neither', async () => {
+    assert.equal((await observe(true, 'prompt')).reminder, undefined, 'no reminder rides the run the orchestrator started');
+    assert.equal((await observe(true, 'bash')).refusal, undefined, 'no call of a delegated child is refused for a skill');
+  });
+});
+
 describe('Codegraph+', () => {
   test('on: the role text rides the prompt of a session holding a CodeGraph tool', async () => {
     assert.match(await promptOf(await load(BOTH), ['explore_code']), /## Code exploration/);

@@ -7,16 +7,20 @@ Branch: `feat/diff-line-highlight` · Worktree: `odd-worktree-worktrees/diff-lin
 
 ## Specs
 
-S1. The `edit` tool card's diff stops painting the changed line's TEXT in
-`toolDiffAdded` / `toolDiffRemoved` and instead paints the BACKGROUND of that
-whole row in the same role, from the line-number gutter through the separator
-cell (`│`) and the code body out to the row's full width. The glyphs stay
-readable (they keep their own text paint), the role behind them is unchanged.
-User: "que sea como la imagen mejor en vez de colorear la linea que cambia,
-colorea el fondo de esa linea, osea colorea la el fondo desde la numeracion,
-colorea el separador "|" y el fondo. El color el mismo, sigue el mismo rol
-actual, solo cambia que colorea." Context rows, hunk headers, the added/removed
-marker and the `(+added · -removed)` heading keep what they draw today.
+S1. The `edit` tool card's diff paints a changed row's TEXT, never a background: the
+whole row interior — the `+`/`-` marker and line number, the `│` separator and the
+code — wears one foreground role, `toolDiffAdded` for an addition and
+`toolDiffRemoved` for a deletion (the theme's warning tone). No `theme.bg`, no fill
+behind the glyphs and no band padded out to the row's width. Context rows, hunk
+headers, the row width and the wrapped-line (S15) handling keep what they draw today.
+The background band was S1 of this document until the human reverted it; the `/files`
+preview (S4) keeps its own band and is NOT part of this rule.
+User, reverting it: "mejor reviertelo a lo que teniamos antes, que en vez del fondo pinte
+la linea completa ... del color de rol para + y el rol warning para las -, lo teniamos
+asi antes" and "que pinte el texto, no el fondo". Original request, now superseded: "que
+sea como la imagen mejor en vez de colorear la linea que cambia, colorea el fondo de esa
+linea, osea colorea la el fondo desde la numeracion, colorea el separador \"|\" y el fondo.
+El color el mismo, sigue el mismo rol actual, solo cambia que colorea."
 
 S2. The `/files` preview never truncates: every line of the focused file is
 reachable. No 200-line cap, no `maxBytes` cut that drops lines, and no
@@ -63,6 +67,7 @@ archivos en preview se coloreen esos cambios, las linea su fondo."
 | T3 | S4, S5 | worker | same as T2, plus `extensions/odd-worktree-tools.ts` | `f807e96` (same unit: the panel that reads and the pane that paints) |
 | T4 | docs | parent | `docs/reference.md`, `docs/codebase/code-map.md` | this commit docs(files): record the whole-file preview and the added-line band |
 | T5 | S1 (`Risk: none`) | parent | - | verified by the suite and one read of the diff: `afterChrome` is only reached from `recolourDiffRow` |
+| T6 | S1 (reverted) | worker | `lib/diff-design.js`, `tools/diff-design.test.js`, `docs/reference.md`, `lib/files-picker-view.js`, `tools/shell-card.test.js` | `14a8a2c` |
 
 
 Test-first: each task adds its RED assertion before the change and keeps every
@@ -118,6 +123,11 @@ base al ultimo edit o diff, sino en base a los cambios respecto a main, esto ya
 lo hace para obtener que cambio, sale cuantos commits esta sobre main y que
 archivos cambiaron frente a main, ahora solo le falta que a esos archivos en
 preview se coloreen esos cambios, las linea su fondo.
+
+L4 (user, verbatim): "otro error, mira edit [Image#2] esta horrible, mejor reviertelo a lo que
+teniamos antes, que en vez del fondo pinte la linea completa \"  +149 │ // A delegated child is
+handed what to read by the orchestrator that launched it (the feature)\" del  color de rol para +
+y el rol warning para las -, lo teniamos asi antes" and "que pinte el texto, no el fondo".
 
 L3 (parent decision, T2 delivered): the per-LINE clip of 400 columns stays.
 S2 is about the FILE never being cut, and a clipped line is marked with its own

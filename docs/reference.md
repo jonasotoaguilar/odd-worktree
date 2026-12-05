@@ -1407,7 +1407,8 @@ and never as one coloured mark cell, the way an `edit` card paints its diff.
 and not that role itself, because Pi's `theme.bg` answers only for a token its own
 token table resolves in a BACKGROUND slot and throws `Unknown theme color` for
 every other one: a band named after the mark's foreground role paints nothing on
-a real theme, which is the same platform rule the `edit` card's band records. The
+a real theme — the same platform rule that keeps the `edit` card's diff a
+FOREGROUND paint, its `toolDiffRemoved`/`toolDiffAdded` being text roles. The
 focused line and the range being chosen wear the
 theme's `selectedBg` band on every cell, the same band every focused row of this
 repo wears, and the focus always wins over the fragment band: a comment row is
@@ -2088,15 +2089,19 @@ error result, and a body the host draws empty, stay the host's rows.
 by this design: the design does not claim `read` at all (`Card tool` holds that tool), it
 supplies that read's SELECTION. See [the plain read](#a-read-outside-skills-and-odd) below.
 * An `edit` is drawn from the diff the host already carries, like `git diff` in the theme's own
-roles: a row the call DELETED wears the theme's `toolErrorBg` and a row it ADDED its `toolSuccessBg`
-as the BACKGROUND of the whole row — marker, line number, divider, code and the row's own padding out
-to its width, so a change reads as one band, the way an IDE paints one — while every glyph on it keeps
-its own text paint, and a context row is `muted`/`text` with the code in the syntax roles of the language
-`args.path` names. Those two are the band's roles for a reason: `theme.bg` answers an escape only for
-a token the host resolves in its BACKGROUND slot and throws `Unknown theme color` on every other one,
-so the diff's own `toolDiffRemoved`/`toolDiffAdded` — foreground tokens — could never paint a band.
-An `edit` row states its line behind the same `N │ code` gutter the `write` pane draws, with the rule
-in the same `dim` role; a hunk header and a skip marker state no line, so they
+roles: a row the call DELETED wears the theme's `toolDiffRemoved` — the warning tone — and a row it
+ADDED its `toolDiffAdded` as the ONE foreground paint of that whole row: the `+`/`-` marker, the line
+number, the `│` divider and the code are one run of that role, so a change reads as the line's own
+text colour. No cell of a changed row carries a background, no fill sits behind its glyphs and no span
+is padded out to the row's width: the row keeps the host's own padding and still ends in the host's
+chrome. Neither changed row carries a syntax colour of its own, and a context row is `muted`/`text`
+with the code in the syntax roles of the language `args.path` names. Those two are FOREGROUND roles,
+which is what painting the text needs and what a band could not use: `theme.bg` answers an escape only
+for a token the host resolves in its BACKGROUND slot and throws `Unknown theme color` on every other
+one, so a background band had to borrow `toolErrorBg`/`toolSuccessBg` while this design painted one.
+An `edit` row states its line behind the same `N │ code` gutter the `write` pane draws, with the
+rule in the same `dim` role on a context row (a changed row's divider is part of its one role); a
+hunk header and a skip marker state no line, so they
 keep the role they have. The divider is measured as PLAIN text, and the two columns it costs come out
 of the row's own padding — a row with none loses the tail of its code to an ellipsis (measured as
 plain text too, invariant 17) — so the row keeps the width the host gave it and the frame is never
@@ -2284,7 +2289,11 @@ The read signal is a path comparison, and it is lexical: a `read` whose resolved
 the other side: a `bash` reader pointed at a skill file is refused and redirected to `read`.
 
 All of it follows `Skills+` ([the module switches](#the-module-switches)): with the switch Off — its default — no
-manifest is read, no handler is registered and no message is sent. The state machine lives only in the session
+manifest is read, no handler is registered and no message is sent. It is also the PRIMARY session's alone: a
+delegated child (`GENTLE_PI_AGENTS_CHILD=1`) reads no manifest, refuses no call and receives no reminder, because
+the orchestrator that launched it is what tells it to read a skill — by naming the document, the task and the specs.
+That is the same split the two worktree guards make, and for the same reason: a child is handed its work, never left
+to discover the rule. The state machine lives only in the session
 (`lib/skill-triggers.js`, a pure module over the parsed data), so a `/reload` or a new session starts with every
 skill pending again.
 ## The OpenCode Go usage source and the peak rows above the editor

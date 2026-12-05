@@ -167,7 +167,7 @@ describe('the refusal is one sentence (S4)', () => {
   test('both writing tools are guarded, and a `write` of a new file is judged by its directory', { skip: NEEDS_NON_TEMP }, () => {
     // A nested path whose own directory exists and whose file does not: nothing is
     // created, and the directory is still what places it.
-    const nested = path.join(PRINCIPAL, 'lib', 'odd-prompt', 'child-probe.md');
+    const nested = path.join(PRINCIPAL, 'lib', 'worktree-prompt', 'child-probe.md');
     for (const toolName of ['edit', 'write']) {
       const { run } = harness();
       assert.deepEqual(run([nested], { toolName }), { block: true, reason: refusal(nested) }, toolName);

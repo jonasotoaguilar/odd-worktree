@@ -989,3 +989,38 @@ describe('the related issue (S10, S11)', () => {
     assert.equal('issue' in taskOf(1), false);
   });
 });
+
+// S3: the mark is CREATE-ONLY, and `saveText` takes it as its own fifth argument beside the text
+// and the related issue: a create stores it, an edit neither writes it nor clears it.
+describe('a task that must create its issue (S3)', () => {
+  test('saveText creates a task that carries the mark', async () => {
+    const { env } = envOf();
+    const result = await controller.saveText(null, 'Fix login\n\nbody', env, undefined, true);
+    assert.equal(result.ok, true);
+    assert.equal(result.board.tasks[0].createIssue, true);
+    assert.equal(result.board.tasks[0].title, 'Fix login');
+    assert.equal('issue' in result.board.tasks[0], false);
+  });
+
+  test('a create that does not name the mark carries no createIssue field', async () => {
+    const { env } = envOf();
+    await controller.saveText(null, 'Fix login', env, null, false);
+    assert.equal('createIssue' in taskOf(1), false);
+    await controller.saveText(null, 'Second', env);
+    assert.equal('createIssue' in taskOf(2), false);
+  });
+
+  test('an edit never sets the mark and never takes it away', async () => {
+    const { env } = envOf();
+    await controller.saveText(null, 'Fix login', env, undefined, true);
+    await controller.saveText(1, 'Renamed', env, undefined, false);
+    assert.equal(taskOf(1).title, 'Renamed');
+    assert.equal(taskOf(1).createIssue, true, 'the mark is create-only');
+    await controller.saveText(1, 'Renamed again', env, undefined, true);
+    assert.equal(taskOf(1).createIssue, true);
+    const plain = await controller.saveText(null, 'Plain', env, undefined, true);
+    const id = plain.board.tasks.at(-1).id;
+    await controller.saveText(id, 'Plain renamed', env, undefined, true);
+    assert.equal(taskOf(id).createIssue, true);
+  });
+});

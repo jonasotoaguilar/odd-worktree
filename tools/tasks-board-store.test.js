@@ -349,3 +349,54 @@ describe('issue in the journal (S10, S11)', () => {
     assert.equal(record.when.issue, 12);
   });
 });
+
+// S3: `createIssue` is a field the model holds as `true`, and ABSENT on a task without the
+// instruction. A journal written before it existed folds anyway; a create may carry it; a record
+// may set it and a condition may name it, because the model, not the record, decides the value.
+describe('createIssue in the journal (S3)', () => {
+  test('a creation may carry the mark, and a journal without it still reads', () => {
+    fs.writeFileSync(file, create('A', { createIssue: true }));
+    assert.equal(read().ok, true, read().error);
+    assert.equal(taskOf(1).createIssue, true);
+    fs.writeFileSync(file, create('A'));
+    assert.equal(read().ok, true, read().error);
+    assert.equal('createIssue' in taskOf(1), false);
+  });
+
+  test('a value the model cannot hold refuses the read, and the journal stays byte-identical', () => {
+    for (const value of [false, null, 0, 1, 'true']) {
+      const rawText = create('A', { createIssue: value });
+      fs.writeFileSync(file, rawText);
+      assert.equal(read().ok, false, JSON.stringify(value));
+      assert.equal(raw(), rawText, 'left byte identical');
+    }
+  });
+
+  test('a record may set the mark, and a condition may name it', () => {
+    fs.writeFileSync(file, create('A') + update(1, { createIssue: true }, { createIssue: null }));
+    assert.equal(read().ok, true, read().error);
+    assert.equal(taskOf(1).createIssue, true);
+    // The condition holds while the task still carries the mark, and stops applying after it.
+    fs.appendFileSync(file, update(1, { title: 'B' }, { createIssue: true }));
+    assert.equal(taskOf(1).title, 'B');
+    fs.appendFileSync(file, update(1, { title: 'C' }, { createIssue: null }));
+    assert.equal(taskOf(1).title, 'B', 'a condition naming a mark the task does not have is a no-op');
+  });
+
+  test('a create through updateBoard appends the mark the board decided on', async () => {
+    const result = await store.updateBoard(file, (current) => board.createTask(current, { title: 'A', createIssue: true }, T0));
+    assert.equal(result.ok, true, result.error);
+    const record = lines().at(-1);
+    assert.equal(record.op, 'create');
+    assert.equal(record.task.createIssue, true);
+    // A create that does not name it writes no field at all.
+    await store.updateBoard(file, (current) => board.createTask(current, { title: 'B' }, T0));
+    assert.equal('createIssue' in lines().at(-1).task, false);
+    // A delete states the whole task it read, the mark included: it is a condition field only
+    // because it is a field of the model, so a marked card is deletable at all.
+    const removed = await store.updateBoard(file, (current) => board.deleteTask(current, 1));
+    assert.equal(removed.ok, true, removed.error);
+    assert.equal(taskOf(1), undefined);
+    assert.equal(lines().at(-1).when.createIssue, true);
+  });
+});

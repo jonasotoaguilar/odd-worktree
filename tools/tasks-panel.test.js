@@ -321,7 +321,7 @@ describe('the create/edit view (S3, S4, S8)', () => {
     assert.equal(log.mounts, 1);
   });
 
-  test('empty text writes nothing and keeps the refusal it always had', async () => {
+  test('a titleless save writes nothing, and the VIEW says why (S2)', async () => {
     await seed({ title: 'Keep me' });
     const before = fs.readFileSync(file, 'utf8');
     const { ctx, pi, seams, log } = harness({
@@ -331,12 +331,17 @@ describe('the create/edit view (S3, S4, S8)', () => {
         view.handleInput('ctrl+s');
         view.handleInput('enter');
         await sleep(40);
+        // S2: the refusal is the view's own line, and the panel is never asked to save at all —
+        // so nothing is written, and no notice is posted over a screen the view still owns.
+        log.refusal = view.render(110).map(strip).join('\n');
         done(null);
       }],
     });
     await openTasksPanel({ ctx, pi, seams });
     assert.equal(fs.readFileSync(file, 'utf8'), before);
-    assert.deepEqual(log.notices, [{ text: 'a task needs a title', level: 'error' }]);
+    assert.match(log.refusal, /New task/, 'the view is still up, with what the person typed in it');
+    assert.match(log.refusal, /a task needs a title/, 'and it says what the board would have said');
+    assert.deepEqual(log.notices, []);
     assert.deepEqual(log.editors, []);
   });
 
@@ -1388,5 +1393,25 @@ describe('the related issue (S10, S11)', () => {
     assert.equal(record.set.issue, 7, 'the replacement is what the journal records');
     assert.match(log.after, /#7/, 'the card carries the new issue');
     assert.doesNotMatch(log.after, /#12/, 'and no longer the old one');
+  });
+});
+
+// S3: the panel hands the mark the create form carries to `saveText` beside the text and the
+// related issue. The create flow's `alt+c` is the VIEW's half; what the board half pins here is
+// that a form which was never marked writes no `createIssue` field at all — nothing is invented.
+describe('a task that must create its issue (S3)', () => {
+  test('a create from a form that was never marked carries no createIssue field', async () => {
+    const { ctx, pi, seams, log } = harness({ scripts: [async (view, done) => {
+      view.handleInput('n');
+      for (const char of 'Fix login') view.handleInput(char);
+      view.handleInput('ctrl+s');
+      view.handleInput('enter');
+      await sleep(40);
+      done(null);
+    }] });
+    await openTasksPanel({ ctx, pi, seams });
+    assert.deepEqual(log.notices, []);
+    assert.equal(tasks()[0].title, 'Fix login');
+    assert.equal('createIssue' in tasks()[0], false);
   });
 });

@@ -11,7 +11,7 @@ const prompt = require('../lib/odd-worktrees-prompt.js');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PROMPT_DIR = path.resolve(__dirname, '..', 'lib', 'odd-prompt');
+const PROMPT_DIR = path.resolve(__dirname, '..', 'lib', 'worktree-prompt');
 const SECTION_FILE = path.join(PROMPT_DIR, 'odd-worktrees.md');
 const SECTION = fs.readFileSync(SECTION_FILE, 'utf8').trim();
 

@@ -2733,7 +2733,7 @@ when the answer is too broad and asking again whenever a new question opens; `se
 `impact` before sizing, handing off or editing shared code; `read` for Markdown docs and the file text the graph
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
 are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text alone,
-the one role handed no paths — the other children receive the files they must read — and only the orchestrator's text names `bash` for command execution. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+the one role handed no paths — the other children receive the files they must read — and only the orchestrator's text names `bash` for command execution. The two exploration menus (orchestrator, explore) match each need to its step;
 verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
 work and uses its own terms:
 
@@ -2749,8 +2749,9 @@ work and uses its own terms:
 The lines `explore` prints count as read, and a `(gap)` stands for the lines it left out: the worker
 reads it before editing the zone, every other role when the answer needs it. None of the rules
 explains how CodeGraph works: indexing, sync and init belong to the package and never to the agent. The tool is support, never authority: no
-rule lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
-`review-*` agents and sessions without the tool get no section.
+rule lets it widen a scope, an edit surface or a batch. A child whose agent name is unknown or cannot be read gets no rule, and
+neither does a `review-*` agent or a session without the tool; a role whose file is missing or
+does not open with the heading gets no section, never another role's text.
 
 It is appended the same way as the worktrees block, after whatever the host put
 there, and skipped when its heading is already present. The prompt section only

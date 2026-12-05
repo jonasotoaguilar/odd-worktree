@@ -587,10 +587,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `explore_code`, the gate every role text names (in a child, the requested-tools list counts). The text is chosen by role: a primary session gets
     `orchestrator.md`; a child's agent name, read from its own argv
     (`gentle-pi-subagent-<agent>-<random>/`), picks `explore`, `verify`, `worker`,
-    `fix` or `judge` (both judges share one); any other child, or a name that cannot
-    be read, gets `generic.md`; a `review-*` agent gets nothing. A missing or
-    heading-less file falls back to `generic.md`, and a missing generic means no
-    section. Every text states when to use which tool, not a tool glossary: each tool's own declaration already says
+    `fix` or `judge` (both judges share one); a `review-*` agent gets nothing, and
+    neither does any other child, whose agent name is unknown or cannot be read —
+    there is no generic role. There is no fallback text either: a role whose file is
+    missing or does not open with the heading is no section, never another role's
+    text. Every text states when to use which tool, not a tool glossary: each tool's own declaration already says
     what it does, so a text says only *when* (`explore` first, `search` for a name
     fragment, `callers` confirmed by `explore` when the call may be injected, `impact` before sizing,
     handing off or editing shared code, `read` for Markdown docs and the file text the graph omitted (a skill or an ODD
@@ -598,7 +599,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     and `find` for file names or patterns, and `ls` for a directory's entries,
     are steps of that workflow — `ls` for a directory's entries only in the orchestrator's text, the role
     handed no paths, while the other children receive the files they must read — and no text
-    bans any shell command) — the three exploration menus (orchestrator, explore, generic) match each need to
+    bans any shell command) — the two exploration menus (orchestrator, explore) match each need to
     its step, while verify, worker, fix and the judges keep an order — names only the tools that fit the role, in the role's own
     terms (handoff, allowed edit surfaces, confirmed finding, `initial_review_tree`), and leaves batching
     independent calls to the agent's own base rule. A text names no tool its session does not hold: a numbered step

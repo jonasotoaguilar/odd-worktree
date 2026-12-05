@@ -2735,7 +2735,7 @@ when the answer is too broad and asking again whenever a new question opens; `se
 `impact` before sizing, handing off or editing shared code; `read` for Markdown docs and the file text the graph
 omitted (in the orchestrator's text a skill or an ODD too). `grep` for literal text and `find` for file names or patterns
 are steps of the same workflow, and so is `ls` for a directory's entries in the orchestrator's text alone,
-the one role handed no paths — the other children receive the files they must read — and only the orchestrator's text names `bash` for command execution. The three exploration menus (orchestrator, explore, generic) match each need to its step;
+the one role handed no paths — the other children receive the files they must read — and only the orchestrator's text names `bash` for command execution. The two exploration menus (orchestrator, explore) match each need to its step;
 verify, worker, fix and the judges stay ordered workflows. Each role names only the tools that fit its
 work and uses its own terms:
 
@@ -2751,8 +2751,9 @@ work and uses its own terms:
 The lines `explore` prints count as read, and a `(gap)` stands for the lines it left out: the worker
 reads it before editing the zone, every other role when the answer needs it. None of the rules
 explains how CodeGraph works: indexing, sync and init belong to the package and never to the agent. The tool is support, never authority: no
-rule lets it widen a scope, an edit surface or a batch. Unknown child roles get the generic rule;
-`review-*` agents and sessions without the tool get no section.
+rule lets it widen a scope, an edit surface or a batch. A child whose agent name is unknown or cannot be read gets no rule, and
+neither does a `review-*` agent or a session without the tool; a role whose file is missing or
+does not open with the heading gets no section, never another role's text.
 
 It is appended the same way as the worktrees block, after whatever the host put
 there, and skipped when its heading is already present. The prompt section only
@@ -3259,6 +3260,15 @@ than the catalog states; nothing was written.`). The abort is honoured at every 
 source wakes at once. With neither an injected transport nor a platform `fetch` there is nothing to
 download with, and the install answers `image-generation cannot download that model: this build has no
 download transport. Nothing was downloaded.`
+
+**The panel itself shows the download while it runs (T36).** The install runs INSIDE the mounted panel — `enter` on a local row confirms and then downloads without the frame ever going away — so while the bytes arrive a progress BLOCK is drawn in that same frame, between the list and the legend: one line for the phase and one for the bar, for example
+
+```
+↓ SDXL Base 1.0 · 2.31 GB of 6.94 GB · 33%
+████████░░░░░░░░░░░░░░░░ 33%
+```
+
+The first line names the component being fetched — the catalog entry that owns the file, so a preset's base reads as that base — its own bytes, and, when the install fetches more than one file and the set's total is known, the whole set's received/total and percentage. The bar is 24 cells, filled in the theme's `accent` role and empty in `dim`, the shape gentle-shell's own voice download draws. The phase words are the three the store and its transport really enter and nothing else: `downloading` (with the `↓` mark) while bytes arrive, `verifying` while the downloaded file's SHA-256 is checked, and `publishing` while the `.partial` takes the entry's name, each printed after the bytes — `SDXL Base 1.0 · 4096 B of 12288 B · 33% · verifying` — with the bar holding the bytes that really are on disk rather than a 100% nothing has verified yet. A source that declared no length gets bytes and NO percentage and no bar (`↓ <label> · <n> downloaded`), never an invented denominator. While the block is up the legend is the one key that works, `esc cancel`, and that key aborts the download from the panel exactly as `Escape` at the terminal does; the block disappears on every ending — installed, refused, failed or cancelled — because the view clears it when the install settles and the command mounts the panel again with the ground read fresh, so the row comes back reading `installed` with its bytes on disk or still `not installed`. A redraw per progress tick only replaces the block's state: it re-reads no ground, re-probes no runtime and re-lists no model, and the panel is never remounted for one. The block is drawn through the view's own frame, so it truncates with an ellipsis, never wraps and never exceeds the width the panel was given at 80 or 120 columns, and it uses no emoji. A host with no `ctx.ui.custom` has no panel to draw it in, so its install keeps the footer status line alone.
 
 **The footer reports bytes, and a percentage only when there is a total.** The line is
 `image-generation: downloading <label> <percent>%` when a total is known — the length the source

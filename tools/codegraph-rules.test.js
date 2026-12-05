@@ -24,8 +24,8 @@ const FULL_TOOLS = [...ALL_TOOLS, AFFECTED_TOOL];
 const LS = 'ls';
 // T5: the spellings an earlier version used; a session holding only these gets no section any more.
 const OLD_MCP = ['mcp__codegraph__codegraph_explore', 'mcp__codegraph__*', 'mcp__codegraph', 'codegraph'];
-// S16b: these three offer alternatives chosen by the need, so they match a need to its step instead of ordering it.
-const MENU_ROLES = ['orchestrator', 'explore', 'generic'];
+// S16b: these two offer alternatives chosen by the need, so they match a need to its step instead of ordering it.
+const MENU_ROLES = ['orchestrator', 'explore'];
 
 // S10 and S11b: what an index is belongs to `lib/codegraph-index.js`; both predicates are injected by the caller.
 function run(options, env, argv, cwd) {
@@ -42,7 +42,7 @@ const child = (agent, tools = [EXPLORE, LS]) => ({
   argv: ['node', `/tmp/gentle-pi-subagent-${agent}-ab12cd/instructions.md`],
 });
 
-describe('the seven texts on disk', () => {
+describe('the six texts on disk', () => {
   const prose = (variant) => file(variant).replace(/\s+/g, ' ');
 
   test('each text opens with the heading, ends with one newline and stays inside 1,300 B', () => {
@@ -58,7 +58,7 @@ describe('the seven texts on disk', () => {
   // read. The word is banned outright so a text cannot re-grow the limit it took out.
   test('no text caps `explore_code` at one call or claims its source counts as read (T1b)', () => {
     const names = fs.readdirSync(DIR).filter((name) => name.endsWith('.md'));
-    assert.deepEqual(names.map((name) => name.replace(/\.md$/, '')).sort(), [...rules.VARIANTS].sort(), 'the seven texts');
+    assert.deepEqual(names.map((name) => name.replace(/\.md$/, '')).sort(), [...rules.VARIANTS].sort(), 'the six texts');
     for (const name of names) {
       const text = fs.readFileSync(path.join(DIR, name), 'utf8');
       assert.doesNotMatch(text, /\bonce\b/i, `${name} names no limit`);
@@ -297,7 +297,6 @@ describe('the seven texts on disk', () => {
       verify: [/Derive probes from the spec/, /not only the diff/, /Markdown docs and file text `explore_code` did not return/],
       fix: [/confirmed finding/, /candidate dependents and tests/, /Use `read` for the files you will edit/],
       judge: [/index corresponds to the supplied `initial_review_tree`/, /In scoped re-judgment, use the supplied findings and fix diff/, /Markdown docs and file text `explore_code` did not return/],
-      generic: [/assigned checkout/, /Markdown docs and file text `explore_code` did not return/],
     };
     for (const [variant, patterns] of Object.entries(goals)) {
       for (const pattern of patterns) assert.match(prose(variant), pattern, variant);
@@ -316,7 +315,6 @@ describe('the tools each role names', () => {
     verify: ['explore_code', 'callers_of', 'impact_of'],
     fix: ['explore_code', 'callers_of', 'impact_of'],
     judge: ['explore_code', 'callers_of', 'impact_of'],
-    generic: ['explore_code', 'symbol_search', 'callers_of'],
   };
   test('the menu of each role is the tools that fit it', () => {
     for (const [variant, named] of Object.entries(menus)) {
@@ -368,10 +366,15 @@ describe('selection', () => {
     }
   });
 
-  test('a child whose name is unknown or unreadable gets the generic text', () => {
+  // There is no text for a generic agent: a child outside the table, or whose name cannot be read, gets none.
+  test('a child whose name is unknown or unreadable gets no section', () => {
     const unknown = child('some-other-agent', [...FULL_TOOLS, LS]);
-    assert.equal(run({ selectedTools: [] }, unknown.env, unknown.argv), file('generic'));
-    assert.equal(run({ selectedTools: [] }, unknown.env, ['node', 'no-directory-here']), file('generic'));
+    assert.equal(run({ selectedTools: [] }, unknown.env, unknown.argv), undefined);
+    assert.equal(run({ selectedTools: [] }, unknown.env, ['node', 'no-directory-here']), undefined);
+    assert.equal(rules.variantFor({ child: true, agent: 'some-other-agent' }), null, 'an unknown agent has no variant');
+    assert.equal(rules.variantFor({ child: true, agent: undefined }), null, 'a missing agent has no variant');
+    assert.equal(rules.variantFor({ child: true, agent: '' }), null, 'an empty agent has no variant');
+    assert.equal(rules.variantFor({ child: false, agent: undefined }), 'orchestrator', 'the primary session keeps its own');
   });
 
   test('the agent name is cut against the known names, so the random suffix is not part of it', () => {
@@ -483,12 +486,22 @@ describe('a file that cannot be used', () => {
     return dir;
   }
 
-  test('a missing or heading-less text falls back to the generic one; no generic is no section', () => {
-    const dir = scratch({ 'generic.md': '## Code exploration\n\nGeneric.', 'worker.md': 'no heading here' });
+  // There is no fallback text: a role whose file is missing or does not open with the heading gets no section,
+  // never another role's text.
+  test('a missing or heading-less text is no section, never another role\'s text', () => {
+    const dir = scratch({
+      'orchestrator.md': '## Code exploration\n\nOrchestrator.',
+      'generic.md': '## Code exploration\n\nGeneric.',
+      'worker.md': 'no heading here',
+    });
     try {
-      assert.equal(rules.sectionText('worker', dir), '## Code exploration\n\nGeneric.');
-      assert.equal(rules.sectionText('explore', dir), '## Code exploration\n\nGeneric.');
-      assert.equal(rules.sectionText('generic', dir), '## Code exploration\n\nGeneric.');
+      assert.equal(rules.sectionText('worker', dir), null, 'a heading-less file is no section');
+      assert.equal(rules.sectionText('explore', dir), null, 'a missing file borrows no text, not even a generic one');
+      assert.equal(rules.sectionText('orchestrator', dir), '## Code exploration\n\nOrchestrator.', 'a usable file is its own text');
+      const options = { selectedTools: [...FULL_TOOLS, LS] };
+      const worker = child('gentle-ai-worker', [...FULL_TOOLS, LS]);
+      rules.appendCodegraphSection({ systemPromptOptions: options }, { env: worker.env, argv: worker.argv, dir });
+      assert.equal(options.appendSystemPrompt, undefined, 'a child whose own file is unusable gets no section at all');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -630,7 +643,6 @@ describe('the text follows the tools the session holds', () => {
     'gentle-ai-worker': 'worker',
     'jd-fix-agent': 'fix',
     'jd-judge-a': 'judge',
-    'some-other-agent': 'generic',
   };
 
   test('a step naming a native tool the session does not hold is dropped, and the survivors renumber from 1', () => {

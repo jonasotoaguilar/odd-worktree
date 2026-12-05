@@ -90,6 +90,8 @@ function makeView(options = {}) {
       return { ok: false, message: 'unknown' };
     }),
     onRefuse: (text) => refusals.push(text),
+    install: options.install,
+    cancelInstall: options.cancelInstall,
     done: (value) => effects.push(value),
   });
   return { view, effects, refusals, paints };
@@ -425,4 +427,192 @@ test('T27: injected host helpers are what measure and match the keys', () => {
   view.handleInput('\r');
   assert.equal(matched.length > 0, true, 'the helper matcher is consulted');
   assert.deepEqual(effects, [{ kind: 'model', id: 'codex', label: 'Codex (ChatGPT subscription)' }], 'and it drives navigation');
+});
+
+// --- T36 (S36): the install block the panel draws while a model downloads ---------------
+
+// The block is the run of rows directly above the legend (the layout is: blank row, the phase line,
+// the bar line, legend, bottom rule), so a layout regression fails one named region.
+function blockRows(view, width = 100) {
+  const { rows } = screen(view, width);
+  const block = [];
+  for (let index = rows.length - 3; index >= 4; index -= 1) {
+    const row = rows[index];
+    if (row === '') break;
+    block.unshift(row);
+  }
+  return block;
+}
+
+const BAR_FILLED = '█';
+const BAR_EMPTY = '░';
+
+// One report as the store really sends it: the component being fetched, its own declared bytes, and
+// the whole set's.
+function progressOf(values = {}) {
+  return {
+    phase: values.phase === undefined ? 'downloading' : values.phase,
+    label: values.label === undefined ? 'SDXL Base 1.0' : values.label,
+    file: 'sd_xl_base_1.0.safetensors',
+    receivedBytes: values.receivedBytes === undefined ? 2310000000 : values.receivedBytes,
+    ...(values.totalBytes === null ? {} : { totalBytes: values.totalBytes === undefined ? 6940000000 : values.totalBytes }),
+    overallReceivedBytes: values.overallReceivedBytes === undefined ? 2310000000 : values.overallReceivedBytes,
+    ...(values.overallTotalBytes === null
+      ? {}
+      : { overallTotalBytes: values.overallTotalBytes === undefined ? 6940000000 : values.overallTotalBytes }),
+    components: values.components === undefined ? 1 : values.components,
+  };
+}
+
+test('T36: the bar line at a known fraction has 24 cells, the percentage and the component label', () => {
+  const { view } = makeView({ screen: 'local', install: () => new Promise(() => {}) });
+  view.update(progressOf());
+
+  for (const width of [80, 120]) {
+    const block = blockRows(view, width);
+    assert.equal(block.length, 2, `${width}: one line for the phase and one for the bar`);
+    assert.equal(block[0], '↓ SDXL Base 1.0 · 2.31 GB of 6.94 GB · 33%', `${width}: the component, its bytes, the total and the percentage`);
+
+    const filled = [...block[1]].filter((char) => char === BAR_FILLED).length;
+    const empty = [...block[1]].filter((char) => char === BAR_EMPTY).length;
+    assert.equal(filled + empty, 24, `${width}: the bar is 24 cells`);
+    assert.equal(filled, 8, `${width}: 33% of 24 cells is 8 filled`);
+    assert.equal(empty, 16, `${width}: and 16 empty`);
+    assert.equal(block[1], `${BAR_FILLED.repeat(8)}${BAR_EMPTY.repeat(16)} 33%`, `${width}: the exact bar line`);
+  }
+});
+
+test('T36: the bar fills its cells in the accent role and empties them in the dim one', () => {
+  const painted = [];
+  const theme = {
+    fg: (role, value) => {
+      painted.push({ role, value });
+      return value;
+    },
+    bold: (value) => value,
+    bg: (role, value) => value,
+  };
+  const { view } = makeView({ screen: 'local', theme, install: () => new Promise(() => {}) });
+  view.update(progressOf());
+  view.render(80);
+
+  const roleOf = (value) => painted.filter((entry) => entry.value === value).map((entry) => entry.role);
+  assert.deepEqual(roleOf(BAR_FILLED.repeat(8)), ['accent'], 'the eight filled cells take the theme accent, and only it');
+  assert.deepEqual(roleOf(BAR_EMPTY.repeat(16)), ['dim'], 'the sixteen empty ones take the dim role');
+});
+
+test('T36: a source that declared no total shows bytes and no percentage anywhere', () => {
+  const { view } = makeView({ screen: 'local', install: () => new Promise(() => {}) });
+  view.update(progressOf({ totalBytes: null, overallTotalBytes: null, receivedBytes: 4096, overallReceivedBytes: 6144 }));
+
+  assert.deepEqual(blockRows(view), ['↓ SDXL Base 1.0 · 6144 B downloaded'], 'bytes only: one line, no bar');
+  const { lines } = screen(view);
+  assert.equal(lines.join('\n').includes('%'), false, 'nothing that looks like a percentage is invented');
+});
+
+test('T36: a multi-component entry states the set total, and the next component replaces the first', () => {
+  const { view } = makeView({ screen: 'local', install: () => new Promise(() => {}) });
+  view.update(progressOf({ components: 2, receivedBytes: 4096, totalBytes: 4096, overallReceivedBytes: 4096, overallTotalBytes: 12288 }));
+  assert.deepEqual(blockRows(view), [
+    '↓ SDXL Base 1.0 · 4096 B of 12288 B · 33%',
+    `${BAR_FILLED.repeat(8)}${BAR_EMPTY.repeat(16)} 33%`,
+  ], 'the set of two files states its own received/total');
+
+  view.update(progressOf({
+    label: 'Pixel Art XL (SDXL + LoRA)',
+    components: 2,
+    receivedBytes: 0,
+    totalBytes: 8192,
+    overallReceivedBytes: 4096,
+    overallTotalBytes: 12288,
+  }));
+  const block = blockRows(view);
+  assert.equal(block.length, 2, 'a second component replaces the block instead of appending one');
+  assert.equal(block[0], '↓ Pixel Art XL (SDXL + LoRA) · 4096 B of 12288 B · 33%', 'the component being fetched is named');
+  assert.equal(screen(view).lines.join('\n').includes('SDXL Base 1.0'), false, 'the previous component is gone');
+  assert.equal(blockRows(view).filter((row) => row.startsWith('↓')).length, 1, 'one block, never two');
+});
+
+test('T36: verifying and publishing render their own word and claim only the bytes on disk', () => {
+  const { view } = makeView({ screen: 'local', install: () => new Promise(() => {}) });
+  view.update(progressOf({ phase: 'verifying', components: 2, receivedBytes: 4096, totalBytes: 4096, overallReceivedBytes: 4096, overallTotalBytes: 12288 }));
+  const verifying = blockRows(view);
+  assert.equal(verifying[0], 'SDXL Base 1.0 · 4096 B of 12288 B · 33% · verifying');
+  assert.equal([...verifying[1]].filter((char) => char === BAR_FILLED).length, 8, 'the bar holds the verified fraction, never a 100% it has not reached');
+
+  view.update(progressOf({ phase: 'publishing', components: 2, receivedBytes: 4096, totalBytes: 4096, overallReceivedBytes: 4096, overallTotalBytes: 12288 }));
+  assert.equal(blockRows(view)[0], 'SDXL Base 1.0 · 4096 B of 12288 B · 33% · publishing');
+
+  // A phase the store never enters is never drawn as one.
+  view.update(progressOf({ phase: 'extracting', components: 2, receivedBytes: 4096, totalBytes: 4096, overallReceivedBytes: 4096, overallTotalBytes: 12288 }));
+  assert.equal(blockRows(view)[0], 'SDXL Base 1.0 · 4096 B of 12288 B · 33% · publishing', 'an invented phase changes nothing');
+
+  // Verifying a component whose source declared no length: no percentage at all.
+  view.update(progressOf({ phase: 'verifying', label: 'Tiny Model', totalBytes: null, overallTotalBytes: null, receivedBytes: 4096, overallReceivedBytes: 4096 }));
+  assert.deepEqual(blockRows(view), ['Tiny Model · 4096 B downloaded · verifying']);
+  assert.equal(screen(view).lines.join('\n').includes('%'), false);
+});
+
+test('T36: the block is gone when the install ends, and the view asks for the fresh row', async () => {
+  const started = [];
+  let release = null;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { view, effects } = makeView({
+    install: (id, onProgress) => {
+      started.push({ id, onProgress });
+      return gate;
+    },
+  });
+  open(view, 'local');
+  view.handleInput('\r');
+  assert.equal(view.state.installing, true);
+  assert.equal(started.length, 1);
+  assert.equal(started[0].id, 'sd-turbo', 'the seam is asked for the focused row');
+  assert.equal(typeof started[0].onProgress, 'function', 'and handed the one way to feed the block');
+
+  started[0].onProgress(progressOf({ label: 'SD-Turbo', receivedBytes: 1024, totalBytes: 2048, overallReceivedBytes: 1024, overallTotalBytes: 2048 }));
+  assert.equal(blockRows(view).length, 2, 'the block is drawn while the install runs');
+
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(blockRows(view), [], 'and it is gone the moment the install ends');
+  assert.equal(view.state.progress, null);
+  assert.equal(view.state.installing, false);
+  assert.deepEqual(effects, [{ kind: 'refresh', screen: 'local' }], 'the caller mounts the panel again on the same screen');
+  assert.deepEqual(legendOf(view), '↑↓ move · enter install/remove · d global · s project · esc back', 'with the list legend back');
+});
+
+test('T36: escape cancels the running install, and it is the only key that acts', () => {
+  const cancelled = [];
+  const { view, effects } = makeView({
+    install: () => new Promise(() => {}),
+    cancelInstall: () => cancelled.push(true),
+  });
+  open(view, 'local');
+  view.handleInput('\r');
+  assert.equal(legendOf(view), 'esc cancel', 'the legend offers the one key that works');
+
+  view.handleInput('d');
+  view.handleInput('\u001b[B');
+  assert.deepEqual(effects, [], 'no other key writes, moves or closes while the bytes arrive');
+
+  view.handleInput('\u001b');
+  assert.deepEqual(cancelled, [true], 'escape aborts the download');
+  assert.deepEqual(effects, [], 'the panel stays until the install really ends');
+});
+
+test('T36: the block fits 80 and 120 columns, and a long component label truncates', () => {
+  const { view } = makeView({ screen: 'local', install: () => new Promise(() => {}) });
+  view.update(progressOf({ label: 'A very long local model label '.repeat(6) }));
+
+  for (const width of [80, 120]) {
+    const { lines } = screen(view, width);
+    for (const line of lines) {
+      assert.ok([...line].length <= width, `${width}: ${JSON.stringify(line)} is not wider than the frame`);
+    }
+    const block = blockRows(view, width);
+    assert.equal(block.length, 2);
+    assert.equal(block[0].endsWith('…'), true, `${width}: the label is cut with an ellipsis, never wrapped`);
+  }
+  assert.equal(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(screen(view).lines.join('\n')), false, 'no emoji in the block');
 });

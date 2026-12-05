@@ -1,6 +1,6 @@
 'use strict';
-// S1/S3 (modular-tools): the three module switches, `Codegraph+`, `Worktrees+` and
-// `Skills+`. The module reads and writes one persisted document through the shell API's store,
+// S1/S3 (modular-tools): the module switches, `Codegraph+`, `Worktrees+`, `Skills+` and
+// `Comments+`. The module reads and writes one persisted document through the shell API's store,
 // builds the `Tools` page's rows and says one short thing after a change. It is pure over
 // the injected shell API, so nothing here loads the extension. Every switch reads Off until
 // its stored value is exactly `true`, and `Codegraph+` needs the CLI before it can be turned on.
@@ -24,25 +24,29 @@ function fakeShellApi(initial = {}) {
 }
 
 describe('reading the switches', () => {
-  test('all three switches are off when nothing is stored, and for every malformed document', () => {
-    assert.deepEqual(modules.readModules(fakeShellApi().api), { codegraph: false, worktrees: false, skills: false });
-    const bad = [null, 42, 'on', [], { codegraph: 'yes' }, { worktrees: 1 }, { skills: 'yes' }, { codegraph: null }];
+  const ALL_OFF = { codegraph: false, worktrees: false, skills: false, comments: false };
+
+  test('all four switches are off when nothing is stored, and for every malformed document', () => {
+    assert.deepEqual(modules.readModules(fakeShellApi().api), ALL_OFF);
+    const bad = [null, 42, 'on', [], { codegraph: 'yes' }, { worktrees: 1 }, { skills: 'yes' }, { comments: 'yes' }, { comments: 1 }, { comments: null }, { codegraph: null }];
     for (const document of bad) {
       const { api } = fakeShellApi({ 'odd-worktree': { modules: document } });
-      assert.deepEqual(modules.readModules(api), { codegraph: false, worktrees: false, skills: false }, JSON.stringify(document));
+      assert.deepEqual(modules.readModules(api), ALL_OFF, JSON.stringify(document));
     }
   });
 
   test('a stored true switches exactly that module on, and one key leaves the others alone', () => {
     const both = fakeShellApi({ 'odd-worktree': { modules: { codegraph: true, skills: true } } });
-    assert.deepEqual(modules.readModules(both.api), { codegraph: true, worktrees: false, skills: true });
+    assert.deepEqual(modules.readModules(both.api), { ...ALL_OFF, codegraph: true, skills: true });
     const worktrees = fakeShellApi({ 'odd-worktree': { modules: { worktrees: true } } });
-    assert.deepEqual(modules.readModules(worktrees.api), { codegraph: false, worktrees: true, skills: false });
+    assert.deepEqual(modules.readModules(worktrees.api), { ...ALL_OFF, worktrees: true });
+    const comments = fakeShellApi({ 'odd-worktree': { modules: { comments: true } } });
+    assert.deepEqual(modules.readModules(comments.api), { ...ALL_OFF, comments: true });
   });
 
   test('no shell API, no createStore and a throwing store all read as off and never throw', () => {
     for (const api of [null, undefined, {}, { createStore: () => { throw new Error('disk'); } }]) {
-      assert.deepEqual(modules.readModules(api), { codegraph: false, worktrees: false, skills: false });
+      assert.deepEqual(modules.readModules(api), ALL_OFF);
     }
   });
 });
@@ -71,7 +75,7 @@ describe('the Tools page rows', () => {
 
   test('every value carries a preview with its own sample, so the menu never says "No read-only sample"', () => {
     const rows = rowsOf(fakeShellApi());
-    assert.equal(rows.length, 6);
+    assert.equal(rows.length, 8);
     for (const row of rows) {
       assert.equal(typeof row.preview, 'function', `${row.choice.setting} ${row.choice.value}`);
       const preview = row.preview();
@@ -80,17 +84,17 @@ describe('the Tools page rows', () => {
       assert.match(preview.sample, /\/reload/u, 'and says when it applies');
     }
     const samples = new Set(rows.map((row) => row.preview().sample));
-    assert.equal(samples.size, 6, 'six values, six different samples');
+    assert.equal(samples.size, 8, 'eight values, eight different samples');
   });
 
-  test('one provider on the `Tools` page, three Off/On toggles named exactly like the switches', () => {
+  test('one provider on the `Tools` page, four Off/On toggles named exactly like the switches', () => {
     const provider = modules.moduleRowsProvider({ api: fakeShellApi().api, notify: () => {} });
     assert.equal(provider.category, 'Tools');
     assert.equal(typeof provider.id, 'string');
     const rows = provider.rows({});
     assert.deepEqual(rows.map((row) => [row.choice.setting, row.choice.value]), [
       ['Codegraph+', 'Off'], ['Codegraph+', 'On'], ['Worktrees+', 'Off'], ['Worktrees+', 'On'],
-      ['Skills+', 'Off'], ['Skills+', 'On'],
+      ['Skills+', 'Off'], ['Skills+', 'On'], ['Comments+', 'Off'], ['Comments+', 'On'],
     ]);
     for (const row of rows) {
       assert.equal(row.category, 'Tools');
@@ -103,11 +107,33 @@ describe('the Tools page rows', () => {
     }
   });
 
-  test('current() follows the stored value, which is Off for all three', () => {
+  test('current() follows the stored value, which is Off for all four', () => {
     const shellApi = fakeShellApi({ 'odd-worktree': { modules: { worktrees: true } } });
-    assert.deepEqual(rowsOf(shellApi).map((row) => row.choice.current()), [true, false, false, true, true, false]);
+    assert.deepEqual(rowsOf(shellApi).map((row) => row.choice.current()), [true, false, false, true, true, false, true, false]);
     const withSkills = rowsOf(fakeShellApi({ 'odd-worktree': { modules: { skills: true } } }));
-    assert.deepEqual(withSkills.map((row) => row.choice.current()), [true, false, true, false, false, true]);
+    assert.deepEqual(withSkills.map((row) => row.choice.current()), [true, false, true, false, false, true, true, false]);
+    const withComments = rowsOf(fakeShellApi({ 'odd-worktree': { modules: { comments: true } } }));
+    assert.deepEqual(withComments.map((row) => row.choice.current()), [true, false, true, false, true, false, false, true]);
+  });
+
+  test('Comments+ is the last row and needs no CLI, so it is On with or without one', async () => {
+    const settings = rowsOf(fakeShellApi()).map((row) => row.choice.setting);
+    assert.equal(settings[settings.length - 1], 'Comments+', 'it joins the order after Skills+');
+    assert.equal(settings[settings.length - 3], 'Skills+');
+    for (const cli of [true, false]) {
+      const shellApi = fakeShellApi();
+      const notices = [];
+      const asked = [];
+      const rows = modules.moduleRowsProvider({
+        api: shellApi.api,
+        notify: (text) => notices.push(text),
+        hasCodegraphCli: () => { asked.push(true); return cli; },
+      }).rows({});
+      await rows[7].action();
+      assert.deepEqual(asked, [], 'a switch that needs no CLI never asks for one');
+      assert.deepEqual(shellApi.files.get('odd-worktree').modules, { comments: true });
+      assert.deepEqual(notices, [modules.restartNotice('Comments+', 'On')]);
+    }
   });
 
   test('Enter persists first, then says one short thing about the restart', async () => {

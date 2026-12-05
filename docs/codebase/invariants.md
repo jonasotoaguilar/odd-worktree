@@ -142,7 +142,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    and prompt text, `Skills+` Off leaves out the two read rules, and `Codegraph+` Off leaves
    out the CodeGraph wiring and prompt text. The CodeGraph CARD is not one of
    these: it is a design of the `Card tool` line and follows that switch. A change lands on
-   the next load, so each one says so. None adds a command or a tool name. All three are
+   the next load, so each one says so. None adds a command or a tool name. All four are
    OFF unless the stored value is exactly `true`, so an unset, malformed or unreadable
    document leaves every half out.
 
@@ -426,7 +426,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     returns a replacement `systemPrompt` (the API drops it) and no existing
     text is removed. The primary session gets one text
     (`lib/worktree-prompt/odd-worktrees.md`); a child and a named agent get none. It is
-    idempotent by content and `ODD_WORKTREE_PROMPT=0` suppresses it.
+    idempotent by content and `ODD_WORKTREE_PROMPT=0` suppresses it. The `## Code comments`
+    block obeys the same append-only rule and the same idempotency, from
+    `lib/comments-prompt/code-comments.md` through `lib/comments-prompt.js`: it reaches the
+    primary session and a `gentle-ai-worker` child, no other child, and the `Comments+` switch
+    is its only control, so `ODD_WORKTREE_PROMPT=0` never suppresses it.
 15. **A warp waits for this session's own tools, agent tasks AND background
     jobs, and it is queued, never thrown away.** While
     `lib/worktree-warp-busy.js` reports a tool still executing, a running or

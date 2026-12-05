@@ -11661,12 +11661,12 @@ function registerDiffDesignRows(api) {
   }
 }
 
-// modular-tools: the module switches. `Codegraph+`, `Worktrees+` and `Skills+` live on
+// modular-tools: the module switches. `Codegraph+`, `Worktrees+`, `Skills+` and `Comments+` live on
 // the shell API's own `Tools` page as plain Off/On rows (`lib/modules.js`), persisted in this
 // package's store. They are read ONCE per registration episode, below: a change lands on
-// the next load, and the row says so through the session's own notifier. All three are OFF
+// the next load, and the row says so through the session's own notifier. All four are OFF
 // until someone turns them on, and `Codegraph+` needs the CLI before it can be.
-let oddModules = { codegraph: false, worktrees: false, skills: false };
+let oddModules = { codegraph: false, worktrees: false, skills: false, comments: false };
 
 function notifyModulesChange(text) {
   const ui = issuesSidebarCtx && issuesSidebarCtx.ui;
@@ -12651,17 +12651,18 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // `/warp` is the ONE entry point of the warp queue (S3): no agent surface
   // moves the session, so the command is where a handoff waits and lands.
   warpHandoffPi = pi;
-  // modular-tools: the three module switches are read ONCE, here. `Worktrees+` off leaves
+  // modular-tools: the four module switches are read ONCE, here. `Worktrees+` off leaves
   // out everything worktree below — the tools, `/warp` with its card and bookkeeping, the
   // worktree guards (the active-session guard included) and the prompt text; `Codegraph+`
   // off leaves out the CodeGraph wiring and text; `Skills+` off, its own default, leaves out
-  // the two skill-read rules and the skill-trigger reminders. The fallback is the same shape,
-  // with `Skills+` off like an unset switch: a store that cannot be read keeps the package
-  // whole and the skill half out.
+  // the two skill-read rules and the skill-trigger reminders; `Comments+` off leaves out the
+  // `## Code comments` prompt text. The fallback is the same shape, with `Skills+` and
+  // `Comments+` off like an unset switch: a store that cannot be read keeps the package
+  // whole and those two halves out.
   try {
     oddModules = libRequire("modules.js").readModules(issuesSidebarShellApi());
   } catch {
-    oddModules = { codegraph: false, worktrees: false, skills: false };
+    oddModules = { codegraph: false, worktrees: false, skills: false, comments: false };
   }
   // image-generation T3 (S1, S3, S4): inside the slot gate and outside the `Worktrees+`
   // block below, because image generation is transversal to the switches and still a
@@ -13052,6 +13053,16 @@ function registerOddWorktreeSurfaceEntries(pi) {
       try {
         libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });
         libRequire("bash-description.js").applyBashPrompt(event, libRequire("codegraph-rules.js").sessionTools(event.systemPromptOptions.selectedTools, process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS, oddChildSession()));
+      } catch {
+        // The prompt block is best effort.
+      }
+    }
+    // S4 (comments-plus): the inline-comment rules ride the same append-only channel, for the
+    // primary session and for a `gentle-ai-worker` child only (`lib/comments-prompt.js`).
+    // `Comments+` is their only switch, so nothing here reads `ODD_WORKTREE_PROMPT`.
+    if (oddModules.comments) {
+      try {
+        libRequire("comments-prompt.js").appendCommentsSection(event);
       } catch {
         // The prompt block is best effort.
       }

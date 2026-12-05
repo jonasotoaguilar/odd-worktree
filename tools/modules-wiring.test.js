@@ -80,7 +80,7 @@ describe('the Tools page', () => {
       assert.equal(tools.length, 1, JSON.stringify(modules));
       assert.deepEqual(
         tools[0].rows({}).map((row) => `${row.choice.setting} ${row.choice.value}`),
-        ['Codegraph+ Off', 'Codegraph+ On', 'Worktrees+ Off', 'Worktrees+ On', 'Skills+ Off', 'Skills+ On'],
+        ['Codegraph+ Off', 'Codegraph+ On', 'Worktrees+ Off', 'Worktrees+ On', 'Skills+ Off', 'Skills+ On', 'Comments+ Off', 'Comments+ On'],
       );
       assert.deepEqual(
         tools[0].categoryPlacement,
@@ -223,6 +223,27 @@ describe('Codegraph+', () => {
     assert.match(prompt, /## ODD worktrees/);
     assert.ok(off.tools.has('worktree_create'));
     assert.ok(off.commands.has('warp'));
+  });
+});
+
+// S2/S4 (comments-plus): the switch is the only control of the `## Code comments` block, and the
+// block rides the prompt of the primary session and of a `gentle-ai-worker` child only.
+describe('Comments+', () => {
+  test('on: the two comment rules join the prompt after the text already there', async () => {
+    const prompt = await promptOf(await load({ ...BOTH, comments: true }), []);
+    assert.match(prompt, /## Code comments/);
+    assert.ok(prompt.startsWith('## ODD worktrees'), 'the worktree block stays the prefix');
+    assert.equal(prompt.split('## Code comments').length - 1, 1, 'one occurrence');
+  });
+
+  test('off, or unset, leaves no occurrence while the other halves stay', async () => {
+    for (const modules of [BOTH, { ...BOTH, comments: false }]) {
+      const loaded = await load(modules);
+      const prompt = await promptOf(loaded, []);
+      assert.doesNotMatch(prompt, /## Code comments/, JSON.stringify(modules));
+      assert.match(prompt, /## ODD worktrees/);
+      assert.ok(loaded.tools.has('worktree_create'));
+    }
   });
 });
 

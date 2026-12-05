@@ -55,7 +55,7 @@ function scratchDir() {
 
 // One fixture per test: a scratch agent directory (the global settings document and the local
 // model directory live under it) and a scratch project directory nothing is trusted from.
-function fixture() {
+function fixture(trusted = false) {
   const root = scratchDir();
   const agent = path.join(root, 'agent');
   const project = path.join(root, 'project');
@@ -66,8 +66,9 @@ function fixture() {
     agent,
     project,
     env: { PI_CODING_AGENT_DIR: agent },
-    ctx: { cwd: project, isProjectTrusted: () => false },
+    ctx: { cwd: project, isProjectTrusted: () => trusted },
     settingsFile: path.join(agent, 'settings.json'),
+    projectSettingsFile: path.join(project, '.pi', 'settings.json'),
     modelsRoot: path.join(agent, 'image-models'),
   };
 }
@@ -86,13 +87,18 @@ function picker(script = {}) {
   const confirmCalls = [];
   const notifications = [];
   const statuses = [];
+  const editor = [];
   return {
     selectCalls,
     confirmCalls,
     notifications,
     statuses,
+    editor,
     notify(text, level) {
       notifications.push({ text, level });
+    },
+    setEditorText(text) {
+      editor.push(text);
     },
     setStatus(key, text) {
       statuses.push({ key, text });
@@ -711,8 +717,8 @@ test('10. a refused provider, a missing transport and a failed write each say on
   assert.equal(declined.notifications[0].level, 'error');
   assert.equal(fs.existsSync(f.settingsFile), false, 'a refused provider writes nothing');
 
-  // A MODEL can still be chosen for that same not-connected provider; only becoming the selected
-  // provider is refused, and the refusal never reaches a model list. The list is shown again.
+  // A MODEL still needs a connected provider: in the fallback, choosing the row of one that is not
+  // connected is the S31b login hand-off, and the list is shown again. `d` is still refused alone.
   assert.equal(declined.selectCalls[2].title, 'External providers', 'the list is shown again, not a model choice');
   assert.deepEqual(declined.selectCalls.map((call) => call.title), ['Image generation', 'External providers', 'External providers'],
     'two picker levels and no model choice');
@@ -794,7 +800,7 @@ test('12. the extension registers /image-generation with one fixed description, 
   assert.ok(registered, 'the command is registered beside /warp, /odd and the image tool');
   assert.equal(
     registered.description,
-    "Choose the image model: Pi's external providers with their readiness and model, or a local model to install or remove; the choice is saved in Pi's global image settings",
+    "Choose the image model: Pi's external providers with their readiness and model, or a local model to install or remove; d saves the global default, s saves the project provider",
   );
   assert.equal(typeof registered.handler, 'function');
 
@@ -923,18 +929,29 @@ test('13d. a run that draws its picker is unchanged: a cancel reports nothing, s
 
 // A host that offers `ctx.ui.custom`: each mount receives a scripted key sequence and drives the
 // real pure view the command builds, resolving with the effect the view hands to `done`.
-function panelHost(script) {
+function panelHost(script, answers) {
   const mounts = [];
   const notifications = [];
+  const editor = [];
+  const selectCalls = [];
   const remaining = script.map((keys) => [...keys]);
+  const remainingAnswers = Array.isArray(answers) ? [...answers] : null;
   return {
     mounts,
     notifications,
+    editor,
+    selectCalls,
     notify(text, level) {
       notifications.push({ text, level });
     },
-    select() {
-      throw new Error('the select fallback must not run when the panel mounts');
+    setEditorText(text) {
+      editor.push(text);
+    },
+    select(title, options) {
+      if (remainingAnswers === null) throw new Error('the select fallback must not run when the panel mounts');
+      selectCalls.push({ title, options: [...options] });
+      const next = remainingAnswers.shift();
+      return Promise.resolve(typeof next === 'function' ? next([...options]) : next);
     },
     custom(factory, options) {
       const keys = remaining.shift() || [];
@@ -1020,4 +1037,132 @@ test('15. the command is /image-generation, /image-model is not registered, and 
   for (const dir of ['lib', 'extensions', 'skills']) scan(path.join(root, dir));
   scan(path.join(root, 'README.md'));
   assert.deepEqual(offenders, [], 'no shipped file names the old command');
+});
+
+// --- 16. two scopes: `d` writes the global document, `s` the project one (S31a) -----------
+
+const PROJECT_REFUSED = 'This project is not trusted by Pi, so the image provider cannot be saved for it: use d for the global default or trust the project first.';
+
+function codexReady() {
+  return registry({
+    statuses: { 'openai-codex': { configured: true, source: 'stored' } },
+    chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
+  });
+}
+
+test('16. d writes only the global document of a trusted project, and the header names the global scope', async () => {
+  const f = fixture(true);
+  const ui = panelHost([['\r', 'd'], ['\u001b']]);
+  const result = await run(f, { ui, registry: codexReady() });
+
+  assert.equal(result.changed, true);
+  assert.deepEqual(readBlock(f.settingsFile), { provider: 'codex' }, 'd is the global default');
+  assert.equal(fs.existsSync(f.projectSettingsFile), false, 'd never writes the project document');
+  assert.match(ui.mounts[1].firstFrame, /provider: codex · global/, 'the header names the scope that supplies it');
+  assert.deepEqual(texts({ notifications: ui.notifications }), [
+    "Image provider: codex · saved in Pi's global image settings.",
+  ]);
+});
+
+test('16b. s writes only the project document, and the header names the project scope', async () => {
+  const f = fixture(true);
+  const ui = panelHost([['\r', 's'], ['\u001b']]);
+  const result = await run(f, { ui, registry: codexReady() });
+
+  assert.equal(result.changed, true);
+  assert.equal(fs.existsSync(f.settingsFile), false, 's never writes the global document');
+  assert.deepEqual(readBlock(f.projectSettingsFile), { provider: 'codex' }, 's is the project provider');
+  assert.match(ui.mounts[1].firstFrame, /provider: codex · project/, 'the project value now supplies the provider');
+  assert.deepEqual(texts({ notifications: ui.notifications }), [
+    "Image provider: codex · saved in Pi's project image settings.",
+  ]);
+});
+
+test('16c. s on an untrusted or unwritable project posts one fixed sentence and writes nothing', async () => {
+  const untrusted = fixture(false);
+  const untrustedUi = panelHost([['\r', 's'], ['\u001b']]);
+  const untrustedResult = await run(untrusted, { ui: untrustedUi, registry: codexReady() });
+  assert.equal(untrustedResult.changed, false);
+  assert.deepEqual(texts({ notifications: untrustedUi.notifications }), [PROJECT_REFUSED]);
+  assert.equal(untrustedUi.notifications[0].level, 'error');
+  assert.equal(fs.existsSync(untrusted.settingsFile), false, 'nothing is written to the global document either');
+  assert.equal(fs.existsSync(untrusted.projectSettingsFile), false);
+
+  // Trusted, but the project has no writable `.pi` directory: the same one sentence, no write.
+  const blocked = fixture(true);
+  fs.writeFileSync(path.join(blocked.project, '.pi'), 'not a directory');
+  const blockedUi = panelHost([['\r', 's'], ['\u001b']]);
+  await run(blocked, { ui: blockedUi, registry: codexReady() });
+  assert.deepEqual(texts({ notifications: blockedUi.notifications }), [PROJECT_REFUSED]);
+  assert.equal(fs.existsSync(blocked.settingsFile), false);
+  assertNoHostText(blockedUi, blocked);
+});
+
+// --- 17. the login hand-off for a provider that is not ready (S31b) -----------------------
+
+const NOT_CONNECTED = 'OpenAI is not connected: press Enter to run /login openai.';
+
+test('17. enter on a not-ready provider closes the panel, prefills /login <id> and writes nothing', async () => {
+  const f = fixture();
+  const ui = panelHost([['\r', '\u001b[B', '\r']]);
+  const result = await run(f, {
+    ui,
+    registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }),
+  });
+
+  assert.deepEqual(ui.editor, ['/login openai'], 'the exact command Pi runs is prefilled');
+  assert.equal(ui.mounts.length, 1, 'the panel closed instead of opening a model list');
+  assert.deepEqual(texts({ notifications: ui.notifications }), [NOT_CONNECTED]);
+  assert.equal(result.cancelled, true);
+  assert.equal(result.changed, false);
+  assert.equal(fs.existsSync(f.settingsFile), false, 'the hand-off writes nothing');
+  assertNoHostText(ui, f);
+});
+
+test('17b. each provider hands off to the Pi login id the roster already carries', async () => {
+  const expected = [['codex', 'codex-images'], ['openai', 'openai'], ['google', 'google'], ['openrouter', 'openrouter']];
+  for (const [index, [id, loginId]] of expected.entries()) {
+    const f = fixture();
+    const keys = ['\r', ...Array(index).fill('\u001b[B'), '\r'];
+    const ui = panelHost([keys]);
+    await run(f, { ui, registry: registry() });
+    assert.deepEqual(ui.editor, [`/login ${loginId}`], id);
+    assert.equal(texts({ notifications: ui.notifications })[0].endsWith(`press Enter to run /login ${loginId}.`), true, id);
+    assert.equal(fs.existsSync(f.settingsFile), false, 'and nothing is written');
+  }
+});
+
+test('17c. a host without setEditorText gets the same notice, which names the command to type', async () => {
+  const f = fixture();
+  const ui = panelHost([['\r', '\u001b[B', '\r']]);
+  delete ui.setEditorText;
+  await run(f, { ui, registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }) });
+  assert.deepEqual(texts({ notifications: ui.notifications }), [NOT_CONNECTED]);
+  assert.equal(fs.existsSync(f.settingsFile), false);
+});
+
+test('17d. the select fallback applies the same hand-off when a not-ready provider row is chosen', async () => {
+  const f = fixture();
+  const ui = picker({ selects: ['External providers', (options) => options.find((line) => line.startsWith('OpenAI · '))] });
+  const result = await run(f, {
+    ui,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'stored' }, openai: { configured: false, source: 'stored' } },
+    }),
+  });
+  assert.deepEqual(ui.editor, ['/login openai']);
+  assert.deepEqual(texts(ui), [NOT_CONNECTED]);
+  assert.equal(ui.selectCalls.length, 2, 'no model list follows the hand-off');
+  assert.equal(result.cancelled, true);
+  assert.equal(fs.existsSync(f.settingsFile), false);
+});
+
+test('17e. enter on a ready provider still opens its model choice and writes that model', async () => {
+  const f = fixture();
+  const ui = panelHost([['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6-astra · default', 'default']);
+  await run(f, { ui, registry: codexReady() });
+
+  assert.equal(ui.selectCalls[0].title, 'Codex (ChatGPT subscription) model', 'the model list, not a login');
+  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra' });
+  assert.deepEqual(ui.editor, [], 'a ready provider needs no login hand-off');
 });

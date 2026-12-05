@@ -1,11 +1,12 @@
 'use strict';
-// T27 (S17, S18, S19 — image-generation): the pure `/image-generation` picker view.
+// T27/T31 (S17, S18, S19, S31a, S31b — image-generation): the pure `/image-generation` picker view.
 //
 // These tests never mount a TUI and never touch the disk: the view is `state + key -> state/effect`
 // and `render(width) -> lines`, so every rule it owns is asserted on the plain text it returns —
-// the two entries, each list, the two header lines, the legend per screen, focus movement, the `d`
-// and `s` keys and the refusal path — plus the frame rules: no line wider than the width given,
-// truncation with an ellipsis, and focus marked by a glyph and not by colour alone.
+// the two entries, each list, the two header lines with the scope suffix, the legend per screen,
+// focus movement, the `d`/`s`/enter keys, the login hand-off and the refusal path — plus the frame
+// rules: no line wider than the width given, truncation with an ellipsis, and focus marked by a
+// glyph and not by colour alone.
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -74,6 +75,7 @@ function makeView(options = {}) {
     locals: options.locals === undefined ? LOCAL_ROWS : options.locals,
     localsUnreadable: options.localsUnreadable === true,
     selectedProvider: options.selectedProvider === undefined ? '' : options.selectedProvider,
+    selectedScope: options.selectedScope,
     screen: options.screen,
     helpers: options.helpers === undefined ? null : options.helpers,
     theme: options.theme === undefined ? null : options.theme,
@@ -168,17 +170,41 @@ test('S19: the header says none in both lines when nothing is selected', () => {
   assert.equal(rows[2], 'model: none');
 });
 
-test('S19/T27: each screen carries its own exact legend', () => {
+test('S19/T27/T31: each screen carries its own exact legend', () => {
   const entry = makeView();
   assert.equal(legendOf(entry.view), '↑↓ move · enter open · esc close');
 
   const external = makeView();
   open(external.view, 'external');
-  assert.equal(legendOf(external.view), '↑↓ move · enter/s model · d default · esc back');
+  assert.equal(legendOf(external.view), '↑↓ move · enter model · d global · s project · esc back');
 
   const local = makeView();
   open(local.view, 'local');
-  assert.equal(legendOf(local.view), '↑↓ move · enter install/remove · d default · esc back');
+  assert.equal(legendOf(local.view), '↑↓ move · enter install/remove · d global · s project · esc back');
+});
+
+test('S31a: the provider header names the scope that supplies it, and a resolved or absent one carries none', () => {
+  const project = makeView({ selectedProvider: 'codex', selectedScope: 'project' });
+  assert.equal(screen(project.view).rows[1], 'provider: codex · project');
+  assert.equal(screen(project.view).rows[2], 'model: gpt-6-astra', 'the model line is unchanged');
+
+  const global = makeView({ selectedProvider: 'codex', selectedScope: 'global' });
+  open(global.view, 'external');
+  assert.equal(screen(global.view).rows[1], 'provider: codex · global', 'the scope follows the provider on every screen');
+
+  for (const scope of ['resolved', 'none', undefined]) {
+    const resolved = makeView({ selectedProvider: 'codex', selectedScope: scope });
+    assert.equal(screen(resolved.view).rows[1], 'provider: codex', `scope ${String(scope)} adds no suffix`);
+  }
+
+  const local = makeView({ selectedProvider: 'local:sd-turbo', selectedScope: 'project' });
+  open(local.view, 'local');
+  assert.equal(screen(local.view).rows[1], 'provider: local · project', 'a local selection keeps its scope too');
+  assert.equal(screen(local.view).rows[2], 'model: SD-Turbo');
+
+  const nothing = makeView({ selectedProvider: '', selectedScope: 'none' });
+  assert.equal(screen(nothing.view).rows[1], 'provider: none');
+  assert.equal(screen(nothing.view).rows[2], 'model: none');
 });
 
 test('S18: ↑/↓ and j/k move the focus and clamp at both ends, and only one row is marked', () => {
@@ -199,48 +225,67 @@ test('S18: ↑/↓ and j/k move the focus and clamp at both ends, and only one r
   assert.ok(paints.length > 0, 'a move asks for a repaint');
 });
 
-test('S18: d on a ready external makes it the selected provider and leaves through one default effect', () => {
+test('S18/S31a: d on a ready external makes it the GLOBAL default and leaves through one default effect', () => {
   const { view, effects, refusals } = makeView();
   open(view, 'external');
   const effect = view.handleInput('d');
-  assert.deepEqual(effect, { kind: 'default', id: 'codex', label: 'Codex (ChatGPT subscription)' });
+  assert.deepEqual(effect, { kind: 'default', id: 'codex', label: 'Codex (ChatGPT subscription)', scope: 'global' });
   assert.deepEqual(effects, [effect], 'the effect is handed to the host once');
   assert.deepEqual(refusals, [], 'a selectable entry is never refused');
 });
 
-test('S18: d on a not-ready external posts the one refusal sentence and writes nothing', () => {
+test('S31a: s on a ready external makes it the PROJECT provider; s is no longer the model key', () => {
   const { view, effects, refusals } = makeView();
   open(view, 'external');
-  view.handleInput('\u001b[B');
-  const effect = view.handleInput('d');
-  assert.deepEqual(effect, { kind: 'refuse', id: 'openai', message: NOT_READY });
-  assert.deepEqual(effects, [], 'nothing leaves, so nothing can be written');
-  assert.deepEqual(refusals, [NOT_READY], 'the sentence is posted once, as the exact canSelect wording');
+  const effect = view.handleInput('s');
+  assert.deepEqual(effect, { kind: 'default', id: 'codex', label: 'Codex (ChatGPT subscription)', scope: 'project' });
+  assert.deepEqual(effects, [effect]);
+  assert.deepEqual(refusals, []);
 });
 
-test('S18: d on an installed local model selects local:<id>; d on a not-installed one refuses', () => {
-  const installed = makeView();
-  open(installed.view, 'local');
-  assert.deepEqual(installed.view.handleInput('d'), { kind: 'default', id: 'local:sd-turbo', label: 'SD-Turbo' });
+test('S18/S31a: d and s on a not-ready external post the one refusal sentence and write nothing', () => {
+  for (const key of ['d', 's']) {
+    const { view, effects, refusals } = makeView();
+    open(view, 'external');
+    view.handleInput('\u001b[B');
+    const effect = view.handleInput(key);
+    assert.deepEqual(effect, { kind: 'refuse', id: 'openai', message: NOT_READY }, key);
+    assert.deepEqual(effects, [], `${key}: nothing leaves, so nothing can be written`);
+    assert.deepEqual(refusals, [NOT_READY], 'the sentence is posted once, as the exact canSelect wording');
+  }
+});
+
+test('S31a: d and s on an installed local model select local:<id> with their own scope; a missing one refuses', () => {
+  const installedView = makeView();
+  open(installedView.view, 'local');
+  assert.deepEqual(installedView.view.handleInput('d'), { kind: 'default', id: 'local:sd-turbo', label: 'SD-Turbo', scope: 'global' });
+
+  const installedProject = makeView();
+  open(installedProject.view, 'local');
+  assert.deepEqual(installedProject.view.handleInput('s'), { kind: 'default', id: 'local:sd-turbo', label: 'SD-Turbo', scope: 'project' });
 
   const missing = makeView();
   open(missing.view, 'local');
   missing.view.handleInput('\u001b[B');
-  assert.deepEqual(missing.view.handleInput('d'), { kind: 'refuse', id: 'local:sd-15', message: NOT_INSTALLED });
+  assert.deepEqual(missing.view.handleInput('s'), { kind: 'refuse', id: 'local:sd-15', message: NOT_INSTALLED });
   assert.deepEqual(missing.effects, []);
   assert.deepEqual(missing.refusals, [NOT_INSTALLED]);
 });
 
-test('S18: s or enter opens the model choice of a provider that is NOT connected, without selecting it', () => {
-  for (const key of ['s', '\r']) {
-    const { view, effects, refusals } = makeView({ selectedProvider: 'codex' });
-    open(view, 'external');
-    view.handleInput('\u001b[B');
-    const effect = view.handleInput(key);
-    assert.deepEqual(effect, { kind: 'model', id: 'openai', label: 'OpenAI' }, `${JSON.stringify(key)} chooses a model`);
-    assert.deepEqual(effects, [effect], 'the model flow is the only outcome');
-    assert.deepEqual(refusals, [], 'a not-connected provider is never refused its model');
-    assert.equal(effects.some((value) => value.kind === 'default'), false, 'the selected provider is untouched');
+test('S31b: enter on a not-ready provider hands off to the login; enter on a ready one opens its model choice', () => {
+  const notReady = makeView({ selectedProvider: 'codex' });
+  open(notReady.view, 'external');
+  notReady.view.handleInput('\u001b[B');
+  const effect = notReady.view.handleInput('\r');
+  assert.deepEqual(effect, { kind: 'login', id: 'openai', label: 'OpenAI' });
+  assert.deepEqual(notReady.effects, [effect], 'the login hand-off is the only outcome');
+  assert.deepEqual(notReady.refusals, [], 'a not-connected provider is not refused: it is sent to the login');
+
+  for (const key of ['\r', '\n']) {
+    const readyView = makeView({ selectedProvider: 'codex' });
+    open(readyView.view, 'external');
+    assert.deepEqual(readyView.view.handleInput(key), { kind: 'model', id: 'codex', label: 'Codex (ChatGPT subscription)' }, JSON.stringify(key));
+    assert.deepEqual(readyView.view.handleInput('\r'), undefined, 'and the panel has already left');
   }
 });
 
@@ -349,8 +394,7 @@ test('T27: injected host helpers are what measure and match the keys', () => {
   };
   const { view, effects } = makeView({ helpers });
   view.handleInput('\r');
-  view.handleInput('\u001b[B');
   view.handleInput('\r');
   assert.equal(matched.length > 0, true, 'the helper matcher is consulted');
-  assert.deepEqual(effects, [{ kind: 'model', id: 'openai', label: 'OpenAI' }], 'and it drives navigation');
+  assert.deepEqual(effects, [{ kind: 'model', id: 'codex', label: 'Codex (ChatGPT subscription)' }], 'and it drives navigation');
 });

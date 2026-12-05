@@ -2984,27 +2984,57 @@ component — `state + key -> new state/effect`, `render(width) -> lines` — mo
 the screen's count (`Image generation · 2 sections`, `Image generation · 4 providers`, `Image generation · 2 local
 models`), then TWO dim header lines, a blank row, the list with the focused row on the theme's
 selection band, a blank row, and the legend with bold keys and muted labels. Above every screen the
-two header lines are the SELECTED PROVIDER and the SELECTED MODEL: `provider: codex` /
-`model: gpt-6-astra`, `provider: local` / `model: SD-Turbo` (the local model's label) or
-`provider: none` / `model: none`. They are resolved with the same `selection.resolveSelection` call
-the tool makes, from Pi's local readiness reads, the installed local models and this build's runtime
+two header lines are the SELECTED PROVIDER and the SELECTED MODEL: `provider: codex · project` /
+`model: gpt-6-astra`, `provider: codex · global`, `provider: local · global` / `model: SD-Turbo` (the
+local model's label) or `provider: none` / `model: none`. The scope suffix names the DOCUMENT that
+supplies the provider (S31a): `· project` for the project value, `· global` for the global one, and
+no suffix when the resolver picked the provider itself (`resolved`) or nothing is selected (`none`).
+Both lines are resolved with the same `selection.resolveSelection` call the tool makes, from Pi's
+local readiness reads, the two stored scopes, the installed local models and this build's runtime
 binding, so the header can never disagree with what a call would use. The view truncates with an
 ellipsis rather than wrapping, never draws a line wider than the width it is given, uses no emoji and
 marks focus with `▸` as well as the theme band, so state is never carried by colour alone.
 
 **The keys, per screen.** The entry screen: `↑↓ move · enter open · esc close`. The external list:
-`↑↓ move · enter/s model · d default · esc back`. The local list:
-`↑↓ move · enter install/remove · d default · esc back`. `enter` and `s` on an external provider open
-its model list whether or not that provider is connected, and the model pick never changes the
-selected provider; `enter` on a local row runs its install or removal. `d` makes the focused entry the
-SELECTED provider when it is ready (external) or installed with the runtime binding present (local),
-writes the block's `provider` key and confirms with one line — `Image provider: <id> · saved in Pi's
-global image settings.` Otherwise `lib/image-generation/selection.js`'s `canSelect` sentence is
-posted as ONE line in the chat (`OpenAI is not connected or installed, so it cannot be the image
-provider.`, `Stable Diffusion 1.5 is not installed, so it cannot be the image provider.`) and nothing
-is written. A host with no `ctx.ui.custom` gets the same two levels through `ctx.ui.select`, with one
-explicit `Use as image provider: <label>` row per provider, `Back` and `Cancel`, so the capability is
-never lost; only a host with no `select` either answers the one fixed picker failure sentence.
+`↑↓ move · enter model · d global · s project · esc back`. The local list:
+`↑↓ move · enter install/remove · d global · s project · esc back`. `enter` on an external provider
+opens its model list — and, since S31b, only when that provider is READY; on one that is not, it
+closes the panel and hands the person to Pi's own `/login` (see the hand-off below). `enter` on a
+local row runs its install or removal. `d` makes the focused entry the GLOBAL default provider and
+`s` the PROJECT one, each only when it is ready (external) or installed with the runtime binding
+present (local); `s` is no longer a model key. A successful `d`/`s` confirms with one line naming
+the scope — `Image provider: <id> · saved in Pi's global image settings.` or `... project ...`.
+Otherwise `lib/image-generation/selection.js`'s `canSelect` sentence is posted as ONE line in the
+chat (`OpenAI is not connected or installed, so it cannot be the image provider.`, `Stable
+Diffusion 1.5 is not installed, so it cannot be the image provider.`) and nothing is written. An
+untrusted or unwritable project is its own fixed sentence — `This project is not trusted by Pi, so
+the image provider cannot be saved for it: use d for the global default or trust the project first.`
+— with nothing written to either document. A host with no `ctx.ui.custom` gets the same two levels
+through `ctx.ui.select`, with one explicit `Use as image provider: <label>` row per provider (`d`'s
+global capability), `Back` and `Cancel`, and the same login hand-off; only a host with no `select`
+either answers the one fixed picker failure sentence.
+
+**Two scopes, and the project wins (S31a).** `d` writes `provider` into Pi's GLOBAL document,
+`<agent dir>/settings.json`; `s` writes it into the PROJECT one, `<cwd>/.pi/settings.json`, and the
+project document is read and written only when Pi reports the project trusted. A generation resolves
+the SELECTED provider in this order: the project value while it is ready (external) or installed
+(local); else the global value under the same condition; else the resolver's own choice — the first
+ready external in roster order, then the first installed local model; else nothing. A provider that
+becomes ready later never takes over a stored one. When the resolver has to REPLACE a stored value
+that stopped being ready, the replacement is written to the document that held the dead value
+(project replaced -> project, global replaced -> global, nothing stored -> global), so it happens
+once and not on every call; a failed or refused write never blocks generation.
+
+**The login hand-off (S31b).** Pi 1.8 handles `/login` in the terminal before any extension can see
+it, exposes no function that starts a login and no function that stores a credential, so this
+package cannot start one. Instead, `enter` on an external provider that is NOT ready closes the
+panel, prefills the editor with `/login <id>` through `ctx.ui.setEditorText` and posts ONE notice —
+`Codex (ChatGPT subscription) is not connected: press Enter to run /login codex-images.` The person
+presses Enter once and lands in Pi's own login for that provider. The ids are the Pi provider ids
+the roster already carries: `codex` -> `codex-images` (the image login this package registers),
+`openai` -> `openai`, `google` -> `google`, `openrouter` -> `openrouter`. A host without
+`setEditorText` gets the same notice, which names the command to type. The package never writes a
+credential, never runs the login and never calls a Pi private module.
 
 **The external list is the roster.** Every provider Pi knows is listed with its readiness —
 `ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
@@ -3025,7 +3055,8 @@ is the astra id (`gpt-6-astra`, the routing model the subscription transport ask
 names none) when Pi lists it, else the newest listed by id version, else the session's own
 `openai-codex` model. `openai` then offers the `gpt-image` family, `google` the Gemini image ids and
 `openrouter` whatever image models Pi lists for it. A provider that is not ready is SHOWN with its
-reason; its model can still be chosen, and only becoming the selected provider is refused.
+reason, and `enter` on it is the S31b login hand-off rather than a model list; `d`/`s` on it are
+refused with the `canSelect` sentence.
 
 **Then the effort.** After the model, the command offers that model's effort values when Pi's own
 metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels that map to
@@ -3033,14 +3064,16 @@ something), and only the single `default` entry when it does not: a model that r
 never given an invented level. A chosen level is stored under that provider's effort key; choosing
 `default` writes nothing, so the block never holds a level the provider does not accept.
 
-**The write is Pi's own document, one key at a time, and per provider.** The choice goes through
-`settings.writeImageSetting` — the byte-preserving single-key splice — into the `imageGeneration`
-block of Pi's global settings document, `<agent dir>/settings.json`. Choosing a model writes THAT
+**The chosen model is written to Pi's global document, one key at a time, and per provider.** A
+model pick goes through `settings.writeImageSetting` — the byte-preserving single-key splice — into
+the `imageGeneration` block of Pi's global settings document, `<agent dir>/settings.json`. Choosing a
+model writes THAT
 provider's own key — `codexModel`, `openaiModel`, `googleModel` or `openrouterModel`, the bare model
 id — and its effort beside it (`<provider>Effort`), so choosing a model for one provider never
 touches another provider's model and never changes the selected provider; the notification still
 names the pick provider-qualified (`openai:gpt-image-1-mini`) so a person reads the same spelling the
-tool reports. Nothing is reserialized:
+tool reports. The SELECTED provider is the one key that has two scopes (S31a): `d` writes it to that
+same global document and `s` to `<cwd>/.pi/settings.json`. Nothing is reserialized:
 neighbouring keys, indentation, escapes and line endings stay byte-identical, and a document this
 command cannot splice is refused instead of rewritten. Both choices are collected BEFORE either
 write, so cancelling at any prompt writes nothing at all.
@@ -3129,9 +3162,12 @@ says `The download was cancelled; nothing was installed.`; a settings write that
 sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
 `/image-generation` takes no argument: what it reports, it reports through the picker.
 
-The one image tool uses what this command selected: the provider it stored, and the model stored for
-that provider — the pick is not inert, and the command and the tool agree on one spelling. A provider
-this build cannot dispatch is never selected, and the tool never swaps it for another one.
+The one image tool uses what this command selected: the provider it stored in the scope that wins
+(the project document over the global one), and the model stored for that provider — the pick is not
+inert, and the command and the tool agree on one spelling. A provider
+this build cannot dispatch is never selected, and the tool never swaps it for another one. When a
+stored provider stops being ready the tool falls back to the other scope and then to the resolver,
+and writes the replacement into the document that held the dead value — once, not on every call.
 
 ## The image tool: `image_generate`
 

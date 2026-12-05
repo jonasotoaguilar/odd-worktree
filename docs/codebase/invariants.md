@@ -45,11 +45,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
    on invocation. It has NO provider and NO model parameter (S16): it dispatches through the ONE
    provider `/image-generation` selected, resolved once per call by `lib/image-generation/selection.js`
-   — the stored provider while it is still ready or installed, else the first ready external in
-   roster order (`codex`, `openai`, `google`, `openrouter`), else the first installed local model
-   when the runtime binding resolves, else nothing — with the resolved choice persisted as the
-   block's `provider` key so it stays put and a provider that becomes ready later never takes it
-   over, and the model stored for that provider (or its own default) is what the call sends. The
+   — the PROJECT document's provider while it is still ready or installed (a trusted project only),
+   else the GLOBAL document's, else the first ready external in roster order (`codex`, `openai`,
+   `google`, `openrouter`), else the first installed local model when the runtime binding
+   resolves, else nothing — with a replacement persisted as the block's `provider` key in the
+   document that held the dead value (global when nothing was stored), so a choice stays put and
+   a provider that becomes ready later never takes it over, and the model stored for that provider (or its own default) is what the call sends. The
    schema and its description are fixed at
    registration — no per-turn refresh, model listing tool, status command or background probe;
    the picker that chooses a provider and a model is `/image-generation`, its own command, which writes

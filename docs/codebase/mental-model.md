@@ -87,7 +87,8 @@ never added — every other surface keeps working.
    whatever the switches say, on every host — it registers no provider of its own and resolves
    the Codex OAuth login Pi already holds when it runs. Its provider is the one `/image-generation`
    selected, resolved once per call by `lib/image-generation/selection.js` from Pi's own local
-   readiness, and it takes no provider or model parameter at all. Since T32 it also takes
+   readiness: the project value (`s`) while it is ready, else the global one (`d`), else the
+   resolver's own choice, and it takes no provider or model parameter at all. Since T32 it also takes
    `background` and `outputFormat`, dispatched only where the route's wire really carries them —
    `transparent` only on the subscription and the openai wire, and only with png or webp — and its
    answer reports what the SAVED file's header proves about alpha (`present`, `absent`,
@@ -189,8 +190,8 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | Add or change a command, a tool or a hook | `extensions/odd-worktree-tools.ts`, then the `lib/` module behind it |
 | The image tool, its login, its format acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
 | Whether a route can make a transparent background or another output format, or what `details.alpha` says | `lib/image-generation/providers/index.js` (`capabilitiesFor`, the ONE route table), then `lib/image-generation/tool.js` and `lib/image-generation/alpha.js` |
-| The `/image-generation` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines, `d`/`s`), then `lib/image-generation/command.js` |
-| Which image provider a call uses, or whether one can be selected | `lib/image-generation/selection.js` (`resolveSelection`, `canSelect`), then `lib/image-generation/settings.js` for the stored keys |
+| The `/image-generation` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines with their scope suffix, `d` global / `s` project / enter), then `lib/image-generation/command.js` |
+| Which image provider a call uses, whether one can be selected, or which document holds it | `lib/image-generation/selection.js` (`resolveSelection` over the two scopes, `canSelect`), then `lib/image-generation/settings.js` (`providerSources`, the stored keys, the one write) |
 | A create, its refusals or its output lines | `lib/worktree-create.js`, `lib/worktree-hooks.js`, `lib/worktree-setup.js` |
 | A listing's rows, order or footer | `lib/worktree-list.js` |
 | Removal, or the deletion guard | `lib/worktree-remove.js`, `lib/worktree-session-guard.js` |

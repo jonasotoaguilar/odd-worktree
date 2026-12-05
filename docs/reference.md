@@ -2656,9 +2656,10 @@ first write, the session's or an agent's: `worktree_list` and work in the ODD's 
 when it has one, `worktree_create` it when it has none (`copy_changes: true` when the
 current checkout's pending changes belong to that work). Delegation is its own paragraph,
 not a step of the write path, because the reason for it decides nothing and a read-only
-task delegates the same way: it starts from the checkout where the task belongs, and names
-`workspace_root` for a different checkout of the same clone and `repository_root` for a
-separate Git repository, with the user's confirmation. One ODD is one worktree —
+task delegates the same way: it starts from the checkout the task belongs to, and names
+`workspace_root` for another checkout of the same clone and `repository_root` for another
+repository, never the consent `repository_root` needs, which is that tool's own declaration and
+the runtime gate behind it. One ODD is one worktree —
 a request and its follow-ups share it, an unrelated request gets its own — and independent
 units run in parallel agents, never two on the same file. After the merge the default
 branch is updated, then the checkout is removed with its branch kept, unless its tree is

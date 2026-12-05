@@ -163,11 +163,11 @@ describe('the section is prose on disk', () => {
   });
 
   test('the section stays inside the token budget it was shortened to', () => {
-    // 1,000 B is the budget this block holds: the delegation paragraph names both
-    // parameters in the words the model needs, and the write path above it keeps
-    // every rule. Anything above this is a rule that has to be argued for.
+    // 930 B is the budget this block holds: the delegation paragraph names the decision
+    // and both parameters, and the write path above it keeps every rule. Anything above
+    // this is a rule that has to be argued for.
     const bytes = Buffer.byteLength(SECTION, 'utf8');
-    assert.ok(bytes <= 1000, `${bytes} B, at most 1000 B`);
+    assert.ok(bytes <= 930, `${bytes} B, at most 930 B`);
   });
 
   test('the section never instructs the agent to warp', () => {
@@ -197,7 +197,10 @@ describe('the section states the worktree policy', () => {
     const text = prose();
     assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
     assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
-    assert.match(text, /Delegate from the checkout where the task belongs\. For a different checkout in the same clone, set `workspace_root`\. For a separate Git repository, set `repository_root` with the user's confirmation\./, text);
+    assert.match(text, /Delegate from the checkout the task belongs to: `workspace_root` for another checkout of this clone, `repository_root` for another repository\./, text);
+    // The consent `repository_root` needs is the tool's own declaration and the runtime
+    // gate that enforces it, so the block names the parameter and repeats neither.
+    assert.doesNotMatch(text, /confirmation/, 'the prompt states the choice, not the gate');
     // The rule is the checkout the task belongs to, never the worktree list: an
     // independent repository is not one of this clone's checkouts.
     assert.doesNotMatch(text, /reading or writing/, 'the reason for the delegation decides nothing');

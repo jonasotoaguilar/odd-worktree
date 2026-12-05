@@ -377,10 +377,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    shipped path means changing `files[]` and the package-surface test together.
    `docs/` is repo-only — it is not in the tarball — so a plugin author reads
    `docs/shell-api/` in the repository (the README links those GitHub paths), while
-   the suites ship beside the code they test, under `tools/`. `skills/` ships its ONE skill and
-   nothing else — `skills/image-generation/SKILL.md`, declared once through `pi.skills` — because
-   the image tool's contract is reused across sessions; it adds no `assets/` and no
-   `references/` directory.
+   the suites ship beside the code they test, under `tools/`. `skills/` ships its ONE skill —
+   `skills/image-generation/`, declared once through `pi.skills` — and that one skill is a workflow,
+   not a single file: `SKILL.md` (the router and the ten gated steps), four `references/` (the design
+   stage, each asset kind, transparency and formats, reproducibility), three `assets/` JSON files
+   (the art-bible schema and template, the manifest schema) and the Python `scripts/` its steps run.
+   `tools/package-surface.test.js` pins the exact file list, so nothing else can ride along, and the
+   scripts are skill content, never plugin code: the plugin is TypeScript and JavaScript only.
 9. **Fixed argv, never a shell string.** Every child (`git`, `gh`, package
    managers) gets a binary plus an argument array with a bounded timeout. Both
    `gh` seams — `lib/gh-issues.js` and `lib/gh-prs.js` — spawn through the same

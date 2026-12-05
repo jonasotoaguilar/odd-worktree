@@ -2971,30 +2971,58 @@ A journal with a line that does not fold is refused with one line and left untou
 
 ## The image model command: `/image-model`
 
-One command, two sections, in this order. It is a COMMAND and not a tool (invariant 3): nothing here
-adds a name the agent can call, and what it changes about the image tool is WHICH provider that tool
-dispatches through and which model each provider sends, never a new surface. It registers
-inside the shell API gate and outside every module switch, beside the login and the tool.
+One command, and its entry screen has exactly TWO focusable rows — `External providers` and
+`Local models` — each of which opens its own list. The old flat list made the two section HEADINGS
+focusable; they are headings no more. It is a COMMAND and not a tool (invariant 3): nothing here adds
+a name the agent can call, and what it changes about the image tool is WHICH provider that tool
+dispatches through and which model each provider sends, never a new surface. It registers inside the
+shell API gate and outside every module switch, beside the login and the tool.
 
-**The first section is the external roster.** Every provider Pi knows is listed with its readiness —
+**The panel is the one `/warp` draws (T27).** `lib/image-generation/picker-view.js` is a pure
+component — `state + key -> new state/effect`, `render(width) -> lines` — mounted through
+`ctx.ui.custom` as a bottom-anchored, full-width overlay: a rounded frame whose bold title carries
+the screen's count (`Image model · 2 sections`, `Image model · 4 providers`, `Image model · 2 local
+models`), then TWO dim header lines, a blank row, the list with the focused row on the theme's
+selection band, a blank row, and the legend with bold keys and muted labels. Above every screen the
+two header lines are the SELECTED PROVIDER and the SELECTED MODEL: `provider: codex` /
+`model: gpt-6-astra`, `provider: local` / `model: SD-Turbo` (the local model's label) or
+`provider: none` / `model: none`. They are resolved with the same `selection.resolveSelection` call
+the tool makes, from Pi's local readiness reads, the installed local models and this build's runtime
+binding, so the header can never disagree with what a call would use. The view truncates with an
+ellipsis rather than wrapping, never draws a line wider than the width it is given, uses no emoji and
+marks focus with `▸` as well as the theme band, so state is never carried by colour alone.
+
+**The keys, per screen.** The entry screen: `↑↓ move · enter open · esc close`. The external list:
+`↑↓ move · enter/s model · d default · esc back`. The local list:
+`↑↓ move · enter install/remove · d default · esc back`. `enter` and `s` on an external provider open
+its model list whether or not that provider is connected, and the model pick never changes the
+selected provider; `enter` on a local row runs its install or removal. `d` makes the focused entry the
+SELECTED provider when it is ready (external) or installed with the runtime binding present (local),
+writes the block's `provider` key and confirms with one line — `Image provider: <id> · saved in Pi's
+global image settings.` Otherwise `lib/image-generation/selection.js`'s `canSelect` sentence is
+posted as ONE line in the chat (`OpenAI is not connected or installed, so it cannot be the image
+provider.`, `Stable Diffusion 1.5 is not installed, so it cannot be the image provider.`) and nothing
+is written. A host with no `ctx.ui.custom` gets the same two levels through `ctx.ui.select`, with one
+explicit `Use as image provider: <label>` row per provider, `Back` and `Cancel`, so the capability is
+never lost; only a host with no `select` either answers the one fixed picker failure sentence.
+
+**The external list is the roster.** Every provider Pi knows is listed with its readiness —
 `ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
 (`current: <id>`) when it belongs to that provider, otherwise that provider's own default
 (`default: <id>`). `codex` comes first and is the ChatGPT subscription, NOT `openai`: it carries no
 image model of its own, so its readiness is the `openai-codex` account login's (OAuth only) and its
 list is the ROUTING ids Pi's catalog reports for `openai-codex`, never a hardcoded list. Its default
 is the astra id (`gpt-6-astra`, the routing model the subscription transport asks for when a caller
-names none) when
-Pi lists it, else the newest listed by id version, else the session's own `openai-codex` model.
-`openai` then offers the `gpt-image` family, `google` the Gemini image ids and `openrouter` whatever
-image models Pi lists for it. Choosing a ready provider opens its model list; a provider that is
-not ready is SHOWN with its reason and cannot be chosen, and answers one fixed sentence ending
-`Nothing was changed.`
+names none) when Pi lists it, else the newest listed by id version, else the session's own
+`openai-codex` model. `openai` then offers the `gpt-image` family, `google` the Gemini image ids and
+`openrouter` whatever image models Pi lists for it. A provider that is not ready is SHOWN with its
+reason; its model can still be chosen, and only becoming the selected provider is refused.
 
 **Then the effort.** After the model, the command offers that model's effort values when Pi's own
 metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels that map to
 something), and only the single `default` entry when it does not: a model that reports nothing is
-never given an invented level. A chosen level is stored as `effort`; choosing `default` writes
-nothing, so the block never holds a level the provider does not accept.
+never given an invented level. A chosen level is stored under that provider's effort key; choosing
+`default` writes nothing, so the block never holds a level the provider does not accept.
 
 **The write is Pi's own document, one key at a time, and per provider.** The choice goes through
 `settings.writeImageSetting` — the byte-preserving single-key splice — into the `imageGeneration`
@@ -3015,7 +3043,7 @@ selecting that provider until a newer key says otherwise. The old key is never r
 a read never writes, and the first new pick adds that provider's own key instead of replacing
 anything.
 
-**The second section is the local catalog.** Every entry of `lib/image-generation/local/catalog.js`
+**The local list is the catalog.** Every entry of `lib/image-generation/local/catalog.js`
 is a row marked `local` with `installed` or `not installed` and its size — the exact byte count the
 publisher states before an install, the bytes on disk after it. Every entry states that file's own
 byte length AND its SHA-256, both read from the publisher's own metadata (`size` and `lfs.oid` of

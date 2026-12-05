@@ -426,6 +426,7 @@ describe('a selected model is dispatched through the roster', () => {
     // The real command, over Pi's own document, with its picker scripted: the round trip starts
     // at the choice a person makes and ends at the wire.
     const answers = [
+      'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1-mini',
       'default',
@@ -443,6 +444,7 @@ describe('a selected model is dispatched through the roster', () => {
       env,
       modelsRoot: path.join(agentRoot, 'image-models'),
       catalog: [],
+      binding: null,
       ui,
       registry: readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } }),
     });

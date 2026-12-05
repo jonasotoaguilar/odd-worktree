@@ -154,6 +154,9 @@ async function run(f, extra = {}) {
     ctx: f.ctx,
     env: f.env,
     modelsRoot: f.modelsRoot,
+    // No local runtime in a suite: the binding decides only whether an installed local model is
+    // selectable, and every one of these tests is about the picker, not about local generation.
+    binding: null,
     ...extra,
   });
 }
@@ -211,15 +214,16 @@ function transportWriting(bytes, hooks = {}) {
   return transport;
 }
 
-// --- 1. the two sections and their order ------------------------------------------------
+// --- 1. the two entries, and each list inside them ---------------------------------------
 
-test('1. one picker: external providers first, with their readiness, then the local models', async () => {
+test('1. the entry screen offers exactly two entries; External providers opens the roster', async () => {
   const f = fixture();
-  const ui = picker({ selects: [undefined] });
+  const ui = picker({ selects: ['External providers', 'Back', 'Local models', 'Cancel'] });
   const result = await run(f, {
     ui,
     registry: registry({
       statuses: {
+        'openai-codex': { configured: true, source: 'oauth' },
         openai: { configured: true, source: 'env' },
         google: { configured: false, source: 'env' },
         openrouter: { configured: false, source: 'oauth' },
@@ -228,26 +232,38 @@ test('1. one picker: external providers first, with their readiness, then the lo
     }),
   });
 
-  assert.equal(ui.selectCalls.length, 1, 'the command opens once and stops on cancel');
-  const options = ui.selectCalls[0].options;
-  assert.equal(options[0], 'External providers', 'the external section comes first');
-  const localAt = options.indexOf('Local models');
-  assert.ok(localAt > 0, 'the local section comes after it');
-  assert.equal(options[localAt + 1].startsWith('local · '), true, 'and it starts with a local model');
+  assert.equal(ui.selectCalls[0].title, 'Image model');
+  assert.deepEqual(ui.selectCalls[0].options, ['External providers', 'Local models', 'Cancel'],
+    'the old flat list is gone: only the two entries, then cancel');
 
-  const providerLines = options.slice(1, localAt);
-  assert.equal(providerLines.length, 4, 'codex plus the three providers Pi knows');
-  assert.match(providerLines[0], /^Codex \(ChatGPT subscription\) · /, 'codex is the subscription provider');
-  assert.match(providerLines[1], /^OpenAI · /);
-  assert.match(providerLines[2], /^Google Gemini · /);
-  assert.match(providerLines[3], /^OpenRouter · /);
+  assert.equal(ui.selectCalls[1].title, 'External providers');
+  const providerLines = ui.selectCalls[1].options.filter((line) => !line.startsWith('Use as image provider: '));
+  assert.equal(providerLines.length, 4 + 2, 'codex plus the three providers Pi knows, then Back and Cancel');
+  assert.equal(providerLines[0], 'Codex (ChatGPT subscription) · ready · default: gpt-6-astra',
+    'codex is the subscription provider, shown with its readiness and model');
+  assert.match(providerLines[1], /^OpenAI · ready · /);
+  assert.match(providerLines[2], /^Google Gemini · no key · /);
+  assert.match(providerLines[3], /^OpenRouter · no login · /);
+  assert.equal(providerLines[providerLines.length - 2], 'Back');
+  assert.equal(providerLines[providerLines.length - 1], 'Cancel');
+  assert.deepEqual(
+    ui.selectCalls[1].options.filter((line) => line.startsWith('Use as image provider: ')),
+    [
+      'Use as image provider: Codex (ChatGPT subscription)',
+      'Use as image provider: OpenAI',
+      'Use as image provider: Google Gemini',
+      'Use as image provider: OpenRouter',
+    ],
+    'the select fallback keeps the d capability with one explicit row per provider',
+  );
 
-  const localLines = options.slice(localAt + 1, options.length - 1);
+  assert.equal(ui.selectCalls[2].options[0], 'External providers', 'Back returns to the two entries');
+  assert.equal(ui.selectCalls[3].title, 'Local models');
+  const localLines = ui.selectCalls[3].options.filter((line) => line.startsWith('local · '));
   assert.equal(localLines.length, catalog.LOCAL_MODELS.length, 'every catalog entry has a row');
   for (const line of localLines) {
     assert.match(line, /^local · .+ · (installed|not installed) · .+$/, 'each row says local and whether it is installed');
   }
-  assert.equal(options[options.length - 1], 'Cancel', 'the one cancel line is last');
 
   assert.equal(result.cancelled, true);
   assert.equal(fs.existsSync(f.settingsFile), false, 'a cancelled command writes no settings document');
@@ -258,7 +274,7 @@ test('1. one picker: external providers first, with their readiness, then the lo
 
 test('2. every provider row renders its readiness: ready, no key, no login, unconfigured', async () => {
   const f = fixture();
-  const ui = picker({ selects: [undefined] });
+  const ui = picker({ selects: ['External providers', 'Cancel'] });
   await run(f, {
     ui,
     registry: registry({
@@ -270,9 +286,9 @@ test('2. every provider row renders its readiness: ready, no key, no login, unco
       chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
     }),
   });
-  const options = ui.selectCalls[0].options;
-  const localAt = options.indexOf('Local models');
-  const labels = options.slice(1, localAt).map((line) => line.split(' · ')[1]);
+  const labels = ui.selectCalls[1].options
+    .filter((line) => !line.startsWith('Use as image provider: ') && line !== 'Back' && line !== 'Cancel')
+    .map((line) => line.split(' · ')[1]);
   assert.deepEqual(labels, ['unconfigured', 'ready', 'no key', 'no login'], 'the four readiness labels, once each');
 });
 
@@ -282,6 +298,7 @@ test('3. codex offers the routing ids Pi lists, and defaults to the astra id whe
   const f = fixture();
   const ui = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
       'Cancel',
     ],
@@ -294,8 +311,8 @@ test('3. codex offers the routing ids Pi lists, and defaults to the astra id whe
     }),
   });
 
-  assert.equal(ui.selectCalls[1].title, 'Codex (ChatGPT subscription) model', 'the provider opens its model list');
-  const modelOptions = ui.selectCalls[1].options;
+  assert.equal(ui.selectCalls[2].title, 'Codex (ChatGPT subscription) model', 'the provider opens its model list');
+  const modelOptions = ui.selectCalls[2].options;
   assert.deepEqual(modelOptions.slice(0, -1), [
     'gpt-5.6-luna',
     'gpt-5.6-sol',
@@ -315,6 +332,7 @@ test('3b. without the astra id the default is the newest listed, then the sessio
   const f = fixture();
   const newestFirst = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
       'Cancel',
     ],
@@ -327,13 +345,14 @@ test('3b. without the astra id the default is the newest listed, then the sessio
     }),
   });
   assert.deepEqual(
-    newestFirst.selectCalls[1].options.slice(0, -1),
+    newestFirst.selectCalls[2].options.slice(0, -1),
     ['gpt-5.6-sol', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.2-sol · default'],
     'no astra listed, so the newest version is the default',
   );
 
   const sessionFirst = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
       'Cancel',
     ],
@@ -348,7 +367,7 @@ test('3b. without the astra id the default is the newest listed, then the sessio
     registry: registry({ statuses: { 'openai-codex': { configured: true, source: 'oauth' } } }),
   });
   assert.deepEqual(
-    sessionFirst.selectCalls[1].options.slice(0, -1),
+    sessionFirst.selectCalls[2].options.slice(0, -1),
     ['gpt-6-sol · default'],
     'nothing listed, so the session\'s own codex model is the only entry and the default',
   );
@@ -356,11 +375,12 @@ test('3b. without the astra id the default is the newest listed, then the sessio
 
 // --- 4. the stored model is marked as current -------------------------------------------
 
-test('4. the stored model is marked as current, in the provider row and in its model list', async () => {
+test('4. the stored model is marked as current in the provider row and in its model list', async () => {
   const f = fixture();
-  fs.writeFileSync(f.settingsFile, `{"imageGeneration": {"model": "codex:gpt-6-sol"}, "other": 1}\n`);
+  fs.writeFileSync(f.settingsFile, `{"imageGeneration": {"codexModel": "gpt-6-sol"}, "other": 1}\n`);
   const ui = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
       'Cancel',
     ],
@@ -372,15 +392,16 @@ test('4. the stored model is marked as current, in the provider row and in its m
       chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
     }),
   });
-  const providerLine = ui.selectCalls[0].options.find((line) => line.startsWith('Codex (ChatGPT subscription)'));
+  const providerLine = ui.selectCalls[1].options.find((line) => line.startsWith('Codex (ChatGPT subscription)'));
   assert.equal(providerLine, 'Codex (ChatGPT subscription) · ready · current: gpt-6-sol');
-  assert.ok(ui.selectCalls[1].options.includes('gpt-6-sol · current'), 'the model list marks the stored model');
+  assert.ok(ui.selectCalls[2].options.includes('gpt-6-sol · current'), 'the model list marks the stored model');
 
-  // A bare id belongs to no provider here: guessing one would be the lie this command closes.
+  // A bare legacy id belongs to no provider here: guessing one would be the lie this command closes.
   const bare = fixture();
   fs.writeFileSync(bare.settingsFile, '{"imageGeneration": {"model": "gpt-6-sol"}}\n');
   const bareUi = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
       'Cancel',
     ],
@@ -393,11 +414,11 @@ test('4. the stored model is marked as current, in the provider row and in its m
     }),
   });
   assert.equal(
-    bareUi.selectCalls[0].options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
+    bareUi.selectCalls[1].options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
     'Codex (ChatGPT subscription) · ready · default: gpt-6-sol',
     'a bare stored id is not shown as this provider\'s current model',
   );
-  assert.equal(bareUi.selectCalls[1].options.includes('gpt-6-sol · current'), false, 'and its model list marks nothing current');
+  assert.equal(bareUi.selectCalls[2].options.includes('gpt-6-sol · current'), false, 'and its model list marks nothing current');
 });
 
 // --- 5. effort only when the model reports values ----------------------------------------
@@ -406,6 +427,7 @@ test('5. effort is offered only for a model that reports values, and only a leve
   const f = fixture();
   const reporting = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
       'gpt-6-astra · default',
       'high',
@@ -422,14 +444,15 @@ test('5. effort is offered only for a model that reports values, and only a leve
       },
     }),
   });
-  assert.equal(reporting.selectCalls[2].title, 'Codex (ChatGPT subscription) · gpt-6-astra effort', 'the model, then its effort');
-  assert.deepEqual(reporting.selectCalls[2].options, ['low', 'medium', 'high', 'Cancel'], 'only the values the model reports');
+  assert.equal(reporting.selectCalls[3].title, 'Codex (ChatGPT subscription) · gpt-6-astra effort', 'the model, then its effort');
+  assert.deepEqual(reporting.selectCalls[3].options, ['low', 'medium', 'high', 'Cancel'], 'only the values the model reports');
   assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra', codexEffort: 'high' }, "the model and effort are stored under that provider's own keys");
   assert.deepEqual(texts(reporting), ['Image model: codex:gpt-6-astra · effort high · saved in Pi\'s global image settings.']);
 
   const plain = fixture();
   const silent = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1 · default',
       'default',
@@ -439,7 +462,7 @@ test('5. effort is offered only for a model that reports values, and only a leve
     ui: silent,
     registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
   });
-  assert.deepEqual(silent.selectCalls[2].options, ['default', 'Cancel'], 'a model that reports none offers only the default');
+  assert.deepEqual(silent.selectCalls[3].options, ['default', 'Cancel'], 'a model that reports none offers only the default');
   assert.deepEqual(readBlock(plain.settingsFile), { openaiModel: 'gpt-image-1' }, 'the default is never stored as a level');
 });
 
@@ -481,7 +504,7 @@ test('5c. every picker selection is stored under its own provider\'s key, never 
   ];
   for (const entry of cases) {
     const f = fixture();
-    const ui = picker({ selects: [(options) => options.find((line) => line.startsWith(entry.row)), entry.modelLine, 'default'] });
+    const ui = picker({ selects: ['External providers', (options) => options.find((line) => line.startsWith(entry.row)), entry.modelLine, 'default'] });
     await run(f, {
       ui,
       registry: registry({ statuses: entry.statuses, chat: entry.chat, image: entry.image }),
@@ -506,6 +529,7 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
   const model = fixture();
   const modelUi = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'Cancel',
     ],
@@ -520,6 +544,7 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
   const effort = fixture();
   const effortUi = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1 · default',
       undefined,
@@ -534,7 +559,7 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
   // The install confirmation.
   const install = fixture();
   const installUi = picker({
-    selects: [(options) => options.find((line) => line.includes('Tiny Model'))],
+    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))],
     confirms: [false],
   });
   const installTransport = transportWriting(4096);
@@ -554,7 +579,7 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
 test('7. the install confirmation states size, estimated RAM, format, family and licence first', async () => {
   const f = fixture();
   const ui = picker({
-    selects: [(options) => options.find((line) => line.includes('SD-Turbo'))],
+    selects: ['Local models', (options) => options.find((line) => line.includes('SD-Turbo'))],
     confirms: [false],
   });
   const transport = transportWriting(5214561328);
@@ -579,7 +604,7 @@ test('7. the install confirmation states size, estimated RAM, format, family and
 
   const commercial = fixture();
   const commercialUi = picker({
-    selects: [(options) => options.find((line) => line.includes('Stable Diffusion 1.5'))],
+    selects: ['Local models', (options) => options.find((line) => line.includes('Stable Diffusion 1.5'))],
     confirms: [false],
   });
   await run(commercial, { ui: commercialUi, registry: registry(), catalog: catalog.LOCAL_MODELS });
@@ -595,6 +620,7 @@ test('8. install reports progress, installs on success, and one escape cancels i
   const f = fixture();
   const ui = picker({
     selects: [
+      'Local models',
       (options) => options.find((line) => line.includes('Tiny Model')),
       (options) => options.find((line) => line.includes('Tiny Model') && line.includes('installed')),
     ],
@@ -614,12 +640,12 @@ test('8. install reports progress, installs on success, and one escape cancels i
   assert.deepEqual(texts(ui), ['Tiny Model is installed.']);
   assert.equal(ui.inputCount(), 0, 'the cancel listener is released');
   assert.deepEqual(store.listInstalled(f.modelsRoot, tinyCatalog()).map((item) => item.id), ['tiny']);
-  assert.ok(ui.selectCalls[1].options.some((line) => /^local · Tiny Model · installed · 4096 B on disk$/.test(line)),
+  assert.ok(ui.selectCalls[2].options.some((line) => /^local · Tiny Model · installed · 4096 B on disk$/.test(line)),
     'the row now reads installed with the size on disk');
 
   // ONE cancel path: escape while the download runs.
   const cancelled = fixture();
-  const cancelUi = picker({ selects: [(options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
+  const cancelUi = picker({ selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
   const aborting = async (request) => {
     cancelUi.pressEscape();
     request.onProgress({ receivedBytes: 1024, totalBytes: 4096 });
@@ -632,7 +658,7 @@ test('8. install reports progress, installs on success, and one escape cancels i
 
   // A transport failure that is not a cancel is one fixed sentence from the store that owns it.
   const broken = fixture();
-  const brokenUi = picker({ selects: [(options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
+  const brokenUi = picker({ selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
   const short = transportWriting(10);
   await run(broken, { ui: brokenUi, registry: registry(), catalog: tinyCatalog(), transport: short });
   assert.equal(texts(brokenUi).length, 1);
@@ -649,7 +675,7 @@ test('9. removal asks with the file name and its size, and removes only that fil
   assert.equal(fs.existsSync(path.join(f.modelsRoot, 'tiny.safetensors')), true);
 
   const ui = picker({
-    selects: [(options) => options.find((line) => line.includes('Tiny Model'))],
+    selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))],
     confirms: [true],
   });
   await run(f, { ui, registry: registry(), catalog: tinyCatalog() });
@@ -667,25 +693,24 @@ test('9. removal asks with the file name and its size, and removes only that fil
 test('10. a refused provider, a missing transport and a failed write each say one fixed sentence', async () => {
   const f = fixture();
   const declined = picker({
-    selects: [
-      (options) => options.find((line) => line.startsWith('OpenAI · ')),
-      undefined,
-    ],
+    selects: ['External providers', 'Use as image provider: OpenAI'],
   });
   const declinedRegistry = registry({ statuses: { openai: { configured: false, source: 'env' } } });
   await run(f, { ui: declined, registry: declinedRegistry });
   assert.deepEqual(texts(declined), [
-    'OpenAI is no key: Pi holds no usable credential for it, so this provider cannot generate images. Nothing was changed.',
-  ]);
+    'OpenAI is not connected or installed, so it cannot be the image provider.',
+  ], 'S18\'s fixed refusal sentence, from selection.canSelect');
   assert.equal(declined.notifications[0].level, 'error');
   assert.equal(fs.existsSync(f.settingsFile), false, 'a refused provider writes nothing');
 
-  // A model can still be chosen for a ready provider, but not for a refused one: the row is
-  // shown (asserted in test 1) and choosing it never reaches a model list.
-  assert.equal(declined.selectCalls.length, 2, 'the picker is shown again, not a model list');
+  // A MODEL can still be chosen for that same not-connected provider; only becoming the selected
+  // provider is refused, and the refusal never reaches a model list. The list is shown again.
+  assert.equal(declined.selectCalls[2].title, 'External providers', 'the list is shown again, not a model choice');
+  assert.deepEqual(declined.selectCalls.map((call) => call.title), ['Image model', 'External providers', 'External providers'],
+    'two picker levels and no model choice');
 
   const noTransport = fixture();
-  const noTransportUi = picker({ selects: [(options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
+  const noTransportUi = picker({ selects: ['Local models', (options) => options.find((line) => line.includes('Tiny Model'))], confirms: [true] });
   await run(noTransport, { ui: noTransportUi, registry: registry(), catalog: tinyCatalog() });
   assert.deepEqual(texts(noTransportUi), [
     'image-model cannot download that model: this build has no download transport. Nothing was downloaded.',
@@ -697,6 +722,7 @@ test('10. a refused provider, a missing transport and a failed write each say on
   fs.writeFileSync(blocker, 'not a directory');
   const writeUi = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1 · default',
       'default',
@@ -730,6 +756,7 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
 
   const ui = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1-mini',
       'default',
@@ -869,6 +896,7 @@ test('13d. a run that draws its picker is unchanged: a cancel reports nothing, s
   // Success keeps exactly the notification it already had, with no level.
   const succeeded = picker({
     selects: [
+      'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1 · default',
       'default',
@@ -882,3 +910,78 @@ test('13d. a run that draws its picker is unchanged: a cancel reports nothing, s
     { text: "Image model: openai:gpt-image-1 · saved in Pi's global image settings.", level: undefined },
   ], 'only the existing success sentence');
 });
+
+// --- 14. the T27 panel mounts through ctx.ui.custom -------------------------------------
+
+// A host that offers `ctx.ui.custom`: each mount receives a scripted key sequence and drives the
+// real pure view the command builds, resolving with the effect the view hands to `done`.
+function panelHost(script) {
+  const mounts = [];
+  const notifications = [];
+  const remaining = script.map((keys) => [...keys]);
+  return {
+    mounts,
+    notifications,
+    notify(text, level) {
+      notifications.push({ text, level });
+    },
+    select() {
+      throw new Error('the select fallback must not run when the panel mounts');
+    },
+    custom(factory, options) {
+      const keys = remaining.shift() || [];
+      return new Promise((resolve) => {
+        const hostTui = { terminal: { rows: 30 }, requestRender() {} };
+        const view = factory(hostTui, null, {}, resolve);
+        const firstFrame = strip(view.render(100));
+        mounts.push({ options, view, keys, firstFrame });
+        for (const key of keys) view.handleInput(key);
+      });
+    },
+  };
+}
+
+test('14. a host with ctx.ui.custom mounts the T27 panel: two entries, d writes the provider, esc closes', async () => {
+  const f = fixture();
+  const ui = panelHost([['\r', 'd'], ['\u001b']]);
+  const result = await run(f, {
+    ui,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
+    }),
+  });
+
+  assert.equal(result.changed, true);
+  assert.equal(ui.mounts.length, 2, 'the panel is mounted again after the write, with the fresh header');
+  assert.deepEqual(ui.mounts[0].options, {
+    overlay: true,
+    overlayOptions: { anchor: 'bottom-center', width: '100%', margin: 0, maxHeight: 24 },
+  }, 'the `/warp` panel geometry');
+  assert.match(ui.mounts[0].firstFrame, /╭─ Image model · 2 sections/, 'the entry screen is the first frame');
+  assert.deepEqual(ui.mounts[0].firstFrame.split('\n').slice(4, 6).map((line) => line.slice(2, -2).trim()),
+    ['▸ External providers', 'Local models'], 'two focusable entries, and headers above them');
+  assert.match(ui.mounts[1].firstFrame, /provider: codex/, 'the header reads the new selection');
+  assert.deepEqual(readBlock(f.settingsFile), { provider: 'codex' });
+  assert.deepEqual(texts({ notifications: ui.notifications }), [
+    "Image provider: codex · saved in Pi's global image settings.",
+  ]);
+
+  // The refusal path posts the sentence and changes nothing; the panel stays open until esc.
+  const refused = fixture();
+  const refusalUi = panelHost([['\r', '\u001b[B', 'd', '\u001b', '\u001b']]);
+  const refusedResult = await run(refused, {
+    ui: refusalUi,
+    registry: registry({ statuses: { openai: { configured: false, source: 'env' } } }),
+  });
+  assert.equal(refusedResult.cancelled, true);
+  assert.equal(refusalUi.mounts.length, 1, 'a refusal does not remount or close the panel');
+  assert.deepEqual(texts({ notifications: refusalUi.notifications }), [
+    'OpenAI is not connected or installed, so it cannot be the image provider.',
+  ]);
+  assert.equal(fs.existsSync(refused.settingsFile), false, 'a refused d writes nothing');
+});
+
+function strip(lines) {
+  return lines.join('\n').replace(/\u001b\[[0-9;]*m/g, '');
+}

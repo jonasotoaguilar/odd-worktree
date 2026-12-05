@@ -184,6 +184,8 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | --- | --- |
 | Add or change a command, a tool or a hook | `extensions/odd-worktree-tools.ts`, then the `lib/` module behind it |
 | The image tool, its login, its PNG acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
+| The `/image-model` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines, `d`/`s`), then `lib/image-generation/command.js` |
+| Which image provider a call uses, or whether one can be selected | `lib/image-generation/selection.js` (`resolveSelection`, `canSelect`), then `lib/image-generation/settings.js` for the stored keys |
 | A create, its refusals or its output lines | `lib/worktree-create.js`, `lib/worktree-hooks.js`, `lib/worktree-setup.js` |
 | A listing's rows, order or footer | `lib/worktree-list.js` |
 | Removal, or the deletion guard | `lib/worktree-remove.js`, `lib/worktree-session-guard.js` |

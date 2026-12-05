@@ -492,6 +492,7 @@ test('12. /image-model downloads through this transport, with progress and an in
   const f = fixture();
   const ui = picker({
     selects: [
+      'Local models',
       (options) => options.find((line) => line.includes('Tiny Model')),
       undefined,
     ],
@@ -504,6 +505,7 @@ test('12. /image-model downloads through this transport, with progress and an in
     env: f.env,
     modelsRoot: f.modelsRoot,
     catalog: TINY_CATALOG,
+    binding: null,
     fetchImpl,
     ui,
   });
@@ -521,6 +523,7 @@ test('13. the progress line shows bytes, not a percentage, when the source decla
   const f = fixture();
   const ui = picker({
     selects: [
+      'Local models',
       (options) => options.find((line) => line.includes('Tiny Model')),
       undefined,
     ],
@@ -533,6 +536,7 @@ test('13. the progress line shows bytes, not a percentage, when the source decla
     env: f.env,
     modelsRoot: f.modelsRoot,
     catalog: TINY_CATALOG,
+    binding: null,
     fetchImpl,
     ui,
   });

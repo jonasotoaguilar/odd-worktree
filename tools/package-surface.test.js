@@ -210,13 +210,14 @@ describe('manifest', () => {
     for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-description.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
       assert.ok(shipped.includes(kept), `lib/${kept} is shipped`);
     }
-    // image-generation T12 (S9, S10, S13): the slice is this package's own code too, and every
-    // module it ships is named here — the login, the transport, the one tool, the settings block,
-    // the provider roster, the selected-provider resolver (T26), the local catalog and store, and the
-    // `/image-model` picker. A new module is a new row here, not a quiet addition.
+    // image-generation T12 (S9, S10, S13) and T27 (S17-S19): the slice is this package's own code
+    // too, and every module it ships is named here — the login, the transport, the one tool, the
+    // settings block, the provider roster, the selected-provider resolver (T26), the local catalog
+    // and store, the `/image-model` command and the pure panel view it mounts (T27). A new module is
+    // a new row here, not a quiet addition.
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
-      ['auth.js', 'command.js', 'local', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
-      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog and the picker');
+      ['auth.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
+      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command and its pure panel view');
     for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
       assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
     }

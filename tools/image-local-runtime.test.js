@@ -550,7 +550,7 @@ describe('the tool offers a local model only when the runtime resolves and the m
     installModel(agentRoot, 'sd15', 'safetensors');
     const { tool } = makeTool({ agentRoot, localBinding: null });
     // T26 (S16): there is no enum to hold a local value any more; what decides is the resolution.
-    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
     assert.match(tool.description, /local model/, 'and the description still names the local route');
   });
 
@@ -657,7 +657,7 @@ describe('the three generation options are optional and only a local model takes
     const agentRoot = scratchRoot();
     const { tool } = makeTool({ agentRoot });
     const properties = tool.parameters.properties;
-    assert.deepEqual(Object.keys(properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps'], 'and no model parameter: the provider is selected in /image-generation');
+    assert.deepEqual(Object.keys(properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps'], 'and no model parameter: the provider is selected in /image-generation');
     for (const name of ['seed', 'size', 'steps']) {
       assert.equal(properties[name].optional, true, `${name} is optional`);
       assert.match(properties[name].description, /local model/, `${name} says which models take it`);
@@ -883,5 +883,72 @@ describe('the tool generates locally through the runtime and the subscription ro
     assert.equal(result.isError, true);
     assert.equal(textOf(result), NO_PROVIDER);
     assert.equal(seen.creates, 0);
+  });
+});
+
+// --- T32 (S30): the two output options on the local route -----------------------------------------
+
+describe('the local route has no alpha option and writes png, and says so before it generates', () => {
+  const TRANSPARENT_UNSUPPORTED = 'image_generate cannot make a transparent background on this provider: generate on a flat key colour (default #FF00FF) with `background` omitted and run scripts/key_to_alpha.py from the image-generation skill. Nothing was sent.';
+  const FORMAT_UNSUPPORTED = 'image_generate cannot produce webp on this provider: it returns png. Nothing was sent.';
+
+  test('transparent is refused with the key-colour remedy, before the binding is touched', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    const { binding, seen } = fakeBinding();
+    const { tool } = makeTool({ agentRoot, localBinding: binding });
+    const result = await run(tool, { prompt: 'a red fox', background: 'transparent' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), TRANSPARENT_UNSUPPORTED);
+    assert.equal(seen.creates, 0, 'no model is loaded');
+    assert.equal(seen.generates, 0, 'and nothing is generated');
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'no directory is opened');
+  });
+
+  test('jpeg and webp are refused with the format sentence, and nothing is generated', async () => {
+    for (const outputFormat of ['jpeg', 'webp']) {
+      const agentRoot = scratchRoot();
+      installModel(agentRoot, 'sd15', 'safetensors');
+      const { binding, seen } = fakeBinding();
+      const { tool } = makeTool({ agentRoot, localBinding: binding });
+      const result = await run(tool, { prompt: 'a red fox', outputFormat });
+      assert.equal(result.isError, true, outputFormat);
+      assert.equal(textOf(result), FORMAT_UNSUPPORTED.replace('webp', outputFormat));
+      assert.equal(seen.creates, 0);
+      assert.equal(seen.generates, 0);
+      assert.deepEqual(createdIn(sessionDir(agentRoot)), []);
+    }
+  });
+
+  test('opaque and auto are accepted, and the answer names the png the runtime wrote', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+    for (const background of ['opaque', 'auto']) {
+      const { binding } = fakeBinding();
+      const { tool } = makeTool({ agentRoot, localBinding: binding });
+      const result = await run(tool, { prompt: 'a red fox', background });
+      assert.notEqual(result.isError, true, textOf(result));
+      assert.equal(result.details.background, background);
+      assert.equal(result.details.outputFormat, 'png');
+      assert.match(result.details.path, /\.png$/);
+    }
+  });
+
+  test('the header read answers the pixels the runtime encoded: RGB is absent, RGBA is present', async () => {
+    const agentRoot = scratchRoot();
+    installModel(agentRoot, 'sd15', 'safetensors');
+
+    const rgb = fakeBinding();
+    const rgbTool = makeTool({ agentRoot, localBinding: rgb.binding }).tool;
+    const absent = await run(rgbTool, { prompt: 'a red fox' });
+    assert.notEqual(absent.isError, true, textOf(absent));
+    assert.equal(absent.details.alpha, 'absent', 'channel 3 is encoded as a PNG without an alpha channel');
+
+    const rgba = fakeBinding({ generate: (request) => [pixelsFor(request.seed, request.width, request.height, 4)] });
+    const rgbaTool = makeTool({ agentRoot, localBinding: rgba.binding }).tool;
+    const present = await run(rgbaTool, { prompt: 'a red fox' });
+    assert.notEqual(present.isError, true, textOf(present));
+    assert.equal(present.details.alpha, 'present', 'channel 4 is encoded as RGBA, whose header carries alpha');
+    assert.equal(textOf(present).includes('asset_report.py'), false, 'and no transparent background was requested, so nothing is claimed');
   });
 });

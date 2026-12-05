@@ -182,11 +182,11 @@ describe('the image tool declares one fixed surface', () => {
     assert.equal(tool.prepareArguments, undefined, 'no compatibility shim: the schema is the input');
   });
 
-  test('the schema takes a prompt, a save directory and the three local-only options — and no model', () => {
+  test('the schema takes a prompt, a save directory, the two output options and the three local-only options — and no model', () => {
     const { tool } = makeTool();
     const params = tool.parameters;
     assert.equal(params.type, 'object');
-    assert.deepEqual(Object.keys(params.properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.deepEqual(Object.keys(params.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
     assert.equal(params.properties.model, undefined, 'S16: the tool has no model parameter and no enum');
     assert.deepEqual(params.required, ['prompt'], 'the prompt is required; the save directory is not');
     assert.equal(params.properties.prompt.type, 'string');
@@ -194,7 +194,15 @@ describe('the image tool declares one fixed surface', () => {
     assert.equal(params.properties.saveDir.type, 'string', 'the per-call output directory is one optional string');
     assert.equal(params.properties.saveDir.optional, true);
     assert.match(params.properties.saveDir.description, /generated-images/, 'it says what it overrides');
-    assert.equal(params.additionalProperties, false, 'no parameter besides those five is accepted');
+    // T32 (S30): the two output options, each naming what it overrides and what it cannot do.
+    assert.deepEqual(params.properties.background.enum, ['transparent', 'opaque', 'auto']);
+    assert.equal(params.properties.background.optional, true);
+    assert.match(params.properties.background.description, /overriding the `background` stored/, 'it says it overrides the stored value');
+    assert.match(params.properties.background.description, /key_to_alpha\.py/, 'and names the remedy for a route without native alpha');
+    assert.deepEqual(params.properties.outputFormat.enum, ['png', 'jpeg', 'webp']);
+    assert.equal(params.properties.outputFormat.optional, true);
+    assert.match(params.properties.outputFormat.description, /overriding the `outputFormat` stored/);
+    assert.equal(params.additionalProperties, false, 'no parameter besides those seven is accepted');
   });
 
   test('it registers through one call and never takes a per-turn hook', () => {
@@ -462,7 +470,7 @@ describe('a selected model is dispatched through the roster', () => {
         return jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] });
       },
     });
-    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps'], 'the tool offers no model value at all');
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps'], 'the tool offers no model value at all');
     const ctx = { ...sessionCtx(), modelRegistry: readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } }) };
     const result = await run(tool, { prompt: 'a red fox' }, { ctx });
     assert.equal(result.isError === true, false, 'the tool answers instead of refusing');
@@ -636,7 +644,7 @@ describe('a request is validated before any directory or quota is spent', () => 
   });
 
   test('an unsupported parameter is refused, never silently ignored', async () => {
-    const refused = 'image_generate takes only `prompt` and `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality, count, aspect-ratio or provider control.';
+    const refused = 'image_generate takes only `prompt`, `saveDir`, `background` and `outputFormat`, and `seed`, `size` and `steps` for a local model; it has no quality, count, aspect-ratio or provider control.';
     const cases = [
       [{ prompt: 'a red fox', n: 2 }, '2'],
       [{ prompt: 'a red fox', quality: 'high' }, 'high'],
@@ -1790,5 +1798,274 @@ describe('the extension registers it inside the shell API gate, outside the swit
     assert.equal(registered.label, moduleTool.label);
     assert.deepEqual(registered.parameters, moduleTool.parameters);
     assert.equal(typeof registered.execute, 'function');
+  });
+});
+
+// T32 (S30): `background` and `outputFormat` are per-call options over the settings block, they are
+// dispatched only where the route's wire really carries them, and the answer says honestly what the
+// SAVED header proves about alpha. The route capabilities live in `providers/index.js`, so a route
+// that cannot do it is refused BEFORE anything is sent or written.
+describe('T32 (S30): the two output options, and the header the answer is read from', () => {
+  const TRANSPARENT_UNSUPPORTED = 'image_generate cannot make a transparent background on this provider: generate on a flat key colour (default #FF00FF) with `background` omitted and run scripts/key_to_alpha.py from the image-generation skill. Nothing was sent.';
+  const TRANSPARENT_JPEG = 'image_generate cannot put a transparent background in a jpeg: use png or webp. Nothing was sent.';
+  const ALPHA_ABSENT_WARNING = 'The file has no alpha channel although a transparent background was requested; run scripts/asset_report.py before using it.';
+  const ALPHA_PRESENT_NOTE = 'The header of this file carries an alpha channel; only scripts/asset_report.py can prove that a pixel is actually transparent.';
+
+  // A PNG whose IHDR says RGB (colour type 2): a real header with no alpha channel, and the bytes the
+  // warning case needs. The fixture's CRCs are never read by the tool's header check.
+  function rgbPng() {
+    const bytes = pngBytes();
+    bytes[25] = 2;
+    return bytes;
+  }
+
+  // The extended WyP the openai wire answers when `output_format: webp` is asked for: one VP8X chunk
+  // whose alpha flag is set, so the header read has something true to say.
+  function webpBytes({ alpha = true } = {}) {
+    const payload = Buffer.alloc(10);
+    payload[0] = alpha ? 0x10 : 0x00;
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(payload.length, 0);
+    const body = Buffer.concat([Buffer.from('WEBP', 'latin1'), Buffer.from('VP8X', 'latin1'), length, payload]);
+    const header = Buffer.alloc(8);
+    header.write('RIFF', 0, 'latin1');
+    header.writeUInt32LE(body.length, 4);
+    return Buffer.concat([header, body]);
+  }
+
+  function jpegBytes() {
+    return Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+  }
+
+  // A READY external provider, from Pi's own local status and its own key: `google` and `openai` are
+  // dispatched over their wires, `openrouter` through Pi's generateImages.
+  function readyProvider(id, { models = [], generated = [] } = {}) {
+    const calls = { auth: 0, generateImages: [] };
+    return {
+      calls,
+      getProviderAuthStatus: (provider) => (provider === id ? { configured: true, source: 'env' } : {}),
+      getProviderAuth: async () => {
+        calls.auth += 1;
+        return { source: 'env', auth: { apiKey: 'synthetic-key' } };
+      },
+      getModelsOfType: (type) => (type === 'image' ? models : []),
+      generateImages: async (model, request, options) => {
+        calls.generateImages.push({ model, request, options });
+        return { stopReason: 'stop', output: generated };
+      },
+    };
+  }
+
+  const storyCtx = (registry) => ({ ...sessionCtx(), modelRegistry: registry });
+  const AUX_FORMAT = 'image_generate cannot produce webp on this provider: it returns png. Nothing was sent.';
+
+  test('the stored values are used when the call omits them, and the parameter wins when given', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'codex', background: 'transparent', outputFormat: 'webp' });
+    const { tool, seen } = makeTool({
+      agentRoot,
+      requestImage: async (request) => {
+        seen.request += 1;
+        seen.payloads.push(request);
+        return { bytes: request.outputFormat === 'webp' ? webpBytes() : pngBytes() };
+      },
+    });
+
+    const stored = await run(tool, { prompt: 'a red fox' });
+    assert.notEqual(stored.isError, true, textOf(stored));
+    assert.equal(seen.payloads[0].background, 'transparent', 'the stored background is what the call sends');
+    assert.equal(seen.payloads[0].outputFormat, 'webp', 'and the stored format');
+    assert.equal(stored.details.background, 'transparent');
+    assert.equal(stored.details.outputFormat, 'webp');
+    assert.match(stored.details.path, /\.webp$/, 'the saved extension is the format the bytes are');
+    assert.equal(stored.content[1].mimeType, 'image/webp');
+    assert.equal(stored.details.alpha, 'present', 'and the header read says the file carries alpha');
+    assert.ok(textOf(stored).includes(ALPHA_PRESENT_NOTE), 'the present answer never claims a transparent pixel');
+
+    const given = await run(tool, { prompt: 'a grey fox', background: 'opaque', outputFormat: 'png' });
+    assert.notEqual(given.isError, true, textOf(given));
+    assert.equal(seen.payloads[1].background, 'opaque', 'the parameter beats the stored value');
+    assert.equal(seen.payloads[1].outputFormat, 'png');
+    assert.match(given.details.path, /\.png$/);
+  });
+
+  test('a file the header says has no alpha is still saved and returned, with the warning and its path', async () => {
+    let requests = 0;
+    const { tool } = makeTool({ requestImage: async () => { requests += 1; return { bytes: rgbPng() }; } });
+    const result = await run(tool, { prompt: 'a red fox', background: 'transparent', outputFormat: 'png' });
+    assert.equal(result.isError === true, false, 'it cost a request, so the image is returned');
+    assert.equal(requests, 1);
+    assert.equal(result.details.alpha, 'absent');
+    assert.deepEqual(fs.readFileSync(result.details.path), rgbPng(), 'and the file really holds the image');
+    assert.ok(textOf(result).includes(`${ALPHA_ABSENT_WARNING} The file is at ${result.details.path}.`),
+      'the warning names the state and the path');
+    assert.equal(textOf(result).includes(ALPHA_PRESENT_NOTE), false, 'and nothing claims alpha here');
+  });
+
+  test('transparent with jpeg is refused on a native-alpha route, with nothing sent and nothing written', async () => {
+    const agentRoot = scratchRoot();
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'a red fox', background: 'transparent', outputFormat: 'jpeg' });
+    assert.equal(result.isError, true);
+    assertSameText(textOf(result), TRANSPARENT_JPEG);
+    assert.equal(seen.request, 0, 'nothing is sent');
+    assert.equal(seen.auth, 0, 'not even the login is resolved');
+    assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'no directory is opened');
+    assert.deepEqual(result.details, {});
+  });
+
+  test('transparent on a route without native alpha is refused with the key-colour remedy, and no route is swapped', async () => {
+    for (const provider of ['google', 'openrouter']) {
+      const agentRoot = scratchRoot();
+      writeImageSettings(agentRoot, { provider });
+      let fetchCalls = 0;
+      const registry = readyProvider(provider, {
+        models: provider === 'openrouter' ? [{ provider, id: 'someone/image', name: 'Image', type: 'image', input: ['text'] }] : [],
+        generated: [{ type: 'image', data: pngBytes().toString('base64'), mimeType: 'image/png' }],
+      });
+      const { tool } = makeTool({
+        agentRoot,
+        fetchImpl: async () => {
+          fetchCalls += 1;
+          return jsonAnswer(200, { generatedImages: [] });
+        },
+      });
+      const result = await run(tool, { prompt: 'a red fox', background: 'transparent' }, { ctx: storyCtx(registry) });
+      assert.equal(result.isError, true, provider);
+      assertSameText(textOf(result), TRANSPARENT_UNSUPPORTED);
+      assert.equal(fetchCalls, 0, `${provider}: nothing is sent`);
+      assert.equal(registry.calls.auth, 0, `${provider}: no credential is resolved`);
+      assert.deepEqual(registry.calls.generateImages, [], `${provider}: Pi never generates`);
+      assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], `${provider}: no directory is opened`);
+      assert.equal(storedBlock(agentRoot).provider, provider, 'the stored provider is left exactly as it was');
+    }
+  });
+
+  test('opaque and auto are accepted on a route whose wire has no such option, and simply not sent', async () => {
+    for (const background of ['opaque', 'auto']) {
+      const agentRoot = scratchRoot();
+      writeImageSettings(agentRoot, { provider: 'google' });
+      const sent = [];
+      const registry = readyProvider('google');
+      const { tool } = makeTool({
+        agentRoot,
+        fetchImpl: async (url, init) => {
+          sent.push({ url, init });
+          return jsonAnswer(200, { generatedImages: [{ image: { imageBytes: pngBytes().toString('base64'), mimeType: 'image/png' } }] });
+        },
+      });
+      const result = await run(tool, { prompt: 'a red fox', background }, { ctx: storyCtx(registry) });
+      assert.notEqual(result.isError, true, `${background}: ${textOf(result)}`);
+      const body = JSON.parse(sent[0].init.body);
+      assert.equal(body.background, undefined, `${background}: the google wire has no background option, so none is sent`);
+      assert.equal(body.imageGenerationConfig.outputFormat, undefined, 'and no format either: it returns png');
+      assert.equal(result.details.background, background, 'the answer still says what was asked for');
+      assert.equal(result.details.outputFormat, 'png', 'and the format the file really is');
+    }
+
+    // The hosted route accepts both too, and hands Pi's own generateImages neither of them.
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'openrouter' });
+    const registry = readyProvider('openrouter', {
+      models: [{ provider: 'openrouter', id: 'someone/image', name: 'Image', type: 'image', input: ['text'] }],
+      generated: [{ type: 'image', data: pngBytes().toString('base64'), mimeType: 'image/png' }],
+    });
+    const { tool } = makeTool({ agentRoot });
+    const hosted = await run(tool, { prompt: 'a red fox', background: 'opaque', outputFormat: 'png' }, { ctx: storyCtx(registry) });
+    assert.notEqual(hosted.isError, true, textOf(hosted));
+    assert.deepEqual(registry.calls.generateImages[0].request.input, [{ type: 'text', text: 'a red fox' }], 'only the prompt reaches Pi');
+    assert.deepEqual(registry.calls.generateImages[0].options, {}, 'and no output option is passed as a generation option');
+    assert.equal(hosted.details.background, 'opaque');
+    assert.equal(hosted.details.outputFormat, 'png');
+  });
+
+  test('an outputFormat a route cannot produce is refused before anything is sent', async () => {
+    for (const provider of ['google', 'openrouter']) {
+      const agentRoot = scratchRoot();
+      writeImageSettings(agentRoot, { provider });
+      const registry = readyProvider(provider, {
+        models: provider === 'openrouter' ? [{ provider, id: 'someone/image', name: 'Image', type: 'image', input: ['text'] }] : [],
+      });
+      const { tool, seen } = makeTool({ agentRoot });
+      const result = await run(tool, { prompt: 'a red fox', outputFormat: 'webp' }, { ctx: storyCtx(registry) });
+      assert.equal(result.isError, true, provider);
+      assertSameText(textOf(result), AUX_FORMAT);
+      assert.equal(seen.request, 0);
+      assert.deepEqual(registry.calls.generateImages, []);
+      assert.deepEqual(createdIn(generatedRoot(agentRoot)), []);
+    }
+  });
+
+  test('the openai wire receives both options, and the saved file is the format the bytes are', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'openai' });
+    const sent = [];
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async (url, init) => {
+        sent.push({ url, init });
+        return jsonAnswer(200, { data: [{ b64_json: webpBytes().toString('base64') }] });
+      },
+    });
+    const registry = readyProvider('openai');
+    const result = await run(tool, { prompt: 'a red fox', background: 'transparent', outputFormat: 'webp' }, { ctx: storyCtx(registry) });
+    assert.notEqual(result.isError, true, textOf(result));
+    const body = JSON.parse(sent[0].init.body);
+    assert.equal(body.output_format, 'webp', 'the format goes on the wire as the wire spells it');
+    assert.equal(body.background, 'transparent', 'and so does the background');
+    assert.equal(result.details.outputFormat, 'webp');
+    assert.equal(result.details.mimeType, 'image/webp');
+    assert.match(result.details.path, /\.webp$/);
+    assert.equal(result.details.alpha, 'present');
+    assert.ok(textOf(result).includes('image/webp'), 'the answer names the real MIME');
+  });
+
+  test('bytes that are not the format the call asked for are refused, never relabelled', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'openai' });
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async () => jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] }),
+    });
+    const result = await run(tool, { prompt: 'a red fox', outputFormat: 'webp' }, { ctx: storyCtx(readyProvider('openai')) });
+    assert.equal(result.isError, true);
+    assertTextMatches(textOf(result), /^image generation could not confirm an image: the bytes are not a WebP this tool accepts/);
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [], 'the placeholder is removed');
+  });
+
+  test('a route that cannot choose its format saves what really came back, with the real extension', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'openrouter' });
+    const registry = readyProvider('openrouter', {
+      models: [{ provider: 'openrouter', id: 'someone/image', name: 'Image', type: 'image', input: ['text'] }],
+      generated: [{ type: 'image', data: jpegBytes().toString('base64'), mimeType: 'image/jpeg' }],
+    });
+    const { tool } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: storyCtx(registry) });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.match(result.details.path, /\.jpg$/, 'a jpeg is saved with the jpeg extension, not a png name');
+    assert.equal(result.details.mimeType, 'image/jpeg');
+    assert.equal(result.details.outputFormat, 'jpeg', 'and the answer reports the format it really got');
+    assert.equal(result.details.alpha, 'absent', 'a jpeg never carries alpha');
+    assert.deepEqual(createdIn(sessionDir(agentRoot)), [path.basename(result.details.path)], 'one file, under one name');
+  });
+
+  test('a value the two options do not accept is refused before anything is sent, and never echoed', async () => {
+    const cases = [
+      [{ background: 'blurry' }, 'blurry', 'image_generate takes `background` as transparent, opaque or auto. Nothing was sent.'],
+      [{ outputFormat: 'gif' }, 'gif', 'image_generate takes `outputFormat` as png, jpeg or webp. Nothing was sent.'],
+      [{ background: 7 }, '7', 'image_generate takes `background` as transparent, opaque or auto. Nothing was sent.'],
+    ];
+    for (const [extra, echoed, expected] of cases) {
+      const agentRoot = scratchRoot();
+      const { tool, seen } = makeTool({ agentRoot });
+      const result = await run(tool, { prompt: 'a red fox', ...extra });
+      assert.equal(result.isError, true, Object.keys(extra).join(','));
+      assertSameText(textOf(result), expected);
+      assert.equal(textOf(result).includes(echoed), false, 'the refused value is never echoed');
+      assert.equal(seen.auth, 0);
+      assert.equal(seen.request, 0);
+      assert.deepEqual(createdIn(generatedRoot(agentRoot)), []);
+    }
   });
 });

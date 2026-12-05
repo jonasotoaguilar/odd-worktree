@@ -213,11 +213,11 @@ describe('manifest', () => {
     // image-generation T12 (S9, S10, S13) and T27 (S17-S19): the slice is this package's own code
     // too, and every module it ships is named here — the login, the transport, the one tool, the
     // settings block, the provider roster, the selected-provider resolver (T26), the local catalog
-    // and store, the `/image-generation` command and the pure panel view it mounts (T27). A new module is
-    // a new row here, not a quiet addition.
+    // and store, the `/image-generation` command and the pure panel view it mounts (T27), and the
+    // header alpha read of the saved bytes (T32). A new module is a new row here, not a quiet addition.
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
-      ['auth.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
-      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command and its pure panel view');
+      ['alpha.js', 'auth.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
+      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command, its pure panel view and the alpha header read');
     for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
       assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
     }
@@ -398,7 +398,7 @@ describe('registration', () => {
     assert.deepEqual(image.required, ['prompt']);
     assert.equal(Object.prototype.hasOwnProperty.call(image.properties, 'model'), false,
       'the tool has no model parameter any more');
-    assert.deepEqual(Object.keys(image.properties).sort(), ['prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.deepEqual(Object.keys(image.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
     assert.match(tools.get('image_generate').description, /image-generation/, 'and the description names where the provider is chosen');
     assert.match(tools.get('image_generate').description, /cannot choose a provider or a model/, 'saying a call cannot pick one');
   });

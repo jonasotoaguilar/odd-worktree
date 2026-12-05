@@ -59,7 +59,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    credential from `codex-images` or `openai-codex` and never falls back
    to the chat login, an API key, an `openai` plan-sharing token or another provider, refuses a
    token with no `chatgpt_account_id` claim before dispatch, sends the prompt verbatim, and
-   returns the accepted PNG
+   returns the accepted image — `png` by default, or the `jpeg`/`webp` the two output options asked
+   for on a route whose wire can produce it, with the saved extension and MIME the format really is
+   and `details.alpha` read from that file's header (T32, S30)
    inline beside the path of the original it saved once in a fresh private OS-temp
    directory (never project storage, never overwritten, never retried), naming its failure in one
    fixed sentence: no provider configured, the selected provider's missing login or key, a

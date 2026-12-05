@@ -741,3 +741,57 @@ test('exactly one credential is used and it never appears in what comes back', a
   assert.equal(calls.length, 1);
   assert.ok(JSON.parse(calls[0].init.body).input[0].content[0].text.includes(TOKEN), 'the prompt is sent verbatim');
 });
+
+// --- T32 (S30): the `image_generation` tool declaration carries the two output options ----------
+
+// The extended WebP the backend answers when `output_format: 'webp'` is asked for: one VP8X chunk
+// whose alpha flag is set. Built here, like the PNG, so no image blob is copied in.
+function webpBytes() {
+  const payload = Buffer.alloc(10);
+  payload[0] = 0x10;
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(payload.length, 0);
+  const body = Buffer.concat([Buffer.from('WEBP', 'latin1'), Buffer.from('VP8X', 'latin1'), length, payload]);
+  const header = Buffer.alloc(8);
+  header.write('RIFF', 0, 'latin1');
+  header.writeUInt32LE(body.length, 4);
+  return Buffer.concat([header, body]);
+}
+
+function toolsOf(calls) {
+  return JSON.parse(calls[0].init.body).tools;
+}
+
+test('the image_generation declaration carries output_format and background when the call names them', async () => {
+  const expected = webpBytes();
+  const { body } = bodyOf([bytesOf(sse([
+    { type: 'response.output_item.done', item: { type: 'image_generation_call', id: 'ig_1', status: 'completed', result: expected.toString('base64') } },
+    COMPLETED_EVENT,
+  ]))]);
+  const { impl, calls } = stubFetch(responseOf(200, body));
+
+  const result = await call(impl, { outputFormat: 'webp', background: 'transparent' });
+
+  assert.deepEqual(toolsOf(calls), [{ type: 'image_generation', output_format: 'webp', background: 'transparent' }],
+    'both fields are the documented ones, spelled as the declaration spells them');
+  assert.deepEqual(result.bytes, expected, 'and a webp answer is the bytes this client returns');
+});
+
+test('a declared option the wire would refuse is refused here, before any request', async () => {
+  for (const [extra, code] of [
+    [{ outputFormat: 'gif' }, 'invalid_format'],
+    [{ outputFormat: '' }, 'invalid_format'],
+    [{ outputFormat: 42 }, 'invalid_format'],
+    [{ background: 'blurry' }, 'invalid_background'],
+  ]) {
+    const { impl, calls } = stubFetch(responseOf(200, bodyOf([bytesOf(sse([IMAGE_EVENT, COMPLETED_EVENT]))]).body));
+    await assert.rejects(call(impl, extra), { code });
+    assert.equal(calls.length, 0, `${JSON.stringify(extra)}: nothing is sent`);
+  }
+});
+
+test('a body that is not the format the call asked for is refused, never relabelled', async () => {
+  const { impl, calls } = stubFetch(responseOf(200, bodyOf([bytesOf(sse([IMAGE_EVENT, COMPLETED_EVENT]))]).body));
+  await assert.rejects(call(impl, { outputFormat: 'webp' }), { code: 'malformed_response' });
+  assert.equal(calls.length, 1, 'the one answer it got was read and refused, never replayed');
+});

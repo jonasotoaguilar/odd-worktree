@@ -3140,15 +3140,17 @@ keeps the tool (invariant 3). Nothing is ever unregistered. No command, no
 
 **The schema names no provider and no model (S16).** `prompt` is required, a string, at most 32,000
 characters; `saveDir` is optional and, when
-given, is the non-empty path of the directory to save the original in. `seed`, `size` and `steps` are
+given, is the non-empty path of the directory to save the original in; `background`
+(`transparent` | `opaque` | `auto`) and `outputFormat` (`png` | `jpeg` | `webp`) are optional and
+override the settings block's keys of the same names; `seed`, `size` and `steps` are
 optional and belong to the LOCAL route alone: `seed` is an integer from 0 to 4294967295, `size` one
 of the sizes the selected local model states, and `steps` an integer in that model's own range. Those
-five are the ONLY parameters:
+seven are the ONLY parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
 so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key is refused
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
-`prompt` and `saveDir`, and `seed`, `size` and `steps` for a local model; it has no quality, count,
-aspect-ratio or provider control.** A call that carries `model` is refused with its own sentence,
+`prompt`, `saveDir`, `background` and `outputFormat`, and `seed`, `size` and `steps` for a local model;
+it has no quality, count, aspect-ratio or provider control.** A call that carries `model` is refused with its own sentence,
 **image_generate has no `model` option: the image provider is the one selected in /image-generation, and
 its stored model is what a call sends. Nothing was sent.** — the provider cannot be chosen per call
 at all. The
@@ -3165,6 +3167,38 @@ exactly one read: one `require` in a `try` that asks whether the local runtime b
 CLI and no proxy exists in this build. A `saveDir` that is not a
 non-empty string is refused with **image_generate takes `saveDir` as a non-empty string: omit it to
 save under Pi's generated-images directory, or name the directory to save in.**
+
+**Two output options, dispatched only where the route can really honour them (T32, S30).**
+`background` and `outputFormat` override the settings block's keys of the same names — the per-call
+parameter wins, the stored value is used when the call omits it, and the default (`auto`, `png`) only
+when neither names one — and ONE capability table decides what each route may do with them:
+`lib/image-generation/providers/index.js`'s `ROUTE_CAPABILITIES` / `capabilitiesFor`.
+
+| route | `transparent` | `opaque` / `auto` | `png` | `jpeg` | `webp` |
+| --- | --- | --- | --- | --- | --- |
+| `codex` (ChatGPT subscription) | accepted, sent, png or webp only | accepted, sent | accepted, sent | accepted, sent | accepted, sent |
+| `openai` (images wire) | accepted, sent, png or webp only | accepted, sent | accepted, sent | accepted, sent | accepted, sent |
+| `google` | refused | accepted, not sent | accepted | refused | refused |
+| `openrouter` | refused | accepted, not sent | accepted | refused | refused |
+| `local:<id>` | refused | accepted, not sent | accepted | refused | refused |
+
+`transparent` is refused on a route without native alpha with the one sentence that names the remedy,
+**image_generate cannot make a transparent background on this provider: generate on a flat key colour
+(default #FF00FF) with `background` omitted and run scripts/key_to_alpha.py from the image-generation
+skill. Nothing was sent.**, and with jpeg anywhere with **image_generate cannot put a transparent
+background in a jpeg: use png or webp. Nothing was sent.** An `outputFormat` a route cannot produce is
+refused with **image_generate cannot produce <format> on this provider: it returns png. Nothing was
+sent.** (`<format>` is the word the call asked for: `jpeg` or `webp`), because this build has no image
+encoder and adds no dependency: it converts nothing and relabels nothing. A value outside either
+enum is refused before anything runs with **image_generate takes `background` as transparent, opaque
+or auto. Nothing was sent.** and **image_generate takes `outputFormat` as png, jpeg or webp. Nothing
+was sent.** Every one of these checks runs before the deadline, the destination and the request, so a
+refused option sends nothing, spends no quota, writes no settings and opens no directory; no route is
+ever swapped to one that could do it. `opaque` and `auto` are accepted everywhere and are simply not
+sent on a route whose wire has no such option (Google, OpenRouter and a local model are opaque
+whatever is asked), while on the subscription the two travel in the Responses `image_generation` tool
+declaration (`{ type, output_format, background }`) and on the openai wire as `output_format` /
+`background`.
 
 **The provider is resolved once per call, and the choice sticks (S15).** `lib/image-generation/
 selection.js` owns the rule, and it is pure over two injected inputs: the readiness of each external
@@ -3315,9 +3349,14 @@ check it before using it. Nothing is retried.` What decides the wording is what 
 once cleanup has run, so no answer claims a file was discarded when it was kept. Nothing is ever
 retried — one call, one request.
 
-**Acceptance is a bounded header check, not a decode.** The bytes must carry the PNG signature, a
-13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384 pixels a side. The tool does not
-decode, re-encode or re-compress an image, and it makes no claim about pixels it never read; the
+**Acceptance is a bounded header check, not a decode.** The bytes must be the format the call asked
+for: for `png` the PNG signature, a 13-byte `IHDR` as the first chunk and dimensions of 1 to 16,384
+pixels a side; for `jpeg` the start-of-image marker it opens with and the end-of-image marker it
+closes with; for `webp` the RIFF container, the `WEBP` form type, a first image chunk and a declared
+size the body really holds. On the two routes that can choose the format, bytes that are not that
+format are refused rather than relabelled — **image_generation could not confirm an image: the bytes
+are not a WebP this tool accepts: …** — and on the three that cannot (Google, OpenRouter, a local
+model) the bytes decide: a jpeg that came back is saved as a `.jpg` with `image/jpeg`. The tool does not decode, re-encode or re-compress an image, and it makes no claim about pixels it never read; the
 structural check — exactly one image with `IHDR`, `IDAT` and `IEND` — belongs to the transport. The
 8 MiB it holds is its DISPLAY AND STORAGE cap; because the transport's own default is 32 MiB, the
 tool forwards its lower bound as the request's `limits`, so nothing is downloaded only to be
@@ -3328,12 +3367,30 @@ the placeholder is removed, and the MIME is never claimed for bytes that do not 
 the byte count and `saved: <absolute path>`, then the line that says where the file really lives —
 `The original is saved at that path and is never overwritten. It lives in Pi's generated-images
 directory, in this session's own folder; pass "saveDir" to save it somewhere else.` — then the image
-itself as `{ type: "image", mimeType: "image/png", data }`, and details `{ path, mimeType, model,
-bytes }`. The absolute path is always the real one: a call that named a directory reads `It lives in
+itself as `{ type: "image", mimeType, data }` in the format the bytes really are (`image/png`,
+`image/jpeg` or `image/webp`), and details `{ path, mimeType, model, bytes, background, outputFormat,
+alpha }` (plus `seed` on the local route). `background` is the value that was used, `outputFormat` the
+format the file really is, and `alpha` the header read described below. The absolute path is always
+the real one: a call that named a directory reads `It lives in
 the directory this call named in "saveDir".`, and the no-session fallback reads `Pi reported no
 session id, so it lives in Pi's generated-images directory under one shared folder; …`. The basename
-is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` — and the file is never overwritten: a second
-request takes its own name in the same folder.
+is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` (`.jpg` or `.webp` when the file is one) — and
+the file is never overwritten: a second request takes its own name in the same folder.
+
+**A requested transparency is answered by the saved header, never by the prompt (T32, S24).**
+`lib/image-generation/alpha.js` is pure, synchronous and dependency free, and reads only the HEADER of
+the bytes the tool saved: a PNG is `present` for colour type 4 or 6 or when a `tRNS` chunk precedes
+the pixel data, `absent` for colour type 0, 2 or 3 without it; a WebP is `present` when a `VP8X`
+chunk's alpha flag (0x10) is set or a lossless `VP8L` says `alpha_is_used`, `absent` for `VP8X`
+without it and for a plain lossy `VP8 `; a JPEG is always `absent`; anything unreadable, truncated or
+of unknown shape is `unverified`, and no input makes it throw. When `background: 'transparent'` was
+requested and the file comes back `absent`, the image is still SAVED and returned — it cost a request
+— and the text carries **The file has no alpha channel although a transparent background was
+requested; run scripts/asset_report.py before using it.** beside the path. When the header says
+`present`, the text says only **The header of this file carries an alpha channel; only
+scripts/asset_report.py can prove that a pixel is actually transparent.** A header proves that a
+CHANNEL EXISTS, never that a pixel is transparent: fully opaque RGBA is `present` too, which is
+exactly why the pixels stay the script's to measure and the tool never claims transparency.
 
 **Failures are different sentences, and none carries a secret.** The tool reads only a fixed code
 or an HTTP status off an adapter failure — never its message, name or body — and answers with its OWN

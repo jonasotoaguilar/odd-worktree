@@ -747,3 +747,65 @@ describe('image settings read Pi documents and write one key atomically', () => 
     );
   });
 });
+
+// --- T32 (S30): the one route capability table the tool, this roster and the docs read ----------
+describe('the route capability table says what each route can really do', () => {
+  test('native alpha is the subscription and the openai images wire, and nothing else', () => {
+    for (const id of ['codex', 'openai']) {
+      const capabilities = providers.capabilitiesFor(id);
+      assert.equal(capabilities.nativeAlpha, true, `${id} carries an alpha-carrying format and a background option`);
+      assert.equal(capabilities.choosesFormat, true, `${id} chooses the output format`);
+      assert.equal(capabilities.wireBackground, true, `${id} puts an accepted background on the wire`);
+      assert.deepEqual(capabilities.formats, ['png', 'jpeg', 'webp'], `${id} answers any of the three formats`);
+    }
+    for (const id of ['google', 'openrouter', 'local']) {
+      const capabilities = providers.capabilitiesFor(id);
+      assert.equal(capabilities.nativeAlpha, false, `${id} has no alpha option`);
+      assert.equal(capabilities.choosesFormat, false, `${id} cannot choose the format`);
+      assert.equal(capabilities.wireBackground, false, `${id} has no background option to send`);
+      assert.deepEqual(capabilities.formats, ['png'], `${id} returns png and nothing else`);
+    }
+  });
+
+  test('an id this build cannot dispatch has no capabilities at all, never a default', () => {
+    for (const id of ['', 'nope', 'local:sd15', null, undefined, 7]) {
+      assert.equal(providers.capabilitiesFor(id), null, `${JSON.stringify(id)} is not a route this build knows`);
+    }
+  });
+
+  test('the openai wire forwards the two options under the names it declares', async () => {
+    const calls = [];
+    await providers.generate('openai', {
+      registry: readyRegistry(),
+      model: 'gpt-image-1',
+      params: { prompt: 'a red fox', outputFormat: 'webp', background: 'transparent' },
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return response({ data: [{ b64_json: 'aW1hZ2U=' }] });
+      },
+    });
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      model: 'gpt-image-1',
+      prompt: 'a red fox',
+      n: 1,
+      output_format: 'webp',
+      background: 'transparent',
+    });
+  });
+
+  test('the google wire advertises neither option, so neither is sent to it', async () => {
+    for (const params of [{ prompt: 'a red fox', outputFormat: 'webp' }, { prompt: 'a red fox', background: 'transparent' }]) {
+      await assert.rejects(
+        providers.generate('google', {
+          registry: readyRegistry({ statuses: { google: { configured: true, source: 'env' } } }),
+          model: 'gemini-2.5-flash-image',
+          params,
+          fetchImpl: () => {
+            throw new Error('a refused parameter must never reach the wire');
+          },
+        }),
+        (error) => error.code === 'unsupported_parameter',
+      );
+    }
+  });
+});

@@ -173,9 +173,13 @@ function registry(state) {
     getProviderAuthStatus(id) {
       statusReads.push(id);
       const present = (state[id] ?? { kind: 'absent' }).kind !== 'absent';
-      // T26 (S15): the readiness that RESOLVES the provider is this status, and only an OAuth login
-      // is a subscription login, so the faked status names its source the way Pi reports one.
-      return { configured: present, source: 'OAuth' };
+      // S32: Pi reports a stored credential and never an `oauth` source, and a stored credential that
+      // does not resolve is `configured: false` with `source: 'stored'`.
+      return present ? { configured: true, source: 'stored' } : { configured: false, source: 'stored' };
+    },
+    isUsingOAuth(model) {
+      // The subscription ids are OAuth-only logins: every state above is a login or its absence.
+      return model.provider === 'codex-images' || model.provider === 'openai-codex';
     },
   };
 }

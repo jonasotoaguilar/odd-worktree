@@ -185,8 +185,10 @@ function run(tool, params, options = {}) {
 
 // T26 (S15): the provider is resolved from Pi's own local readiness, so a test that expects the
 // subscription route has to report that login ready — an empty registry now means no provider.
+// S32: Pi's real credential shape — a stored credential, plus the separate OAuth question.
 const READY_CODEX = Object.freeze({
-  getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'OAuth' } : {}),
+  getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'stored' } : {}),
+  isUsingOAuth: (model) => model.provider === 'openai-codex' || model.provider === 'codex-images',
 });
 const codexCtx = () => ({ ...sessionCtx(), modelRegistry: READY_CODEX });
 
@@ -639,7 +641,8 @@ describe('the three generation options are optional and only a local model takes
     fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { provider: 'openai', openaiModel: 'gpt-image-1' } })}\n`);
     // `openai` is ready in the resolution, and its own dispatch is never reached: the option wins.
     const registry = {
-      getProviderAuthStatus: (provider) => (provider === 'openai' ? { configured: true, source: 'env' } : {}),
+      getProviderAuthStatus: (provider) => (provider === 'openai' ? { configured: true, source: 'environment' } : {}),
+      isUsingOAuth: () => false,
       getProviderAuth: async () => { throw new Error('a refused option must not resolve a credential'); },
     };
     for (const [name, value] of options) {

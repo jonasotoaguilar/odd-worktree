@@ -15,6 +15,8 @@ const path = require('node:path');
 const TOOL = require('../lib/image-generation/tool.js');
 const TOOL_FILE = require.resolve('../lib/image-generation/tool.js');
 const AUTH = require('../lib/image-generation/auth.js');
+const PROVIDERS = require('../lib/image-generation/providers/index.js');
+const SELECTION = require('../lib/image-generation/selection.js');
 const { loadExtension, defaultShellApi, expectedAgentTools, SHELL_SLOT } = require('./fixtures/load-extension.js');
 const { assertSameText, assertTextMatches, assertTextOmits } = require('./_support/redaction.js');
 
@@ -67,12 +69,25 @@ const DEFAULT_SAVED_LINE = "The original is saved at that path and is never over
 const CALL_DIR_SAVED_LINE = 'The original is saved at that path and is never overwritten. It lives in the directory this call named in `saveDir`.';
 const SHARED_SCOPE_SAVED_LINE = "The original is saved at that path and is never overwritten. Pi reported no session id, so it lives in Pi's generated-images directory under one shared folder; pass `saveDir` to save it somewhere else.";
 
+// S32: the two ids whose only credential is an OAuth login. Pi's status read never says `oauth`;
+// `isUsingOAuth` does, and this is the fixed rule a host without that function falls back to.
+const OAUTH_ONLY_IDS = Object.freeze(['codex-images', 'openai-codex']);
+
+/** The OAuth answer a double gives: an explicit map first, then the fixed rule per provider kind. */
+function usesOAuth(oauth = {}) {
+  return (model) => (Object.prototype.hasOwnProperty.call(oauth, model.provider)
+    ? oauth[model.provider]
+    : OAUTH_ONLY_IDS.includes(model.provider));
+}
+
 /** The host context a real Pi call carries: a cwd, the session manager the tool asks for its scope,
  *  and Pi's registry. T26 (S15) resolves the provider from that registry's LOCAL readiness, so the
  *  subscription login is reported ready here: a call with no registry has no provider at all. */
 function codexRegistry(extra = {}) {
   return {
-    getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'OAuth' } : {}),
+    // S32: a STORED credential, configured, and the separate OAuth answer that makes it a login.
+    getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'stored' } : {}),
+    isUsingOAuth: usesOAuth(),
     ...extra,
   };
 }
@@ -138,7 +153,7 @@ function storedBlock(agentRoot) {
 
 // Pi's provider registry, faked at the one boundary the tool may read for readiness: the LOCAL
 // status. `getProviderAuth` and `generateImages` throw, so a suite that reaches them fails loudly.
-function statusRegistry(statuses = {}) {
+function statusRegistry(statuses = {}, oauth = {}) {
   const asked = [];
   return {
     asked,
@@ -146,6 +161,7 @@ function statusRegistry(statuses = {}) {
       asked.push(provider);
       return statuses[provider] ?? {};
     },
+    isUsingOAuth: usesOAuth(oauth),
     getProviderAuth() {
       throw new Error('a status read must never resolve a credential');
     },
@@ -257,8 +273,11 @@ describe('the provider is the one /image-generation selected, resolved on the ca
     });
     // codex outranks google and is ready too: the stored provider still decides.
     const registry = {
-      getProviderAuthStatus: (provider) => (provider === 'openai-codex' || provider === 'google' ? { configured: true, source: provider === 'google' ? 'env' : 'OAuth' } : {}),
-      getProviderAuth: async () => ({ source: 'env', auth: { apiKey: 'synthetic-google-key' } }),
+      getProviderAuthStatus: (provider) => (provider === 'openai-codex' || provider === 'google'
+        ? { configured: true, source: 'stored' }
+        : {}),
+      isUsingOAuth: usesOAuth(),
+      getProviderAuth: async () => ({ source: 'GOOGLE_API_KEY', auth: { apiKey: 'synthetic-google-key' } }),
     };
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
     assert.notEqual(result.isError, true, textOf(result));
@@ -274,7 +293,7 @@ describe('the provider is the one /image-generation selected, resolved on the ca
     writeImageSettings(agentRoot, { provider: 'openai', openaiModel: 'gpt-image-1' });
     const { tool, seen } = makeTool({ agentRoot });
     // openai lost its key; codex and google are both ready, and codex comes first.
-    const registry = statusRegistry({ 'openai-codex': { configured: true, source: 'OAuth' }, google: { configured: true, source: 'env' } });
+    const registry = statusRegistry({ 'openai-codex': { configured: true, source: 'stored' }, google: { configured: true, source: 'environment' } });
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
     assert.notEqual(result.isError, true, textOf(result));
     assert.equal(result.details.model, 'codex:gpt-6-astra', 'codex is first in the roster');
@@ -294,8 +313,8 @@ describe('the provider is the one /image-generation selected, resolved on the ca
         reads.push(provider);
         if (provider !== 'openai') return {};
         return reads.filter((id) => id === 'openai').length === 1
-          ? { configured: true, source: 'env' }
-          : { configured: false, source: 'env' };
+          ? { configured: true, source: 'environment' }
+          : { configured: false, source: 'stored' };
       },
     };
     let sent = 0;
@@ -309,6 +328,77 @@ describe('the provider is the one /image-generation selected, resolved on the ca
     assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'no directory is opened for a provider that is not ready');
     assert.deepEqual(result.details, {});
   });
+
+/** S32: the picker row, the `d` check and the tool must read ONE credential fact. The row and the
+ *  two header lines come from `providers`, `canSelect` and the resolver from `selection`, and the
+ *  tool from the same reader one call later; a registry Pi could really answer must give the same
+ *  verdict in all three, or the person sees `no login` for a provider the tool would have used. */
+describe('the picker, canSelect and the tool agree because they share one reader', () => {
+  const registries = [
+    {
+      name: 'the image login is stored and is an OAuth login',
+      registry: {
+        getProviderAuthStatus: (id) => (id === 'codex-images' ? { configured: true, source: 'stored' } : {}),
+        isUsingOAuth: (model) => model.provider === 'codex-images',
+      },
+      dispatches: 'codex:',
+    },
+    {
+      name: 'a key lives in Pi models.json',
+      registry: {
+        getProviderAuthStatus: (id) => (id === 'openai' ? { configured: true, source: 'models_json_key' } : {}),
+        isUsingOAuth: () => false,
+        getProviderAuth: async () => ({ source: 'models.json', auth: { apiKey: 'synthetic-key' } }),
+      },
+      dispatches: 'openai:',
+    },
+    {
+      name: 'the only credential is the plan-sharing OAuth login',
+      registry: {
+        getProviderAuthStatus: (id) => (id === 'openai' ? { configured: true, source: 'stored' } : {}),
+        isUsingOAuth: () => true,
+      },
+      dispatches: '',
+    },
+  ];
+
+  for (const entry of registries) {
+    test(entry.name, async () => {
+      const roster = PROVIDERS.buildRoster({ registry: entry.registry });
+      const externals = SELECTION.externalReadiness(entry.registry);
+      assert.deepEqual(
+        externals.map((candidate) => candidate.status),
+        [
+          PROVIDERS.subscriptionStatus(entry.registry),
+          ...roster.map((candidate) => candidate.status),
+        ],
+        'the picker row, the header and the resolver read the same status, in roster order',
+      );
+      for (const external of externals) {
+        assert.equal(
+          SELECTION.canSelect(external.id, { registry: entry.registry }).ok,
+          external.status === PROVIDERS.STATUS.READY,
+          `${external.id} is selectable exactly when it is ready`,
+        );
+      }
+
+      const agentRoot = scratchRoot();
+      const { tool } = makeTool({
+        agentRoot,
+        fetchImpl: async () => jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] }),
+      });
+      const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry: entry.registry } });
+      if (entry.dispatches === '') {
+        assert.equal(result.isError, true, 'nothing is ready, so the tool refuses');
+        assertSameText(textOf(result), "image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.");
+        assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'and opens no directory');
+        return;
+      }
+      assert.notEqual(result.isError, true, textOf(result));
+      assert.equal(result.details.model.startsWith(entry.dispatches), true, `dispatched through ${entry.dispatches}`);
+    });
+  }
+});
 
   test('a settings document that cannot be written does not block generation', async () => {
     const agentRoot = scratchRoot();
@@ -330,14 +420,15 @@ describe('a selected model is dispatched through the roster', () => {
 
   // The registry a READY provider answers from: the local status, Pi's own key, and — for
   // openrouter only — Pi's image catalog and its own generation call.
-  function readyRegistry({ statuses, auths = {}, models = [], generated = [] } = {}) {
+  function readyRegistry({ statuses, auths = {}, models = [], generated = [], oauth = {} } = {}) {
     const calls = { auth: [], generateImages: [] };
     return {
       calls,
       getProviderAuthStatus: (provider) => statuses[provider] ?? {},
+      isUsingOAuth: usesOAuth(oauth),
       getProviderAuth: async (provider) => {
         calls.auth.push(provider);
-        return auths[provider] ?? { source: 'env', auth: { apiKey: PI_KEY } };
+        return auths[provider] ?? { source: 'OPENAI_API_KEY', auth: { apiKey: PI_KEY } };
       },
       getModelsOfType: (type) => (type === 'image' ? models : []),
       generateImages: async (model, request, options) => {
@@ -350,7 +441,7 @@ describe('a selected model is dispatched through the roster', () => {
   test('a stored openai provider is sent once over the openai wire, with Pi\'s own key', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'openai', openaiModel: 'gpt-image-1' });
-    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } });
     const sent = [];
     const { tool, seen } = makeTool({
       agentRoot,
@@ -385,7 +476,7 @@ describe('a selected model is dispatched through the roster', () => {
   test('a stored google provider is sent over the Gemini wire', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'google', googleModel: 'gemini-2.5-flash-image' });
-    const registry = readyRegistry({ statuses: { google: { configured: true, source: 'env' } } });
+    const registry = readyRegistry({ statuses: { google: { configured: true, source: 'environment' } } });
     const sent = [];
     const { tool } = makeTool({
       agentRoot,
@@ -407,7 +498,7 @@ describe('a selected model is dispatched through the roster', () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'openrouter', openrouterModel: 'black-forest-labs/flux.2-pro' });
     const registry = readyRegistry({
-      statuses: { openrouter: { configured: true, source: 'oauth' } },
+      statuses: { openrouter: { configured: true, source: 'models_json_key' } },
       models: OPENROUTER_MODELS,
       generated: [{ type: 'image', data: pngBytes().toString('base64'), mimeType: 'image/png' }],
     });
@@ -454,7 +545,7 @@ describe('a selected model is dispatched through the roster', () => {
       catalog: [],
       binding: null,
       ui,
-      registry: readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } }),
+      registry: readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } }),
     });
     assert.deepEqual(
       JSON.parse(fs.readFileSync(path.join(agentRoot, 'settings.json'), 'utf8')).imageGeneration,
@@ -471,7 +562,7 @@ describe('a selected model is dispatched through the roster', () => {
       },
     });
     assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps'], 'the tool offers no model value at all');
-    const ctx = { ...sessionCtx(), modelRegistry: readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } }) };
+    const ctx = { ...sessionCtx(), modelRegistry: readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } }) };
     const result = await run(tool, { prompt: 'a red fox' }, { ctx });
     assert.equal(result.isError === true, false, 'the tool answers instead of refusing');
     assert.equal(JSON.parse(sent[0].init.body).model, 'gpt-image-1-mini', 'and sends the model stored for that provider over the openai wire');
@@ -482,7 +573,7 @@ describe('a selected model is dispatched through the roster', () => {
   test('a provider refusal after the send is its own sentence, and the placeholder is cleaned up', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'openai' });
-    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } });
     const cases = [
       [jsonAnswer(401, { error: 'RAW-BODY-THAT-MUST-NEVER-BE-PRINTED' }),
         'image generation was rejected by the openai image provider; check that provider\'s credential in Pi. Nothing was saved and nothing is retried.'],
@@ -510,7 +601,7 @@ describe('a selected model is dispatched through the roster', () => {
   test('bytes a provider sends that are not a PNG are refused, never relabelled', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'openai' });
-    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } });
     const jpeg = Buffer.from('\xff\xd8\xff\xe0 not a png at all');
     const { tool } = makeTool({ agentRoot, fetchImpl: async () => jsonAnswer(200, { data: [{ b64_json: jpeg.toString('base64') }] }) });
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
@@ -522,7 +613,7 @@ describe('a selected model is dispatched through the roster', () => {
   test('the destination rules are the same on the provider route', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'openai' });
-    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'env' } } });
+    const registry = readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } });
     const project = scratchRoot();
     const { tool } = makeTool({
       agentRoot,
@@ -544,7 +635,7 @@ describe('a selected model is dispatched through the roster', () => {
     writeImageSettings(agentRoot, { provider: 'openai', openaiModel: 'gpt-image-1' });
     const { tool, seen } = makeTool({ agentRoot });
     // openai holds no key and codex does: the selection moves, and the subscription route runs.
-    const registry = statusRegistry({ 'openai-codex': { configured: true, source: 'OAuth' } });
+    const registry = statusRegistry({ 'openai-codex': { configured: true, source: 'stored' } });
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
     assert.equal(result.isError === true, false, 'the tool answers instead of refusing');
     assert.equal(result.details.model, 'codex:gpt-6-astra', 'the subscription transport and its routing default');
@@ -563,8 +654,9 @@ describe('a selected model is dispatched through the roster', () => {
     const registry = {
       getProviderAuthStatus(provider) {
         reads.push(provider);
-        return provider === 'openai-codex' ? { configured: true, source: 'OAuth' } : {};
+        return provider === 'openai-codex' ? { configured: true, source: 'stored' } : {};
       },
+      isUsingOAuth: (model) => OAUTH_ONLY_IDS.includes(model.provider),
       getProviderAuth() {
         throw new Error('the subscription route resolves its own login');
       },
@@ -1294,7 +1386,7 @@ describe('one deadline covers the whole operation, and an abort is safe', () => 
       "    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });",
       '  }),',
       '});',
-      `const ctx = { cwd: process.cwd(), sessionManager: { getSessionId: () => 'session-1' }, modelRegistry: { getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'OAuth' } : {}) } };`,
+      `const ctx = { cwd: process.cwd(), sessionManager: { getSessionId: () => 'session-1' }, modelRegistry: { getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'stored' } : {}), isUsingOAuth: () => true } };`,
       "tool.execute('call-1', { prompt: 'a red fox' }, undefined, undefined, ctx)",
       '  .then((result) => { process.stdout.write(result.content[0].text); });',
     ].join('\n');
@@ -1320,7 +1412,7 @@ describe('one deadline covers the whole operation, and an abort is safe', () => 
       "  resolveAuth: async () => ({ accessToken: 'token-value', accountId: 'acct_1' }),",
       `  requestImage: async () => ({ bytes: Buffer.from(${JSON.stringify(pngBytes().toString('base64'))}, 'base64') }),`,
       '});',
-      `const ctx = { cwd: process.cwd(), sessionManager: { getSessionId: () => 'session-1' }, modelRegistry: { getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'OAuth' } : {}) } };`,
+      `const ctx = { cwd: process.cwd(), sessionManager: { getSessionId: () => 'session-1' }, modelRegistry: { getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'stored' } : {}), isUsingOAuth: () => true } };`,
       "tool.execute('call-1', { prompt: 'a red fox' }, undefined, undefined, ctx)",
       '  .then((result) => { process.stdout.write(result.details.path); });',
     ].join('\n');
@@ -1370,8 +1462,10 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
       },
       getProviderAuthStatus(provider) {
         statusReads.push(provider);
-        return { configured, ...(provider === 'openai-codex' ? { source: 'OAuth' } : {}) };
+        // S32: Pi's real shape, and never an `oauth` source.
+        return configured ? { configured: true, source: 'stored' } : { configured: false, source: 'stored' };
       },
+      isUsingOAuth: usesOAuth(),
     };
   }
 
@@ -1843,10 +1937,11 @@ describe('T32 (S30): the two output options, and the header the answer is read f
     const calls = { auth: 0, generateImages: [] };
     return {
       calls,
-      getProviderAuthStatus: (provider) => (provider === id ? { configured: true, source: 'env' } : {}),
+      getProviderAuthStatus: (provider) => (provider === id ? { configured: true, source: 'environment' } : {}),
+      isUsingOAuth: usesOAuth(),
       getProviderAuth: async () => {
         calls.auth += 1;
-        return { source: 'env', auth: { apiKey: 'synthetic-key' } };
+        return { source: 'ENVIRONMENT', auth: { apiKey: 'synthetic-key' } };
       },
       getModelsOfType: (type) => (type === 'image' ? models : []),
       generateImages: async (model, request, options) => {

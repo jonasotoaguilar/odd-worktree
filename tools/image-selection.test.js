@@ -112,11 +112,13 @@ test('external readiness is read locally, in roster order, with codex from the s
   const registry = {
     getProviderAuthStatus(provider) {
       asked.push(provider);
-      if (provider === 'openai-codex') return { configured: true, source: 'OAuth' };
-      if (provider === 'openai') return { configured: true, source: 'env' };
+      // S32: Pi's real shape. A stored credential says nothing about OAuth; `isUsingOAuth` does.
+      if (provider === 'openai-codex') return { configured: true, source: 'stored' };
+      if (provider === 'openai') return { configured: true, source: 'environment' };
       if (provider === 'google') return { configured: false, source: 'stored' };
       return { configured: true, source: 'mystery' };
     },
+    isUsingOAuth: (model) => model.provider === 'openai-codex',
     getProviderAuth() {
       throw new Error('readiness must never resolve a credential');
     },
@@ -132,11 +134,17 @@ test('codex is ready when either of its two logins is configured', () => {
   // S14: the image login this package registers is preferred, and the account login Pi already holds
   // is its fallback, so a person who signed into either one has a usable provider.
   for (const login of ['codex-images', 'openai-codex']) {
-    const registry = { getProviderAuthStatus: (id) => (id === login ? { configured: true, source: 'OAuth' } : {}) };
+    const registry = {
+      getProviderAuthStatus: (id) => (id === login ? { configured: true, source: 'stored' } : {}),
+      isUsingOAuth: (model) => model.provider === login,
+    };
     assert.equal(selection.externalReadiness(registry)[0].ready, true, login);
     assert.equal(selection.externalReadiness(registry)[0].status, 'ready', login);
   }
-  const both = { getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'api-key' } : {}) };
+  const both = {
+    getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'environment' } : {}),
+    isUsingOAuth: () => false,
+  };
   assert.equal(selection.externalReadiness(both)[0].status, 'no-login', 'an API key is never a subscription login');
   assert.equal(selection.externalReadiness(undefined)[0].status, 'unconfigured', 'and nothing at all is unconfigured');
 });
@@ -151,14 +159,15 @@ test('a registry that is absent or throws is not ready, and never a failure', ()
 // --- S18: the `d` key's check --------------------------------------------------------------
 
 test('canSelect accepts a connected provider and an installed local model', () => {
-  const registry = { getProviderAuthStatus: (id) => (id === 'openai' ? { configured: true, source: 'env' } : {}) };
+  const registry = { getProviderAuthStatus: (id) => (id === 'openai' ? { configured: true, source: 'environment' } : {}) };
   assert.deepEqual(selection.canSelect('openai', { registry }), { ok: true });
   assert.deepEqual(selection.canSelect('local:sd15', { locals: installed('sd15') }), { ok: true });
 });
 
 test('canSelect answers the one fixed sentence, with the provider label and nothing else', () => {
   const registry = {
-    getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'OAuth' } : { configured: false, source: 'env' }),
+    getProviderAuthStatus: (id) => (id === 'openai-codex' ? { configured: true, source: 'stored' } : { configured: false, source: 'stored' }),
+    isUsingOAuth: (model) => model.provider === 'openai-codex',
   };
   const cases = [
     ['codex', {}, 'Codex (ChatGPT subscription) is not connected or installed, so it cannot be the image provider.'],

@@ -109,7 +109,7 @@ describe('manifest', () => {
     // the router names every file it ships, so no reference or script is dead weight, and its
     // description stays one short line
     const shippedByTheSkill = walk(path.join(ROOT, 'skills', 'image-generation'))
-      .filter((file) => /^(references|scripts)\//.test(file) && !/(^|\/)(_common\.py|\.gitignore)$/.test(file));
+      .filter((file) => /^(references|scripts)\//.test(file) && !file.includes('__pycache__') && !/(^|\/)(_common\.py|\.gitignore)$/.test(file));
     for (const file of shippedByTheSkill) {
       assert.ok(skill.includes(file.split('/').pop()), `SKILL.md names ${file}`);
     }

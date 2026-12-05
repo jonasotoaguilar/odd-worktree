@@ -3009,9 +3009,18 @@ never lost; only a host with no `select` either answers the one fixed picker fai
 **The external list is the roster.** Every provider Pi knows is listed with its readiness —
 `ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
 (`current: <id>`) when it belongs to that provider, otherwise that provider's own default
-(`default: <id>`). `codex` comes first and is the ChatGPT subscription, NOT `openai`: it carries no
-image model of its own, so its readiness is the `openai-codex` account login's (OAuth only) and its
-list is the ROUTING ids Pi's catalog reports for `openai-codex`, never a hardcoded list. Its default
+(`default: <id>`). One reader answers that status for the panel, the header, `canSelect`, the
+resolver and the tool (S32): a credential EXISTS when Pi's `getProviderAuthStatus(id)` reports
+`configured: true` and a `source` among the six the host's own `AuthStatus` declares — `stored`,
+`runtime`, `environment`, `fallback`, `models_json_key`, `models_json_command` (the older
+`env`/`command`/`api-key`/`oauth` spellings stay accepted as the same facts) — and whether it is an
+OAuth login is the separate `isUsingOAuth({ provider: id })`, falling back to the fixed rule per
+provider kind when the host cannot answer it. `codex` comes first and is the ChatGPT subscription,
+NOT `openai`: it carries no image model of its own, so its readiness is an OAuth login's on either
+`codex-images` or `openai-codex` (`no login` when neither is), and its list is the ROUTING ids Pi's
+catalog reports for `openai-codex`, never a hardcoded list. The three key providers are `ready` on a
+configured non-OAuth credential and `no key` otherwise — a plan-sharing OAuth login among them, since
+it carries no images — and `unconfigured` is a registry that cannot answer at all. Its default
 is the astra id (`gpt-6-astra`, the routing model the subscription transport asks for when a caller
 names none) when Pi lists it, else the newest listed by id version, else the session's own
 `openai-codex` model. `openai` then offers the `gpt-image` family, `google` the Gemini image ids and
@@ -3202,13 +3211,14 @@ declaration (`{ type, output_format, background }`) and on the openai wire as `o
 
 **The provider is resolved once per call, and the choice sticks (S15).** `lib/image-generation/
 selection.js` owns the rule, and it is pure over two injected inputs: the readiness of each external
-provider, read LOCALLY from Pi's registry (`getProviderAuthStatus`, never `getProviderAuth`), and the
-installed local models plus whether the runtime binding resolves. In order: the STORED provider
+provider, read LOCALLY from Pi's registry (`getProviderAuthStatus` plus the separate `isUsingOAuth`,
+never `getProviderAuth`), and the installed local models plus whether the runtime binding resolves. In order: the STORED provider
 while it is still ready or installed; otherwise the first READY external in roster order (`codex`,
 `openai`, `google`, `openrouter`); otherwise the first INSTALLED local model; otherwise nothing. A
 provider that becomes ready LATER never takes over a stored one, so the person's choice survives
-another login. `codex` is ready when either of its two logins is configured — the image login
-`codex-images` or the account login `openai-codex` — because both serve that route. The resolved
+another login. `codex` is ready when either of its two logins is configured as an OAuth login — the
+image login `codex-images` or the account login `openai-codex` — because both serve that route; a
+stored credential Pi reports as `configured: false` does not resolve and is `no login`, never ready. The resolved
 provider is PERSISTED as the block's `provider` key, and only when it changed; a document that cannot
 be written never blocks generation, it simply resolves the same provider again next call. Nothing is
 persisted for a request that is refused for another reason, and a failure never switches provider

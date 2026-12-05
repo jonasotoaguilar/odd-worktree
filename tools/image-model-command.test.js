@@ -127,6 +127,7 @@ function registry(options = {}) {
   const statuses = options.statuses || {};
   const chat = options.chat || {};
   const image = options.image || [];
+  const oauth = options.oauth || {};
   return {
     statusReads: [],
     getProviderAuthStatus(provider) {
@@ -134,6 +135,11 @@ function registry(options = {}) {
       return Object.prototype.hasOwnProperty.call(statuses, provider)
         ? statuses[provider]
         : { configured: false };
+    },
+    // S32: Pi's status says nothing about OAuth; this second read does, and it is not a credential.
+    isUsingOAuth(model) {
+      if (Object.prototype.hasOwnProperty.call(oauth, model.provider)) return oauth[model.provider];
+      return model.provider === 'openai-codex' || model.provider === 'codex-images';
     },
     getModels(provider) {
       if (provider === undefined) return Object.values(chat).flat();
@@ -223,10 +229,10 @@ test('1. the entry screen offers exactly two entries; External providers opens t
     ui,
     registry: registry({
       statuses: {
-        'openai-codex': { configured: true, source: 'oauth' },
-        openai: { configured: true, source: 'env' },
-        google: { configured: false, source: 'env' },
-        openrouter: { configured: false, source: 'oauth' },
+        'openai-codex': { configured: true, source: 'stored' },
+        openai: { configured: true, source: 'environment' },
+        google: { configured: false, source: 'stored' },
+        openrouter: { configured: false },
       },
       chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id, type: 'chat' })) },
     }),
@@ -243,7 +249,7 @@ test('1. the entry screen offers exactly two entries; External providers opens t
     'codex is the subscription provider, shown with its readiness and model');
   assert.match(providerLines[1], /^OpenAI · ready · /);
   assert.match(providerLines[2], /^Google Gemini · no key · /);
-  assert.match(providerLines[3], /^OpenRouter · no login · /);
+  assert.match(providerLines[3], /^OpenRouter · no key · /);
   assert.equal(providerLines[providerLines.length - 2], 'Back');
   assert.equal(providerLines[providerLines.length - 1], 'Cancel');
   assert.deepEqual(
@@ -279,9 +285,11 @@ test('2. every provider row renders its readiness: ready, no key, no login, unco
     ui,
     registry: registry({
       statuses: {
-        openai: { configured: true, source: 'env' },
-        google: { configured: false, source: 'env' },
-        openrouter: { configured: false, source: 'oauth' },
+        // S32: only the subscription can read `no login`, and a key provider cannot.
+        'openai-codex': { configured: false, source: 'stored' },
+        openai: { configured: true, source: 'environment' },
+        google: { configured: false, source: 'stored' },
+        openrouter: {},
       },
       chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
     }),
@@ -289,7 +297,7 @@ test('2. every provider row renders its readiness: ready, no key, no login, unco
   const labels = ui.selectCalls[1].options
     .filter((line) => !line.startsWith('Use as image provider: ') && line !== 'Back' && line !== 'Cancel')
     .map((line) => line.split(' · ')[1]);
-  assert.deepEqual(labels, ['unconfigured', 'ready', 'no key', 'no login'], 'the four readiness labels, once each');
+  assert.deepEqual(labels, ['no login', 'ready', 'no key', 'unconfigured'], 'the four readiness labels, once each');
 });
 
 // --- 3. the codex routing list and its default ------------------------------------------
@@ -306,7 +314,7 @@ test('3. codex offers the routing ids Pi lists, and defaults to the astra id whe
   await run(f, {
     ui,
     registry: registry({
-      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
       chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id, type: 'chat' })) },
     }),
   });
@@ -340,7 +348,7 @@ test('3b. without the astra id the default is the newest listed, then the sessio
   await run(f, {
     ui: newestFirst,
     registry: registry({
-      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
       chat: { 'openai-codex': ['gpt-5.6-sol', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.2-sol'].map((id) => ({ id })) },
     }),
   });
@@ -364,7 +372,7 @@ test('3b. without the astra id the default is the newest listed, then the sessio
       isProjectTrusted: () => false,
       model: { provider: 'openai-codex', id: 'gpt-6-sol' },
     },
-    registry: registry({ statuses: { 'openai-codex': { configured: true, source: 'oauth' } } }),
+    registry: registry({ statuses: { 'openai-codex': { configured: true, source: 'stored' } } }),
   });
   assert.deepEqual(
     sessionFirst.selectCalls[2].options.slice(0, -1),
@@ -388,7 +396,7 @@ test('4. the stored model is marked as current in the provider row and in its mo
   await run(f, {
     ui,
     registry: registry({
-      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
       chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
     }),
   });
@@ -409,7 +417,7 @@ test('4. the stored model is marked as current in the provider row and in its mo
   await run(bare, {
     ui: bareUi,
     registry: registry({
-      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
       chat: { 'openai-codex': [{ id: 'gpt-6-sol', type: 'chat' }] },
     }),
   });
@@ -436,7 +444,7 @@ test('5. effort is offered only for a model that reports values, and only a leve
   await run(f, {
     ui: reporting,
     registry: registry({
-      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
       chat: {
         'openai-codex': [
           { id: 'gpt-6-astra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
@@ -460,7 +468,7 @@ test('5. effort is offered only for a model that reports values, and only a leve
   });
   await run(plain, {
     ui: silent,
-    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
   });
   assert.deepEqual(silent.selectCalls[3].options, ['default', 'Cancel'], 'a model that reports none offers only the default');
   assert.deepEqual(readBlock(plain.settingsFile), { openaiModel: 'gpt-image-1' }, 'the default is never stored as a level');
@@ -473,7 +481,7 @@ test('5c. every picker selection is stored under its own provider\'s key, never 
   const cases = [
     {
       row: 'Codex (ChatGPT subscription)',
-      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
       chat: { 'openai-codex': [{ id: 'gpt-6.2-sol', type: 'chat' }] },
       modelLine: 'gpt-6.2-sol · default',
       stored: { codexModel: 'gpt-6.2-sol' },
@@ -481,21 +489,21 @@ test('5c. every picker selection is stored under its own provider\'s key, never 
     },
     {
       row: 'OpenAI · ',
-      statuses: { openai: { configured: true, source: 'env' } },
+      statuses: { openai: { configured: true, source: 'environment' } },
       modelLine: 'gpt-image-1-mini',
       stored: { openaiModel: 'gpt-image-1-mini' },
       label: 'openai:gpt-image-1-mini',
     },
     {
       row: 'Google Gemini · ',
-      statuses: { google: { configured: true, source: 'env' } },
+      statuses: { google: { configured: true, source: 'environment' } },
       modelLine: 'gemini-3-pro-image-preview',
       stored: { googleModel: 'gemini-3-pro-image-preview' },
       label: 'google:gemini-3-pro-image-preview',
     },
     {
       row: 'OpenRouter · ',
-      statuses: { openrouter: { configured: true, source: 'oauth' } },
+      statuses: { openrouter: { configured: true, source: 'models_json_key' } },
       image: [openrouterModel],
       modelLine: 'black-forest-labs/flux.2-pro · default',
       stored: { openrouterModel: 'black-forest-labs/flux.2-pro' },
@@ -536,7 +544,7 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
   });
   await run(model, {
     ui: modelUi,
-    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
   });
   assert.equal(fs.existsSync(model.settingsFile), false, 'a cancelled model list writes nothing');
 
@@ -552,7 +560,7 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
   });
   await run(effort, {
     ui: effortUi,
-    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
   });
   assert.equal(fs.existsSync(effort.settingsFile), false, 'a cancelled effort writes nothing, not even the model');
 
@@ -695,7 +703,7 @@ test('10. a refused provider, a missing transport and a failed write each say on
   const declined = picker({
     selects: ['External providers', 'Use as image provider: OpenAI'],
   });
-  const declinedRegistry = registry({ statuses: { openai: { configured: false, source: 'env' } } });
+  const declinedRegistry = registry({ statuses: { openai: { configured: false, source: 'stored' } } });
   await run(f, { ui: declined, registry: declinedRegistry });
   assert.deepEqual(texts(declined), [
     'OpenAI is not connected or installed, so it cannot be the image provider.',
@@ -730,7 +738,7 @@ test('10. a refused provider, a missing transport and a failed write each say on
   });
   await run(blocked, {
     ui: writeUi,
-    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
     env: { PI_CODING_AGENT_DIR: blocker },
   });
   assert.deepEqual(texts(writeUi), ['The choice could not be saved in Pi\'s image settings document.']);
@@ -764,7 +772,7 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
   });
   await run(f, {
     ui,
-    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
   });
 
   // T26: the pick lands under that provider's own key, so the pre-existing legacy "model" key is
@@ -795,7 +803,7 @@ test('12. the extension registers /image-generation with one fixed description, 
     ui,
     cwd: process.cwd(),
     isProjectTrusted: () => false,
-    modelRegistry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    modelRegistry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
   });
   assert.equal(ui.selectCalls.length, 1, 'the registered handler opens the same picker');
   assert.equal(ui.selectCalls[0].title, 'Image generation');
@@ -904,7 +912,7 @@ test('13d. a run that draws its picker is unchanged: a cancel reports nothing, s
   });
   await run(f, {
     ui: succeeded,
-    registry: registry({ statuses: { openai: { configured: true, source: 'env' } } }),
+    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
   });
   assert.deepEqual(succeeded.notifications, [
     { text: "Image model: openai:gpt-image-1 · saved in Pi's global image settings.", level: undefined },
@@ -947,7 +955,7 @@ test('14. a host with ctx.ui.custom mounts the T27 panel: two entries, d writes 
   const result = await run(f, {
     ui,
     registry: registry({
-      statuses: { 'openai-codex': { configured: true, source: 'oauth' } },
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
       chat: { 'openai-codex': CODEX_ROUTING.map((id) => ({ id })) },
     }),
   });
@@ -972,7 +980,7 @@ test('14. a host with ctx.ui.custom mounts the T27 panel: two entries, d writes 
   const refusalUi = panelHost([['\r', '\u001b[B', 'd', '\u001b', '\u001b']]);
   const refusedResult = await run(refused, {
     ui: refusalUi,
-    registry: registry({ statuses: { openai: { configured: false, source: 'env' } } }),
+    registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }),
   });
   assert.equal(refusedResult.cancelled, true);
   assert.equal(refusalUi.mounts.length, 1, 'a refusal does not remount or close the panel');

@@ -56,12 +56,14 @@ prompt a send dispatches, whose prose moves to a `.md`. The `odd-prompt` folder 
 
 ## Tasks
 
-- [ ] T1: the form's writer, `↓` on the title, the blank-title refusal, and the create view's
+- [x] T1: the form's writer, `↓` on the title, the blank-title refusal, and the create view's
   `alt+c create` with its heading tag (S1, S2, S3 view half). Route: worker (view + its tests).
-- [ ] T2: the `createIssue` field, the save contract, the brief's clause and its `.md` (S3 model
+  Commit `1434ab5`.
+- [x] T2: the `createIssue` field, the save contract, the brief's clause and its `.md` (S3 model
   half, S4, S5). Route: worker (board, store, controller, panel wiring, brief + their tests).
-- [ ] T3: the `odd-prompt` → `worktree-prompt` rename and the docs of every spec above (S6, docs).
-  Route: parent.
+  Commit `7dc18e6`.
+- [x] T3: the `odd-prompt` → `worktree-prompt` rename and the docs of every spec above (S6, docs).
+  Route: parent. Commits `7472859` (rename) and `12ab47d` (docs).
 
 Contract both workers implement, so their halves meet with no shared file:
 
@@ -110,3 +112,13 @@ description con combinaciones.» → the rule is the writer's, not one key's.
 **L4** (a separate request, its own ODD and worktree): «en panel files igual saca lo que pinta el
 fondo de los fragmentos selecionado, pues creo que solo deja ese color de fondo negro que queda
 horrible, dejalo solo que le pongalo de "|" a la izquierda» → NOT part of this document.
+
+**L5** (decisions taken while implementing, evidence): the brief's placeholder is filled by ONE
+comma for an unmarked card and by `, create the related issue` for a marked one, because S4 asks
+for a paragraph byte-identical to the one dispatched today and today's sentence reads
+`…from what it found, and start working on it.`; the mark is create-only, so no edit can set or
+take it away; and `TITLE_REQUIRED` is exported by `lib/tasks-board.js` so the view paints the one
+sentence the board refuses with. Suite: `node --test tools/*.test.js` in this worktree — 4903
+tests, 29 failures, all of them pre-existing environment cases reproduced on the base commit
+`8e4b3bb` (skill-triggers, worktree-guard, worktree-write-guard, user-identity, skill-read-guard,
+prs-t15-independent), plus the focused suites green: 496 tasks tests, 226 files tests.

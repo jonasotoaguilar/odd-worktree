@@ -67,7 +67,7 @@ archivos en preview se coloreen esos cambios, las linea su fondo."
 | T3 | S4, S5 | worker | same as T2, plus `extensions/odd-worktree-tools.ts` | `f807e96` (same unit: the panel that reads and the pane that paints) |
 | T4 | docs | parent | `docs/reference.md`, `docs/codebase/code-map.md` | this commit docs(files): record the whole-file preview and the added-line band |
 | T5 | S1 (`Risk: none`) | parent | - | verified by the suite and one read of the diff: `afterChrome` is only reached from `recolourDiffRow` |
-| T6 | S1 (reverted) | worker | `lib/diff-design.js`, `tools/diff-design.test.js` | pending |
+| T6 | S1 (reverted) | worker | `lib/diff-design.js`, `tools/diff-design.test.js`, `docs/reference.md`, `lib/files-picker-view.js`, `tools/shell-card.test.js` | `14a8a2c` |
 
 
 Test-first: each task adds its RED assertion before the change and keeps every

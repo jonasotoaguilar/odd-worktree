@@ -9,6 +9,11 @@ const { EventEmitter } = require('node:events');
 const { registerNativeTools } = require('../lib/codegraph-native-tools.js');
 const { bashDescription } = require('../lib/bash-description.js');
 
+// T7 (d) and L10: the description ceiling is the smallest multiple of ten that holds the `explore_code` description
+// (589 chars), and the two sentences the second verify read as wrong say what the tool really lists and what a call
+// path proves.
+const DESCRIPTION_CEILING = 590;
+
 function fakePi() {
   const tools = new Map();
   return { tools, registerTool: (tool) => tools.set(tool.name, tool) };
@@ -60,7 +65,7 @@ test('the four tools declare their names, fields, exposure and prompt lines', ()
     assert.deepEqual(tool.parameters.required, fields.required, name);
     assert.equal(tool.exposure, 'direct', name);
     assert.equal(tool.defaultActive, true, `${name} is registered active: the primary session holds it`);
-    assert.ok(tool.description.length > 0 && tool.description.length < 600, `${name}: one short description`);
+    assert.ok(tool.description.length > 0 && tool.description.length <= DESCRIPTION_CEILING, `${name}: one short description`);
     assert.equal(tool.promptSnippet.includes('\n'), false, `${name}: a one-line snippet`);
     assert.equal(tool.promptGuidelines.length, 1, `${name}: one guideline bullet`);
     assert.ok(tool.promptGuidelines[0].includes(name), `${name}: its guideline names it`);
@@ -112,8 +117,13 @@ test('each description states its scope and its own limit, and none claims its s
     'the sentence it already had stays',
   );
   assert.ok(
-    description('callers_of').includes('A symbol used through a module export can come back with only the export line; impact_of lists the files that import its module.'),
+    description('callers_of').includes('A symbol used through a module export can come back with only the export line; impact_of lists candidate dependents of its module, directly or indirectly.'),
     'the export sentence',
+  );
+  assert.doesNotMatch(
+    description('callers_of'),
+    /files that import its module/,
+    'the dependents are indirect too, so no file is said to import the symbol',
   );
   assert.ok(
     description('callers_of').includes('List the functions that call a symbol. Pass file when several symbols share the name.'),
@@ -133,6 +143,8 @@ test('each description states its scope and its own limit, and none claims its s
   const guideline = pi.tools.get('explore_code').promptGuidelines[0];
   assert.match(guideline, /where code lives/, 'the question is about code');
   assert.match(guideline, /the lines it prints count as already read/, 'not the whole source');
+  assert.ok(guideline.endsWith('its call paths show how the code connects.'), guideline);
+  assert.doesNotMatch(guideline, /shows what runs/, 'a call path shows connection, not a runtime guarantee');
 });
 
 test('each tool calls its own remote tool with only the declared arguments', async () => {

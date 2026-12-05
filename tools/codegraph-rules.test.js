@@ -81,17 +81,20 @@ describe('the seven texts on disk', () => {
     }
   });
 
-  // L8 and T6 (d): every role but the worker ends its `explore_code` step with the one gap clause, because that step is
-  // the only place an agent can learn that a `(gap)` is left for its later `read`. The worker's own step and its `read`
-  // step are pinned separately below.
+  // L8 and T6 (d), T7 (a) and L10: every role but the worker ends its `explore_code` step with the one gap clause, because
+  // that step is the only place an agent can learn that a `(gap)` is left for its later `read`. The worker's own step and
+  // its `read` step are pinned separately below.
   test('every shared `explore_code` step ends with the gap clause and asks again (L8)', () => {
     const clause = 'The lines it prints count as read; `read` a `(gap)` it left out when you need it.';
     for (const variant of rules.VARIANTS) {
       if (variant === 'worker') continue;
       const line = file(variant).split('\n').find((candidate) => candidate.includes('`explore_code` with '));
       assert.ok(line, `${variant} has an explore_code step`);
-      assert.ok(line.includes('`explore_code` with every symbol or path you know'), `${variant}: every symbol or path`);
-      assert.ok(line.includes('ask again with a symbol or path it surfaced'), `${variant}: it asks again`);
+      assert.ok(line.includes('`explore_code` with the symbols or paths you know'), `${variant}: the symbols or paths you know`);
+      assert.ok(
+        line.includes('refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens'),
+        `${variant}: it refines and asks again`,
+      );
       assert.ok(line.endsWith(clause), `${variant}: ${line}`);
     }
   });
@@ -117,8 +120,8 @@ describe('the seven texts on disk', () => {
       if (variant === 'worker') {
         assert.match(text, /`explore_code` with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced/, variant);
       } else {
-        assert.match(text, /`explore_code` with every symbol or path you know, or a focused question about the behavior or flow/, variant);
-        assert.match(text, /ask again with a symbol or path it surfaced when the answer is too broad or a new question opens/, variant);
+        assert.match(text, /`explore_code` with the symbols or paths you know, or a focused question about the behavior or flow/, variant);
+        assert.match(text, /refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens/, variant);
       }
       assert.match(text, /count as read/, variant);
       assert.match(
@@ -248,7 +251,7 @@ describe('the seven texts on disk', () => {
     const first = file('orchestrator').split('\n').find((line) => /^1\. /.test(line));
     assert.equal(
       first,
-      '1. Where code lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `explore_code` with every symbol or path you know, or a focused question about the behavior or flow; ask again with a symbol or path it surfaced when the answer is too broad or a new question opens. The lines it prints count as read; `read` a `(gap)` it left out when you need it.',
+      '1. Where code lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `explore_code` with the symbols or paths you know, or a focused question about the behavior or flow; refine with a symbol or path it surfaced when the answer is too broad, and ask again whenever a new question opens. The lines it prints count as read; `read` a `(gap)` it left out when you need it.',
     );
   });
 

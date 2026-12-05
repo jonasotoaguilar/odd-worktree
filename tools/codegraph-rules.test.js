@@ -63,17 +63,36 @@ describe('the seven texts on disk', () => {
     }
   });
 
-  // T1(c)/T2 (S1, S5): what counts as read is the lines a tool printed, a `(gap)` is what it left out, and the documents
-  // the index never holds are what `read` is for in every role text.
-  test('every text reads its gaps and sends Markdown docs to `read` (T1c)', () => {
+  // T1(c)/T2 (S1, S5) and L8 (6): what counts as read is the lines a tool printed, a `(gap)` is what it left out, and the
+  // documents the index never holds are what `read` is for in every role text. Both phrases are read on the steps that
+  // carry them — the `explore_code` step and the `read` step — never anywhere in the file.
+  test('every text reads its gaps on its `explore_code` and `read` steps and sends Markdown docs to `read` (T1c)', () => {
     for (const variant of rules.VARIANTS) {
-      const text = prose(variant);
-      assert.match(text, /count as read/, `${variant} says the lines it prints count as read`);
-      assert.match(text, /`\(gap\)`/, `${variant} names a gap`);
-      assert.doesNotMatch(text, /source counts as read|showed counts as read/, `${variant} claims no whole source is read`);
-      const readStep = file(variant).split('\n').find((line) => /`read`\.$|^\d+\. Use `read`/.test(line));
-      assert.ok(readStep, variant);
+      const lines = file(variant).split('\n');
+      const exploreStep = lines.find((line) => line.includes('`explore_code` with '));
+      const readStep = lines.find((line) => /`read`\.$|^\d+\. Use `read`/.test(line));
+      assert.ok(exploreStep, `${variant} has that step`);
+      assert.ok(readStep, `${variant} has a step that sends documents to \`read\``);
+      const carriers = [exploreStep, readStep];
+      assert.ok(carriers.some((line) => /count as read/.test(line)), `${variant} says on one of them that the lines it prints count as read`);
+      assert.ok(carriers.some((line) => /`\(gap\)`/.test(line)), `${variant} names a gap on one of them`);
+      assert.doesNotMatch(prose(variant), /source counts as read|showed counts as read/, `${variant} claims no whole source is read`);
       assert.match(readStep, /Markdown docs/, `${variant}: the step that sends documents to \`read\` names Markdown docs`);
+    }
+  });
+
+  // L8 and T6 (d): every role but the worker ends its `explore_code` step with the one gap clause, because that step is
+  // the only place an agent can learn that a `(gap)` is left for its later `read`. The worker's own step and its `read`
+  // step are pinned separately below.
+  test('every shared `explore_code` step ends with the gap clause and asks again (L8)', () => {
+    const clause = 'The lines it prints count as read; `read` a `(gap)` it left out when you need it.';
+    for (const variant of rules.VARIANTS) {
+      if (variant === 'worker') continue;
+      const line = file(variant).split('\n').find((candidate) => candidate.includes('`explore_code` with '));
+      assert.ok(line, `${variant} has an explore_code step`);
+      assert.ok(line.includes('`explore_code` with every symbol or path you know'), `${variant}: every symbol or path`);
+      assert.ok(line.includes('ask again with a symbol or path it surfaced'), `${variant}: it asks again`);
+      assert.ok(line.endsWith(clause), `${variant}: ${line}`);
     }
   });
 
@@ -92,12 +111,13 @@ describe('the seven texts on disk', () => {
     for (const variant of rules.VARIANTS) {
       const text = prose(variant);
       assert.ok(text.startsWith('## Code exploration '), variant);
-      // T1(a)/T2 (S1): the six shared steps cap nothing and ask again in the new words; the worker keeps its own
-      // shorter step, which caps nothing either, and holds the same rule in its `read` step.
-      assert.match(text, /`explore_code` with (?:every symbol or path you know|known symbols or paths), or a focused question about the behavior or flow/, variant);
+      // T1(a)/T2 (S1) and L8 (6): the six shared steps cap nothing and ask again in the new words; the worker keeps its
+      // own shorter step, which caps nothing either, and holds the same rule in its `read` step. The worker-only opening
+      // is not accepted for a shared role.
       if (variant === 'worker') {
-        assert.match(text, /known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced/, variant);
+        assert.match(text, /`explore_code` with known symbols or paths, or a focused question about the behavior or flow; if too broad, refine with a symbol or path it surfaced/, variant);
       } else {
+        assert.match(text, /`explore_code` with every symbol or path you know, or a focused question about the behavior or flow/, variant);
         assert.match(text, /ask again with a symbol or path it surfaced when the answer is too broad or a new question opens/, variant);
       }
       assert.match(text, /count as read/, variant);
@@ -228,7 +248,7 @@ describe('the seven texts on disk', () => {
     const first = file('orchestrator').split('\n').find((line) => /^1\. /.test(line));
     assert.equal(
       first,
-      '1. Where something lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `explore_code` with every symbol or path you know, or a focused question about the behavior or flow; ask again with a symbol or path it surfaced when the answer is too broad or a new question opens. The lines it prints count as read; `read` a `(gap)` it left out.',
+      '1. Where code lives, how a flow works, a cross-file bug or trace, or the symbols a task will touch: `explore_code` with every symbol or path you know, or a focused question about the behavior or flow; ask again with a symbol or path it surfaced when the answer is too broad or a new question opens. The lines it prints count as read; `read` a `(gap)` it left out when you need it.',
     );
   });
 

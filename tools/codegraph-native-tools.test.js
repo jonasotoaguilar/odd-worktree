@@ -60,7 +60,7 @@ test('the four tools declare their names, fields, exposure and prompt lines', ()
     assert.deepEqual(tool.parameters.required, fields.required, name);
     assert.equal(tool.exposure, 'direct', name);
     assert.equal(tool.defaultActive, true, `${name} is registered active: the primary session holds it`);
-    assert.ok(tool.description.length > 0 && tool.description.length < 480, `${name}: one short description`);
+    assert.ok(tool.description.length > 0 && tool.description.length < 600, `${name}: one short description`);
     assert.equal(tool.promptSnippet.includes('\n'), false, `${name}: a one-line snippet`);
     assert.equal(tool.promptGuidelines.length, 1, `${name}: one guideline bullet`);
     assert.ok(tool.promptGuidelines[0].includes(name), `${name}: its guideline names it`);
@@ -88,26 +88,31 @@ test('explore_code owns the bash description, and only while bash is declared', 
     'no bash declared, no description');
 });
 
-// T1(d)/T2 (S2, S3, S5): the description travels with the tool into every session that holds it, so the scope of the
-// index and the limit of a tool are stated there. Each keeps the sentence it already had, and none claims its whole
-// source counts as already read.
+// T1(d)/T2/T6 (S2, S3, S5, L8): the description travels with the tool into every session that holds it, so the scope of
+// the index, the limit of a tool and the reach of the result's own instruction are stated there. Each keeps the sentence
+// it already had, and none claims its whole source counts as already read.
 test('each description states its scope and its own limit, and none claims its source counts as read', () => {
   const { pi } = setup();
   const description = (name) => pi.tools.get(name).description;
-  assert.ok(description('explore_code').includes('It covers source code only: Markdown, JSON and text documents are not in it.'), 'the scope sentence');
-  assert.ok(description('explore_code').includes('The lines it prints count as already read; a `(gap)` marker stands for lines it left out, so read those before editing them.'), 'the gap sentence');
+  assert.ok(description('explore_code').includes('It indexes source files, and some config such as YAML; Markdown, JSON and plain-text documents are not in it.'), 'the scope sentence');
+  assert.ok(
+    description('explore_code').includes("The lines it prints count as already read; a `(gap)` marker stands for lines it left out, and the result's \"do not Read\" instruction applies only to printed lines: `read` any omitted range you need to understand or edit."),
+    'the gap sentence',
+  );
+  assert.ok(description('explore_code').includes('do not Read'), 'the result instruction is scoped to the printed lines');
   assert.ok(
     description('explore_code').includes('Read the code behind a question in one call: returns the source of the symbols and files that matter, with who calls whom.'),
     'the sentence it already had stays',
   );
   assert.ok(description('symbol_search').includes('Symbols come from source code; documents are not searched.'), 'the scope sentence');
-  assert.ok(description('symbol_search').includes('Prefer a specific name; a generic word also matches names in tests.'), 'the specific-name sentence');
+  assert.ok(description('symbol_search').includes('Prefer a specific name; a generic word can also match test fixtures and helpers.'), 'the specific-name sentence');
+  assert.doesNotMatch(description('symbol_search'), /names in tests/, 'a generic word is not said to match test names');
   assert.ok(
     description('symbol_search').includes('Find a symbol by full or partial name: returns its kind, file and line, no code.'),
     'the sentence it already had stays',
   );
   assert.ok(
-    description('callers_of').includes('A symbol used through a module export can come back with only the export line; impact_of lists the files that import it.'),
+    description('callers_of').includes('A symbol used through a module export can come back with only the export line; impact_of lists the files that import its module.'),
     'the export sentence',
   );
   assert.ok(

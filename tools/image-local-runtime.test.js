@@ -20,7 +20,7 @@
 // - The tool's local route reuses the subscription route's destination and reservation rules: Pi's
 //   generated-images directory scoped by session, the per-call `saveDir`, the exclusive reservation
 //   and no overwrite, and the same bounded PNG check on the bytes the runtime returns.
-// - `seed`, `size` and `steps` are OPTIONAL tool parameters that only a local model accepts: each is
+// - `seed` and `size` are OPTIONAL tool parameters that only a local model applies: each is
 //   refused on the subscription and provider routes with one fixed sentence, and reaches the runtime
 //   exactly as given — `seed: 0` and `steps: 1` included.
 // - `package.json` gains no dependency, and nothing here reaches the network or loads a model.
@@ -638,7 +638,7 @@ describe('the tool offers a local model only when the runtime resolves and the m
     installModel(agentRoot, 'sd15');
     const { tool } = makeTool({ agentRoot, localBinding: null });
     // T26 (S16): there is no enum to hold a local value any more; what decides is the resolution.
-    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size']);
     assert.match(tool.description, /local model/, 'and the description still names the local route');
   });
 
@@ -703,78 +703,59 @@ describe('the tool offers a local model only when the runtime resolves and the m
   });
 });
 
-describe('the three generation options are optional and only a local model takes them (S12)', () => {
+describe('the two generation options are optional, a local model applies them and any other route reports them ignored (S12)', () => {
   const options = [
     ['seed', 11],
     ['size', '512x768'],
-    ['steps', 3],
   ];
   for (const [name, value] of options) {
-    test(`${name} is refused on the subscription route with the route's own sentence, and nothing is sent`, async () => {
+    test(`${name} is ignored on the subscription route and the answer says so, and the image is still made`, async () => {
       const agentRoot = scratchRoot();
       const { tool, seen } = makeTool({ agentRoot });
       const result = await run(tool, { prompt: 'a red fox', [name]: value }, { ctx: codexCtx() });
-      assert.equal(result.isError, true);
-      assert.equal(textOf(result), LOCAL_ONLY);
-      assert.equal(seen.auth, 0, 'the login is never read');
-      assert.equal(seen.request, 0, 'nothing is dispatched');
-      assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), [], 'no directory is opened');
+      assert.notEqual(result.isError, true, 'the call is not refused');
+      assert.match(textOf(result), new RegExp(`ignored: ${name} — .*produces the image and takes no such value`));
+      assert.deepEqual(result.details.ignored, [name], 'and details carries the ignored field');
+      assert.equal(seen.request, 1, 'the image was requested');
+      assert.equal(createdIn(path.join(agentRoot, 'generated-images')).length > 0, true, 'and it was saved');
     });
   }
 
-  test('a provider route refuses them the same way, before its readiness is read', async () => {
-    const agentRoot = scratchRoot();
-    fs.writeFileSync(path.join(agentRoot, 'settings.json'), `${JSON.stringify({ imageGeneration: { provider: 'openai', openaiModel: 'gpt-image-1' } })}\n`);
-    // `openai` is ready in the resolution, and its own dispatch is never reached: the option wins.
-    const registry = {
-      getProviderAuthStatus: (provider) => (provider === 'openai' ? { configured: true, source: 'environment' } : {}),
-      isUsingOAuth: () => false,
-      getProviderAuth: async () => { throw new Error('a refused option must not resolve a credential'); },
-    };
-    for (const [name, value] of options) {
-      const { tool, seen } = makeTool({ agentRoot });
-      const result = await run(tool, { prompt: 'a red fox', [name]: value }, { ctx: { ...sessionCtx(), modelRegistry: registry } });
-      assert.equal(result.isError, true, name);
-      assert.equal(textOf(result), LOCAL_ONLY);
-      assert.equal(seen.auth, 0);
-      assert.equal(seen.request, 0);
-      assert.deepEqual(createdIn(path.join(agentRoot, 'generated-images')), []);
-    }
-  });
-
-  test('the schema declares them optional and says which models accept them', () => {
+  test('the schema declares them optional, names the local route, and has no step count', () => {
     const agentRoot = scratchRoot();
     const { tool } = makeTool({ agentRoot });
     const properties = tool.parameters.properties;
-    assert.deepEqual(Object.keys(properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps'], 'and no model parameter: the provider is selected in /image-generation');
-    for (const name of ['seed', 'size', 'steps']) {
+    assert.deepEqual(Object.keys(properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size'], 'and no model parameter: the provider is selected in /image-generation');
+    for (const name of ['seed', 'size']) {
       assert.equal(properties[name].optional, true, `${name} is optional`);
-      assert.match(properties[name].description, /local model/, `${name} says which models take it`);
+      assert.match(properties[name].description, /local model/, `${name} says which models apply it`);
+      assert.match(properties[name].description, /ignored/, `${name} says what a route that cannot apply it does`);
     }
+    assert.equal(properties.steps, undefined, 'the step count is the catalog\'s per-model decision, not a parameter');
     assert.equal(properties.seed.type, 'integer');
     assert.equal(properties.size.type, 'string');
-    assert.equal(properties.steps.type, 'integer');
     assert.deepEqual(tool.parameters.required, ['prompt'], 'only the prompt is required');
   });
 
-  test('the three options reach the runtime exactly as given, seed 0 and steps 1 included', async () => {
+  test('the two options reach the runtime exactly as given, seed 0 included, and the step count is the catalog\'s', async () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15');
     const { binding, seen } = fakeBinding();
     const { tool } = makeTool({ agentRoot, localBinding: binding });
-    const result = await run(tool, { prompt: 'a red fox', seed: 0, size: '512x768', steps: 1 });
+    const result = await run(tool, { prompt: 'a red fox', seed: 0, size: '512x768' });
     assert.notEqual(result.isError, true, textOf(result));
     const request = seen.requests[0];
     assert.equal(request.prompt, 'a red fox');
     assert.equal(request.negativePrompt, '');
     assert.equal(request.width, 512);
     assert.equal(request.height, 768);
-    assert.deepEqual(request.sampleParams, { sampleSteps: 1, guidance: { txtCfg: 7 }, sampleMethod: 'euler_a' },
-      'a one-step run is passed through, never replaced by the default, and the entry\'s own CFG and sampler ride along');
+    assert.deepEqual(request.sampleParams, { sampleSteps: 30, guidance: { txtCfg: 7 }, sampleMethod: 'euler_a' },
+      'the step count is the entry\'s own default, and its CFG and sampler ride along');
     assert.equal(request.seed, 0, 'a falsy seed is passed through, never replaced by a derived one');
     assert.equal(typeof request.signal, 'object', 'the call\'s own deadline signal reaches the binding');
     assert.equal(result.details.seed, 0, 'seed 0 is reported as 0');
     assert.match(textOf(result), /^seed: 0 — /m, 'and the echoed line says 0');
+    assert.equal(result.details.ignored, undefined, 'nothing was ignored on a local route');
   });
 
   test('an omitted option keeps the catalog default and a derived seed that the answer names', async () => {
@@ -789,7 +770,7 @@ describe('the three generation options are optional and only a local model takes
     assert.equal(seen.requests[0].sampleParams.sampleSteps, 30);
     assert.ok(Number.isInteger(result.details.seed), 'the derived seed is reported');
     assert.equal(seen.requests[0].seed, result.details.seed);
-    assert.match(textOf(result), new RegExp(`seed: ${result.details.seed} — the same prompt, size, steps and seed reproduce this image`));
+    assert.match(textOf(result), new RegExp(`seed: ${result.details.seed} — the same prompt, size and seed reproduce this image`));
   });
 
   test('an option a local model cannot take keeps its own sentence, and nothing is generated', async () => {
@@ -799,7 +780,6 @@ describe('the three generation options are optional and only a local model takes
     const { tool } = makeTool({ agentRoot, localBinding: binding });
     for (const [params, expected] of [
       [{ size: '2048x2048' }, SD15_SIZES],
-      [{ steps: 51 }, SD15_STEPS],
       [{ seed: -1 }, SEED_REFUSED],
     ]) {
       const result = await run(tool, { prompt: 'a red fox', ...params });

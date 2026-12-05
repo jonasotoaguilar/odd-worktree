@@ -18,7 +18,7 @@ Tier 2 and tier 3 differ only in what you may say out loud: on tier 2 a variant 
 
 ## Seeds
 
-- `seed`, `size` and `steps` are the local route's parameters alone. On the subscription or any provider route they are refused with one fixed sentence and nothing is sent: do not pass them, and do not offer them as a way to get the last image back.
+- `seed` and `size` are the local route's parameters alone, and there is no step-count parameter: the catalog entry decides that per model. On the subscription or any provider route a seed or a size is ignored, and the answer says so on an `ignored:` line — the call still runs. Never present one as a way to get the last image back on those routes; it was not applied.
 - On the local route, omit `seed` only when you do not care which image comes back; the tool then derives one once and reports it on a `seed:` line. Copy that number into the recipe, because it is the only thing that makes the asset repeatable.
 - Pass a seed only when reproducing a recorded asset or when the person names one. Never invent a seed for a fresh asset and never change a recorded seed to get a different result: that is a new asset with a new recipe.
 - On tier 2 and tier 3 there is no seed to record. The manifest's `seed` stays `null`, and a report that fills it in with a guess is a lie.
@@ -95,7 +95,7 @@ To try to reproduce a recorded asset:
 1. Read its entry: `route`, `provider`, `model`, `seed`, `tier`, `size`, `steps`, `prompt_sha256`, `bible_sha256`.
 2. Confirm the design still matches: if `bible_sha256` differs from the current bible, this asset is stale — the design file changed, so the recipe alone may no longer reproduce what the bible now asks for.
 3. Compose the prompt again and compare hashes. An unequal hash means the bible moved; stop and say so.
-4. Regenerate with the recorded values the route accepts: on the local route the same seed, size and steps; elsewhere the same prompt and nothing else, because no seed exists.
+4. Regenerate with the recorded values the route accepts: on the local route the same seed, size, model and step count; elsewhere the same prompt and nothing else, because no seed exists.
 5. Measure with the same thresholds, and compare the new file against the recorded one by name: equal `sha256` is a reproduction, anything else is a NEW asset even when it looks the same.
 
 To regenerate deliberately — a bible bump, a rejected asset, a new size:
@@ -110,7 +110,7 @@ To regenerate deliberately — a bible bump, a rejected asset, a new size:
 Every report states, in these terms:
 
 - The tier, by name: `local`, `gemini`, `subscription`, `openai` or `openrouter`.
-- What is repeatable: on tier 1, "the same prompt, size, steps and seed reproduce this file"; on tier 2, "the prompt and checks repeat, a seed may be honoured by the provider and this tool does not expose it"; on tier 3, "the prompt, the baseline recipe and the checks repeat; the image does not".
+- What is repeatable: on tier 1, "the same prompt, size, seed, model and step count reproduce this file"; on tier 2, "the prompt and checks repeat, a seed may be honoured by the provider and this tool does not expose it"; on tier 3, "the prompt, the baseline recipe and the checks repeat; the image does not".
 - What is missing from the recipe, if anything: no prompt file, no model reported, no seed because the route has none.
 - Whether the image attached as a reference actually was one, or whether consistency rested on the locked blocks, the recipe and the checks — today it is always the latter, because the tool takes no reference image.
 - Whether the file was re-measured at the shipped size, or only the staging file was.

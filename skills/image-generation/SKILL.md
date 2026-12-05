@@ -4,7 +4,7 @@ description: "Trigger: make a raster image: a brand mark or app icon, favicon se
 license: Apache-2.0
 metadata:
   author: gentleman-programming
-  version: "2.1"
+  version: "2.2"
 ---
 
 ## Activation Contract
@@ -21,6 +21,7 @@ metadata:
 - One project design file, `art/art-bible.json`, is the source of every prompt: compose with `scripts/art_bible.py prompt`, never from memory, and never invent a palette, a size or a lock the bible does not hold (`references/project-art-bible.md`).
 - Regenerate from the approved baseline, never from the last attempt; one change per iteration; a failed measurement is a failed asset and the script's non-zero exit is the verdict. Drafts go to `art/staging`, finals to `art/assets/<kind>`, and an approved file is never overwritten.
 - The provider is not a call option: never retry, never swap route, never offer a second login. `/image-generation` is where a provider changes.
+- `seed` and `size` are optional and a local model alone applies them; there is no step-count parameter, because the model's catalog entry decides it. Passing them to a route that cannot apply them does not fail — the call runs and the answer carries an `ignored:` line — but an asset whose seed was ignored has no reproducible recipe, so record the tier honestly (`references/reproducibility.md`).
 
 ## Decision Gates
 

@@ -198,11 +198,11 @@ describe('the image tool declares one fixed surface', () => {
     assert.equal(tool.prepareArguments, undefined, 'no compatibility shim: the schema is the input');
   });
 
-  test('the schema takes a prompt, a save directory, the two output options and the three local-only options — and no model', () => {
+  test('the schema takes a prompt, a save directory, the two output options and the two local-only options — and no model', () => {
     const { tool } = makeTool();
     const params = tool.parameters;
     assert.equal(params.type, 'object');
-    assert.deepEqual(Object.keys(params.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps']);
+    assert.deepEqual(Object.keys(params.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size']);
     assert.equal(params.properties.model, undefined, 'S16: the tool has no model parameter and no enum');
     assert.deepEqual(params.required, ['prompt'], 'the prompt is required; the save directory is not');
     assert.equal(params.properties.prompt.type, 'string');
@@ -658,7 +658,7 @@ describe('a selected model is dispatched through the roster', () => {
         return jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] });
       },
     });
-    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size', 'steps'], 'the tool offers no model value at all');
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size'], 'the tool offers no model value at all');
     const ctx = { ...sessionCtx(), modelRegistry: readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } }) };
     const result = await run(tool, { prompt: 'a red fox' }, { ctx });
     assert.equal(result.isError === true, false, 'the tool answers instead of refusing');
@@ -833,9 +833,10 @@ describe('a request is validated before any directory or quota is spent', () => 
   });
 
   test('an unsupported parameter is refused, never silently ignored', async () => {
-    const refused = 'image_generate takes only `prompt`, `saveDir`, `background` and `outputFormat`, and `seed`, `size` and `steps` for a local model; it has no quality, count, aspect-ratio or provider control.';
+    const refused = 'image_generate takes only `prompt`, `saveDir`, `background` and `outputFormat`, and `seed` and `size` for a local model; it has no quality, count, aspect-ratio or provider control.';
     const cases = [
       [{ prompt: 'a red fox', n: 2 }, '2'],
+      [{ prompt: 'a red fox', steps: 12 }, '12'],
       [{ prompt: 'a red fox', quality: 'high' }, 'high'],
       [{ prompt: 'a red fox', aspectRatio: '16:9' }, '16:9'],
       [{ prompt: 'a red fox', arbitraryKey: 'anything' }, 'anything'],
@@ -852,24 +853,28 @@ describe('a request is validated before any directory or quota is spent', () => 
     }
   });
 
-  test('a generation option the chosen route cannot take is refused, and nothing is sent', async () => {
-    // `size` used to be an unsupported key; it is a declared local-only option now, so its case moved
-    // here: a route that cannot take it is refused with its OWN sentence rather than ignored.
-    const refused = 'image_generate takes `seed`, `size` and `steps` only with a local model: the subscription and provider routes take `prompt` and `saveDir`, and the image is produced by the backend, which takes none of them. Nothing was sent.';
+  test('a generation option the chosen route cannot take is ignored and reported, and the image is still made', async () => {
+    // `size` and `seed` are the local route's, and a route whose backend produces the image takes
+    // neither. Passing one there no longer stops work that was already asked for: the call runs, and
+    // the answer names what it ignored, so nobody believes a seed was applied when it was not.
     const cases = [
-      [{ prompt: 'a red fox', size: '1536x1024' }, '1536x1024'],
-      [{ prompt: 'a red fox', seed: 7 }, '7'],
-      [{ prompt: 'a red fox', steps: 12 }, '12'],
+      [{ prompt: 'a red fox', size: '1536x1024' }, 'size'],
+      [{ prompt: 'a red fox', seed: 7 }, 'seed'],
     ];
-    for (const [params, echoed] of cases) {
+    for (const [params, name] of cases) {
       const { tool, seen, agentRoot } = makeTool();
       const result = await run(tool, params);
-      assert.equal(result.isError, true, Object.keys(params).join(','));
-      assertSameText(textOf(result), refused);
-      assert.equal(textOf(result).includes(echoed), false, `${Object.keys(params).join(',')}: the rejected value is never echoed`);
-      assert.equal(seen.auth, 0, 'no login is resolved');
-      assert.equal(seen.request, 0, 'nothing is dispatched');
-      assert.deepEqual(createdIn(generatedRoot(agentRoot)), [], 'no directory is opened');
+      assert.notEqual(result.isError, true, `${name}: the call is not refused`);
+      assert.match(textOf(result), new RegExp(`ignored: ${name} — .*produces the image and takes no such value`),
+        `${name}: the answer names what it ignored and why`);
+      assert.ok(result.details.ignored.includes(name), `${name}: details carries the ignored field`);
+      assert.equal(result.details.seed, undefined, `${name}: no seed is reported as applied`);
+      if (params.size !== undefined) {
+        assert.equal(textOf(result).includes(params.size), false,
+          'the ignored size is never echoed as if it had been applied');
+      }
+      assert.equal(seen.request, 1, `${name}: the image is still requested`);
+      assert.equal(createdIn(generatedRoot(agentRoot)).length, 1, `${name}: and it is saved`);
     }
   });
 });

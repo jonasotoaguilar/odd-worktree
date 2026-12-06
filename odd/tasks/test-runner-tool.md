@@ -66,3 +66,15 @@ file answered in about a second.
 L5. Two defects the real runs found, both fixed with a regression test: `affected` can answer a source file whose name
 merely contains `test` (the index classifies it as a test file), so the run now keeps only the shapes its runner calls a
 test; and `run_tests` never defaulted the git seam used to locate the runner record, so nothing was ever written.
+
+L6. User: "debe cubrir la gran mayoria, son varios, muchos lenguajes." The six-row detector became a table of 28
+runners (JavaScript and TypeScript, Python, Rust, Go, the JVM, .NET, Ruby, PHP, Elixir, Swift, Dart, Lua, Perl,
+OCaml, R, Solidity, and the build systems that name a target rather than a file), each row owning its argv for one
+file and for one exact case, and `null` where a runner has no case to name. Commit f06d121.
+
+L7. Verified by reading five real trees under /home/jona/dev/projects: odd-worktree answers node-test from
+package.json#scripts.test, reviewgraph and sentinel answer cargo from Cargo.toml, raguard answers pytest from
+pyproject.toml even though it also carries a package.json, and gentle-shell declares a runner of its own
+(`node scripts/run-test-suite.mjs`), which is now carried in the unidentified answer as its remedy.
+
+L8. Full suite after the table: 5,833 tests, 5,827 pass, 0 fail, 5 skipped, 1 todo, exit 0.

@@ -218,3 +218,20 @@ L20 (limit, not fixed, stated instead): `ctest` runs where its test set is confi
 builds out of source keeps its `CTestTestfile.cmake` in `build/`, and this package does not guess a build
 directory. From the unit directory such a project answers "No tests were found!!!" while exiting 0 — which S13
 reports as SKIP, never as a passing suite. Configured in place (`cmake .`), the same row passes.
+
+## Delivery
+
+This feature is 1836 authored changed lines across 14 commits on `fix/changed-tests-reachability` (lock files
+excluded), so it is past one reviewable slice. The boundary, in the order the commits already have:
+
+| Slice | Commits | Lines | What it makes true |
+| --- | --- | --- | --- |
+| 1. the map decides per file | `0065e5b`, `8f753a1`, `ac1c134`, `2d4a941`, `a7ef8fd` | ~500 | the runner table owns "what is a test"; the reach is the union; `run_tests` states its argv |
+| 2. an empty reach says why | `deac5d1` | 140 | attribution state, the declared count, a batched runner answering its own targets |
+| 3. a unit per file | `493b89b`, `5577bd4` | 530 | S10/S11 (nearest manifest, language table) and S12 (go list, cargo metadata) |
+| 4. the map and the run carry units | `cce13df`, `2fd3f38`, `e865e38` | 412 | S10/S12/S14 wiring, per-unit cwd and runner, the docs |
+| 5. what a real toolchain proved | `5a950b8`, `4f4be18` | 172 | S13/S15/S16 and the sweep record |
+
+Slices 3 and 4 are the pair that must be read together: the modules slice adds the readers, and the wiring
+slice is what makes every answer use them. Publishing as a chain is the shape; the chain itself is the user's
+call.

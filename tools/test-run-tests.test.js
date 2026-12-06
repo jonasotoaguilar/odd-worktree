@@ -4,7 +4,11 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const nodePath = require('node:path');
 const { runTests, renderRun } = require('../lib/test-run-tests.js');
+const { MANIFESTS } = require('../lib/test-runner-detect.js');
+/** Every manifest name the table reads: a stub tree answers null for one of these unless its own case says otherwise. */
+const KNOWN = new Set(MANIFESTS);
 
 const PACKAGE = JSON.stringify({ scripts: { test: 'node --test tools/*.test.js' } });
 const TWO_FILES = 'tools/a.test.js\ntools/b.test.js\n';
@@ -39,7 +43,7 @@ function stubs(plan = {}) {
     if (file === 'Cargo.toml') return plan.cargo === undefined ? null : plan.cargo;
     if (file === 'go.mod') return plan.go === undefined ? null : plan.go;
     if (file === 'package.json') { manifestReads.push(file); return plan.package === undefined ? PACKAGE : plan.package; }
-    if (manifests.has(file)) return null;
+    if (manifests.has(nodePath.basename(file))) return null;
     if (file === 'tools/money.test.js') return plan.source === undefined ? SOURCE : plan.source;
     return plan.sources === undefined ? SOURCE : (plan.sources[file] === undefined ? SOURCE : plan.sources[file]);
   };
@@ -87,17 +91,16 @@ test('S3: two selected cases of one file still travel in ONE process', async () 
 });
 
 test('S3: cargo runs the test target named by the file, because Rust has no title to filter by', async () => {
-  const seam = stubs({ package: '[package]\nname = "x"\n', affected: 'crates/core/tests/catalog.rs\n' });
-  const known = new Set(require('../lib/test-runner-detect.js').MANIFESTS);
-  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\nname = "x"\n' : known.has(file) ? null : SOURCE);
+  const seam = stubs({ package: '[package]\nname = "x"\n', changed: ['crates/core/src/lib.rs'], affected: 'crates/core/tests/catalog.rs\n' });
+  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\nname = "x"\n' : KNOWN.has(nodePath.basename(file)) ? null : SOURCE);
   const answer = await runTests({ project: '/repo', ...seam });
   assert.equal(answer.runner, 'cargo');
   assert.deepEqual(seam.execs[0].argv, ['cargo', 'test', '--test', 'catalog']);
 });
 
 test('S3: go runs the package of the test file', async () => {
-  const seam = stubs({ affected: 'pkg/foo/foo_test.go\n' });
-  seam.readFile = async (file) => (file === 'go.mod' ? 'module x\n' : ['Cargo.toml', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  const seam = stubs({ changed: ['pkg/foo/foo.go'], affected: 'pkg/foo/foo_test.go\n' });
+  seam.readFile = async (file) => (file === 'go.mod' ? 'module x\n' : KNOWN.has(nodePath.basename(file)) ? null : SOURCE);
   const answer = await runTests({ project: '/repo', ...seam });
   assert.equal(answer.runner, 'go-test');
   assert.deepEqual(seam.execs[0].argv, ['go', 'test', './pkg/foo']);
@@ -117,7 +120,9 @@ test('S3: a failing test is reported as a failure and never re-detects the runne
   assert.equal(answer.ok, true);
   assert.equal(answer.files[0].status, 'fail');
   assert.equal(answer.summary.fail, 2);
-  assert.deepEqual(seam.manifestReads, ['package.json'], 'the runner was read once and kept');
+  // A failure is no reason to detect again: the project is read once per call, the map's own S10 read and the record's,
+  // and never once more because a target failed.
+  assert.equal(seam.manifestReads.filter((file) => file === 'package.json').length, 2, 'the runner is not re-detected by a failure');
 });
 
 test('S2: a broken runner is detected again once, and the run retries with the new command', async () => {
@@ -127,7 +132,8 @@ test('S2: a broken runner is detected again once, and the run retries with the n
   seam.readFile = async (file) => { if (file === 'package.json') detections++; return readFile(file); };
   const answer = await runTests({ project: '/repo', ...seam });
   assert.equal(answer.ok, true);
-  assert.equal(detections, 2, 'detected once, then once more after the broken run');
+  // One read for the map (S10), one for the record, and exactly one more after the broken run: the refresh.
+  assert.equal(detections, 3, 'detected once, then once more after the broken run');
   assert.equal(seam.execs.length, 4, 'two targets, then those two once more');
   assert.equal(answer.files.filter((entry) => entry.status === 'pass').length, 2);
 });
@@ -171,8 +177,8 @@ test('S1: a failure of the test map is passed on as its own reason', async () =>
 });
 
 test('S3: cargo batches every target into one run, because each invocation pays the build check again', async () => {
-  const seam = stubs({ affected: 'crates/core/tests/a.rs\ncrates/core/tests/b.rs\n' });
-  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\n' : ['go.mod', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  const seam = stubs({ changed: ['crates/core/src/lib.rs'], affected: 'crates/core/tests/a.rs\ncrates/core/tests/b.rs\n' });
+  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\n' : KNOWN.has(nodePath.basename(file)) ? null : SOURCE);
   const answer = await runTests({ project: '/repo', ...seam });
   assert.deepEqual(seam.execs.map((entry) => entry.argv), [['cargo', 'test', '--test', 'a', '--test', 'b']], 'one process, both targets');
   assert.equal(answer.summary.targets, 2);
@@ -180,8 +186,8 @@ test('S3: cargo batches every target into one run, because each invocation pays 
 });
 
 test('S3: go batches every package into one run too', async () => {
-  const seam = stubs({ affected: 'pkg/a/a_test.go\npkg/b/b_test.go\n' });
-  seam.readFile = async (file) => (file === 'go.mod' ? 'module x\n' : ['Cargo.toml', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  const seam = stubs({ changed: ['pkg/a/a.go', 'pkg/b/b.go'], affected: 'pkg/a/a_test.go\npkg/b/b_test.go\n' });
+  seam.readFile = async (file) => (file === 'go.mod' ? 'module x\n' : KNOWN.has(nodePath.basename(file)) ? null : SOURCE);
   await runTests({ project: '/repo', ...seam });
   assert.deepEqual(seam.execs.map((entry) => entry.argv), [['go', 'test', './pkg/a', './pkg/b']]);
 });
@@ -256,4 +262,70 @@ test('S8: an unattributed change runs nothing, and says the runner would run its
   assert.equal(seam.execs.length, 0, 'nothing ran');
   assert.match(renderRun(answer), /attributed no test/i);
   assert.match(renderRun(answer), /declares 2 test files/);
+});
+
+/** A monorepo fixture: a tree of files whose content the seams answer, and nothing else. */
+function monorepoStubs(files, plan = {}) {
+  const seam = stubs(plan);
+  const readTree = async (file) => (Object.hasOwn(files, file) ? files[file] : null);
+  seam.readFile = readTree;
+  return seam;
+}
+
+test('S10: two ecosystems in one change run with their own runner, from their own directory', async () => {
+  // A Python backend beside a TypeScript frontend: one run, two runners, two working directories. Anything else would
+  // run pytest on a .ts file or vitest from a directory that holds no manifest.
+  const seam = monorepoStubs({
+    'pyproject.toml': '[project]\nname = "api"\n',
+    'apps/web/package.json': JSON.stringify({ scripts: { test: 'vitest run' } }),
+    'apps/api/tests/test_money.py': 'def test_rate():\n    pass\n',
+  }, { changed: ['apps/api/src/money.py', 'apps/web/src/money.ts'], affected: 'apps/api/tests/test_money.py\napps/web/src/money.test.tsx' });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(seam.execs.map((entry) => ({ argv: entry.argv, project: entry.project })), [
+    { argv: ['pytest', 'apps/api/tests/test_money.py'], project: '/repo' },
+    { argv: ['npx', 'vitest', 'run', 'apps/web/src/money.test.tsx'], project: '/repo/apps/web' },
+  ]);
+  assert.deepEqual(answer.runners, ['pytest', 'vitest'], 'both runners are named');
+  assert.equal(answer.runner, null, 'two runners are two facts, not one');
+});
+
+test('S10: a Cargo workspace member runs its target from the crate, and the target is the test name', async () => {
+  const seam = monorepoStubs({
+    'Cargo.toml': '[workspace]\nmembers = ["engine"]\n',
+    'engine/Cargo.toml': '[package]\nname = "engine"\n',
+    'engine/tests/guide.rs': '#[test]\nfn it_works() {}\n',
+  }, { changed: ['engine/src/lib.rs'], affected: 'engine/tests/guide.rs\n' });
+  await runTests({ project: '/repo', ...seam });
+  assert.deepEqual(seam.execs.map((entry) => ({ argv: entry.argv, project: entry.project })), [
+    { argv: ['cargo', 'test', '--test', 'guide'], project: '/repo/engine' },
+  ]);
+});
+
+test('S11: a change only in a language with no runner says exactly that, and runs nothing', async () => {
+  const seam = monorepoStubs({ 'package.json': PACKAGE, 'src/main.zig': 'export fn main() void {}\n' }, { changed: ['src/main.zig'], affected: '' });
+  seam.run = async () => ({ ok: true, stdout: '' });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.reason, 'unsupported');
+  assert.equal(seam.execs.length, 0, 'nothing ran');
+  const text = renderRun(answer);
+  assert.match(text, /No test runner is implemented for Zig/);
+  assert.match(text, /src\/main\.zig/);
+  assert.doesNotMatch(text, /No test file reaches those changes/, 'a missing runner is not an empty suite');
+});
+
+test('S13: a runner that collected nothing is a skip, not a failure that says a test broke', async () => {
+  // pytest exits 5 when it collected no test in the file it was given, which is what happens to a helper that lives
+  // beside the suite (`conftest.py`, `support.py`). Reporting that as FAIL invents a broken test; it ran nothing.
+  const seam = stubs({ changed: ['tests/support.py'], affected: 'tests/support_test.py\n' });
+  seam.readFile = async (file) => (file === 'pyproject.toml' ? '[project]\nname = "api"\n' : KNOWN.has(nodePath.basename(file)) ? null : SOURCE);
+  seam.exec = async (argv) => (argv[0] === 'pytest' ? { code: 5, stdout: '', stderr: 'no tests ran in 0.01s' } : { code: 0, stdout: 'ok', stderr: '' });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.files[0].status, 'skip', 'nothing ran is nothing to blame');
+  assert.equal(answer.summary.fail, 0);
+  assert.equal(answer.summary.skipped, 1);
+  assert.match(renderRun(answer), /SKIP tests\/support\.py · pytest tests\/support\.py/);
+  assert.equal(answer.files[0].broken, false, 'a skip is not a broken runner either');
 });

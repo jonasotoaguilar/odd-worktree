@@ -183,6 +183,49 @@ describe('pullRequestNumberFromResult refuses a pull request of another reposito
       }), 71, String(value));
     }
   });
+
+  // L13(b): with a local origin, `gh pr create --title '--repo=owner/other' --body details`
+  // created a LOCAL pull request and the capture refused it, so a real PR was never recorded
+  // and the card stayed in progress. The override is read from the ARGUMENTS: a `--repo=`
+  // inside a quoted title is the title's text, and only a whole token is a flag.
+  test('a `--repo=` inside a quoted title is not a repository override', () => {
+    const text = 'https://github.com/o/local/pull/71\n';
+    for (const command of [
+      "gh pr create --title '--repo=o/other' --body details",
+      'gh pr create --title "--repo=o/other" --body details',
+      "gh pr create --title '--repo o/other' --body details",
+      "gh pr create --body '--repo=o/other' --fill",
+    ]) assert.equal(pullRequestNumberFromResult({ command, text, isError: false, repository }), 71, command);
+    // The same title beside a real override still names the other repository.
+    assert.equal(pullRequestNumberFromResult({
+      command: "gh pr create --title '--repo=o/local' -R o/other --fill", text, isError: false, repository,
+    }), null, 'a real override beside the text is still read');
+  });
+
+  // L13(a): the host is part of the repository. With origin `github.com/owner/local`, a create
+  // naming `github.example/owner/local` is another repository, even though the owner and name
+  // read the same. A bare `owner/repo` carries no host, so it matches on owner and name alone.
+  test('the same owner and name on another host is not local', () => {
+    const command = 'gh pr create --fill';
+    assert.equal(pullRequestNumberFromResult({
+      command, text: 'https://github.example/o/local/pull/71\n', isError: false, repository: 'github.com/o/local',
+    }), null, 'the created URL names another host');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R github.example/o/local --fill',
+      text: 'https://github.example/o/local/pull/71\n', isError: false, repository: 'github.com/o/local',
+    }), null, 'the flag names another host');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R o/local --fill',
+      text: 'https://github.example/o/local/pull/71\n', isError: false, repository: 'https://github.com/o/local',
+    }), null, 'a bare flag matches the name, the created URL still names another host');
+    assert.equal(pullRequestNumberFromResult({
+      command, text: 'https://github.com/o/local/pull/71\n', isError: false, repository: 'o/local',
+    }), 71, 'a checkout that names no host matches on owner and name');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R github.com/o/local --fill',
+      text: 'https://github.com/o/local/pull/71\n', isError: false, repository: 'git@github.com:o/local.git',
+    }), 71, 'the same host, spelled differently');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -290,5 +333,22 @@ describe('the extension observation refuses another repository\'s pull request',
     const task = taskOf(file, id);
     assert.deepEqual([task.status, task.prNumber], ['done', 71]);
     assert.deepEqual(notices, [['info', 'Task "Work in flight" is done: PR #71']]);
+  });
+
+  // L13(a), end to end: the origin's HOST must reach the capture, so a create naming the same
+  // owner and name on another host is not this checkout's. Before the fix the origin was folded
+  // to `owner/local`, so `github.example/owner/local` looked local and closed the card.
+  test('the same owner and name on another host closes nothing', async () => {
+    const dir = gitCheckout('https://github.com/owner/local');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-pr');
+    const before = fs.readFileSync(file);
+    const notices = [];
+    capture(result('gh pr create -R github.example/owner/local --fill', 'https://github.example/owner/local/pull/71'), ctxOf(dir, 'sess-pr', notices));
+    await sleep(250);
+    assert.deepEqual(notices, [], 'another host\'s pull request is never announced');
+    assert.deepEqual(fs.readFileSync(file), before, 'the local journal is byte-identical');
+    const task = taskOf(file, id);
+    assert.deepEqual([task.status, task.prNumber], ['in_progress', null], 'the card keeps working');
   });
 });

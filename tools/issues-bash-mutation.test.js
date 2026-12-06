@@ -146,6 +146,32 @@ describe('the repository a create command targets', () => {
       assert.equal(bashEndsWithPullRequestCreate('gh pr create -R o/other --fill', repository), true, String(repository));
     }
   });
+
+  // The host is part of the repository: two hosts may both carry `owner/local`, and a create
+  // naming the other one is not this checkout's. A bare `owner/repo` spells no host — gh
+  // resolves it against its own default host — so it still matches on owner and name.
+  test('the same owner and name on another host is another repository', () => {
+    const origin = 'https://github.com/o/local';
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R github.example/o/local --title t', origin), false);
+    assert.equal(bashEndsWithIssueCreate('gh issue create --repo github.example/o/local --title t', origin), false);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create -R github.example/o/local --fill', origin), false);
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R github.com/o/local --title t', origin), true);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create -R github.com/o/local --fill', origin), true);
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R o/local --title t', origin), true, 'a bare value carries no host');
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R o/local --title t', 'git@github.example:o/local.git'), true);
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R github.com/o/local --title t', 'git@github.example:o/local.git'), false);
+  });
+
+  // The repository a create targets is read from its ARGUMENTS, not from its text: a `--repo=`
+  // inside a quoted title is the title's own words, and gh never reads it as an option.
+  test('a `--repo=` inside a quoted argument is text, not a flag', () => {
+    assert.equal(bashEndsWithPullRequestCreate("gh pr create --title '--repo=o/other' --body details", 'o/local'), true);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create --title "--repo=o/other" --body details', 'o/local'), true);
+    assert.equal(bashEndsWithIssueCreate("gh issue create --title '--repo=o/other'", 'o/local'), true);
+    assert.equal(bashEndsWithIssueCreate("gh issue create --title '--repo o/other'", 'o/local'), true, 'the split spelling is text too');
+    assert.equal(bashEndsWithPullRequestCreate("gh pr create --title 'x' -R o/other --fill", 'o/local'), false, 'a real override still counts');
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create --repo=o/other --fill', 'o/local'), false, 'an unquoted whole token is still a flag');
+  });
 });
 
 // The one reader for "which repository does this text name": the checkout's origin, the

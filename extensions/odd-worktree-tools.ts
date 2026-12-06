@@ -8624,18 +8624,20 @@ function tasksArrivalSnapshot(ctx, sessionIds) {
   }
 }
 
-// S8 verification: the repository THIS session's checkout belongs to, as `owner/repo`. The
-// captures refuse a create that names another repository, and neither of them may run git
-// itself, so the extension resolves it here — `git remote get-url origin`, through the same
-// async runner the identity check awaits — and normalizes it with the ONE reader both captures
-// compare through. A checkout with no origin answers null: there is nothing to compare, so the
-// captures keep the reading they had before the repository was known instead of inventing a
-// match. Best effort, like the rest of this bookkeeping: a read that fails names nothing.
+// S8 verification: the repository THIS session's checkout belongs to, as the origin reference
+// git prints — host included, because two hosts may both carry `owner/local`. The captures refuse
+// a create that names another repository, and neither of them may run git itself, so the
+// extension resolves it here — `git remote get-url origin`, through the same async runner the
+// identity check awaits — and hands over the reference the ONE reader both captures compare
+// through. A checkout with no origin answers null: there is nothing to compare, so the captures
+// keep the reading they had before the repository was known instead of inventing a match. Best
+// effort, like the rest of this bookkeeping: a read that fails names nothing.
 async function tasksCheckoutRepository(run, cwd) {
   try {
     const read = await run('git', ['remote', 'get-url', 'origin'], cwd);
     if (!read || read.status !== 0) return null;
-    return libRequire('issues-bash-mutation.js').repositoryName(String(read.stdout || ''));
+    const reference = String(read.stdout || '').trim();
+    return reference === '' ? null : reference;
   } catch {
     return null;
   }

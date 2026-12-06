@@ -1543,10 +1543,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     (S8).** A finished `bash` call that ran `gh issue create` as the one command it ENDED with and
     printed the new issue's URL links that issue to the ONE card this session or its `/warp` lineage
     has in progress, on the PR capture's own terms: creation only (a view, a comment, a close, an edit
-    and a create the shell never ran last all link nothing), creation in THIS checkout's repository — a
-    create naming another one (`-R`/`--repo`) and a created URL whose `owner/repo` is not the origin's
-    link nothing and announce nothing, the origin being read beside the identity, while a checkout with
-    no readable origin compares nothing and keeps the number — the arrival snapshot read synchronously
+    and a create the shell never ran last all link nothing), creation in THIS checkout's repository,
+    HOST included — a create naming another one (`-R`/`--repo`) and a created URL whose `owner/repo`
+    is not the origin's link nothing and announce nothing; `github.example/owner/local` is not
+    `github.com/owner/local`, a bare `owner/repo` compares on owner and name alone because gh resolves
+    it against its default host, and a flag inside a quoted word (`--title '--repo=owner/other'`) is
+    text, never an override, so a legitimate local create is still recorded; the origin is read
+    beside the identity, while a checkout with no readable origin compares nothing and keeps the
+    number — the arrival snapshot read synchronously
     before anything awaits, the repository CONFIRMED by git before a write, several cards in progress
     ambiguous and linking nothing, and a claim that changed since arrival refused with one line. A
     card that already holds an issue is left exactly as it was, so a created issue never replaces an
@@ -1558,7 +1562,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     taken away with;
     `tools/tasks-brief.test.js` pins the dispatch shape and that an assigned issue adds no clause and
     no marker; `tools/tasks-command.test.js` pins `/tasks <text>`; `tools/tasks-issue-capture.test.js`
-    pins the capture, every association it refuses and the other repository it never links.
+    pins the capture, every association it refuses, the other host it never links and the quoted
+    `--repo=` that still links.
 
 37. **The brief has ONE language at a time, and it is a persisted document read at the dispatch.**
     `lib/tasks-language.js` owns it: the shell API's store, plugin id `odd-worktree` → `language` →
@@ -1581,6 +1586,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     being edited in a field, and only while the choice can actually be persisted — `canWriteTaskLanguage`
     asks for a store with a read and a write, on every paint, so a store published later is offered at
     once — because a session whose shell publishes none reads `es`, writes nothing, and must not
-    advertise a key that would leave the language where it was. `tools/tasks-brief.test.js` pins the two
+    advertise a key that would leave the language where it was. A store can answer that shape and still
+    refuse the write (`EISDIR` on a path that is a directory, a volume gone read-only), which no gate can
+    predict: the refusal is REMEMBERED against the api that produced it, and the next paint stops offering
+    the key while later presses do nothing, so the one case the gate cannot foresee is the case that
+    unoffers it. `tools/tasks-brief.test.js` pins the two
     languages, the dispatch-time read and the fallbacks; `tools/tasks-view.test.js` pins the third
-    segment, `alt+l`, the gate that offers it and that no other view offers it.
+    segment, `alt+l`, the gate that offers it, the refusal that takes it away and that no other view
+    offers it.

@@ -365,6 +365,14 @@ describe('the query filters files and forces groups open (S10)', () => {
     assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'REFERENCE' })), []);
   });
 
+  test('smart case follows any script, not only ASCII', () => {
+    const ACCENTS = [entry('Éclair.md', 'clean'), entry('éclair.txt', 'clean')];
+    assert.deepEqual(paths(buildRows(ACCENTS, { order: 'files', query: 'É' })), ['Éclair.md'],
+      'É is an uppercase character, so the term matches case-sensitively and skips éclair');
+    assert.deepEqual(paths(buildRows(ACCENTS, { order: 'files', query: 'é' })), ['Éclair.md', 'éclair.txt'],
+      'a lowercase term stays case-insensitive, so it finds both');
+  });
+
   test('it filters on the whole path, not the file name', () => {
     const rows = buildRows(ENTRIES, { order: 'tree', query: 'odd-prompt/' });
     assert.deepEqual(shape(rows), [

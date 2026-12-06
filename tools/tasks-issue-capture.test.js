@@ -165,6 +165,45 @@ describe('issueNumberFromResult', () => {
       }), 31, String(repository));
     }
   });
+
+  // L13(b), the issue half: `gh issue create --title '--repo=owner/other'` creates the issue in
+  // the LOCAL repository, so the capture must not read a quoted title as an override.
+  test('a `--repo=` inside a quoted title is not a repository override', () => {
+    const text = 'https://github.com/o/local/issues/31\n';
+    for (const command of [
+      "gh issue create --title '--repo=o/other' --body details",
+      'gh issue create --title "--repo=o/other" --body details',
+      "gh issue create --title '--repo o/other' --body details",
+      "gh issue create --body '--repo=o/other'",
+    ]) assert.equal(issueNumberFromResult({ command, text, isError: false, repository: 'o/local' }), 31, command);
+    assert.equal(issueNumberFromResult({
+      command: "gh issue create --title '--repo=o/local' -R o/other", text, isError: false, repository: 'o/local',
+    }), null, 'a real override beside the text is still read');
+  });
+
+  // L13(a), the issue half: the host is part of the repository, and a bare `owner/repo` spells
+  // none, so it matches on owner and name alone.
+  test('the same owner and name on another host is not local', () => {
+    const command = 'gh issue create --title t';
+    assert.equal(issueNumberFromResult({
+      command, text: 'https://github.example/o/local/issues/31\n', isError: false, repository: 'github.com/o/local',
+    }), null, 'the created URL names another host');
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create -R github.example/o/local --title t',
+      text: 'https://github.example/o/local/issues/31\n', isError: false, repository: 'github.com/o/local',
+    }), null, 'the flag names another host');
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create -R o/local --title t',
+      text: 'https://github.example/o/local/issues/31\n', isError: false, repository: 'https://github.com/o/local',
+    }), null, 'a bare flag matches the name, the created URL still names another host');
+    assert.equal(issueNumberFromResult({
+      command, text: 'https://github.com/o/local/issues/31\n', isError: false, repository: 'o/local',
+    }), 31, 'a checkout that names no host matches on owner and name');
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create -R github.com/o/local --title t',
+      text: 'https://github.com/o/local/issues/31\n', isError: false, repository: 'git@github.com:o/local.git',
+    }), 31, 'the same host, spelled differently');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -504,6 +543,28 @@ describe('the extension observation (S8)', () => {
     await sleep(250);
     assert.equal(tasksOf(file).find((entry) => entry.id === id).issue, 31);
     assert.deepEqual(notices, [['info', 'Issue #31 linked to task "Work in flight"']]);
+  });
+
+  // L13(a), end to end: the origin's HOST must reach the capture, so a create naming the same
+  // owner and name on another host is not this checkout's — before the fix the origin was folded
+  // to `owner/local` and `github.example/owner/local` looked local.
+  test('the same owner and name on another host is never linked', async () => {
+    const dir = gitCheckoutWithOrigin('https://github.com/owner/local');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-issue');
+    const before = fs.readFileSync(file);
+    const notices = [];
+    capture({
+      type: 'tool_result', toolName: 'bash',
+      input: { command: 'gh issue create -R github.example/owner/local --title "Broken pane"' },
+      content: [{ type: 'text', text: 'https://github.example/owner/local/issues/31' }], isError: false,
+    }, ctxOf(dir, 'sess-issue', notices));
+    await sleep(250);
+    assert.deepEqual(notices, [], 'another host\'s issue is never announced');
+    assert.deepEqual(fs.readFileSync(file), before, 'the local journal is byte-identical');
+    const task = tasksOf(file).find((entry) => entry.id === id);
+    assert.equal(task.issue, undefined);
+    assert.equal(task.createIssue, true, 'the mark the task carries is kept');
   });
 
   // A checkout with no origin has nothing to compare: the local case keeps the behaviour it had,

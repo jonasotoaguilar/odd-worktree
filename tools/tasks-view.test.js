@@ -1764,6 +1764,30 @@ describe('the language the brief is written in (S10)', () => {
     assert.match(footerOf(m.screen(170)), /alt\+l lang/);
   });
 
+  // S10: a native store can answer "a document can be set" and then refuse the write itself — the
+  // verifier's `EISDIR`. That is only discoverable at the first write, so the key is offered until
+  // then and the person may press it: the language stays where it was, the failure is remembered,
+  // and the next paint stops advertising a key that cannot act.
+  test('a store whose write fails keeps the language and its entry disappears on the next paint (S10)', () => {
+    const api = {
+      schema: 'odd-worktree/shell-api',
+      version: 1,
+      createStore: () => ({
+        get: (_key, fallback) => fallback,
+        set: () => { throw Object.assign(new Error('EISDIR: illegal operation on a directory'), { code: 'EISDIR' }); },
+      }),
+    };
+    const m = mount({ project: 'odd-worktree', shellApi: api });
+    assert.match(footerOf(m.screen(170)), /alt\+l lang/, 'nothing has failed yet, so the key is offered');
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/, 'the language stays where it was');
+    assert.doesNotMatch(footerOf(m.screen(170)), /alt\+l/, 'and the paint after it offers no key that cannot act');
+    const before = m.renders();
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/);
+    assert.equal(m.renders(), before, 'the key it no longer offers does nothing and repaints nothing');
+  });
+
   test('no other view offers it, and the chord writes nothing there', () => {
     const store = languageStore();
     const m = mount({ project: 'odd-worktree', shellApi: store.api });

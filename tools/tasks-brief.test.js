@@ -471,6 +471,33 @@ describe('the persisted language (S10)', () => {
     assert.equal(language.canWriteTaskLanguage({ createStore: () => { throw new Error('disk'); } }), false);
   });
 
+  // S10: reachability is what the module can know BEFORE the first write. A store that answers
+  // `get`/`set` and then refuses the write — the verifier's `EISDIR` — is only discoverable at that
+  // write: the language stays where it was, the failure is remembered, and the question answers
+  // `false` from then on so no panel offers a key that cannot act.
+  test('a store whose own write throws keeps the language, is remembered, and is never offered again', () => {
+    const store = fakeShellApi();
+    const api = {
+      ...store.api,
+      createStore: () => ({
+        get: (key, fallback) => (store.documents.has(key) ? store.documents.get(key) : fallback),
+        set: () => {
+          throw Object.assign(new Error('EISDIR: illegal operation on a directory'), { code: 'EISDIR' });
+        },
+      }),
+    };
+    assert.equal(language.canWriteTaskLanguage(api), true, 'the store answers that a document can be set');
+    assert.equal(language.toggleTaskLanguage(api), 'es', 'the language stays where it was');
+    assert.equal(language.readTaskLanguage(api), 'es', 'and nothing was stored');
+    assert.equal(language.canWriteTaskLanguage(api), false, 'the failure is remembered');
+    assert.equal(language.toggleTaskLanguage(api), 'es', 'the toggle answers the unchanged language, not one that would vanish');
+    // A store that writes fine is unaffected by this one's failure.
+    const working = fakeShellApi();
+    assert.equal(language.canWriteTaskLanguage(working.api), true);
+    assert.equal(language.toggleTaskLanguage(working.api), 'en');
+    assert.equal(language.canWriteTaskLanguage(working.api), true, 'a write that happened keeps the key');
+  });
+
   test('the published api is what a paint asks when it names none, and no answer ever writes', () => {
     assert.equal(withShellApi(undefined, () => language.canWriteTaskLanguage()), false, 'no published store');
     const store = fakeShellApi();

@@ -194,9 +194,11 @@ async function mountPicker(host) {
 }
 
 // The picker mounted and its probe pass already settled — every row has its answer and the first-run
-// rule has run — which is what a person sees a moment after opening it.
+// rule has run — which is what a person sees a moment after opening it. The first `render` is what
+// starts the pass (a component nobody painted probes nothing), so it is drawn here.
 async function openPicker(host) {
   const opened = await mountPicker(host);
+  opened.component.render(80);
   await settle();
   return opened;
 }
@@ -1209,6 +1211,8 @@ describe('the panel opens before any answer arrives', () => {
     assert.equal(lines[3], 'Text to speech · Piper · checking…');
     assert.equal(lines[4], 'Music · Local synth · ready', 'the always-ready option answers without a probe');
     assert.equal(lines[5], 'Engine · ffmpeg · checking…');
+    // The pass is scheduled by the frame above, so it is one tick away — never earlier.
+    await settle();
     assert.deepEqual(
       asked,
       ['pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes'],
@@ -1490,6 +1494,8 @@ describe('the first run, after the pass settles', () => {
 
     assert.deepEqual(host.writes, [], 'nothing is written while an answer is still out');
     assert.equal(rows(component)[2], 'Video · Pexels · checking…');
+    // The pass starts from the frame just drawn, so its probes are one tick away.
+    await settle();
 
     const answers = {
       pexels: 'ready',
@@ -1527,11 +1533,11 @@ describe('the first run, after the pass settles', () => {
       states: { ...ALL_READY },
       writeSetting: async () => { throw new Error('EACCES: /home/person/.pi/settings.json'); },
     });
-    const { pending, component } = await mountPicker(host);
+    const { pending, component } = await openPicker(host);
 
     await waitFor(() => host.notices.length === 1, 'the fixed sentence');
     await settle();
-    assert.deepEqual(host.notices, [{ text: MESSAGES.write_failed, level: 'error' }]);
+    assert.deepEqual(host.notices, [{ text: MESSAGES.first_run_write_failed, level: 'error' }]);
     assert.doesNotMatch(host.notices[0].text, /EACCES|settings\.json|home/);
 
     let closed = false;
@@ -1543,5 +1549,197 @@ describe('the first run, after the pass settles', () => {
 
     component.handleInput(ESCAPE);
     assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+});
+
+// --- five defects the independent review found in the panel -----------------------------------
+
+describe('the probe pass starts on the first frame, not at mount', () => {
+  test('a host that has not painted asks nothing, and the first render draws the frame and starts the pass', async () => {
+    const asked = [];
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: (optionId) => {
+        asked.push(optionId);
+        return Promise.resolve(ALL_READY[optionId] ?? 'unconfigured');
+      },
+    });
+    const { pending, component } = await mountPicker(host);
+    await settle();
+    assert.deepEqual(asked, [], 'a probe may spawn nothing before the host paints its first frame');
+
+    // The first frame is drawn from the settings read alone, and only then does the pass begin.
+    const lines = rows(component);
+    assert.match(lines[0], /^╭─ Video generation · 4 sections/, 'the frame is drawn');
+    assert.equal(lines[2], 'Video · Pexels · checking…', 'with the rows that are not answered yet');
+    await settle();
+    assert.deepEqual(asked, [
+      'pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes',
+    ], 'the probes start after the frame');
+    assert.equal(rows(component)[2], 'Video · Pexels · ready');
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+
+    // A component that is never rendered starts nothing, writes nothing and answers esc.
+    const neverAsked = [];
+    const unrendered = createHost({
+      store: settingsStore({ global: {}, project: {} }),
+      probe: (optionId) => {
+        neverAsked.push(optionId);
+        return Promise.resolve('ready');
+      },
+    });
+    const second = await mountPicker(unrendered);
+    await settle();
+    assert.deepEqual(neverAsked, [], 'no frame, no probe');
+    assert.deepEqual(unrendered.writes, [], 'and no first-run write');
+    second.component.handleInput(ESCAPE);
+    assert.deepEqual(await second.pending, { ok: true, cancelled: true });
+  });
+});
+
+describe('an install re-probes only the option it installed', () => {
+  test('one probe, and a probe that never answers leaves the keys working', async () => {
+    const asked = [];
+    const states = { ...ALL_READY, piper: 'not installed' };
+    let hang = false;
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: (optionId) => {
+        asked.push(optionId);
+        return hang ? new Promise(() => {}) : Promise.resolve(states[optionId] ?? 'unconfigured');
+      },
+      confirmation: { lines: ['Download: 12 MB', 'Licence: MIT'] },
+    });
+    const { pending, component } = await openTtsSection(host);
+    assert.deepEqual(asked, [
+      'pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes',
+    ], 'the opening pass asks every option');
+    asked.length = 0;
+    hang = true;
+
+    component.handleInput(ENTER);
+    await waitFor(() => host.notices.length === 1, 'the install');
+    assert.equal(host.installs.length, 1);
+    await settle();
+    assert.deepEqual(asked, ['piper'], 'the re-probe asks the installed option and nothing else');
+
+    // The re-probe is nobody's wait: a key acts while it is still out.
+    component.handleInput(DOWN);
+    assert.ok(component.render(80).some((line) => line.includes('▸ Azure')), 'a key still acts');
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+});
+
+describe('an injected binding always beats a raw fallback', () => {
+  test('confirm remapped to k wins over k-as-up, and a raw k still moves up when the manager is silent', async () => {
+    const remapped = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: (data, name) => name === 'tui.select.confirm' && data === 'k' },
+    });
+    const first = await openPicker(remapped);
+    first.component.handleInput('k');
+    assert.match(rows(first.component)[0], /^╭─ Video generation · Video/,
+      'k opened the focused section instead of moving the cursor');
+    first.component.handleInput(ESCAPE);
+    await first.pending;
+
+    const silent = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: () => false },
+    });
+    const second = await openPicker(silent);
+    second.component.handleInput('k');
+    assert.match(rows(second.component)[0], /^╭─ Video generation · 4 sections/, 'still on the section screen');
+    assert.ok(second.component.render(80).some((line) => line.includes('▸ Engine · ffmpeg · ready')),
+      'the raw k is still up');
+    second.component.handleInput(ESCAPE);
+    await second.pending;
+  });
+});
+
+describe('esc closes the panel even while an action is in flight', () => {
+  test('closes while a d write is pending, and the write still reports its own outcome', async () => {
+    let release = null;
+    const written = [];
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      writeSetting: (entry) => new Promise((resolve) => {
+        written.push(entry);
+        release = () => resolve({ ...entry, path: '/nowhere' });
+      }),
+    });
+    const { pending, component } = await openTtsSection(host);
+
+    component.handleInput('d');
+    await waitFor(() => typeof release === 'function', 'the pending write');
+    assert.deepEqual(written, [{ document: 'global', key: 'tts', value: 'piper' }]);
+
+    let settled = null;
+    void pending.then((value) => { settled = value; });
+    component.handleInput(ESCAPE);
+    await waitFor(() => settled !== null, 'the panel to close while the write is still out');
+    assert.deepEqual(settled, { ok: true, cancelled: true }, 'the footer said esc closes, and it did');
+
+    release();
+    await waitFor(() => host.notices.length === 1, 'the write outcome');
+    assert.equal(host.notices[0].text, MESSAGES.global_saved('tts', 'Piper'),
+      'the write that was already in flight still reports itself');
+    assert.doesNotThrow(() => component.render(80), 'a repaint of the closed panel throws nothing');
+  });
+});
+
+describe('an honest sentence for a first-run write that failed part way', () => {
+  test('a first section saved and a second refused reads its own sentence, which claims no false nothing', async () => {
+    const saved = [];
+    const host = createHost({
+      store: settingsStore({ global: {}, project: {} }),
+      states: { ...ALL_READY },
+      writeSetting: async (entry) => {
+        if (entry.key === 'tts') throw new Error('EACCES: /home/person/.pi/settings.json');
+        saved.push(entry);
+        host.store.write(entry);
+        return { ...entry, path: '/nowhere' };
+      },
+    });
+    const { pending, component } = await openPicker(host);
+
+    await waitFor(() => host.notices.length === 1, 'the first-run sentence');
+    assert.deepEqual(saved, [{ document: 'global', key: 'video', value: 'pexels' }],
+      'the video section was stored before the tts write refused');
+    assert.equal(host.notices[0].text, MESSAGES.first_run_write_failed);
+    assert.equal(host.notices[0].level, 'error');
+    assert.doesNotMatch(host.notices[0].text, /nothing was changed|nothing has changed|nothing was written/i,
+      'a default was written before the refusal');
+    assert.match(host.notices[0].text, /may already have a default stored/);
+    assert.doesNotMatch(host.notices[0].text, /EACCES|settings\.json|home/);
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+});
+
+describe('the d and s write keeps its own sentence', () => {
+  test('a failed default write still reads that nothing was changed, because nothing was', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      writeSetting: async () => { throw new Error('EIO: /home/person/.pi/settings.json'); },
+    });
+    const { pending, component } = await openTtsSection(host);
+
+    component.handleInput('d');
+    await waitFor(() => host.notices.length === 1, 'the write refusal');
+    assert.equal(host.notices[0].text, MESSAGES.write_failed);
+    assert.equal(host.notices[0].text, 'The default could not be saved; nothing was changed.');
+    assert.doesNotMatch(host.notices[0].text, /EIO|settings\.json|home/);
+
+    component.handleInput(ESCAPE);
+    await pending;
   });
 });

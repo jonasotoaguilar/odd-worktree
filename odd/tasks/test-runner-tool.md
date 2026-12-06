@@ -39,7 +39,7 @@ through its own description and guideline, not through a new step).
 - T4 (S1, S5) Registration, the overlay sets, and the suites that enumerate tools. Commit: 0f00b15.
 - T5 Docs: `docs/codebase/{invariants,code-map}.md` (the orchestrator text is at its ceiling, so the tool reaches the model through its own description). Commit: c33f1b9.
 - T6 (S4) Real-project proof: this repository answered `node-test` from `package.json#scripts.test` and ran the one test file a change reached; an isolated clone of reviewgraph answered `cargo` from `Cargo.toml` and ran its 22 test targets. Commit: none.
-- T7 Full suite and the work-unit commits. Commit: pending.
+- T7 Full suite (`npm test`) on the final tree: 5,830 tests, 5,824 pass, 0 fail, 5 skipped, 1 todo, exit 0. Commit: 5fa1d29.
 
 ## Log
 

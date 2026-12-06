@@ -4441,26 +4441,30 @@ test('S4 (T3): a warm identity survives a process restart, so its first read is 
 // count the response reported) or older than the full-read TTL is NOT hydrated,
 // so `plan` still answers the full read it always did.
 test('S4 (T3): a stored entry past its full TTL, or inconsistent, is still read whole', async () => {
-  const cacheHome = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-issues-stale-home-')));
   const savedCacheHome = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = cacheHome;
   try {
     const checkout = makeCheckout();
     const row = { number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' };
     const { createIssuesCacheStore } = require('../lib/issues-cache-store.js');
-    const seeded = createIssuesCacheStore({ dir: path.join(cacheHome, 'odd-worktree') });
-    const seed = (overrides) => seeded.save(IDENTITY, {
-      buckets: { mine: [], assigned: [row], involved: [] },
-      counts: { mine: 0, assigned: 1, involved: 0 },
-      truncated: { mine: false, assigned: false, involved: false },
-      inconsistent: false,
-      full: true,
-      syncedAt: Date.now(),
-      lastApplied: 1,
-      ...overrides,
-    });
 
-    const readQuery = async () => {
+    // Each read gets its OWN cache directory. The read fires its disk write and never awaits it — that is the contract
+    // the two tests below hold — so two reads sharing a directory race: the first read's late write lands after the
+    // second seed and replaces it, and the second read then trusts an entry this test meant to be distrusted. Isolating
+    // the directory is what makes the assertion about the entry, which is the only thing under test.
+    const readWhole = async (overrides) => {
+      const cacheHome = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-issues-stale-home-')));
+      process.env.XDG_CACHE_HOME = cacheHome;
+      const seeded = createIssuesCacheStore({ dir: path.join(cacheHome, 'odd-worktree') });
+      await seeded.save(IDENTITY, {
+        buckets: { mine: [], assigned: [row], involved: [] },
+        counts: { mine: 0, assigned: 1, involved: 0 },
+        truncated: { mine: false, assigned: false, involved: false },
+        inconsistent: false,
+        full: true,
+        syncedAt: Date.now(),
+        lastApplied: 1,
+        ...overrides,
+      });
       const { registered } = installShellApi();
       const loaded = await loadExtension({});
       ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
@@ -4472,12 +4476,10 @@ test('S4 (T3): a stored entry past its full TTL, or inconsistent, is still read 
       return graphqlQueryOf(graphqlCalls(gh.calls)[0]);
     };
 
-    await seed({ syncedAt: Date.now() - 3600000 });
-    assert.ok((await readQuery()).includes('first: 100'),
+    assert.ok((await readWhole({ syncedAt: Date.now() - 3600000 })).includes('first: 100'),
       'an entry older than the full-read TTL is re-read whole, exactly like the in-memory cache plans it');
 
-    await seed({ inconsistent: true });
-    assert.ok((await readQuery()).includes('first: 100'),
+    assert.ok((await readWhole({ inconsistent: true })).includes('first: 100'),
       'an inconsistent entry is never trusted for a total either');
   } finally {
     if (savedCacheHome === undefined) delete process.env.XDG_CACHE_HOME;

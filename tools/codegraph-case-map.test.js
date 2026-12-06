@@ -93,6 +93,14 @@ test('S4: the local helpers carry their own spans and calls, so a helper change 
   assert.ok(caseOf(map, 'two').calls.includes('other'));
 });
 
+test('S2: a `test` that is not a call is no case site and no unresolved count', () => {
+  // A Rust #[test] attribute carries the word and no call: the map must not read the next `(` as its arguments.
+  const source = "#[test]\nfn first() {}\n#[test]\nfn second() {}\n";
+  const map = parseCaseMap(source);
+  assert.deepEqual(map.cases, []);
+  assert.equal(map.unresolved, 0);
+});
+
 test('S2: a source with no case answers empty lists and no unresolved count', () => {
   const map = parseCaseMap(`${IMPORT}module.exports = { rate };\n`);
   assert.deepEqual(map.cases, []);

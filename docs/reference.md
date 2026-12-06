@@ -1418,19 +1418,24 @@ wear the theme's `selectedBg` band on every cell, the same band every focused ro
 of this repo wears, and that band is the pane's ONLY background: a comment row is
 never banded, and nothing else in the pane carries a background.
 
-**The change colours the number, not the row.** A line the focused file ADDED
-against main paints the `+` cell immediately left of its number AND that
-LINE-NUMBER cell in `toolDiffAdded` — the role the `edit` card paints an addition
-with — and nothing else: a marked added line reads `▏+42`, and no cell of the pane
-carries a background for the diff, so a change can never be read as a selected
-fragment. That cell is reserved on every numbered row and blank elsewhere, which
-is why the code column sits one column further right and a comment block's indent
-with it. It is the final state, so a removed line is never painted, and a line
-outside the change keeps the dim number it always had. The ranges come from the
-same comparison the badge and the footer name: the merge base of that branch and
-`HEAD`, read against the working tree, so uncommitted work counts. A file the
-comparison marks as all new colours every number, a `clean` file paints none and is
-not read for one, and a panel with no comparison to read paints none.
+**The change colours the row, not a band.** A line the focused file ADDED against
+main wears the `edit` card's addition role, `toolDiffAdded`, across the WHOLE row:
+the `+` cell immediately left of its number, that LINE-NUMBER cell and the line's
+own code — every wrapped row the line paints — so a marked added line reads
+`▏ +42 const x = 1`. Like a changed row of that card, an added line carries no syntax
+colour of its own: the highlighter's paint is dropped for it and its plain source text
+is what the role colours, while every other line keeps its highlight. The mark column
+keeps its own role and a continuation row's blank gutter stays `dim`. No cell of the
+pane carries a background for the diff, and the role costs no column, so a change can
+never be read as a selected fragment and no row changes width. That reserved cell is
+spent on every numbered row and blank elsewhere, which is why the code column sits one
+column further right and a comment block's indent with it. It is the final state, so a
+removed line is never painted, and a line outside the change keeps the dim number it
+always had. The ranges come from the same comparison the badge and the footer name:
+the merge base of that branch and `HEAD`, read against the working tree, so
+uncommitted work counts. A file the comparison marks as all new colours every number,
+a `clean` file paints none and is not read for one, and a panel with no comparison to
+read paints none.
 
 **Read-only, and one key.** The panel reads and paints: it writes nothing,
 stages nothing and opens no network, and every child is a fixed argv with a

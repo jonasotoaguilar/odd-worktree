@@ -329,3 +329,16 @@ test('S13: a runner that collected nothing is a skip, not a failure that says a 
   assert.match(renderRun(answer), /SKIP tests\/support\.py · pytest tests\/support\.py/);
   assert.equal(answer.files[0].broken, false, 'a skip is not a broken runner either');
 });
+
+test('S13: a runner that exits 0 after collecting nothing is a skip, never a passing suite', async () => {
+  // `ctest` in a directory that holds no configured test set prints "No tests were found!!!" and exits 0. Reading that
+  // exit code alone would report a suite that passed; it ran nothing.
+  const seam = stubs({ changed: ['src/main.c'], affected: 'tests/a.c\n' });
+  seam.readFile = async (file) => (file === 'CMakeLists.txt' ? 'enable_testing()\n' : KNOWN.has(nodePath.basename(file)) ? null : null);
+  seam.exec = async () => ({ code: 0, stdout: 'Test project /repo\nNo tests were found!!!\n', stderr: '' });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.files[0].status, 'skip');
+  assert.equal(answer.summary.pass, 0, 'a run that collected nothing is no pass');
+  assert.equal(answer.summary.skipped, 1);
+});

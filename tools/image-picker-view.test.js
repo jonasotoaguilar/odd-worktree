@@ -125,7 +125,7 @@ test('S17: the entry screen has exactly two focusable rows, External providers a
   const { view } = makeView();
   const { lines, rows } = screen(view, 80);
 
-  assert.equal(rows[0].startsWith('╭─ Image generation · 2 sections'), true, 'the title names the panel and its count');
+  assert.equal(rows[0].startsWith('╭─ Image generation ─'), true, 'the title names the panel and no count');
   assert.equal(rows[0].endsWith('esc ─╮'), true, 'the corner carries the close key');
   assert.equal(rows[1], 'provider: none', 'header line 1 is the selected provider');
   assert.equal(rows[2], 'model: none', 'header line 2 is its selected model');
@@ -599,6 +599,129 @@ test('T36: escape cancels the running install, and it is the only key that acts'
   view.handleInput('\u001b');
   assert.deepEqual(cancelled, [true], 'escape aborts the download');
   assert.deepEqual(effects, [], 'the panel stays until the install really ends');
+});
+
+// --- S1/S7/S8 (image-ux-fixes): the confirmation page, the model's own scope, the root title ---
+
+// The confirmation the command hands the view for one local row: the same facts the host dialog
+// showed, one per line, in the order the confirmation states them.
+const CONFIRMATION_LINES = [
+  'Download: 6.94 GB',
+  'File: sd_xl_base_1.0.safetensors (6.94 GB)',
+  'Memory: 8 GB of RAM (estimated, not a measured minimum)',
+  'Format: safetensors',
+  'Family: stable-diffusion-xl',
+  'Focus: general',
+  'Licence: CreativeML OpenRAIL++-M',
+];
+const NOT_INSTALLED_ROW = {
+  id: 'sdxl-base-1.0',
+  label: 'SDXL Base 1.0',
+  installed: false,
+  line: 'local · general · SDXL Base 1.0 · not installed · 6.94 GB',
+  confirmation: CONFIRMATION_LINES,
+};
+
+test('S8: the root title is the panel name alone, and each sub-panel keeps its own count', () => {
+  const entry = makeView();
+  assert.match(screen(entry.view).rows[0], /^╭─ Image generation ─+ esc ─╮$/, 'no section count on the root panel');
+
+  const external = makeView();
+  open(external.view, 'external');
+  assert.match(screen(external.view).rows[0], /^╭─ Image generation · 4 providers ─+ esc ─╮$/, 'the provider list keeps its count');
+
+  const local = makeView();
+  open(local.view, 'local');
+  assert.match(screen(local.view).rows[0], /^╭─ Image generation · 2 local models ─+ esc ─╮$/, 'the local list keeps its own');
+});
+
+test('S7/S4: the model header names its own scope and its thinking level, like the provider line', () => {
+  const codexRow = (extra) => ({ ...EXTERNAL_ROWS[0], ...extra });
+
+  const project = makeView({
+    selectedProvider: 'codex',
+    selectedScope: 'project',
+    externals: [codexRow({ model: 'gpt-6-astra', effort: 'medium', modelScope: 'project' })],
+  });
+  assert.equal(screen(project.view).rows[1], 'provider: codex · project');
+  assert.equal(screen(project.view).rows[2], 'model: gpt-6-astra · medium · project', 'the model line names its own scope');
+
+  // The provider is the project's and the model the global one: each line names the document it
+  // comes from, so a project model stays the project's even when it names the global one.
+  const globalModel = makeView({
+    selectedProvider: 'codex',
+    selectedScope: 'project',
+    externals: [codexRow({ model: 'gpt-6-astra', effort: 'medium', modelScope: 'global' })],
+  });
+  assert.equal(screen(globalModel.view).rows[1], 'provider: codex · project');
+  assert.equal(screen(globalModel.view).rows[2], 'model: gpt-6-astra · medium · global');
+
+  // A model that reports no thinking level shows none, and a model nothing is stored for carries no
+  // scope either: the provider's own default belongs to no document.
+  const silent = makeView({
+    selectedProvider: 'openai',
+    selectedScope: 'project',
+    externals: [
+      codexRow(),
+      { ...EXTERNAL_ROWS[1], model: 'gpt-image-1', effort: '', modelScope: 'project' },
+    ],
+  });
+  assert.equal(screen(silent.view).rows[2], 'model: gpt-image-1 · project', 'no invented level');
+
+  const unstored = makeView({ selectedProvider: 'codex', externals: [codexRow({ model: 'gpt-6-astra', effort: '', modelScope: '' })] });
+  assert.equal(screen(unstored.view).rows[2], 'model: gpt-6-astra', 'the default model of a provider belongs to no document');
+
+  const local = makeView({ selectedProvider: 'local:sd-turbo', selectedScope: 'project' });
+  assert.equal(screen(local.view).rows[2], 'model: SD-Turbo', 'a local selection is its own model, as before');
+});
+
+test('S1: enter on a model that is not installed shows its confirmation as a page of this panel', () => {
+  const installs = [];
+  const { view, effects } = makeView({
+    screen: 'local',
+    locals: [NOT_INSTALLED_ROW],
+    install: (id, onProgress, options) => {
+      installs.push({ id, options });
+      return new Promise(() => {});
+    },
+  });
+
+  view.handleInput('\r');
+  assert.equal(view.state.screen, 'confirm', 'the confirmation is a screen of the same panel, not a second one');
+  assert.deepEqual(effects, [], 'no effect leaves: the mounted panel stays the one the person sees');
+  assert.deepEqual(installs, [], 'nothing is asked to download before the question is answered');
+
+  const confirmed = screen(view);
+  assert.match(confirmed.rows[0], /^╭─ Image generation · Install SDXL Base 1\.0\? ─+ esc ─╮$/, 'the title asks the question');
+  assert.deepEqual(listRows(view), CONFIRMATION_LINES.map((line) => `  ${line}`), 'every fact the host dialog showed, in order');
+  assert.equal(legendOf(view), 'enter install · esc back', 'the two keys this page offers');
+
+  // escape goes back to the list the person came from, and the page opens again from it.
+  view.handleInput('\u001b');
+  assert.equal(view.state.screen, 'local', 'escape returns to the local list');
+  assert.deepEqual(listRows(view), [`▸ ${NOT_INSTALLED_ROW.line}`], 'the list is back, untouched');
+  view.handleInput('\r');
+  assert.equal(view.state.screen, 'confirm');
+
+  // enter answers the confirmation: the install runs in this panel, already confirmed.
+  view.handleInput('\r');
+  assert.equal(view.state.screen, 'local', 'the list is back while the bytes arrive');
+  assert.equal(view.state.installing, true, 'the install block belongs to the panel');
+  assert.deepEqual(installs, [{ id: 'sdxl-base-1.0', options: { confirmed: true } }], 'the question this page drew is the one answered');
+});
+
+test('S1: a row that is already installed still installs on its first enter, with no page of its own', () => {
+  const installs = [];
+  const { view } = makeView({
+    screen: 'local',
+    install: (id) => {
+      installs.push(id);
+      return new Promise(() => {});
+    },
+  });
+  view.handleInput('\r');
+  assert.equal(view.state.screen, 'local', 'the removal question is not this view\'s');
+  assert.deepEqual(installs, ['sd-turbo'], 'the installed row keeps the seam it had');
 });
 
 test('T36: the block fits 80 and 120 columns, and a long component label truncates', () => {

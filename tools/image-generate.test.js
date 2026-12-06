@@ -570,6 +570,37 @@ describe('a selected model is dispatched through the roster', () => {
     assert.deepEqual(registry.calls.auth, ['openai'], 'Pi resolves exactly the key of the named provider');
   });
 
+  // S4 (image-ux-fixes): the thinking level chosen with the model is part of what produced the
+  // image, so the tool's own result line states it, right after the model.
+  test('S4: the thinking level of the stored model rides with it in the result line', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'codex', codexModel: 'gpt-6-astra', codexEffort: 'medium' });
+    const { tool, seen } = makeTool({ agentRoot });
+    const modelRegistry = readyRegistry({ statuses: { 'openai-codex': { configured: true, source: 'stored' } } });
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.request, 1, 'the subscription transport ran');
+    assert.equal(result.details.model, 'codex:gpt-6-astra');
+    assertTextMatches(textOf(result), /^image_generate · codex:gpt-6-astra · medium · image\/png · \d+ bytes$/m,
+      'the model, its thinking, the format and the size, in that order');
+  });
+
+  // A model that reports no thinking level has none stored, so its line is byte for byte the line
+  // this tool has always answered.
+  test('S4: a model with no thinking level keeps today\'s exact result line', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'openai', openaiModel: 'gpt-image-1' });
+    const modelRegistry = readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } });
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async () => jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] }),
+    });
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assertTextMatches(textOf(result), /^image_generate · openai:gpt-image-1 · image\/png · \d+ bytes$/m,
+      'no thinking field appears for a model that reports none');
+  });
+
   test('a stored google provider is sent over the Gemini wire', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'google', googleModel: 'gemini-2.5-flash-image' });

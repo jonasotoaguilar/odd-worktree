@@ -745,9 +745,9 @@ test('9b. every local row shows its focus before its label, in one compact line'
   assert.deepEqual(rows, [
     'local · general · Stable Diffusion 1.5 · not installed · 4.27 GB',
     'local · general · SDXL Base 1.0 · not installed · 6.94 GB',
-    // A preset states only what it would download NOW: the adapter, then the base it does not have.
-    'local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB',
     'local · general · Z-Image-Turbo (GGUF Q4_0) · not installed · 6.52 GB',
+    // S9: the one entry of its own focus follows the dominant one as its own run.
+    'local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB',
   ]);
   assert.equal(rows.some((row) => row.startsWith('local · brand · ')), false, 'the empty brand focus is not offered');
   assert.equal(rows.some((row) => row.startsWith('local · game assets · ')), false, 'nor a focus nothing carries');
@@ -1113,7 +1113,7 @@ test('14. a host with ctx.ui.custom mounts the T27 panel: two entries, d writes 
     overlay: true,
     overlayOptions: { anchor: 'bottom-center', width: '100%', margin: 0, maxHeight: 24 },
   }, 'the `/warp` panel geometry');
-  assert.match(ui.mounts[0].firstFrame, /╭─ Image generation · 2 sections/, 'the entry screen is the first frame');
+  assert.match(ui.mounts[0].firstFrame, /╭─ Image generation ─/, 'the entry screen is the first frame');
   assert.deepEqual(ui.mounts[0].firstFrame.split('\n').slice(4, 6).map((line) => line.slice(2, -2).trim()),
     ['▸ External providers', 'Local models'], 'two focusable entries, and headers above them');
   assert.match(ui.mounts[1].firstFrame, /provider: codex/, 'the header reads the new selection');
@@ -1587,7 +1587,7 @@ const BLOCK_EMPTY = '░';
 
 test('19. the panel draws the install block while the bytes arrive, and the row comes back installed', async () => {
   const f = fixture();
-  const ui = installHost([['\u001b[B', '\r', '\r'], ['\u001b', '\u001b']]);
+  const ui = installHost([['\u001b[B', '\r', '\r', '\r'], ['\u001b', '\u001b']]);
   const transport = transportReporting(4096);
   const result = await run(f, { ui, registry: registry(), catalog: tinyCatalog(), transport });
 
@@ -1624,7 +1624,7 @@ test('19. the panel draws the install block while the bytes arrive, and the row 
 
 test('19b. a failed install takes the block away and leaves the row missing', async () => {
   const f = fixture();
-  const ui = installHost([['\u001b[B', '\r', '\r'], ['\u001b', '\u001b']]);
+  const ui = installHost([['\u001b[B', '\r', '\r', '\r'], ['\u001b', '\u001b']]);
   await run(f, {
     ui,
     registry: registry(),
@@ -1647,7 +1647,7 @@ test('19b. a failed install takes the block away and leaves the row missing', as
 
 test('19c. escape in the panel cancels the download, and the block goes with it', async () => {
   const f = fixture();
-  const ui = installHost([['\u001b[B', '\r', '\r'], ['\u001b', '\u001b']]);
+  const ui = installHost([['\u001b[B', '\r', '\r', '\r'], ['\u001b', '\u001b']]);
   const transport = async (request) => {
     request.onProgress({ receivedBytes: 2048, totalBytes: 4096 });
     await new Promise((_resolve, reject) => {
@@ -1682,7 +1682,7 @@ test('19d. a progress tick reads no ground and no registry: one read per mount, 
     return modelsOf(provider);
   };
   const reads = [];
-  const ui = installHost([['\u001b[B', '\r', '\r'], ['\u001b', '\u001b']]);
+  const ui = installHost([['\u001b[B', '\r', '\r', '\r'], ['\u001b', '\u001b']]);
   const transport = async (request) => {
     request.onProgress({ receivedBytes: 1024, totalBytes: 4096 });
     reads.push({ status: reg.statusReads.length, models: modelReads.length, mounts: ui.mounts.length });
@@ -1701,4 +1701,179 @@ test('19d. a progress tick reads no ground and no registry: one read per mount, 
   assert.equal(ui.mounts.length, 2, 'the only other mount is the one after the install ends');
   assert.equal(reg.statusReads.length, reads[0].status * 2, 'each mount reads the roster once, and a tick adds none');
   assert.equal(modelReads.length, reads[0].models * 2, 'and each mount reads the model list once');
+});
+
+// --- 20. T1 (S1 — image-ux-fixes): the install confirmation is a page of the panel -------------
+
+// The inner text of every framed line, trimmed: what a person reads inside the panel.
+function pageRows(frame) {
+  return frame.split('\n').map((line) => (line.startsWith('│') ? line.slice(2, -2).replace(/\s+$/, '') : line));
+}
+
+test('20. enter on a model that is not installed confirms inside the panel, never behind it', async () => {
+  const f = fixture();
+  // down to Local models, enter, down to the non-commercial entry, enter: the question, in the panel.
+  const ui = installHost([['\u001b[B', '\r', '\u001b[B', '\r']]);
+  const transport = transportWriting(8192);
+  const running = run(f, { ui, registry: registry(), catalog: tinyCatalog(), transport });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(ui.mounts.length, 1, 'the panel the person is looking at is the one that asks');
+  assert.equal(ui.mounts[0].view.state.screen, 'confirm', 'the confirmation replaces the list inside the same panel');
+  assert.equal(ui.confirmCalls.length, 0, 'no host dialog is drawn behind the panel');
+
+  const page = pageRows(strip(ui.mounts[0].view.render(100)));
+  assert.match(page[0], /^╭─ Image generation · Install Tiny Non-Commercial\? /, 'the question is the panel title');
+  for (const line of [
+    'Download: 12288 B',
+    'Base: Tiny Model · 4096 B downloaded with it',
+    'File: tiny-nc.safetensors (8192 B)',
+    'Memory: 8 GB of RAM (estimated, not a measured minimum)',
+    'Format: safetensors',
+    'Family: flux',
+    'Focus: pixel art',
+    'Licence: Tiny Research License (NON-COMMERCIAL)',
+    'Commercial use: not allowed; this licence is NON-COMMERCIAL.',
+    RUNTIME_LINE,
+  ]) {
+    assert.ok(page.includes(`  ${line}`), `the confirmation still states ${JSON.stringify(line)}`);
+  }
+  assert.equal(transport.calls.length, 0, 'nothing is downloaded before the question is answered');
+
+  // escape leaves the question and returns to the list, still inside the same mounted panel.
+  ui.mounts[0].view.handleInput('\u001b');
+  assert.equal(ui.mounts[0].view.state.screen, 'local');
+  assert.equal(
+    pageRows(strip(ui.mounts[0].view.render(100))).some((row) => row.replace(/^▸ /, '').trim() === 'local · pixel art · Tiny Non-Commercial · not installed · 8192 B + base 4096 B'),
+    true,
+    'the list is back, on the row the question was asked about',
+  );
+
+  ui.mounts[0].view.handleInput('\u001b');
+  ui.mounts[0].view.handleInput('\u001b');
+  const result = await running;
+  assert.equal(result.cancelled, true);
+  assert.equal(result.changed, false);
+  assert.equal(transport.calls.length, 0, 'a question nobody answered downloads nothing');
+  assert.deepEqual(store.listInstalled(f.modelsRoot, tinyCatalog()), []);
+});
+
+// --- 16d. T2 (S2, S7 — image-ux-fixes): the model lives where the provider lives ----------------
+
+test('16d. a model chosen for the project is written there with its thinking, and the panel repaints at once', async () => {
+  const f = fixture(true);
+  const ui = panelHost([['\r', 's'], ['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6.1-terra', 'medium']);
+  const result = await run(f, {
+    ui,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
+      chat: {
+        'openai-codex': [
+          { id: 'gpt-6-astra', type: 'chat' },
+          {
+            id: 'gpt-6.1-terra',
+            type: 'chat',
+            reasoning: true,
+            thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null },
+          },
+        ],
+      },
+    }),
+  });
+
+  assert.deepEqual(readBlock(f.projectSettingsFile), { provider: 'codex', codexModel: 'gpt-6.1-terra', codexEffort: 'medium' },
+    'the project document holds the provider and the model chosen for it, together with its thinking');
+  assert.equal(fs.existsSync(f.settingsFile), false, 'the global document is written nothing');
+  assert.equal(result.changed, true);
+
+  assert.equal(ui.mounts.length, 3, 'entries, the panel after s, and the panel after the model pick: never one only after closing');
+  const after = ui.mounts[2].firstFrame;
+  const header = pageRows(after);
+  assert.equal(header[1], 'provider: codex · project');
+  assert.equal(header[2], 'model: gpt-6.1-terra · medium · project', 'the new model, its thinking and its own scope, at once');
+  assert.equal(after.includes('Codex (ChatGPT subscription) · ready · current: gpt-6.1-terra · medium'), true,
+    'the row of the provider states the model and its thinking too');
+  assert.deepEqual(texts({ notifications: ui.notifications }), [
+    "Image provider: codex · saved in Pi's project image settings.",
+    "Image model: codex:gpt-6.1-terra · effort medium · saved in Pi's project image settings.",
+  ]);
+});
+
+// --- 21. T3 (S4 — image-ux-fixes): the thinking level rides with the model ---------------------
+
+// A codex model that reports the levels a person can pick, and the two cells that name a model.
+function reportingCodex() {
+  return registry({
+    statuses: { 'openai-codex': { configured: true, source: 'stored' } },
+    chat: {
+      'openai-codex': [
+        { id: 'gpt-6-astra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
+        { id: 'gpt-6-sol', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
+      ],
+    },
+  });
+}
+
+test('21. the thinking level rides with the model in the provider row and in every model entry', async () => {
+  const chosen = fixture();
+  fs.writeFileSync(chosen.settingsFile, `${JSON.stringify({ imageGeneration: { codexModel: 'gpt-6-sol', codexEffort: 'high' } })}\n`);
+  const chosenUi = picker({
+    selects: ['External providers', (options) => options.find((line) => line.startsWith('Codex')), 'Cancel'],
+  });
+  await run(chosen, { ui: chosenUi, registry: reportingCodex() });
+
+  assert.equal(
+    chosenUi.selectCalls[1].options.find((line) => line.startsWith('Codex')),
+    'Codex (ChatGPT subscription) · ready · current: gpt-6-sol · high',
+    'the model in effect states the level chosen with it',
+  );
+  assert.deepEqual(chosenUi.selectCalls[2].options, ['gpt-6-astra · default', 'gpt-6-sol · current · high', 'Cancel'],
+    'and so does its own entry in the model list, and only its own');
+
+  // The provider's own default: the level is the one stored for that provider, and only because the
+  // model reports it.
+  const withDefault = fixture();
+  fs.writeFileSync(withDefault.settingsFile, `${JSON.stringify({ imageGeneration: { codexEffort: 'medium' } })}\n`);
+  const withDefaultUi = picker({ selects: ['External providers', 'Cancel'] });
+  await run(withDefault, { ui: withDefaultUi, registry: reportingCodex() });
+  assert.equal(
+    withDefaultUi.selectCalls[1].options.find((line) => line.startsWith('Codex')),
+    'Codex (ChatGPT subscription) · ready · default: gpt-6-astra · medium',
+    'the default cell states the thinking too',
+  );
+
+  // A model that reports no levels shows no level, and a level it does not report is not shown for it.
+  const silent = fixture();
+  fs.writeFileSync(silent.settingsFile, `${JSON.stringify({ imageGeneration: { openaiModel: 'gpt-image-1', openaiEffort: 'high' } })}\n`);
+  const silentUi = picker({
+    selects: ['External providers', (options) => options.find((line) => line.startsWith('OpenAI')), 'Cancel'],
+  });
+  await run(silent, {
+    ui: silentUi,
+    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
+  });
+  assert.equal(
+    silentUi.selectCalls[1].options.find((line) => line.startsWith('OpenAI')),
+    'OpenAI · ready · current: gpt-image-1',
+    'a model with no thinking level keeps today\'s exact cell',
+  );
+  for (const option of silentUi.selectCalls[2].options) {
+    assert.equal(/ · (?:off|minimal|low|medium|high|xhigh|max)$/.test(option), false, `the entry ${JSON.stringify(option)} states no level`);
+  }
+});
+
+// --- 9e. S9 (image-ux-fixes): one run per focus, the dominant one first ------------------------
+
+test('9e. the local list keeps every focus in one run, the dominant focus first', async () => {
+  const f = fixture();
+  const ui = picker({ selects: ['Local models', 'Cancel'] });
+  await run(f, { ui, registry: registry(), catalog: catalog.LOCAL_MODELS });
+
+  const rows = ui.selectCalls[1].options.filter((line) => line.startsWith('local · '));
+  assert.deepEqual(rows, [
+    'local · general · Stable Diffusion 1.5 · not installed · 4.27 GB',
+    'local · general · SDXL Base 1.0 · not installed · 6.94 GB',
+    'local · general · Z-Image-Turbo (GGUF Q4_0) · not installed · 6.52 GB',
+    'local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB',
+  ], 'the three general models as one run, then the pixel art row, catalog order inside each run');
 });

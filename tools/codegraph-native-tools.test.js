@@ -55,7 +55,7 @@ test('the six tools declare their names, fields, exposure and prompt lines', () 
   const declared = {
     affected_tests: { properties: ['files', 'projectPath'], required: ['files'] },
     changed_tests: { properties: ['base', 'cases', 'depth', 'files', 'projectPath'], required: undefined },
-    run_tests: { properties: ['base', 'cases', 'depth', 'files', 'mode', 'projectPath', 'refresh', 'runner'], required: undefined },
+    run_tests: { properties: ['base', 'cases', 'depth', 'files', 'mode', 'projectPath', 'runner'], required: undefined },
     explore_code: { properties: ['maxFiles', 'projectPath', 'query'], required: ['query'] },
     symbol_search: { properties: ['kind', 'limit', 'projectPath', 'query'], required: ['query'] },
     callers_of: { properties: ['file', 'limit', 'offset', 'projectPath', 'symbol'], required: ['symbol'] },

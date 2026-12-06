@@ -129,10 +129,11 @@ test('S2: the record one call writes is reused by the next, which writes nothing
   assert.equal(writes, 1, 'a record the project still matches is not written again');
 });
 
-test('S2: refresh ignores the record and detects again', async () => {
-  const seam = stubs({ record: { status: 'identified', runner: 'cargo', fingerprint: 'x', command: ['cargo', 'test'] } });
-  const answer = await runTests({ refresh: true, project: '/repo', ...seam });
-  assert.equal(answer.runner, 'node-test', 'the record said cargo, the tree says node');
+test('S2: a record an older table wrote is not reused, so a new runner is picked up without a parameter', async () => {
+  const stale = { status: 'identified', runner: 'cargo', fingerprint: 'x', command: ['cargo', 'test'] };
+  const seam = stubs({ record: stale });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.runner, 'node-test', 'the record had no version, so it is not current');
 });
 
 test('S2: a tree that declares no runner answers one reason instead of running anything', async () => {

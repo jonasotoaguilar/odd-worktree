@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const nodePath = require('node:path');
 const { runnerRecordFile, readRunnerRecord, writeRunnerRecord, recordIsCurrent, RECORD_FILE } = require('../lib/test-runner-cache.js');
 
-const RECORD = { status: 'identified', runner: 'node-test', fingerprint: 'abc', command: ['node', '--test'] };
+const RECORD = { version: 2, status: 'identified', runner: 'node-test', fingerprint: 'abc', command: ['node', '--test'] };
 
 test('S2: a relative git-common-dir resolves against the project, and the record sits under gentle-ai', async () => {
   const git = async () => ({ ok: true, stdout: '.git\n' });
@@ -70,4 +70,5 @@ test('S2: a record is current only when the same runner answers the same fingerp
   assert.equal(recordIsCurrent(RECORD, { ...detected, runner: 'cargo' }), false, 'another runner answered');
   assert.equal(recordIsCurrent(RECORD, { status: 'unidentified' }), false);
   assert.equal(recordIsCurrent(null, detected), false);
+  assert.equal(recordIsCurrent({ ...RECORD, version: 1 }, detected), false, 'a record from another table version is no record');
 });

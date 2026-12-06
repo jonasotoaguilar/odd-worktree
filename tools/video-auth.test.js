@@ -1,10 +1,11 @@
 'use strict';
-// T11 (S11 — video-generation): the five auth-only providers and the credential access T2–T4 use.
+// T11 (S11 — video-generation): the six auth-only providers and the credential access T2–T4 use.
 //
 // Contract under test:
-// - FIVE providers this package registers through Pi, ids `video-pexels`, `video-pixabay`,
-//   `video-freesound`, `video-azure` and `video-elevenlabs`, displayed as `Pexels (stock video)`
-//   and its four siblings. Each is an API-KEY login in Pi's OWN `/login` menu: `auth.apiKey` with
+// - SIX providers this package registers through Pi, ids `video-pexels`, `video-pixabay`,
+//   `video-freesound`, `video-azure`, `video-elevenlabs` and `video-google`, displayed as `Pexels
+//   (stock video)`
+//   and its five siblings. Each is an API-KEY login in Pi's OWN `/login` menu: `auth.apiKey` with
 //   a `login` that prompts for one secret and a `resolve` that projects the stored key, `models: []`
 //   and an `api` implementation. No OAuth, no chat model, no command of this package.
 // - The provider is built through an INJECTABLE factory (`options.createProvider`), because
@@ -49,6 +50,7 @@ const EXPECTED = Object.freeze([
   Object.freeze({ service: 'freesound', id: 'video-freesound', name: 'Freesound (royalty-free music)' }),
   Object.freeze({ service: 'azure', id: 'video-azure', name: 'Azure (text to speech)' }),
   Object.freeze({ service: 'elevenlabs', id: 'video-elevenlabs', name: 'ElevenLabs (text to speech)' }),
+  Object.freeze({ service: 'google', id: 'video-google', name: 'Google (text to speech)' }),
 ]);
 
 // A host that records every provider it is handed, and can refuse an id.
@@ -110,11 +112,11 @@ function quietConsole() {
   };
 }
 
-describe('the five auth-only providers', () => {
+describe('the six auth-only providers', () => {
   test('are registered in the fixed order, each an API-key login in Pi\'s own /login menu', () => {
     const { pi, registered } = fakePi();
 
-    assert.equal(registerVideoAuth(pi), true, 'a host that accepts all five reports success');
+    assert.equal(registerVideoAuth(pi), true, 'a host that accepts all six reports success');
     assert.deepEqual(registered.map((provider) => provider.id), EXPECTED.map((entry) => entry.id));
     assert.deepEqual(registered.map((provider) => provider.name), EXPECTED.map((entry) => entry.name));
     assert.deepEqual(SERVICE_ORDER, EXPECTED.map((entry) => entry.service), 'the public order is the closed catalog');
@@ -146,7 +148,7 @@ describe('the five auth-only providers', () => {
       assert.equal(typeof SERVICES[entry.service].keyName, 'string');
     }
     assert.deepEqual(Object.keys(SERVICES).sort(), EXPECTED.map((entry) => entry.service).sort(),
-      'exactly five services, and no sixth');
+      'exactly six services, and no seventh');
   });
 
   test('the login prompts for one secret and returns an api_key credential', async () => {
@@ -165,8 +167,8 @@ describe('the five auth-only providers', () => {
     assert.deepEqual(credential, { type: 'api_key', key: KEY }, 'the pasted key, trimmed, as an api_key credential');
   });
 
-  test('the four single-key providers keep the plain API key prompt', async () => {
-    for (const service of ['pexels', 'pixabay', 'freesound', 'elevenlabs']) {
+  test('the five single-key providers keep the plain API key prompt', async () => {
+    for (const service of ['pexels', 'pixabay', 'freesound', 'elevenlabs', 'google']) {
       const prompts = [];
       const provider = createVideoAuthProvider(service, { createProvider: (config) => config });
       const credential = await provider.auth.apiKey.login({
@@ -367,10 +369,10 @@ describe('registration', () => {
       },
     };
 
-    assert.equal(registerVideoAuth(pi, { registry }), true, 'every id is served, four of them by this package');
+    assert.equal(registerVideoAuth(pi, { registry }), true, 'every id is served, five of them by this package');
     assert.deepEqual(asked, EXPECTED.map((entry) => entry.id));
     assert.deepEqual(registered.map((provider) => provider.id),
-      ['video-pixabay', 'video-freesound', 'video-azure', 'video-elevenlabs'],
+      ['video-pixabay', 'video-freesound', 'video-azure', 'video-elevenlabs', 'video-google'],
       'the id that is already served is left exactly as it is');
   });
 
@@ -385,15 +387,15 @@ describe('registration', () => {
 
     assert.equal(registerVideoAuth(pi, { registry }), true);
     assert.deepEqual(registered.map((provider) => provider.id),
-      ['video-pexels', 'video-pixabay', 'video-azure', 'video-elevenlabs']);
+      ['video-pexels', 'video-pixabay', 'video-azure', 'video-elevenlabs', 'video-google']);
   });
 
-  test('reports false when the host refuses one id and keeps the other four', () => {
+  test('reports false when the host refuses one id and keeps the other five', () => {
     const { pi, registered } = fakePi((id) => id === 'video-azure');
 
     assert.equal(registerVideoAuth(pi), false, 'a refused id is reported, not thrown');
     assert.deepEqual(registered.map((provider) => provider.id),
-      ['video-pexels', 'video-pixabay', 'video-freesound', 'video-elevenlabs']);
+      ['video-pexels', 'video-pixabay', 'video-freesound', 'video-elevenlabs', 'video-google']);
   });
 
   test('a factory that fails is reported and never leaves a hole in the ids', () => {
@@ -405,7 +407,7 @@ describe('registration', () => {
 
     assert.equal(registerVideoAuth(pi, { createProvider }), false);
     assert.deepEqual(registered.map((provider) => provider.id),
-      ['video-pexels', 'video-pixabay', 'video-freesound', 'video-elevenlabs']);
+      ['video-pexels', 'video-pixabay', 'video-freesound', 'video-elevenlabs', 'video-google']);
   });
 
   test('never resolves a credential while registering', () => {
@@ -452,7 +454,7 @@ describe('readiness', () => {
     assert.equal(serviceStatus(throwing, 'pexels'), 'no key');
   });
 
-  test('a service outside the five answers no key and reads nobody', () => {
+  test('a service outside the six answers no key and reads nobody', () => {
     const registry = fakeRegistry();
     for (const service of ['openai', 'video-pexels', '', undefined, null, 42]) {
       assert.equal(serviceStatus(registry, service), 'no key');
@@ -517,7 +519,7 @@ describe('key resolution', () => {
     }
   });
 
-  test('a service outside the five resolves nothing and asks nobody', async () => {
+  test('a service outside the six resolves nothing and asks nobody', async () => {
     const registry = fakeRegistry({ 'video-pexels': { credential: KEY, source: 'stored' } });
     for (const service of ['openai', 'video-pexels', '', undefined, null, 42, 'pexels ']) {
       assert.equal(await serviceKey(registry, service), null);

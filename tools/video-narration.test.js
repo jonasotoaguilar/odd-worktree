@@ -1,5 +1,5 @@
 'use strict';
-// T3 (S3 — video-generation): narration — `piper` locally, Azure and ElevenLabs on a ready key.
+// T3 (S3 — video-generation): narration — `piper` locally, Azure, ElevenLabs and Google on a ready key.
 //
 // Contract under test:
 // - `narrate({provider, voice, sections, sample, cache, run, probe, getKey, fetch, installRoot})`
@@ -232,8 +232,8 @@ function azureSsml(voice, body) {
 // --- the closed provider list ----------------------------------------------------------------
 
 describe('the narration providers', () => {
-  test('are exactly piper, azure and elevenlabs', () => {
-    assert.deepEqual([...PROVIDERS], ['piper', 'azure', 'elevenlabs']);
+  test('are exactly piper, azure, elevenlabs and google', () => {
+    assert.deepEqual([...PROVIDERS], ['piper', 'azure', 'elevenlabs', 'google']);
   });
 
   test('refuses an unknown provider before touching anything', async () => {

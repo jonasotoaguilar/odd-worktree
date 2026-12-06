@@ -1799,6 +1799,76 @@ test('16d. a model chosen for the project is written there with its thinking, an
   ]);
 });
 
+// --- 16e. T2 (S2 — image-ux-fixes): the document wins over Pi's own snapshot -------------------
+
+test('16e. a project pick wins over the host settings snapshot on the very next frame', async () => {
+  const f = fixture(true);
+  // Pi's own merged view is a SNAPSHOT taken before the pick: it still names the old model, which is
+  // exactly what the host keeps answering until the panel is closed and reopened.
+  const stalePi = {
+    getSettings: () => ({ [settings.NAMESPACE]: { provider: 'codex', codexModel: 'gpt-6-astra' } }),
+  };
+  const ui = panelHost([['\r', 's'], ['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6-sol', 'high']);
+  await run(f, {
+    ui,
+    pi: stalePi,
+    registry: registry({
+      statuses: { 'openai-codex': { configured: true, source: 'stored' } },
+      chat: {
+        'openai-codex': [
+          { id: 'gpt-6-astra', type: 'chat', reasoning: false },
+          { id: 'gpt-6-sol', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
+        ],
+      },
+    }),
+  });
+
+  assert.deepEqual(readBlock(f.projectSettingsFile), { provider: 'codex', codexModel: 'gpt-6-sol', codexEffort: 'high' },
+    'the project document holds what the pick just wrote');
+  assert.equal(ui.mounts.length, 3, 'the panel is mounted again right after the model pick');
+  const header = pageRows(ui.mounts[2].firstFrame);
+  assert.equal(header[1], 'provider: codex · project');
+  assert.equal(header[2], 'model: gpt-6-sol · high · project',
+    'the frame after the pick shows the model the documents hold, not the host snapshot');
+  assert.equal(ui.mounts[2].firstFrame.includes('Codex (ChatGPT subscription) · ready · current: gpt-6-sol · high'), true,
+    'and so does the provider row of the same frame');
+});
+
+// --- 16f. T2 (S7 — image-ux-fixes): the model half names its own scope -------------------------
+
+test('16f. the model half names the document that supplies the model actually in effect', async () => {
+  // A global structured model beside a project legacy spelling: the merged read puts the structured
+  // key in effect, so the suffix names the global document — not the one holding an older spelling.
+  const mixed = fixture(true);
+  fs.writeFileSync(mixed.settingsFile, `${JSON.stringify({ imageGeneration: { provider: 'codex', codexModel: 'gpt-6-sol' } })}\n`);
+  fs.mkdirSync(path.join(mixed.project, '.pi'), { recursive: true });
+  fs.writeFileSync(mixed.projectSettingsFile, `${JSON.stringify({ imageGeneration: { model: 'codex:gpt-6-astra' } })}\n`);
+  const mixedUi = panelHost([['\u001b']]);
+  await run(mixed, { ui: mixedUi, registry: codexReady() });
+  const mixedHeader = pageRows(mixedUi.mounts[0].firstFrame);
+  assert.equal(mixedHeader[1], 'provider: codex · project', 'the project document supplies the provider');
+  assert.equal(mixedHeader[2], 'model: gpt-6-sol · global', 'and the global document supplies the model in effect');
+
+  // The project's own structured model does supply it, so the suffix names the project.
+  const project = fixture(true);
+  fs.writeFileSync(project.settingsFile, `${JSON.stringify({ imageGeneration: { provider: 'codex', codexModel: 'gpt-6-sol' } })}\n`);
+  fs.mkdirSync(path.join(project.project, '.pi'), { recursive: true });
+  fs.writeFileSync(project.projectSettingsFile, `${JSON.stringify({ imageGeneration: { codexModel: 'gpt-6.1-terra' } })}\n`);
+  const projectUi = panelHost([['\u001b']]);
+  await run(project, { ui: projectUi, registry: codexReady() });
+  const projectHeader = pageRows(projectUi.mounts[0].firstFrame);
+  assert.equal(projectHeader[1], 'provider: codex · global', 'the global document supplies the provider here');
+  assert.equal(projectHeader[2], 'model: gpt-6.1-terra · project', 'the project document supplies the model');
+
+  // No document supplies a model, so the provider's own default carries no scope at all.
+  const none = fixture();
+  const noneUi = panelHost([['\u001b']]);
+  await run(none, { ui: noneUi, registry: codexReady() });
+  const noneHeader = pageRows(noneUi.mounts[0].firstFrame);
+  assert.equal(noneHeader[1], 'provider: codex', 'a resolved provider carries no scope');
+  assert.equal(noneHeader[2], 'model: gpt-6-astra', 'and neither does a default model no document names');
+});
+
 // --- 21. T3 (S4 — image-ux-fixes): the thinking level rides with the model ---------------------
 
 // A codex model that reports the levels a person can pick, and the two cells that name a model.
@@ -1860,6 +1930,37 @@ test('21. the thinking level rides with the model in the provider row and in eve
   for (const option of silentUi.selectCalls[2].options) {
     assert.equal(/ · (?:off|minimal|low|medium|high|xhigh|max)$/.test(option), false, `the entry ${JSON.stringify(option)} states no level`);
   }
+});
+
+// --- 21b. T3 (S4 — image-ux-fixes): a level the routed model does not report is not kept --------
+
+test('21b. a pick of a model that reports no levels leaves no stale level behind', async () => {
+  const f = fixture();
+  // A model that reports a level, and one that reports none.
+  const levels = registry({
+    statuses: { 'openai-codex': { configured: true, source: 'stored' } },
+    chat: {
+      'openai-codex': [
+        { id: 'gpt-6.1-terra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
+        { id: 'gpt-6-astra', type: 'chat', reasoning: false },
+      ],
+    },
+  });
+  const first = picker({ selects: ['External providers', (options) => options.find((line) => line.startsWith('Codex')), 'gpt-6.1-terra', 'medium'] });
+  await run(f, { ui: first, registry: levels });
+  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6.1-terra', codexEffort: 'medium' }, 'the level is stored with the model that reports it');
+
+  // The next pick is a model that reports none: the level stored for the old one must not survive it,
+  // and the frame after the pick must state no level at all.
+  const ui = panelHost([['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6-astra · default', 'default']);
+  await run(f, { ui, registry: levels });
+  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra' },
+    'the document keeps the model and no level for it');
+  assert.equal(ui.mounts.length, 2, 'the panel is mounted again right after the model pick');
+  const header = pageRows(ui.mounts[1].firstFrame);
+  assert.equal(header[2], 'model: gpt-6-astra · global', 'the model that reports no level carries none');
+  assert.equal(ui.mounts[1].firstFrame.includes('Codex (ChatGPT subscription) · ready · current: gpt-6-astra'), true,
+    'and the provider row states exactly the model');
 });
 
 // --- 9e. S9 (image-ux-fixes): one run per focus, the dominant one first ------------------------

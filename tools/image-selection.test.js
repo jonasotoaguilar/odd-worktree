@@ -313,6 +313,50 @@ test('choosing one provider\'s model never changes the selected provider or anot
   assert.equal(settings.effortForProvider(block, 'codex'), 'high');
 });
 
+// --- a level's validity and a model's document (S4, S7 — image-ux-fixes) --------------------
+
+test('S4: a level is in effect only while the routed model reports it', () => {
+  // The list is what Pi says about the model a provider routes to; `null` is a host that reports
+  // nothing about it, and then the stored level is the only evidence there is.
+  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', ['low', 'medium', 'high']), 'medium');
+  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', ['low', 'high']), '',
+    'a level the model does not report is not the level anything ran at');
+  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', []), '', 'a model that reports none has no level');
+  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', null), 'medium', 'a host with no metadata contradicts nothing');
+  assert.equal(settings.effortInEffect({}, 'codex', ['medium']), '', 'and no stored level is ever invented');
+});
+
+test('S7: modelSource names the document that supplies the model in effect', () => {
+  const structured = { project: { codexModel: 'gpt-6.1-terra' }, global: { codexModel: 'gpt-6-sol' } };
+  assert.deepEqual(settings.modelSource(structured, 'codex'), { model: 'gpt-6.1-terra', scope: 'project' });
+  assert.deepEqual(settings.modelSource({ project: {}, global: structured.global }, 'codex'), { model: 'gpt-6-sol', scope: 'global' },
+    'the project holds no model, so the global document supplies it');
+  assert.deepEqual(settings.modelSource({ project: {}, global: { model: 'codex:gpt-6-astra' } }, 'codex'),
+    { model: 'gpt-6-astra', scope: 'global' }, 'a legacy spelling is its own document\'s model');
+  assert.deepEqual(settings.modelSource({ project: { model: 'codex:gpt-6-astra' }, global: {} }, 'codex'),
+    { model: 'gpt-6-astra', scope: 'project' });
+  assert.deepEqual(settings.modelSource(structured, 'openai'), { model: '', scope: '' }, 'another provider inherits nothing');
+  assert.deepEqual(settings.modelSource({ project: {}, global: {} }, 'codex'), { model: '', scope: '' }, 'no document supplies it');
+});
+
+test('S4: a level is removed from the document without touching a neighbouring byte', () => {
+  const agentRoot = scratchDir();
+  const file = path.join(agentRoot, 'settings.json');
+  fs.writeFileSync(file, '{\n  "theme": "dark",\n  "imageGeneration": {\r\n    "codexModel": "gpt-6.1-terra",\r\n    "codexEffort": "medium"\r\n  }\n}\n');
+  const env = { PI_CODING_AGENT_DIR: agentRoot };
+  assert.deepEqual(settings.removeImageSetting({ document: 'global', key: 'codexEffort', env }),
+    { document: 'global', path: file, key: 'codexEffort', removed: true });
+  assert.equal(fs.readFileSync(file, 'utf8'),
+    '{\n  "theme": "dark",\n  "imageGeneration": {\r\n    "codexModel": "gpt-6.1-terra"\r\n  }\n}\n',
+    'the key and the comma that joined it are gone, and every other byte is untouched');
+  assert.deepEqual(settings.readImageSettings({ env }), { codexModel: 'gpt-6.1-terra' });
+
+  // The same key again writes nothing: there is nothing left to remove.
+  const before = fs.readFileSync(file, 'utf8');
+  assert.equal(settings.removeImageSetting({ document: 'global', key: 'codexEffort', env }).removed, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'a document that does not hold the key is not rewritten');
+});
+
 // --- where a key came from, and where a replacement goes (S31a) ---------------------------
 
 test('providerSources names the document each stored provider came from, and the merged read keeps its shape', () => {

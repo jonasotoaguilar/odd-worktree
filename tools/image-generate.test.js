@@ -273,6 +273,22 @@ describe('the provider is the one /image-generation selected, resolved on the ca
     assert.equal(fs.existsSync(path.join(agentRoot, 'settings.json')), false, 'and nothing is written for it');
   });
 
+  // S2 (image-ux-fixes): `/image-generation` writes Pi's own documents, so a document WINS for every
+  // key it holds — the host's merged snapshot would otherwise keep answering the pre-pick value.
+  test('S2: a model the picker just wrote is the model a call sends, whatever the host snapshot says', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'codex', codexModel: 'gpt-6-astra' });
+    const { tool, seen } = makeTool({
+      agentRoot,
+      // The host's own merged view, read before the pick: it still names the model it replaced.
+      pi: { getSettings: () => ({ imageGeneration: { provider: 'codex', codexModel: 'gpt-6.2-sol' } }) },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.payloads[0].model, 'gpt-6-astra', 'the wire is asked for the model the document holds');
+    assert.equal(result.details.model, 'codex:gpt-6-astra');
+  });
+
   test('a stored provider that is still ready is kept, and a better-ranked one that is ready never takes over', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'google' });
@@ -599,6 +615,25 @@ describe('a selected model is dispatched through the roster', () => {
     assert.notEqual(result.isError, true, textOf(result));
     assertTextMatches(textOf(result), /^image_generate · openai:gpt-image-1 · image\/png · \d+ bytes$/m,
       'no thinking field appears for a model that reports none');
+  });
+
+  // S4 (image-ux-fixes): a level the ROUTED model does not report is not the level the image was
+  // generated at, so neither the answer line nor the card may state it.
+  test('S4: the result omits a stale level when the routed model reports none', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'codex', codexModel: 'gpt-6-astra', codexEffort: 'medium' });
+    const modelRegistry = {
+      getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'stored' } : {}),
+      isUsingOAuth: usesOAuth(),
+      // Pi reports the routed model itself, and it reports no thinking level at all.
+      getModels: (provider) => (provider === 'openai-codex' ? [{ id: 'gpt-6-astra', type: 'chat', reasoning: false }] : []),
+    };
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.request, 1, 'the subscription transport ran');
+    assertTextMatches(textOf(result), /^image_generate · codex:gpt-6-astra · image\/png · \d+ bytes$/m,
+      'no level appears for a model that reports none');
   });
 
   test('a stored google provider is sent over the Gemini wire', async () => {

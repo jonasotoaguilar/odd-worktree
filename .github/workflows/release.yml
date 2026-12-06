@@ -174,7 +174,9 @@ jobs:
     name: Verify the published release
     needs: release
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Bounds the registry poll below (twenty minutes), so a publish that never becomes readable still fails this job
+    # instead of hanging it.
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -196,10 +198,12 @@ jobs:
           name=$(node -p "require('./package.json').name")
           version=$(node -p "require('./package.json').version")
           # npm answers the publish before the version is readable from the
-          # registry, and that propagation measured 2m7s for v1.0.0 and 2m38s for
-          # v1.1.0 — a 2-minute window missed it by 27 seconds. Poll for up to
-          # six minutes before failing.
-          attempts=24
+          # registry, and that propagation measured 2m7s for v1.0.0, 2m38s for
+          # v1.1.0 — a 2-minute window missed it by 27 seconds — and 9m12s for
+          # v5.25.0, which a 6-minute window reported as never published while the
+          # registry served it ten minutes later. Poll for up to twenty minutes:
+          # the same fact, observed long enough to be true.
+          attempts=80
           for attempt in $(seq 1 "$attempts"); do
             published=$(npm view "${name}@${version}" version 2>/dev/null || true)
             if [[ "$published" == "$version" ]]; then

@@ -163,12 +163,15 @@ describe('the section is prose on disk', () => {
   });
 
   test('the section stays inside the token budget it was shortened to', () => {
-    // 900 B is the budget this block holds: the delegation paragraph names the decision
-    // and both parameters, and the write path above it keeps every rule. A scope or a gate
-    // a tool already declares is not repeated here, so the budget did not move. Anything
-    // above this is a rule that has to be argued for.
+    // 1,000 B is the budget this block holds. It moved from 900 B for two rules the human
+    // asked for: the scope of each root (`workspace_root` only for a worktree of this clone,
+    // `repository_root` for another repository, neither for the same checkout) and the
+    // concrete pull step in the primary checkout instead of updating the default branch.
+    // Both are stated once, in the paragraph that owns them; nothing else grew. A scope or a
+    // gate a tool already declares is not repeated here, so this is the whole of the increase
+    // and anything above it is a rule that has to be argued for.
     const bytes = Buffer.byteLength(SECTION, 'utf8');
-    assert.ok(bytes <= 900, `${bytes} B, at most 900 B`);
+    assert.ok(bytes <= 1000, `${bytes} B, at most 1000 B`);
   });
 
   test('the section never instructs the agent to warp', () => {
@@ -198,7 +201,7 @@ describe('the section states the worktree policy', () => {
     const text = prose();
     assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
     assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
-    assert.match(text, /Delegate to where the work lives: `workspace_root` for this clone, `repository_root` for another repository\./, text);
+    assert.match(text, /Delegate to where the work lives: `workspace_root` for a worktree of this clone, `repository_root` for another repository, neither for the same checkout\./, text);
     // What each parameter accepts, and the consent `repository_root` needs, are that
     // tool's own declaration and the runtime gate behind it: the block names the choice.
     assert.doesNotMatch(text, /confirmation/, 'the prompt states the choice, not the gate');
@@ -217,9 +220,9 @@ describe('the section states the worktree policy', () => {
     assert.doesNotMatch(text, /same or different worktrees/, 'one ODD has one worktree, so the choice does not exist');
   });
 
-  test('after the merge the default branch is always updated; only the removal waits for a dirty tree or a session standing there', () => {
+  test('after the merge the pull lands in the primary checkout; only the removal waits for a dirty tree or a session standing there', () => {
     const text = prose();
-    assert.match(text, /After the merge, update the default branch, then remove the worktree \(keep its branch\) unless its tree is dirty or a session is standing in it\./, text);
+    assert.match(text, /After the merge, `git pull` in the primary checkout \(usually main\), then remove the worktree \(keep its branch\) unless its tree is dirty or a session is standing in it\./, text);
     assert.doesNotMatch(text, /never remove/i);
   });
 

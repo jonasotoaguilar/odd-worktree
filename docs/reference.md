@@ -3977,6 +3977,34 @@ whole-suite level: run the focused file while iterating, then the full command.
   repository. A test that must write inside the repository removes the path
   before it ends.
 
+### What the suite cannot prove, and how it was proved
+
+A test may not spawn a real toolchain, so the suite proves the argv this package builds, never that the argv works. The
+runner table behind `changed_tests` and `run_tests` is checked against real toolchains by a manual sweep that is not part
+of `npm test`:
+
+```bash
+node docs/verification/toolchain-sweep.js            # every case whose CLI is installed
+node docs/verification/toolchain-sweep.js cargo rspec # the ones you want to re-check
+```
+
+For each runner it builds a throwaway project under the system temp directory, asks `unitOf` which runner owns the test
+file, asks `commandsFor` for the invocation, and executes it. A case whose toolchain is missing is reported as `missing`,
+never as a pass. Verified this way, one row each: `node-test`, `jest`, `mocha`, `ava`, `vitest`, `bun`, `deno`,
+`pytest`, `go-test`, `cargo`, `maven`, `gradle`, `sbt`, `dotnet`, `rspec`, `phpunit`, `mix`, `swift`, `dart`,
+`busted`, `prove`, `dune`, `testthat`, `bazel`, `forge-test`.
+
+Three facts that sweep settled, and the limits it left standing:
+
+- `unittest` is reachable only by naming `runner: "unittest"`: no file in a tree declares it, so no manifest can identify
+  it. The row works (`python -m unittest tests.test_money`) and is exercised through `commandsFor` with the runner named.
+- `ctest` runs where its test set is configured. A CMake project that builds out of source keeps `CTestTestfile.cmake` in
+  `build/`, and this package does not guess a build directory: from the source directory `ctest` prints `No tests were
+  found!!!` and exits 0, which `run_tests` reports as SKIP, never as a passing suite. Configured in place (`cmake .`), the
+  same row passes.
+- `playwright` needs its browsers installed (`npx playwright install chromium`) before the row can pass; the row is the
+  `npx playwright test` invocation, not a browser downloader.
+
 ## CI and releases
 
 | Workflow | Trigger | What it runs |

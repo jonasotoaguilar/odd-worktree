@@ -235,3 +235,13 @@ excluded), so it is past one reviewable slice. The boundary, in the order the co
 Slices 3 and 4 are the pair that must be read together: the modules slice adds the readers, and the wiring
 slice is what makes every answer use them. Publishing as a chain is the shape; the chain itself is the user's
 call.
+
+L21 (user, this session, verbatim): "igual sino no tien test que o fueron prubas aparte de los test dejasl documetnado
+igual" — the manual verification is a deliverable too: it has to live in the repository, not only in this session.
+
+L22: the sweep is now `docs/verification/toolchain-sweep.js` (self-contained: it writes its own throwaway
+projects under the system temp directory, runs the tool's own `unitOf` and `commandsFor`, and reports a missing
+toolchain as `missing`, never as a pass). `docs/reference.md` states what the suite cannot prove, the rows it
+covers, and the three facts it settled: `unittest` is reachable only by naming the runner, `ctest` needs its
+test set configured where it runs (SKIP otherwise), and `playwright` needs its browsers installed first. It is
+not part of `npm test`, because a test may not spawn a real toolchain.

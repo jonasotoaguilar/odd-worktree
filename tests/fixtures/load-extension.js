@@ -3,6 +3,13 @@
 // a .ts name, so a test copies it to a scratch .mjs with the two Pi package
 // imports stubbed and imports it with a fake `pi` object. The lib override
 // points the copied module at this package's own lib/ directory.
+//
+// S4 (T10): `extensions/` may hold SEVERAL entry points, and Pi discovers every
+// top-level `extensions/*.ts` and every `extensions/*/index.ts` as its own
+// extension loaded on its own. So the loader loads each of them, one scratch copy
+// per entry, all against the SAME fake `pi`, in alphabetical order of path, and
+// merges what they register in that load order. With one entry — today's tree — it
+// is the single copy it always was.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -29,7 +36,8 @@ process.on('exit', () => {
 });
 
 const LIB_DIR = path.resolve(__dirname, '../../lib');
-const SRC = path.resolve(__dirname, '../../extensions/odd-worktree-tools.ts');
+const EXTENSIONS_DIR = path.resolve(__dirname, '../../extensions');
+const SRC = path.resolve(EXTENSIONS_DIR, 'odd-worktree-tools.ts');
 // The shell API's real slot, read here the way the extension and its own suites read
 // it: the one published object, never an import.
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
@@ -59,10 +67,7 @@ const TYPE_STUB = [
   '};',
 ].join('\n');
 
-// The stubbed source is read once per process; a test that asserts on the
-// source itself can read SRC directly.
-//
-// S2/S3 (native-shell API T5): the entry statically imports the shell API from
+// S2/S3 (native-shell API T5): an entry statically imports the shell API from
 // `../lib/shell-api/extension.ts` — odd-worktree's own code, which publishes the API slot at
 // module load and arms the shell surfaces. A plain-JS suite may import neither a `.ts` file nor
 // its TypeScript graph, so that import is stubbed here exactly like the two Pi package imports:
@@ -71,25 +76,88 @@ const TYPE_STUB = [
 const SHELL_API_IMPORT = 'import shellApiExtension from "../lib/shell-api/extension.ts";';
 const SHELL_API_STUB = 'const shellApiExtension = () => {};';
 
+// Every import this plain-JS copy cannot carry, as the exact text an entry writes and the stub it
+// gets instead. An entry declares only what it uses — an entry that imports none of these is
+// stubbed for none of them and must not fail for it.
+const IMPORTS_TO_STUB = [
+  ['import { Type } from "@earendil-works/pi-ai";', TYPE_STUB],
+  ['import { defineTool } from "@earendil-works/pi-coding-agent";', 'const defineTool = (def) => def;'],
+  [SHELL_API_IMPORT, SHELL_API_STUB],
+];
+
 function stubOnce(source, needle, replacement) {
   if (source.includes(needle) === false) return null;
   return source.split(needle).join(replacement);
 }
 
-let cached = null;
-function stubbedSource() {
-  if (cached !== null) return cached;
-  const srcText = fs.readFileSync(SRC, 'utf8');
-  const stubbedType = stubOnce(srcText, 'import { Type } from "@earendil-works/pi-ai";', TYPE_STUB);
-  const stubbedTool = stubOnce(stubbedType === null ? srcText : stubbedType,
-    'import { defineTool } from "@earendil-works/pi-coding-agent";',
-    'const defineTool = (def) => def;');
-  const stubbed = stubOnce(stubbedTool === null ? srcText : stubbedTool, SHELL_API_IMPORT, SHELL_API_STUB);
-  if (stubbedType === null || stubbedTool === null || stubbed === null || stubbed === srcText) {
-    throw new Error('expected all imports stubbed: the two Pi package imports and the vendored shell API import');
+// S4 (T10): the entry points Pi would load from `extensions/`, in the order it loads them. A
+// top-level `*.ts` is an extension; so is a directory's `index.ts`. Anything else there — a
+// helper module, a fixture — is not an entry, and a stray `.ts` would otherwise load as one.
+function entryPoints() {
+  const found = [];
+  for (const entry of fs.readdirSync(EXTENSIONS_DIR, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.ts')) found.push(path.join(EXTENSIONS_DIR, entry.name));
+    else if (entry.isDirectory()) {
+      const index = path.join(EXTENSIONS_DIR, entry.name, 'index.ts');
+      if (fs.existsSync(index)) found.push(index);
+    }
   }
-  cached = stubbed;
-  return cached;
+  return found.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+}
+
+// Every RELATIVE import specifier in a scratch copy — `from "../lib/x.ts"`, `import("../lib/y.ts")`,
+// `import "../lib/z.ts"` — names a file relative to where the ORIGINAL entry sits, and a copy in a
+// temp directory would resolve it against the temp directory instead. Each one is rewritten to the
+// absolute `file://` URL of the real file, resolved from the original entry's own location, so the
+// entry's imports — the shared `lib/extension-support/` seam among them — resolve wherever the copy
+// is written.
+//
+// S4 (T10): the URL carries a per-load id. The host loads each extension with jiti
+// `moduleCache: false`, so no load ever shares in-memory module state with another — not with a
+// sibling entry, not with the next `/reload`. A real file URL is cached by Node per process, which
+// would hand every later load the FIRST load's module and hide exactly the reload behaviour the
+// package is built on (its own require-cache purge included), so each load asks for its own copy by
+// a distinct URL.
+const RELATIVE_SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.{1,2}\/[^"'\n]+)\2/g;
+
+let loadCount = 0;
+
+function rewriteRelativeSpecifiers(source, entryPath, loadId) {
+  return source.replace(RELATIVE_SPECIFIER, (match, prefix, quote, specifier) => {
+    const target = path.resolve(path.dirname(entryPath), specifier);
+    if (fs.existsSync(target) === false) {
+      throw new Error(`cannot resolve ${specifier} from ${entryPath}: no file at ${target}`);
+    }
+    return `${prefix}${quote}${pathToFileURL(target).href}?odd-load=${loadId}${quote}`;
+  });
+}
+
+// The stubbed source is read once per entry per process; a test that asserts on the
+// source itself can read SRC directly. With no argument it answers every entry, joined in load
+// order — with one entry, exactly that entry's source. Each CALL is one load, so each call rewrites
+// the relative imports against a fresh module graph.
+const stubbed = new Map();
+
+function stubbedSource(entryPath) {
+  if (entryPath === undefined) {
+    return entryPoints().map((entry) => stubbedSource(entry)).join('\n');
+  }
+  let source = stubbed.get(entryPath);
+  if (source === undefined) {
+    source = fs.readFileSync(entryPath, 'utf8');
+    for (const [needle, replacement] of IMPORTS_TO_STUB) {
+      source = stubOnce(source, needle, replacement) ?? source;
+    }
+    // A Pi package import this loader does not know would reach a plain-JS suite as a package it
+    // cannot resolve, so it stays a hard failure — but only where it is actually imported.
+    const unstubbed = source.match(/from\s*"@earendil-works\/[^"]*"/g) ?? [];
+    if (unstubbed.length > 0) {
+      throw new Error(`expected the Pi package imports stubbed, found ${unstubbed.join(', ')} in ${entryPath}`);
+    }
+    stubbed.set(entryPath, source);
+  }
+  loadCount += 1;
+  return rewriteRelativeSpecifiers(source, entryPath, loadCount);
 }
 
 // S18 (issues-startup-performance T14) as amended by native-shell API T2/T5: the shell API is
@@ -246,9 +314,6 @@ async function loadWithPath(pi) {
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-worktree-ext-'));
   try {
-    const copy = path.join(dir, 'odd-worktree-tools.mjs');
-    fs.writeFileSync(copy, stubbedSource());
-    const factory = (await import(pathToFileURL(copy).href)).default;
     const commands = new Map();
     const tools = new Map();
     const messageRenderers = new Map();
@@ -264,7 +329,15 @@ async function loadWithPath(pi) {
       on: (event, handler) => { hooks.push([event, handler]); },
       ...pi,
     };
-    factory(host);
+    // One scratch module per entry, in the order Pi loads them, each against the SAME host: a
+    // registration the first entry makes is visible to the second, and the merged maps are what
+    // the host would hold after loading the directory.
+    for (const [index, entryPath] of entryPoints().entries()) {
+      const copy = path.join(dir, `${String(index).padStart(2, '0')}-${path.basename(entryPath, '.ts')}.mjs`);
+      fs.writeFileSync(copy, stubbedSource(entryPath));
+      const factory = (await import(pathToFileURL(copy).href)).default;
+      factory(host);
+    }
     return { commands, tools, messageRenderers, entryRenderers, entries, hooks, host };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -278,6 +351,7 @@ module.exports = {
   expectedAgentTools,
   SHELL_API_IMPORT,
   SHELL_API_STUB,
+  entryPoints,
   loadExtension,
   stubbedSource,
   defaultShellApi,

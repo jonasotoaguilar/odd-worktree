@@ -42,152 +42,25 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 // (`tools/fixtures/load-extension.js`), which is what keeps `tools/*.test.js` free of
 // TypeScript.
 import shellApiExtension from "../lib/shell-api/extension.ts";
+// The seam and the helpers every entry needs: they live OUTSIDE `extensions/`, because a stray
+// `.ts` in that directory would load as an extension of its own, and none of them carries
+// cross-extension state.
+import { libModule, libRequire, libRunner } from "../lib/extension-support/lib-seam.ts";
+import { issuesSidebarShellApi, subscribeShellReady } from "../lib/extension-support/shell-api.ts";
+import { oddChildSession, toolCwd } from "../lib/extension-support/context.ts";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 
 // Package-side helpers live in lib/. Tests point GENTLE_WORKTREE_LIB_DIR
 // at the real lib dir before importing the copied module; production
-// resolves relative to this file.
-//
-// One load of this extension reads lib/ from disk ONCE, fresh, and then reuses
-// what it read for the rest of its life. Two facts make that the whole contract:
-//
-//   * the host loads the extension with jiti `moduleCache: false`
-//     (pi-coding-agent dist/core/extensions/loader.js:
-//     `createJiti(import.meta.url, { moduleCache: false, ... })`), so THIS file
-//     is re-read on every load — which is why an updated extension reaches a
-//     resumed session at all;
-//   * Node's own `require` cache is a different cache, and it survives that
-//     load. These lib modules are CommonJS, reached through `require`, so
-//     before this fix a reloaded extension kept binding the modules the FIRST
-//     load compiled. Observed live: `registry.parseWorktreePorcelain is not a
-//     function` — the function exists on disk and the new extension calls it,
-//     but the loaded module predates it — and a `neon` configuration that still
-//     drew float cards, because lib/card-style.js in memory was the old one.
-//
-// The host exposes no public loader to reuse: its package export map is `.` and
-// `./rpc-entry` only, and the loader itself is `dist/core/extensions/
-// jiti-loader.js`, which re-exports `createJiti` from `jiti` — a dependency of
-// the host, not of this package, and not a supported import. So the fix stays in
-// this package's own seam: drop this load's lib subtree from the require cache
-// once, before its first module read, and never again. That is "one load, one
-// fresh read": nothing is re-read per call, and no module survives into the next
-// load. Nothing here touches Gentle Shell.
-const purgedLibDirs = new Set();
-
-// The lib directory this call resolves. Read from the environment each time so
-// the tests' `GENTLE_WORKTREE_LIB_DIR` override keeps working exactly as before.
-function libDir() {
-  const override = process.env.GENTLE_WORKTREE_LIB_DIR;
-  if (typeof override === "string" && override.length > 0) return override;
-  return path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "lib");
-}
-
-// Every spelling of `dir` a cache key may carry: as given, and symlink-resolved
-// (require keys are the real paths Node loaded).
-function libDirSpellings(dir) {
-  const spellings = [dir];
-  try {
-    const resolved = fs.realpathSync(dir);
-    if (resolved !== dir) spellings.push(resolved);
-  } catch {
-    // An unresolvable directory simply has the one spelling; require will fail.
-  }
-  return spellings;
-}
-
-// Drop the lib subtree from the require cache, so the next require of anything
-// under it compiles the file as it is on disk now. Only this package's own lib
-// directory is touched — never node_modules, never the host.
-function purgeLibRequireCache(dir) {
-  const prefixes = libDirSpellings(dir).map((spelling) => (spelling.endsWith(path.sep) ? spelling : `${spelling}${path.sep}`));
-  const cache = require.cache;
-  if (cache === null || typeof cache !== "object") return;
-  for (const key of Object.keys(cache)) {
-    if (prefixes.some((prefix) => key.startsWith(prefix))) delete cache[key];
-  }
-}
-
-// `lib/` groups its modules by what they do (`lib/<module>/<name>.ts`) while a caller names one
-// by its bare file name ("worktree-git.js"), so a name resolves to the one file that carries that
-// stem. A path that exists under `dir` as given wins: a test's `GENTLE_WORKTREE_LIB_DIR` may
-// point at a flat directory, and the modules that never moved ("image-generation/...") are
-// reached the same way. A stem two groups carry is ambiguous and resolves to nothing.
-const libIndexes = new Map();
-
-function libIndex(dir) {
-  let index = libIndexes.get(dir);
-  if (index !== undefined) return index;
-  index = new Map();
-  const ambiguous = new Set();
-  try {
-    for (const group of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (!group.isDirectory()) continue;
-      for (const entry of fs.readdirSync(path.join(dir, group.name))) {
-        const stem = entry.replace(/\.(ts|js)$/, "");
-        if (stem === entry) continue;
-        if (index.has(stem)) ambiguous.add(stem);
-        else index.set(stem, path.join(dir, group.name, entry));
-      }
-    }
-  } catch {
-    // An unreadable directory has no index; the require below reports the missing file.
-  }
-  for (const stem of ambiguous) index.delete(stem);
-  libIndexes.set(dir, index);
-  return index;
-}
-
-function libFile(dir, name) {
-  const direct = path.join(dir, name);
-  if (fs.existsSync(direct)) return direct;
-  const typed = direct.replace(/\.js$/, ".ts");
-  if (typed !== direct && fs.existsSync(typed)) return typed;
-  return libIndex(dir).get(name.replace(/\.(ts|js)$/, "")) ?? direct;
-}
-
-function libRequire(name) {
-  const dir = libDir();
-  if (!purgedLibDirs.has(dir)) {
-    purgedLibDirs.add(dir);
-    purgeLibRequireCache(dir);
-  }
-  return require(libFile(dir, name));
-}
-
-// Test seam only, never a public surface: the lib module instance THIS extension
-// load actually uses, by file name ("worktree-git.js"). Because one load compiles
-// its own lib modules (see above), a test that needs to replace or observe a
-// module's behaviour — an injected runner, a fake `gh` client, the pending-warp
-// queue — must patch the instance the extension calls, not a `require` of the
-// same path, which is a different object after the last load. Production code
-// never calls this; `libRequire` is how the extension reaches lib/.
-function libModule(name) {
-  return libRequire(name);
-}
-
-// S21 (round 3): no INTERACTIVE path may block the host event loop. Every
-// child reached from a session command, a tool handler or a TUI action —
-// create, close, warp, list/open/enter, delete-from-warp, and their
-// preflight/evidence reads — goes through this seam, the shared async
-// runner, and is awaited. `spawnSync` there froze the whole session for the
-// child's lifetime (timeouts reach 120 s), which is what the user hit when a
-// create or a Warp delete stalled Pi beyond recovery.
-//
-// What does NOT change: the binary, the fixed argv and its element order, the
-// per-call timeout, the refusal/approval text and the order of side effects.
-// The runner resolves the same `{status, stdout, stderr, error}` shape, so the
-// callers above are byte-identical; only the wait moved off the loop.
-function libRunner(git) {
-  // The convention every lib helper uses for its injected runner:
-  // `(bin, args, cwd) => Promise<{status, stdout, stderr, error}>`.
-  return (bin, args, cwd) => git.runArgvAsync(bin, args, { cwd });
-}
+// resolves relative to `lib/extension-support/lib-seam.ts`, which derives `lib/`
+// from its own URL and holds the rest of the contract: one load reads lib/ from
+// disk once, fresh, and the `GENTLE_WORKTREE_LIB_DIR` override wins as given.
 
 // Pi's TUI helpers are resolved lazily INSIDE a handler, never imported at
 // module load: a top-level import would force every test loader to stub it.
@@ -196,11 +69,6 @@ let warpTuiLoader = () => import("@earendil-works/pi-tui");
 
 function setWarpTuiLoader(loader) {
   warpTuiLoader = loader;
-}
-
-function toolCwd(ctx) {
-  if (ctx && typeof ctx.cwd === "string" && ctx.cwd.length > 0) return ctx.cwd;
-  return process.cwd();
 }
 
 // S11: ONE wording for every surface that needs a checkout. The human
@@ -3227,10 +3095,6 @@ function sendSkillTriggerReminders(pi, reminders) {
 // Worktree creation and the principal checkout's branch are the ORCHESTRATOR's actions: a subagent child is
 // handed the worktree it works in and never creates one or leaves the default branch, so neither worktree
 // guard judges a child (`GENTLE_PI_AGENTS_CHILD`, the signal the prompt blocks use).
-function oddChildSession() {
-  return process.env.GENTLE_PI_AGENTS_CHILD === "1";
-}
-
 function guardWorktreeBashCall(event, ctx) {
   try {
     // `ODD_WORKTREE_GUARD=0` turns the guards off for this process, the way
@@ -9001,8 +8865,6 @@ let issuesGateGeneration = 0;
 // published slot, exactly as a third-party plugin reads it; the section reads ONE in-process
 // snapshot per frame and refreshes on its frame TTL and on the session's own activity behind
 // the floor below — never at `session_start`, and never while it is hidden (T13).
-const ISSUES_SIDEBAR_SHELL_SLOT = Symbol.for("odd-worktree/shell-api/v1");
-const ISSUES_SIDEBAR_READY_EVENT = "odd-worktree:shell-ready";
 // S3 (activity floor): a frame only exists when the host has a reason to produce
 // one, so the TTL never fires on a session that is merely in use. The session's
 // own events ask for a read at most once per this floor.
@@ -10778,22 +10640,6 @@ function registerIssuesCommand(pi) {
   issuesCommandHandler = handler;
 }
 
-// S2 (issues-sidebar): the published shell API object, read from its Symbol slot
-// after its own gate. Absent or malformed is `null` — never an import, never a
-// dependency.
-function issuesSidebarShellApi() {
-  try {
-    const api = globalThis[ISSUES_SIDEBAR_SHELL_SLOT];
-    if (!api || api.schema !== "odd-worktree/shell-api" || api.version !== 1) return null;
-    if (typeof api.registerRows !== "function") return null;
-    if (typeof api.registerSection !== "function") return null;
-    if (typeof api.createStore !== "function") return null;
-    return api;
-  } catch {
-    return null;
-  }
-}
-
 function issuesSidebarError(err, fallback) {
   if (err && typeof err.message === "string" && err.message.length > 0) return err.message;
   if (typeof err === "string" && err.length > 0) return err;
@@ -11511,43 +11357,6 @@ function mountIssuesSidebar(pi, api) {
   issuesSidebarHandle = handle;
   issuesSidebarDisposer = typeof disposer === "function" ? disposer : null;
   issuesSidebarApi = api;
-}
-
-// The shell API announces its publication on ONE event, and this package answers it
-// with ONE subscription — a second `events.on` for the same announcement would be
-// a second surface listening to one fact. Every surface the shell API contributes
-// (the issues rail and the bash design) registers its retry here, and the one
-// announcement runs them all.
-const shellApiReadyRetries = [];
-let shellApiReadySubscribed = false;
-
-function subscribeShellReady(pi, retry) {
-  try {
-    if (typeof retry !== "function") return false;
-    const events = pi && pi.events ? pi.events : null;
-    if (!events || typeof events.on !== "function") return false;
-    shellApiReadyRetries.push(retry);
-    if (shellApiReadySubscribed) return true;
-    shellApiReadySubscribed = true;
-    try {
-      events.on(ISSUES_SIDEBAR_READY_EVENT, () => {
-        for (const run of shellApiReadyRetries.slice()) {
-          try {
-            run();
-          } catch {
-            // One surface's retry never breaks another's.
-          }
-        }
-      });
-    } catch {
-      shellApiReadySubscribed = false;
-      shellApiReadyRetries.pop();
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 // The bash activity design reaches the host ONLY through the shell API's

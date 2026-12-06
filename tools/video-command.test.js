@@ -113,6 +113,10 @@ function createHost(options = {}) {
   const states = options.states ?? {};
   const confirmation = options.confirmation ?? null;
   const confirmAnswer = options.confirmAnswer ?? true;
+  const theme = options.theme === undefined
+    ? { fg: (_role, text) => text, bg: (_role, text) => text, bold: (text) => text }
+    : options.theme;
+  const keybindings = options.keybindings === undefined ? {} : options.keybindings;
 
   const mounts = [];
   const notices = [];
@@ -151,8 +155,11 @@ function createHost(options = {}) {
     },
     setStatus: (key, text) => { statuses.push({ key, text }); },
     custom: (factory) => new Promise((resolve) => {
-      const tui = { requestRender: () => { renders.push(true); } };
-      const component = factory(tui, { fg: (_role, text) => text, bg: (_role, text) => text, bold: (text) => text }, {}, (value) => resolve(value));
+      const tui = {
+        requestRender: () => { renders.push(true); },
+        ...(options.terminalRows === undefined ? {} : { terminal: { rows: options.terminalRows } }),
+      };
+      const component = factory(tui, theme, keybindings, (value) => resolve(value));
       mounts.push({ component, options });
     }),
     select: async (title, lines) => {
@@ -179,15 +186,32 @@ function createHost(options = {}) {
   };
 }
 
-async function openPicker(host) {
+// The picker mounted, and nothing more: the first frame is on screen while every probe is still out.
+async function mountPicker(host) {
   const pending = runVideoGenerationCommand({ ctx: host.ctx, deps: host.deps });
   await waitFor(() => host.mounts.length === 1, 'the picker to mount');
   return { pending, component: host.mounts[0].component };
 }
 
-// The rendered rows as a person reads them: the cursor mark is a drawing, not a label.
+// The picker mounted and its probe pass already settled — every row has its answer and the first-run
+// rule has run — which is what a person sees a moment after opening it. The first `render` is what
+// starts the pass (a component nobody painted probes nothing), so it is drawn here.
+async function openPicker(host) {
+  const opened = await mountPicker(host);
+  opened.component.render(80);
+  await settle();
+  return opened;
+}
+
+// The rendered frame as a person reads it: the border characters are drawing, not labels. A framed
+// row loses the `│ ` and ` │` around it, and its right-hand padding is trimmed.
+function frameLines(component, width = 100) {
+  return component.render(width).map((line) => (line.startsWith('│') ? line.slice(2, -2).trimEnd() : line));
+}
+
+// The same lines with the cursor mark removed: the `▸` is a drawing, not a label.
 function rows(component, width = 100) {
-  return component.render(width).map((row) => row.replace(/^[▸ ]+/, ''));
+  return frameLines(component, width).map((row) => row.replace(/^[▸ ]+/, ''));
 }
 
 function rowStartingWith(component, prefix) {
@@ -240,12 +264,12 @@ describe('the picker screen', () => {
     const { pending, component } = await openPicker(host);
 
     const lines = rows(component);
-    assert.equal(lines[0], 'video-generation');
-    assert.equal(lines[1], 'Video · Pixabay · no key');
-    assert.equal(lines[2], 'Text to speech · Azure · ready');
-    assert.equal(lines[3], 'Music · Freesound · no key');
-    assert.equal(lines[4], 'Engine · ffmpeg · ready');
-    assert.equal(lines[5], '↑/↓ move · enter open · esc close');
+    assert.match(lines[0], /^╭─ Video generation · 4 sections/);
+    assert.equal(lines[2], 'Video · Pixabay · no key');
+    assert.equal(lines[3], 'Text to speech · Azure · ready');
+    assert.equal(lines[4], 'Music · Freesound · no key');
+    assert.equal(lines[5], 'Engine · ffmpeg · ready');
+    assert.equal(lines[7], '↑↓ move · enter open · esc close');
     assert.deepEqual(host.writes, [], 'a stored choice is never replaced');
 
     component.handleInput(ESCAPE);
@@ -263,14 +287,11 @@ describe('the picker screen', () => {
     const { pending, component } = await openTtsSection(host);
 
     const lines = rows(component);
-    assert.equal(lines[0], 'video-generation · Text to speech');
-    assert.equal(lines[1], 'Piper · not installed');
-    assert.equal(lines[2], 'Azure · ready · [global default]');
-    assert.equal(lines[3], 'ElevenLabs · ready · [project default]');
-    assert.match(lines[4], /d global default/);
-    assert.match(lines[4], /s project default/);
-    assert.match(lines[4], /enter install or configure/);
-    assert.match(lines[4], /esc close/);
+    assert.match(lines[0], /^╭─ Video generation · Text to speech/);
+    assert.equal(lines[2], 'Piper · not installed');
+    assert.equal(lines[3], 'Azure · ready · [global default]');
+    assert.equal(lines[4], 'ElevenLabs · ready · [project default]');
+    assert.equal(lines[6], '↑↓ move · enter install/configure · d global · s project · esc close');
 
     // `enter` on a ready option says how to make it a default and writes nothing.
     component.handleInput(DOWN);
@@ -491,8 +512,8 @@ describe('the first run', () => {
 
     // The rows are re-read after the write, so the picker shows what is now the default, and no
     // later paint writes again.
-    assert.equal(rows(component)[1], 'Video · Pexels · ready');
-    assert.equal(rows(component)[3], 'Music · Local synth · ready');
+    assert.equal(rows(component)[2], 'Video · Pexels · ready');
+    assert.equal(rows(component)[4], 'Music · Local synth · ready');
     component.render(120);
     component.handleInput(DOWN);
     component.handleInput(UP);
@@ -1152,5 +1173,573 @@ describe('the confirmation covers every download it authorizes', () => {
     });
     assert.ok(lines.some((line) => line.includes('es_AR-daniela-high.onnx')), 'the file name is in the line');
     assert.ok(lines.some((line) => line.includes('114199011 bytes')), 'and so is its size');
+  });
+});
+
+// --- S14: the panel opens at once, answers its keys and looks like its sibling -----------------
+
+// The sibling framed panel's palette, as a person's terminal receives it: a role paints an escape
+// sequence, and the `selectedBg` band is the one marker that tells a focused row apart.
+const BAND = '\u001b[48;5;240m';
+const stripAnsi = (line) => line.replace(/\u001b\[[0-9;]*m/g, '');
+const ANSI_THEME = Object.freeze({
+  fg: (_role, text) => `\u001b[38;5;1m${text}\u001b[0m`,
+  bg: (_role, text) => `${BAND}${text}\u001b[0m`,
+  bold: (text) => `\u001b[1m${text}\u001b[0m`,
+});
+const TAGGING_THEME = Object.freeze({
+  fg: (role, text) => `«${role}»${text}`,
+  bg: (role, text) => `«${role}»${text}`,
+  bold: (text) => `*${text}*`,
+});
+
+describe('the panel opens before any answer arrives', () => {
+  test('a probe that never resolves still paints a first frame whose rows read checking…', async () => {
+    const asked = [];
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: (optionId) => {
+        asked.push(optionId);
+        return new Promise(() => {});
+      },
+    });
+    const { pending, component } = await mountPicker(host);
+
+    const lines = rows(component);
+    assert.match(lines[0], /^╭─ Video generation · 4 sections/);
+    assert.equal(lines[2], 'Video · Pexels · checking…');
+    assert.equal(lines[3], 'Text to speech · Piper · checking…');
+    assert.equal(lines[4], 'Music · Local synth · ready', 'the always-ready option answers without a probe');
+    assert.equal(lines[5], 'Engine · ffmpeg · checking…');
+    // The pass is scheduled by the frame above, so it is one tick away — never earlier.
+    await settle();
+    assert.deepEqual(
+      asked,
+      ['pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes'],
+      'every option is asked at once, before the first one answers',
+    );
+    assert.deepEqual(host.writes, [], 'nothing is written while an answer is still out');
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+
+  test('a key works while a probe is pending: an arrow moves the cursor and esc closes', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: () => new Promise(() => {}),
+    });
+    const { pending, component } = await mountPicker(host);
+
+    component.handleInput(DOWN);
+    component.handleInput(ENTER);
+    assert.match(rows(component)[0], /^╭─ Video generation · Text to speech/);
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+});
+
+describe('the frame', () => {
+  test('opens with the painted title and closes with the bottom rule', async () => {
+    const host = createHost({ store: settingsStore({ global: { ...STORED } }), states: { ...ALL_READY } });
+    const { pending, component } = await openPicker(host);
+
+    const lines = component.render(80);
+    assert.match(lines[0], /^╭─ Video generation · 4 sections/);
+    assert.match(lines[0], /esc ─╮$/);
+    assert.match(lines[lines.length - 1], /^╰/);
+    assert.match(lines[lines.length - 1], /╯$/);
+    assert.equal(lines[lines.length - 2].startsWith('│'), true, 'the legend sits inside the frame');
+    assert.equal(component.render(80)[0].length, 80, 'every line is exactly the width it was given');
+
+    component.handleInput(ESCAPE);
+    await pending;
+  });
+
+  test('exactly one row carries the focus band and the ▸ mark', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      theme: ANSI_THEME,
+    });
+    const { pending, component } = await openPicker(host);
+
+    for (const width of [80, 120]) {
+      const lines = component.render(width);
+      const banded = lines.filter((line) => line.includes(BAND));
+      const marked = lines.filter((line) => line.includes('▸'));
+      assert.equal(banded.length, 1, `one banded row at ${width}`);
+      assert.equal(marked.length, 1, `one marked row at ${width}`);
+      assert.equal(banded[0], marked[0], 'the band and the mark are on the same row');
+      assert.match(stripAnsi(banded[0]), /▸ Video · Pexels · ready/);
+    }
+
+    component.handleInput(DOWN);
+    const moved = component.render(80).filter((line) => line.includes(BAND));
+    assert.equal(moved.length, 1);
+    assert.match(stripAnsi(moved[0]), /▸ Text to speech · Piper · ready/);
+
+    component.handleInput(ESCAPE);
+    await pending;
+  });
+
+  test('every line fits 80 and 120 columns, and a narrow terminal gets one enlargement line', async () => {
+    // Two pickers, because a screen is left by closing the panel: `esc` closes from either screen.
+    for (const width of [80, 120]) {
+      const host = createHost({
+        store: settingsStore({ global: { ...STORED } }),
+        states: { ...ALL_READY },
+        theme: ANSI_THEME,
+      });
+      const { pending, component } = await openPicker(host);
+
+      const sections = component.render(width);
+      assert.ok(sections.length > 0);
+      for (const line of sections) assert.equal(stripAnsi(line).length, width, `sections at ${width}`);
+
+      component.handleInput(ENTER);
+      const options = component.render(width);
+      assert.ok(options.some((line) => stripAnsi(line).includes('Video generation · Video')));
+      for (const line of options) assert.equal(stripAnsi(line).length, width, `options at ${width}`);
+
+      component.handleInput(ESCAPE);
+      await pending;
+    }
+
+    // Below the minimum width: the ONE line its sibling draws, still exactly as wide.
+    const host = createHost({ store: settingsStore({ global: { ...STORED } }), states: { ...ALL_READY } });
+    const { pending, component } = await openPicker(host);
+    const narrow = component.render(10);
+    assert.equal(narrow.length, 1);
+    assert.equal(narrow[0].length, 10);
+    assert.match(narrow[0], /^Video gen…/);
+
+    component.handleInput(ESCAPE);
+    await pending;
+  });
+
+  test('a host too short for the list draws one enlargement line, and a short one keeps the cursor visible', async () => {
+    const tiny = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      terminalRows: 4,
+    });
+    const tinyPicker = await openPicker(tiny);
+    const lines = tinyPicker.component.render(80);
+    assert.deepEqual(lines, ['Video generation — enlarge the terminal'.padEnd(80)]);
+    tinyPicker.component.handleInput(ESCAPE);
+    await tinyPicker.pending;
+
+    // Seven rows: two section rows, the `↓ n more` count and the frame itself. The cursor always
+    // stays one of the rows drawn.
+    const short = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      terminalRows: 7,
+    });
+    const shortPicker = await openPicker(short);
+    shortPicker.component.handleInput(DOWN);
+    shortPicker.component.handleInput(DOWN);
+    shortPicker.component.handleInput(DOWN);
+    const frame = shortPicker.component.render(80);
+    assert.ok(frame.length <= 7, `never taller than the host: ${frame.length}`);
+    assert.ok(frame.some((line) => line.includes('▸ Engine · ffmpeg · ready')), 'the cursor row is drawn');
+    assert.ok(frame.some((line) => line.includes('↑ 3 more')), 'and the hidden rows are counted');
+    shortPicker.component.handleInput(ESCAPE);
+    await shortPicker.pending;
+  });
+
+  test('the state words are painted by role, and a hostile theme degrades to plain text', async () => {
+    const tagged = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY, piper: 'not installed', azure: 'no key' },
+      theme: TAGGING_THEME,
+    });
+    const marked = await openPicker(tagged);
+    const frame = marked.component.render(80).join('\n');
+    assert.match(frame, /«customMessageLabel»Video generation · 4 sections/, 'the title role');
+    assert.match(frame, /«accent»esc/, 'the key hint role');
+    assert.match(frame, /«border»│/, 'the frame role');
+    assert.match(frame, /«success»ready/, 'a ready state');
+    assert.match(frame, /«value»Text to speech/, 'an ordinary row');
+
+    marked.component.handleInput(DOWN);
+    marked.component.handleInput(ENTER);
+    marked.component.handleInput(DOWN);
+    marked.component.handleInput(DOWN);
+    const optionFrame = marked.component.render(80).join('\n');
+    assert.match(optionFrame, /«dim»not installed/, 'the dim state');
+    assert.match(optionFrame, /«warning»no key/, 'the warning state');
+    assert.match(optionFrame, /«label»\[global default\]/, 'the stored mark');
+    marked.component.handleInput(ESCAPE);
+    await marked.pending;
+
+    for (const theme of [null, { fg: () => { throw new Error('boom'); }, bg: () => { throw new Error('boom'); }, bold: () => { throw new Error('boom'); } }]) {
+      const host = createHost({ store: settingsStore({ global: { ...STORED } }), states: { ...ALL_READY }, theme });
+      const opened = await openPicker(host);
+      const lines = opened.component.render(80);
+      assert.match(lines[0], /^╭─ Video generation · 4 sections/);
+      for (const line of lines) assert.equal(line.length, 80, 'a plain line, still exactly as wide');
+      opened.component.handleInput(ESCAPE);
+      await opened.pending;
+    }
+  });
+});
+
+describe('the keys', () => {
+  test('a host binding drives the panel, and the raw bytes still work beside it', async () => {
+    // Bindings that are NOT the raw sequences: only `keybindings.matches` can answer these.
+    const bindings = {
+      'tui.select.up': ['U'],
+      'tui.select.down': ['D'],
+      'tui.select.confirm': ['C'],
+      'tui.select.cancel': ['Q'],
+    };
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: (data, name) => (bindings[name] ?? []).includes(data) },
+    });
+    const { pending, component } = await openPicker(host);
+
+    component.handleInput('D');
+    assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')));
+    component.handleInput('C');
+    assert.match(rows(component)[0], /^╭─ Video generation · Text to speech/);
+
+    // `d` and `s` are this command's own letters and have no binding: they answer raw.
+    component.handleInput('D');
+    component.handleInput('d');
+    await waitFor(() => host.writes.length === 1, 'the global write');
+    assert.deepEqual(host.writes[0], { document: 'global', key: 'tts', value: 'azure' });
+    await settle();
+    component.handleInput('s');
+    await waitFor(() => host.writes.length === 2, 'the project write');
+    assert.deepEqual(host.writes[1], { document: 'project', key: 'tts', value: 'azure' });
+    await settle();
+
+    component.handleInput('U');
+    assert.ok(component.render(80).some((line) => line.includes('▸ Piper')));
+    component.handleInput('Q');
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+
+  test('the raw fallbacks drive every key, including the application-cursor arrows', async () => {
+    const host = createHost({ store: settingsStore({ global: { ...STORED } }), states: { ...ALL_READY } });
+    const { pending, component } = await openPicker(host);
+
+    component.handleInput('\u001bOB');
+    assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')), '↓ as \\u001bOB');
+    component.handleInput('\u001bOA');
+    assert.ok(component.render(80).some((line) => line.includes('▸ Video ·')), '↑ as \\u001bOA');
+    component.handleInput('j');
+    assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')), 'j moves down');
+    component.handleInput('k');
+    component.handleInput('\n');
+    assert.match(rows(component)[0], /^╭─ Video generation · Video/, 'enter as \\n');
+    component.handleInput('\r');
+    await waitFor(() => host.notices.length === 1, 'the ready notice');
+    assert.equal(host.notices[0].text, MESSAGES.ready('Pexels'));
+
+    component.handleInput('\u0003');
+    assert.deepEqual(await pending, { ok: true, cancelled: true }, 'ctrl+c closes');
+  });
+
+  test('a throwing keybindings manager leaves the panel drivable', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: () => { throw new Error('boom'); } },
+    });
+    const { pending, component } = await openPicker(host);
+
+    component.handleInput(DOWN);
+    assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')));
+    component.handleInput(UP);
+    component.handleInput(ENTER);
+    assert.match(rows(component)[0], /^╭─ Video generation · Video/);
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+
+  test('a key release is dropped instead of acting twice', async () => {
+    // A manager that does NOT tell a release from a press: only the panel's own rule keeps a key
+    // from acting twice when a terminal reports both.
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: (data, name) => name === 'tui.select.down' && data.includes('B') },
+    });
+    const { pending, component } = await openPicker(host);
+
+    component.handleInput('\u001b[1;1:3B');
+    assert.ok(component.render(80).some((line) => line.includes('▸ Video ·')), 'the release did nothing');
+    component.handleInput('\u001b[B');
+    assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')), 'the press moved it');
+
+    component.handleInput(ESCAPE);
+    await pending;
+  });
+});
+
+describe('the first run, after the pass settles', () => {
+  test('writes the first ready option once per section, and nothing for a section with none', async () => {
+    const resolvers = new Map();
+    const host = createHost({
+      store: settingsStore({ global: { video: 'pexels' }, project: {} }),
+      probe: (optionId) => new Promise((resolve) => resolvers.set(optionId, resolve)),
+    });
+    const { pending, component } = await mountPicker(host);
+
+    assert.deepEqual(host.writes, [], 'nothing is written while an answer is still out');
+    assert.equal(rows(component)[2], 'Video · Pexels · checking…');
+    // The pass starts from the frame just drawn, so its probes are one tick away.
+    await settle();
+
+    const answers = {
+      pexels: 'ready',
+      pixabay: 'ready',
+      piper: 'no key',
+      azure: 'no key',
+      elevenlabs: 'no key',
+      freesound: 'no key',
+      ffmpeg: 'ready',
+      hyperframes: 'not installed',
+    };
+    for (const [optionId, resolve] of resolvers) resolve(answers[optionId]);
+    await waitFor(() => host.writes.length === 2, 'the first-run writes');
+
+    assert.deepEqual(host.writes, [
+      { document: 'global', key: 'music', value: 'synth' },
+      { document: 'global', key: 'engine', value: 'ffmpeg' },
+    ], 'one write per ready section with no stored choice, none for the stored video section and none for the tts section that has nothing ready');
+
+    // A later paint, and a key that repaints, write nothing again.
+    component.render(120);
+    component.handleInput(DOWN);
+    component.handleInput(UP);
+    await settle();
+    assert.equal(host.writes.length, 2);
+    assert.equal(rows(component)[2], 'Video · Pexels · ready');
+
+    component.handleInput(ESCAPE);
+    await pending;
+  });
+
+  test('a rejecting writeSetting leaves the panel open with ONE fixed sentence', async () => {
+    const host = createHost({
+      store: settingsStore({ global: {}, project: {} }),
+      states: { ...ALL_READY },
+      writeSetting: async () => { throw new Error('EACCES: /home/person/.pi/settings.json'); },
+    });
+    const { pending, component } = await openPicker(host);
+
+    await waitFor(() => host.notices.length === 1, 'the fixed sentence');
+    await settle();
+    assert.deepEqual(host.notices, [{ text: MESSAGES.first_run_write_failed, level: 'error' }]);
+    assert.doesNotMatch(host.notices[0].text, /EACCES|settings\.json|home/);
+
+    let closed = false;
+    void pending.then(() => { closed = true; });
+    await settle();
+    assert.equal(closed, false, 'the panel stayed open');
+    component.handleInput(DOWN);
+    assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')));
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+});
+
+// --- five defects the independent review found in the panel -----------------------------------
+
+describe('the probe pass starts on the first frame, not at mount', () => {
+  test('a host that has not painted asks nothing, and the first render draws the frame and starts the pass', async () => {
+    const asked = [];
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: (optionId) => {
+        asked.push(optionId);
+        return Promise.resolve(ALL_READY[optionId] ?? 'unconfigured');
+      },
+    });
+    const { pending, component } = await mountPicker(host);
+    await settle();
+    assert.deepEqual(asked, [], 'a probe may spawn nothing before the host paints its first frame');
+
+    // The first frame is drawn from the settings read alone, and only then does the pass begin.
+    const lines = rows(component);
+    assert.match(lines[0], /^╭─ Video generation · 4 sections/, 'the frame is drawn');
+    assert.equal(lines[2], 'Video · Pexels · checking…', 'with the rows that are not answered yet');
+    await settle();
+    assert.deepEqual(asked, [
+      'pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes',
+    ], 'the probes start after the frame');
+    assert.equal(rows(component)[2], 'Video · Pexels · ready');
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+
+    // A component that is never rendered starts nothing, writes nothing and answers esc.
+    const neverAsked = [];
+    const unrendered = createHost({
+      store: settingsStore({ global: {}, project: {} }),
+      probe: (optionId) => {
+        neverAsked.push(optionId);
+        return Promise.resolve('ready');
+      },
+    });
+    const second = await mountPicker(unrendered);
+    await settle();
+    assert.deepEqual(neverAsked, [], 'no frame, no probe');
+    assert.deepEqual(unrendered.writes, [], 'and no first-run write');
+    second.component.handleInput(ESCAPE);
+    assert.deepEqual(await second.pending, { ok: true, cancelled: true });
+  });
+});
+
+describe('an install re-probes only the option it installed', () => {
+  test('one probe, and a probe that never answers leaves the keys working', async () => {
+    const asked = [];
+    const states = { ...ALL_READY, piper: 'not installed' };
+    let hang = false;
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: (optionId) => {
+        asked.push(optionId);
+        return hang ? new Promise(() => {}) : Promise.resolve(states[optionId] ?? 'unconfigured');
+      },
+      confirmation: { lines: ['Download: 12 MB', 'Licence: MIT'] },
+    });
+    const { pending, component } = await openTtsSection(host);
+    assert.deepEqual(asked, [
+      'pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes',
+    ], 'the opening pass asks every option');
+    asked.length = 0;
+    hang = true;
+
+    component.handleInput(ENTER);
+    await waitFor(() => host.notices.length === 1, 'the install');
+    assert.equal(host.installs.length, 1);
+    await settle();
+    assert.deepEqual(asked, ['piper'], 'the re-probe asks the installed option and nothing else');
+
+    // The re-probe is nobody's wait: a key acts while it is still out.
+    component.handleInput(DOWN);
+    assert.ok(component.render(80).some((line) => line.includes('▸ Azure')), 'a key still acts');
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+});
+
+describe('an injected binding always beats a raw fallback', () => {
+  test('confirm remapped to k wins over k-as-up, and a raw k still moves up when the manager is silent', async () => {
+    const remapped = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: (data, name) => name === 'tui.select.confirm' && data === 'k' },
+    });
+    const first = await openPicker(remapped);
+    first.component.handleInput('k');
+    assert.match(rows(first.component)[0], /^╭─ Video generation · Video/,
+      'k opened the focused section instead of moving the cursor');
+    first.component.handleInput(ESCAPE);
+    await first.pending;
+
+    const silent = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: () => false },
+    });
+    const second = await openPicker(silent);
+    second.component.handleInput('k');
+    assert.match(rows(second.component)[0], /^╭─ Video generation · 4 sections/, 'still on the section screen');
+    assert.ok(second.component.render(80).some((line) => line.includes('▸ Engine · ffmpeg · ready')),
+      'the raw k is still up');
+    second.component.handleInput(ESCAPE);
+    await second.pending;
+  });
+});
+
+describe('esc closes the panel even while an action is in flight', () => {
+  test('closes while a d write is pending, and the write still reports its own outcome', async () => {
+    let release = null;
+    const written = [];
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      writeSetting: (entry) => new Promise((resolve) => {
+        written.push(entry);
+        release = () => resolve({ ...entry, path: '/nowhere' });
+      }),
+    });
+    const { pending, component } = await openTtsSection(host);
+
+    component.handleInput('d');
+    await waitFor(() => typeof release === 'function', 'the pending write');
+    assert.deepEqual(written, [{ document: 'global', key: 'tts', value: 'piper' }]);
+
+    let settled = null;
+    void pending.then((value) => { settled = value; });
+    component.handleInput(ESCAPE);
+    await waitFor(() => settled !== null, 'the panel to close while the write is still out');
+    assert.deepEqual(settled, { ok: true, cancelled: true }, 'the footer said esc closes, and it did');
+
+    release();
+    await waitFor(() => host.notices.length === 1, 'the write outcome');
+    assert.equal(host.notices[0].text, MESSAGES.global_saved('tts', 'Piper'),
+      'the write that was already in flight still reports itself');
+    assert.doesNotThrow(() => component.render(80), 'a repaint of the closed panel throws nothing');
+  });
+});
+
+describe('an honest sentence for a first-run write that failed part way', () => {
+  test('a first section saved and a second refused reads its own sentence, which claims no false nothing', async () => {
+    const saved = [];
+    const host = createHost({
+      store: settingsStore({ global: {}, project: {} }),
+      states: { ...ALL_READY },
+      writeSetting: async (entry) => {
+        if (entry.key === 'tts') throw new Error('EACCES: /home/person/.pi/settings.json');
+        saved.push(entry);
+        host.store.write(entry);
+        return { ...entry, path: '/nowhere' };
+      },
+    });
+    const { pending, component } = await openPicker(host);
+
+    await waitFor(() => host.notices.length === 1, 'the first-run sentence');
+    assert.deepEqual(saved, [{ document: 'global', key: 'video', value: 'pexels' }],
+      'the video section was stored before the tts write refused');
+    assert.equal(host.notices[0].text, MESSAGES.first_run_write_failed);
+    assert.equal(host.notices[0].level, 'error');
+    assert.doesNotMatch(host.notices[0].text, /nothing was changed|nothing has changed|nothing was written/i,
+      'a default was written before the refusal');
+    assert.match(host.notices[0].text, /may already have a default stored/);
+    assert.doesNotMatch(host.notices[0].text, /EACCES|settings\.json|home/);
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+});
+
+describe('the d and s write keeps its own sentence', () => {
+  test('a failed default write still reads that nothing was changed, because nothing was', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      writeSetting: async () => { throw new Error('EIO: /home/person/.pi/settings.json'); },
+    });
+    const { pending, component } = await openTtsSection(host);
+
+    component.handleInput('d');
+    await waitFor(() => host.notices.length === 1, 'the write refusal');
+    assert.equal(host.notices[0].text, MESSAGES.write_failed);
+    assert.equal(host.notices[0].text, 'The default could not be saved; nothing was changed.');
+    assert.doesNotMatch(host.notices[0].text, /EIO|settings\.json|home/);
+
+    component.handleInput(ESCAPE);
+    await pending;
   });
 });

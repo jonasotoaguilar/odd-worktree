@@ -161,3 +161,74 @@ describe('the local voice needs an engine AND a voice', () => {
     assert.equal(await probe('piper'), 'not installed');
   });
 });
+
+// --- the offline probe the /video-generation panel asks for -------------------------------------
+
+// A runner that answers what the doctor needs to call the runtime healthy, recording each argv.
+function doctorRun(calls) {
+  const run = async (bin, argv, options) => {
+    calls.push({ bin, argv, options });
+    if (bin === 'node') return { status: 0, stdout: 'v22.11.0\n', stderr: '', error: null };
+    if (bin === 'ffmpeg') return { status: 0, stdout: 'ffmpeg version 6.1.1-static\n', stderr: '', error: null };
+    return { status: 0, stdout: '{"version":"0.7.17","ok":true}\n', stderr: '', error: null };
+  };
+  return run;
+}
+
+describe('the offline probe', () => {
+  test('offline:true makes the doctor ask npx not to install, and no second argument is byte-identical', async () => {
+    const offlineCalls = [];
+    const offline = createReadiness({ registry: registryWith([]), installRoot: '/x', run: doctorRun(offlineCalls) });
+    assert.equal(await offline.probe('hyperframes', { offline: true }), 'ready');
+    assert.deepEqual(
+      offlineCalls.find((call) => call.bin === 'npx').argv,
+      ['--no-install', '--yes', 'hyperframes@0.7.17', 'doctor', '--json'],
+      '--no-install sits immediately after npx, so the panel cannot download the package',
+    );
+
+    const plainCalls = [];
+    const plain = createReadiness({ registry: registryWith([]), installRoot: '/x', run: doctorRun(plainCalls) });
+    assert.equal(await plain.probe('hyperframes'), 'ready');
+    assert.deepEqual(
+      plainCalls.find((call) => call.bin === 'npx').argv,
+      ['--yes', 'hyperframes@0.7.17', 'doctor', '--json'],
+      'the shared path the tools use is unchanged, byte for byte',
+    );
+  });
+
+  test('every other option answers the same with and without the option', async () => {
+    const make = (doctorCalls) => createReadiness({
+      registry: registryWith(['video-pexels']),
+      installRoot: '/models',
+      run: async () => ok,
+      doctor: async (options) => {
+        doctorCalls.push(options);
+        return { ok: true };
+      },
+      piper: { isReady: piperInstall.isReady, listInstalled: () => ({ voices: [{ id: 'v' }] }) },
+    });
+
+    const offlineDoctor = [];
+    const plainDoctor = [];
+    for (const section of sectionIds) {
+      for (const option of optionsOf(section)) {
+        const withFlag = await make(offlineDoctor).probe(option.id, { offline: true });
+        const without = await make(plainDoctor).probe(option.id);
+        assert.equal(withFlag, without, option.id);
+        assert.ok(['ready', 'no key', 'not installed', 'unconfigured'].includes(withFlag), option.id);
+      }
+    }
+
+    // The flag reaches the doctor for the engine and nowhere else, and only when it was passed.
+    assert.ok(offlineDoctor.every((options) => options.offline === true));
+    assert.ok(plainDoctor.every((options) => options.offline === undefined));
+    assert.equal(offlineDoctor.length, 1, 'only the engine option asks the doctor at all');
+  });
+
+  test('an option that is not a plain object reads as an online probe', async () => {
+    const calls = [];
+    const { probe } = createReadiness({ registry: registryWith([]), installRoot: '/x', run: doctorRun(calls) });
+    assert.equal(await probe('hyperframes', null), 'ready');
+    assert.deepEqual(calls.find((call) => call.bin === 'npx').argv, ['--yes', 'hyperframes@0.7.17', 'doctor', '--json']);
+  });
+});

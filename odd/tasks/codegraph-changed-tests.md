@@ -45,7 +45,7 @@ by silence; a failed run is one plain sentence, never a throw.
 - T4 (S1, S6) Role texts: the step that reaches the orchestrator, the worker and verify, inside their byte ceilings (orchestrator 1,291 B). Commit: 9fdafaf.
 - T5 (S2, S6) Docs: `docs/reference.md`, `docs/codebase/invariants.md`, `docs/codebase/code-map.md`. Commit: 9cd7eb6.
 - T6 (S5) Cross-language probe on an isolated clone of reviewgraph in `/tmp` (55 Rust files, 2,715 nodes): one changed line in `crates/core/src/catalog.rs` answered the 22 Rust test files in one call, every one of them `(all)`. The probe found one defect: a `#[test]` attribute was read as a case site and counted as unresolved, which commit 45c65a6 fixed. Commit: 45c65a6.
-- T7 Full suite (`npm test`): 5,794 tests, 5,788 pass, 0 fail, 5 skipped, 1 todo, exit 0 (the run before the last fix; re-run after it). Commit: pending.
+- T7 Full suite (`npm test`) on the final tree: 5,795 tests, 5,789 pass, 0 fail, 5 skipped, 1 todo, exit 0. Commit: 3bf0d39.
 
 ## Log
 

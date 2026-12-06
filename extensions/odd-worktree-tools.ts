@@ -146,6 +146,8 @@ function libIndex(dir) {
 function libFile(dir, name) {
   const direct = path.join(dir, name);
   if (fs.existsSync(direct)) return direct;
+  const typed = direct.replace(/\.js$/, ".ts");
+  if (typed !== direct && fs.existsSync(typed)) return typed;
   return libIndex(dir).get(name.replace(/\.(ts|js)$/, "")) ?? direct;
 }
 

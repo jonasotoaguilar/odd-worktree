@@ -96,11 +96,14 @@ describe('send', () => {
     // S3/S6: and its body is the deep brief, which carries both fields of the task — never
     // the description alone, and never the bare seed without the brief.
     assert.equal(calls.sent.length, 1);
-    const [tag, blank] = calls.sent[0].split('\n');
+    const [tag, blank, ...body] = calls.sent[0].split('\n');
     assert.equal(tag, claimOf(1));
     assert.equal(blank, '');
-    assert.match(calls.sent[0], /# Proposal #1 · T\n\ndo the thing/, 'the card\'s own text rides in the brief');
-    assert.match(calls.sent[0], /Your first action is to delegate the exploration/);
+    // S11: below the tag is the card's OWN text — the title, a blank line and the description —
+    // with nothing in front of it, then the separator and the brief.
+    assert.ok(body.join('\n').startsWith('T\n\ndo the thing\n\n---\n\n'), calls.sent[0].slice(0, 160));
+    assert.doesNotMatch(calls.sent[0], /# Proposal/, 'the task is stated once, under the tag');
+    assert.match(calls.sent[0], /---\n\n\S/, 'and the brief follows it');
     assert.equal(result.close, true);
     assert.equal(taskOf(1).status, 'in_progress');
     assert.equal(taskOf(1).sessionId, 'sess-current');
@@ -111,7 +114,9 @@ describe('send', () => {
     const { env, calls } = envOf();
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
     assert.equal(calls.sent[0].split('\n')[0], claimOf(1));
-    assert.match(calls.sent[0], /# Proposal #1 · Only title\n\n---\n/, 'the heading, then the brief and no description');
+    // S11: the title alone, then the separator and the brief — the card's own text, unframed.
+    assert.ok(calls.sent[0].split('\n').slice(2).join('\n').startsWith('Only title\n\n---\n\n'),
+      calls.sent[0].slice(0, 160));
   });
 
   test('a sent card refuses an issue assignment and leaves the journal untouched (S6)', async () => {
@@ -128,21 +133,21 @@ describe('send', () => {
     assert.deepEqual(fs.readFileSync(file), before);
   });
 
-  test('a linked card carries its issue in the heading, and an unlinked one carries no marker', async () => {
-    // S6: the issue the card carries is ONE marker in the heading the send writes, and a card with
-    // none gets no marker — never a section, never an issue to create, never the board's picker
-    // (`x` already moved it to In progress, where an issue can no longer be assigned).
+  test('an assigned issue adds nothing to the dispatched text (S6, S11)', async () => {
+    // S11: the issue lives in the panel only — no heading, no marker, no clause — so the two
+    // bodies differ by their title and by nothing else.
     await seed({ title: 'Linked', issue: 77 }, { title: 'Unlinked' });
     const { env, calls } = envOf();
     await controller.apply({ type: 'send', task: taskOf(1) }, env);
     await controller.apply({ type: 'send', task: taskOf(2) }, env);
     const [linked, unlinked] = calls.sent;
-    assert.match(linked, /# Proposal #1 · Linked \(ISSUE #77\)/);
-    assert.doesNotMatch(linked, /## The issue/);
+    const below = (text, title) => text.split('\n').slice(2).join('\n').replace(title, 'TITLE');
+    assert.equal(below(linked, 'Linked'), below(unlinked, 'Unlinked'), 'the issue changed no byte');
+    assert.doesNotMatch(linked, /# Proposal|ISSUE #|## The issue/);
     assert.doesNotMatch(linked, /gh issue (view|create)/);
     assert.doesNotMatch(unlinked, /ISSUE #|## The issue/, 'no marker and no issue half on an unlinked card');
     assert.doesNotMatch(unlinked, /alt\+i/, 'no form is offered for a card that is already in progress');
-    assert.match(unlinked, /write the ODD of this proposal from what it\s+found/);
+    assert.match(unlinked, /ODD/, 'the brief it dispatches closes on the ODD');
   });
 
   test('when the agent refuses the message the task goes back to backlog', async () => {
@@ -1008,6 +1013,14 @@ describe('a task that must create its issue (S3)', () => {
     assert.equal('createIssue' in taskOf(1), false);
     await controller.saveText(null, 'Second', env);
     assert.equal('createIssue' in taskOf(2), false);
+  });
+
+  test('a create that names an issue AND the mark never stores both (S7)', async () => {
+    const { env } = envOf();
+    const result = await controller.saveText(null, 'Fix login', env, 15, true);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.board.tasks[0].issue, 15);
+    assert.equal('createIssue' in result.board.tasks[0], false, 'the model decides the pair, once');
   });
 
   test('an edit never sets the mark and never takes it away', async () => {

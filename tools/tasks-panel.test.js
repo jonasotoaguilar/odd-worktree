@@ -390,10 +390,12 @@ describe('the frame title names the project (S13)', () => {
     assert.ok(text.includes(`Tasks · ${path.basename(dir)}`), text.split('\n')[0]);
   });
 
-  test('a repository that names nothing leaves the title as Tasks alone', async () => {
+  test('a repository that names nothing shows the language and invents no project name', async () => {
     const text = await screen({ identity: 'unnamed' });
     assert.match(text, /Tasks/);
-    assert.doesNotMatch(text.split('\n')[0], /Tasks ·/);
+    // files-tasks-prompts S10: the language is a fact the panel always knows and is stated on the
+    // title line; the project name is the part that may be missing, and none is invented.
+    assert.match(text.split('\n')[0], /Tasks · es\b/);
   });
 });
 
@@ -781,10 +783,12 @@ describe('sending and live changes', () => {
     assert.equal(log.mounts, 1);
     // D19: the claim travels with the text, first line, then a blank line and the text.
     assert.match(log.sent[0].split('\n')[0], /^\[tasks #1 - claim \d+-sess-cur\]$/);
-    // S3/S6: the body is the deep brief, and it carries the title AND the description, the
-    // title first — the seed is never dropped in favour of the brief's own words.
-    assert.match(log.sent[0], /\n# Proposal #1 · T\n\ndo the thing\n/, 'the seed rides in the brief');
-    assert.match(log.sent[0], /Your first action is to delegate the exploration/, 'and the brief is really there');
+    // S3/S6/S11: the body is the deep brief, and it carries the title AND the description, the
+    // title first — the card's own text with no heading in front of it, never dropped in favour
+    // of the brief's own words.
+    assert.match(log.sent[0], /\n\nT\n\ndo the thing\n\n---\n\n/, 'the card\'s own text rides in the brief');
+    assert.doesNotMatch(log.sent[0], /# Proposal|#1 ·|ISSUE #/, 'the task is stated once, under the tag');
+    assert.match(log.sent[0], /---\n\n\S/, 'and the brief is really there');
     assert.equal(tasks()[0].status, 'in_progress');
     assert.equal(tasks()[0].sessionId, 'sess-current');
     assert.equal(tasks()[0].startedAt, Number(/claim (\d+)-/.exec(log.sent[0])[1]), 'the tag names the claim it landed');

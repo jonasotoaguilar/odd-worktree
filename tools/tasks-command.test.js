@@ -3,9 +3,11 @@
 // PR capture — and the `input` hook that verifies a claim when the text is CONSUMED, all
 // through the real extension load.
 //
-// Contract under test: `/tasks` is a command with no argument, `alt+t` opens the same path
-// (`GENTLE_PI_TASKS_KEY` moves it, a blank override does not), a host with no overlay or a
-// directory outside a repository gets one line, and opening the board writes nothing. A
+// Contract under test: `/tasks` has two forms (S9) — alone it opens the board, and with text it
+// dispatches that text plus the brief with no card, no claim tag and no journal write; `alt+t`
+// opens the same panel path (`GENTLE_PI_TASKS_KEY` moves it, a blank override does not), a host
+// with no overlay or a directory outside a repository gets one line, and opening the board
+// writes nothing. A
 // task sent to an idle agent is claimed and dispatched with its claim tag; a task sent to a
 // BUSY agent does nothing but say so (D22) — no claim, no journal write, no queue, no
 // editor. The `input` hook acts ONLY on text that STARTS with a claim tag: it lets a
@@ -41,14 +43,17 @@ afterEach(() => {
   delete process.env.GENTLE_PI_TASKS_KEY;
 });
 
-function installShellApi() {
+// `documents` is what the one published store holds beside `modules`, so a test can state the
+// stored language the panel header and a dispatch both read (`lib/tasks-language.js`).
+function installShellApi(documents = {}) {
+  const stored = { modules: { codegraph: true, worktrees: true }, ...documents };
   globalThis[SHELL_SLOT] = {
     schema: 'odd-worktree/shell-api',
     version: 1,
     registerSection: () => () => {},
     registerRows: () => () => {},
     registerToolDesign: () => () => {},
-    createStore: () => ({ get: (key) => (key === 'modules' ? { codegraph: true, worktrees: true } : undefined) }),
+    createStore: () => ({ get: (key) => stored[key] }),
     requestRepaint: () => {},
     registerKeymap: () => () => {},
     registerCommands: () => () => {},
@@ -135,14 +140,100 @@ async function submit(loaded, ctx, text, extra = {}) {
   return result.action === 'handled' ? 'handled' : 'continue';
 }
 
-test('/tasks is registered, refuses an argument and says what it does', async () => {
+// S9: the command has TWO forms, and its own legend says so — the refusal sentence is gone with
+// the branch that produced it. Nothing but whitespace is the first form: it opens the panel
+// exactly as it always did.
+test('/tasks states its two forms, and nothing but whitespace opens the board', async () => {
   const { loaded } = await load();
   const command = loaded.commands.get('tasks');
   assert.ok(command, 'the command exists');
   assert.match(command.description, /tasks board/i);
-  const notices = [];
-  await command.handler('now', { cwd: process.cwd(), ui: { notify: (text, level) => notices.push([level, text]) } });
-  assert.deepEqual(notices, [['error', 'Unknown option "now". Use /tasks with no argument.']]);
+  assert.match(command.description, /with text/i, 'the legend names the second form');
+  assert.match(command.description, /without creating a task/i, 'and says what it does');
+  assert.doesNotMatch(command.description, /with no argument/i, 'the refusal sentence is gone');
+
+  const dir = gitCheckout();
+  for (const args of ['', '   ', '\n\t ']) {
+    let mounted = 0;
+    const notices = [];
+    await command.handler(args, {
+      cwd: dir,
+      ui: { notify: (text, level) => notices.push([level, text]), custom: async () => { mounted += 1; return null; } },
+    });
+    assert.equal(mounted, 1, `${JSON.stringify(args)}: the board opens`);
+    assert.deepEqual(notices, [], `${JSON.stringify(args)}: nothing is refused`);
+  }
+  assert.equal(fs.existsSync(boardFileOf(dir)), false, 'opening the board writes nothing');
+});
+
+// S9/L4: `/tasks <text>` is the plain prompt the person asked for — their own text plus the
+// optimized brief, «texto plano optimizado en ese caso, directo». It reaches the agent through
+// the panel's own send seam, and NOTHING of the board's bookkeeping travels with it: no task is
+// created, no claim tag, number or issue mark is added, and the journal is never written.
+test('/tasks <text> dispatches the text and the brief, with no card, tag, number or issue mark', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  const file = boardFileOf(dir);
+  // A board that already holds a task: the text form must leave it byte-identical.
+  await store.updateBoard(file, (current) => board.createTask(current, { title: 'T', description: 'do it' }, 1));
+  const before = fs.readFileSync(file);
+  const { ctx, notices } = sessionOf(dir, 'sess-plain', host, () => true);
+  await loaded.commands.get('tasks').handler('hola', ctx);
+  assert.deepEqual(notices, [], 'nothing is refused or told');
+  assert.equal(host.delivered.length, 1, 'the agent gets one message');
+  assert.equal(host.delivered[0].options, undefined, 'an ordinary message, on the panel\'s own seam');
+  const text = host.delivered[0].text;
+  assert.ok(text.startsWith('hola\n\n---\n\n'), text.slice(0, 40));
+  assert.equal(text.split('\n\n---\n\n').length, 2, 'one separator, then the brief');
+  assert.match(text, /Tu primera acción es delegar la exploración/, 'the brief is the default, es');
+  assert.doesNotMatch(text, /\[tasks #/, 'no claim tag');
+  assert.doesNotMatch(text, /^#/m, 'no heading');
+  assert.doesNotMatch(text, /ISSUE #|\b#1\b/, 'no card number and no issue mark');
+  assert.doesNotMatch(text, /creá el issue relacionado|create the related issue/, 'and no create-issue clause');
+  // The argument's edges are trimmed once — the same read that decided it is not blank — and the
+  // person's own interior bytes are kept.
+  await loaded.commands.get('tasks').handler('  hola\nsegunda línea  \n', ctx);
+  assert.equal(host.delivered.length, 2, 'a second dispatch is a second message');
+  assert.ok(host.delivered[1].text.startsWith('hola\nsegunda línea\n\n---\n\n'),
+    JSON.stringify(host.delivered[1].text.slice(0, 40)));
+  assert.deepEqual(fs.readFileSync(file), before, 'the journal is byte-identical');
+});
+
+// S9/S10: the text form follows the same stored language the panel header shows, so `/tasks text`
+// and the panel's own send can never speak different languages.
+test('/tasks <text> carries the brief in the language in effect', async () => {
+  const { host, loaded } = await load();
+  const dir = gitCheckout();
+  installShellApi({ language: { schema: 1, language: 'en' } });
+  const { ctx } = sessionOf(dir, 'sess-en', host, () => true);
+  await loaded.commands.get('tasks').handler('hola', ctx);
+  assert.equal(host.delivered.length, 1);
+  const text = host.delivered[0].text;
+  assert.ok(text.startsWith('hola\n\n---\n\n'), text.slice(0, 40));
+  assert.match(text, /^Your first action is to delegate the exploration/m);
+  assert.doesNotMatch(text, /Tu primera acción/, 'and never both languages at once');
+  assert.equal(fs.existsSync(boardFileOf(dir)), false, 'the text form creates no board and no task');
+});
+
+// The other half of the same branch: a host that cannot dispatch is one line, never a throw into
+// the host's command dispatch.
+test('/tasks <text> reports a host that cannot dispatch, and never throws', async () => {
+  const dir = gitCheckout();
+  const failing = await load();
+  // `loaded.host` is the `pi` object this extension load holds (the fixture spreads it), so this
+  // is the seam the command really calls.
+  failing.loaded.host.sendUserMessage = () => { throw new Error('no dispatch here'); };
+  const thrown = sessionOf(dir, 'sess-host', failing.host, () => true);
+  await failing.loaded.commands.get('tasks').handler('hola', thrown.ctx);
+  assert.deepEqual(thrown.notices, [['error', 'tasks: the text could not be sent: no dispatch here']]);
+
+  const missing = await load();
+  missing.loaded.host.sendUserMessage = undefined;
+  const absent = sessionOf(dir, 'sess-host', missing.host, () => true);
+  await missing.loaded.commands.get('tasks').handler('hola', absent.ctx);
+  assert.equal(absent.notices.length, 1);
+  assert.equal(absent.notices[0][0], 'error');
+  assert.match(absent.notices[0][1], /^tasks: the text could not be sent: /);
 });
 
 test('alt+t is bound after the other two keys, GENTLE_PI_TASKS_KEY moves it and a blank override does not', async () => {
@@ -634,10 +725,11 @@ test('a task sent to an idle agent is claimed and dispatched once, with its clai
   assert.equal(host.delivered[0].options, undefined, 'an idle agent gets an ordinary message');
   assert.match(claimLine(host.delivered[0].text), /^\[tasks #1 - claim \d+-sess-idl\]$/);
   assert.equal(host.delivered[0].text.split('\n')[1], '');
-  // S6 and tasks-brief S3: the prompt carries the title AND the description — the seed under
-  // the card's own heading — inside the deep brief the send dispatches.
-  assert.match(host.delivered[0].text, /\n# Proposal #1 · T\n\ndo the thing\n/);
-  assert.match(host.delivered[0].text, /Your first action is to delegate the exploration/);
+  // S6 and tasks-brief S3/S11: the prompt carries the title AND the description — the card's own
+  // text, with no heading in front of it — inside the deep brief the send dispatches.
+  assert.match(host.delivered[0].text, /\n\nT\n\ndo the thing\n\n---\n\n/);
+  assert.doesNotMatch(host.delivered[0].text, /# Proposal|#1 ·|ISSUE #/, 'the task is stated once, under the tag');
+  assert.match(host.delivered[0].text, /---\n\n\S/, 'and the brief follows it');
   assert.deepEqual(pasted, [], 'nothing is written to the input');
   const claimed = tasksOf(file)[0];
   assert.equal(claimed.status, 'in_progress');

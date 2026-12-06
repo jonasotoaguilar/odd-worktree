@@ -146,9 +146,10 @@ describe('finding 4: sending', () => {
     const { e, calls } = mkEnv();
     await controller.apply({ type: 'send', task: stale }, e);
     assert.equal(calls.sent.length, 1);
-    // S6/L1: the fresh title AND the fresh description, so the agent gets both fields, and
-    // tasks-brief S3 keeps them inside the deep brief the send dispatches.
-    assert.match(body(calls.sent[0]), /^# Proposal #1 · T\n\nnew text\n/);
+    // tasks-brief S3/S11: the body below the tag is the card's OWN text — the title, a blank line,
+    // the description — then the separator and the brief, with no heading of its own.
+    assert.match(body(calls.sent[0]), /^T\n\nnew text\n\n---\n\n/);
+    assert.doesNotMatch(body(calls.sent[0]), /# Proposal|#1 ·|ISSUE #/, 'the task is stated once, under the tag');
     assert.doesNotMatch(body(calls.sent[0]), /old text/, 'never the card\'s stale copy');
     assert.equal(claims.parseClaimTag(calls.sent[0]).startedAt, taskOf(1).startedAt);
   });
@@ -318,10 +319,11 @@ describe('re-verification round 2', () => {
     const { e, calls } = mkEnv();
     await controller.apply({ type: 'send', task: taskOf(1) }, e);
     assert.equal(calls.sent.length, 1);
-    // tasks-brief S3: the body below the tag is the deep brief, whose seed is the card's own
-    // text — the title, a blank line, the description — followed by the brief itself.
-    assert.match(body(calls.sent[0]), /^# Proposal #1 · T\n\ndo it\n/);
-    assert.match(body(calls.sent[0]), /Your first action is to delegate the exploration/);
+    // tasks-brief S3/S11: the body below the tag is the deep brief, whose seed is the card's own
+    // text — the title, a blank line, the description — followed by the brief itself, unframed.
+    assert.match(body(calls.sent[0]), /^T\n\ndo it\n\n---\n\n/);
+    assert.doesNotMatch(body(calls.sent[0]), /# Proposal|#1 ·|ISSUE #/);
+    assert.match(body(calls.sent[0]), /---\n\n\S/, 'and the brief follows it');
     assert.match(tagOf(calls.sent[0]), /^\[tasks #1 - claim \d+-sess-cur\]$/);
     assert.equal(claims.parseClaimTag(calls.sent[0]).startedAt, taskOf(1).startedAt);
   });

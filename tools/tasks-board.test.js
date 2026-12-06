@@ -911,3 +911,64 @@ describe('a task that must create its issue (S3)', () => {
     assert.equal('createIssue' in named.board.tasks[0], false, 'an edit never sets the mark');
   });
 });
+
+// S7: an assigned issue and the create-issue mark never sit on one card, and the ONE place that
+// decides the pair is the model: `createTask` and `editTask` both read it there, so a caller that
+// names both still gets a card with one of them.
+describe('an issue and the create-issue mark never sit on one card (S7)', () => {
+  const base = {
+    id: 1, title: 'A', status: 'backlog', sessionId: null, prNumber: null,
+    createdAt: T0, startedAt: null, doneAt: null,
+  };
+  const doc = (extra) => JSON.stringify({ version: 1, rev: 0, nextId: 2, tasks: [{ ...base, ...extra }] });
+
+  test('a creation that names both stores ONE of them: the issue wins, and no mark survives it', () => {
+    const both = board.createTask(board.emptyBoard(), { title: 'A', issue: 15, createIssue: true }, T0);
+    assert.equal(both.ok, true, both.error);
+    assert.equal(both.task.issue, 15);
+    assert.equal('createIssue' in both.task, false, 'the card never stores both');
+  });
+
+  test('a creation with the mark alone relates no issue, so a card that creates its own has none', () => {
+    const marked = board.createTask(board.emptyBoard(), { title: 'A', issue: null, createIssue: true }, T0);
+    assert.equal(marked.ok, true, marked.error);
+    assert.equal(marked.task.createIssue, true);
+    assert.equal('issue' in marked.task, false);
+  });
+
+  test('a creation that relates an issue carries no mark', () => {
+    const related = board.createTask(board.emptyBoard(), { title: 'A', issue: 15 }, T0);
+    assert.equal(related.task.issue, 15);
+    assert.equal('createIssue' in related.task, false);
+  });
+
+  test('assigning an issue to a marked card takes the mark away, the way create does', () => {
+    const marked = board.createTask(board.emptyBoard(), { title: 'A', createIssue: true }, T0).board;
+    assert.equal(marked.tasks[0].createIssue, true);
+    const assigned = board.editTask(marked, 1, { title: 'A', issue: 15 });
+    assert.equal(assigned.ok, true, assigned.error);
+    assert.equal(assigned.board.tasks[0].issue, 15);
+    assert.equal('createIssue' in assigned.board.tasks[0], false, 'the issue took the mark away');
+    assert.equal(marked.tasks[0].createIssue, true, 'the board it was given is never mutated');
+    // Clearing it again leaves an unmarked card, not a marked one: the mark is create-only.
+    const cleared = board.editTask(assigned.board, 1, { title: 'A', issue: null });
+    assert.equal(cleared.board.tasks[0].issue, null);
+    assert.equal('createIssue' in cleared.board.tasks[0], false);
+  });
+
+  test('a card an older journal left holding both is normalized by the next edit', () => {
+    const parsed = board.parseBoard(doc({ issue: 15, createIssue: true }));
+    assert.equal(parsed.ok, true, parsed.error);
+    const edited = board.editTask(parsed.board, 1, { title: 'A2' });
+    assert.equal(edited.ok, true, edited.error);
+    assert.equal(edited.board.tasks[0].issue, 15);
+    assert.equal('createIssue' in edited.board.tasks[0], false);
+  });
+
+  test('the mark alone survives an edit that says nothing about the issue', () => {
+    const marked = board.createTask(board.emptyBoard(), { title: 'A', createIssue: true }, T0).board;
+    const renamed = board.editTask(marked, 1, { title: 'A2' });
+    assert.equal(renamed.board.tasks[0].createIssue, true);
+    assert.equal('issue' in renamed.board.tasks[0], false);
+  });
+});

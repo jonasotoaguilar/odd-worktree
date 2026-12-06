@@ -2100,7 +2100,7 @@ describe('the extension registers it inside the shell API gate, outside the swit
     globalThis[SHELL_SLOT] = shell.api;
     try {
       const { tools } = await loadExtension({});
-      assert.deepEqual([...tools.keys()], ['image_generate'], 'Worktrees+ Off does not take image generation away');
+      assert.deepEqual([...tools.keys()], ['image_generate', 'video_assets', 'video_compose'], 'Worktrees+ Off does not take image generation away');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];
       else globalThis[SHELL_SLOT] = previous;
@@ -2113,7 +2113,7 @@ describe('the extension registers it inside the shell API gate, outside the swit
   test('a host without a provider registry still gets the image tool', async () => {
     delete globalThis[SHELL_SLOT];
     const { tools } = await loadExtension({});
-    assert.deepEqual([...tools.keys()].sort(), expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']),
+    assert.deepEqual([...tools.keys()].sort(), expectedAgentTools(['image_generate', 'video_assets', 'video_compose', 'worktree_create', 'worktree_list']),
       'the tool needs no provider registration to load, beside the four native CodeGraph tools wherever the CLI is installed');
   });
 
@@ -2167,7 +2167,7 @@ describe('the extension registers it inside the shell API gate, outside the swit
       } catch {
         // Another unit’s handler; only this package’s write is counted.
       }
-      if (writes.length > before) handlers += 1;
+      if (writes.slice(before).some((written) => written.id === 'codex-images')) handlers += 1;
     }
     return { atFactory, handlers, writes };
   }
@@ -2178,7 +2178,7 @@ describe('the extension registers it inside the shell API gate, outside the swit
     const { tools, commands } = await loadExtension({
       registerProvider: (provider) => providers.push(provider.id),
     });
-    assert.deepEqual([...tools.keys()].sort(), expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']),
+    assert.deepEqual([...tools.keys()].sort(), expectedAgentTools(['image_generate', 'video_assets', 'video_compose', 'worktree_create', 'worktree_list']),
       'the tool is registered at the factory, exactly once, beside the four native CodeGraph tools wherever the CLI is installed');
     assert.deepEqual(providers, [], 'and no provider is: a queued factory write would land blind');
     assert.equal(commands.has('login'), false, 'this package adds no command');

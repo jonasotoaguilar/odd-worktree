@@ -1418,19 +1418,24 @@ wear the theme's `selectedBg` band on every cell, the same band every focused ro
 of this repo wears, and that band is the pane's ONLY background: a comment row is
 never banded, and nothing else in the pane carries a background.
 
-**The change colours the number, not the row.** A line the focused file ADDED
-against main paints the `+` cell immediately left of its number AND that
-LINE-NUMBER cell in `toolDiffAdded` — the role the `edit` card paints an addition
-with — and nothing else: a marked added line reads `▏+42`, and no cell of the pane
-carries a background for the diff, so a change can never be read as a selected
-fragment. That cell is reserved on every numbered row and blank elsewhere, which
-is why the code column sits one column further right and a comment block's indent
-with it. It is the final state, so a removed line is never painted, and a line
-outside the change keeps the dim number it always had. The ranges come from the
-same comparison the badge and the footer name: the merge base of that branch and
-`HEAD`, read against the working tree, so uncommitted work counts. A file the
-comparison marks as all new colours every number, a `clean` file paints none and is
-not read for one, and a panel with no comparison to read paints none.
+**The change colours the row, not a band.** A line the focused file ADDED against
+main wears the `edit` card's addition role, `toolDiffAdded`, across the WHOLE row:
+the `+` cell immediately left of its number, that LINE-NUMBER cell and the line's
+own code — every wrapped row the line paints — so a marked added line reads
+`▏ +42 const x = 1`. Like a changed row of that card, an added line carries no syntax
+colour of its own: the highlighter's paint is dropped for it and its plain source text
+is what the role colours, while every other line keeps its highlight. The mark column
+keeps its own role and a continuation row's blank gutter stays `dim`. No cell of the
+pane carries a background for the diff, and the role costs no column, so a change can
+never be read as a selected fragment and no row changes width. That reserved cell is
+spent on every numbered row and blank elsewhere, which is why the code column sits one
+column further right and a comment block's indent with it. It is the final state, so a
+removed line is never painted, and a line outside the change keeps the dim number it
+always had. The ranges come from the same comparison the badge and the footer name:
+the merge base of that branch and `HEAD`, read against the working tree, so
+uncommitted work counts. A file the comparison marks as all new colours every number,
+a `clean` file paints none and is not read for one, and a panel with no comparison to
+read paints none.
 
 **Read-only, and one key.** The panel reads and paints: it writes nothing,
 stages nothing and opens no network, and every child is a fixed argv with a
@@ -2191,19 +2196,40 @@ design answers a read unchanged, this line never paints one, and the call half i
 `ctrl+o to expand` hint, byte for byte. The card invents no `✿ read` heading and states no range of
 its own for a call outside skills and ODD; the line range still appears on an identity read's
 heading, and on the pane's first numbered row for this one.
+* **Placed inside the host's own frame, exactly as a `write` is.** A renderer's declared render shape
+— `renderShell`, the same signal that decides whether Pi wraps it in a box — is what says whether
+the chain drew a frame; a row's own text never is. Gentle Shell's quiet tool card declares
+`renderShell: 'self'` and frames itself (the call is its top rule, the result its sides plus closing
+rule), so this card draws only the BODY — the pane — and hands it to the one placement both pane
+cards use (`inHostFrame`, `lib/diff-design.js`): the host's leading band row and its closing rule
+come back byte for byte, and every pane row reuses the host's own frame cells, so the host's tone
+paint, its background reset and its elapsed time stay exactly where it put them and no frame, band or
+rule of ours is painted beside or over its card. One card is painted in one colour. A
+`renderShell: 'default'` renderer frames nothing inside itself (Pi draws its box AROUND it), so its
+padded body rows are literal output — a body row starting with `▎` is text, not chrome — and the card
+draws its own frame exactly as before. When the chain frames itself but this card places no pane — a
+width too narrow for the gutter, an empty read, a failure, the collapsed `minimal` level — the
+chain's own rows are kept byte for byte, so the card never grows a second frame or a second tone. The
+card owns only the rows it DRAWS: at the collapsed `minimal` level it withholds its OWN pane and
+nothing else, so whatever body the chain drew comes back as it came — a chain that supplies no body
+row answers the same bytes it always did, and one that supplies a body row keeps it. A width too
+narrow for the chain's frame to hold the pane therefore falls back to the chain's own body, never to
+this card's frame.
 * **The body** is source code, numbered from `offset` (the first line the call asked for — the same
 reading the heading states as `:10-13` for `offset: 10, limit: 4`), or from line 1 when the call
 asked for no offset. Collapsed it is the first THREE rows — the card's own read budget, not the write
-pane's ten — and `ctrl+o` draws the whole file; `minimal` withholds the body exactly as it does for
-every other read. The columns are measured and clipped as plain text and painted afterwards
-(invariant 17), so an ellipsis never cuts through an escape.
+pane's ten — and `ctrl+o` draws the whole file; `minimal` withholds this card's own body exactly as
+it does for every other read, while the rows the chain itself drew are forwarded untouched. The
+columns are measured and clipped as plain text and painted afterwards (invariant 17), so an ellipsis
+never cuts through an escape.
 * **The language is the path's, never a document.** `agent.getLanguageFromPath(path)` decides and
 `agent.highlightCode(code, language)` paints; that is the same `/files` seam, handed to the card at
 registration. A `.md` file outside `skills/` and `odd/` is therefore just a language like any
 other — no Markdown renderer is opened for it, and no Markdown element is drawn. With no seam, or
 one that throws, or a paint that does not hand back the very text it was given, the same pane is
 drawn in the theme's `text` role: plain, never absent. A width too narrow to hold the gutter
-falls back to the card's wrapped plain body instead of a broken layout.
+falls back to the card's wrapped plain body instead of a broken layout — or, inside a chain frame
+that is already drawn, to that frame's own rows, byte for byte.
 
 The line needs shell API `0.9.0`, the release that introduced the per-`(line, tool)`
 claim: on an older shell API, or one whose release string cannot be read, NOTHING is registered
@@ -2220,7 +2246,8 @@ the row — `Card file` IS registered and nothing is selected, so the line opens
 
 `/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with four Off/On lines.
 All four are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
-`/identity`, `/image-generation`, the image tool, every card) is transversal and has
+`/identity`, `/image-generation`, `/video-generation`, the image tool, the two video tools, every card,
+the skill-read guard) is transversal and has
 no switch.
 
 The page sits right after the host's `Sections` page and before `Keymaps`: the provider asks for that
@@ -2968,15 +2995,17 @@ itself is its field.
 
 The `codegraph` tool and the five native tools share one heading shape. A native call reads
 `<mark> <short name> · <field> (knobs)`: the short name the card paints (`explore`, `search`,
-`callers`, `impact` — never the registered one), and the argument the call's own definition names — its `query`
-for `explore` and `search`, its `symbol` for `callers` and `impact` — so a call reads
-`󰆼 search · worktree (kind function · limit 5)`. The `codegraph` tool wears its own name instead and
+`callers`, `impact`, `affected` — never the registered one), and the argument the call's own definition names — its `query`
+for `explore` and `search`, its `symbol` for `callers` and `impact`, its `files` for `affected` — so a call reads
+`󰆼 search · worktree (kind function · limit 5)` and `󰆼 affected · lib/a.js, lib/b.js`. A `files` field is a list: its
+entries as the card draws them, joined with `, ` in the order the call sent them, and a call that sent none draws
+no field at all rather than an empty one. The `codegraph` tool wears its own name instead and
 names the operation and the query it ran (`codegraph · explore · <query>`). The parenthetical states only
 the knobs the call ITSELF set, in the order its own definition declares them (`explore`:
 `maxFiles`; `search`: `kind`, `limit`; `callers`: `file`, `limit`, `offset`; `impact`:
 `file`, `depth`), separated by ` · ` inside the one pair of parentheses and painted in the
-subtitle's `muted` role. A default nobody passed is never invented, and the `codegraph` tool
-and a `bash` call declare no knob. Those knobs are ALWAYS read whole: when the heading does not fit the row,
+subtitle's `muted` role. A default nobody passed is never invented, and the `codegraph` tool,
+`affected` and a `bash` call declare no knob. Those knobs are ALWAYS read whole: when the heading does not fit the row,
 the field is what is truncated (with the shell's `…`) and the parenthetical survives
 entire — never the other way round. A native tool's card continues ` · <last path segment>` only when its `projectPath` names a checkout other than the session's cwd, after the field and
 before that parenthetical (`callers · listWorktrees · gentle-shell (limit 5)`); the full path
@@ -3728,10 +3757,151 @@ across all three lists, a `hero_ref` no file answers is a warning and an error w
 present, and no block is invented for a field the subject lacks. `art-bible.template.json` is the
 game example and `art-bible.template-brand.json` the icon-family one; both validate.
 
+## The video command: `/video-generation`
+
+One command and FOUR sections, in this order, from the closed catalog of
+`lib/video-generation/sections.js` (invariant 3). It is a command and not a tool: what it changes is
+the VALUE both video tools resolve, never a new operation, and it registers inside the shell API
+gate and outside every module switch, beside the tools.
+
+| Section | Options, in this order | `ready` when |
+| --- | --- | --- |
+| `video` | `Pexels`, `Pixabay` | that service's API key is stored in Pi's own `/login` |
+| `tts` | `Piper`, `Azure`, `ElevenLabs` | a `piper` engine answers (this package's install, `piper` on `PATH`, or the `python3 -m piper_tts` module) and at least one voice is installed, or that service's key is stored. `/video-generation` installs both on `linux-x64`, `linux-armv7l`, `linux-arm64` and `win32-x64`; elsewhere it detects what the host has and offers `uv tool install piper-tts` (or `pipx`, or `pip` on Windows), each with `https://pypi.org/simple` named in the argv so the index is the one this slice trusts and not whatever a machine's pip configuration points at |
+| `music` | `Freesound`, `Local synth` | `Freesound`'s token is stored; `Local synth` needs nothing |
+| `engine` | `ffmpeg`, `HyperFrames` | `ffmpeg` and `ffprobe` are on `PATH`; `HyperFrames` also needs Node 22 and `npx` |
+
+Every row shows the option in effect and its state — `ready`, `no key`, `not installed` or
+`unconfigured` — so a section with no usable option is visible before it is used. `enter` opens a
+section and then does what the row needs: a local option is installed after a confirmation stating
+its size and its licence, an API option is answered with ONE fixed sentence naming the `/login`
+entry to choose (this command never asks for, reads or stores a key), and a ready option says the
+two ways to make it the default. A default that is not `ready` is refused with one fixed sentence
+naming the option and its state.
+
+**The two keys are the person's choice.** `d` writes the option as the GLOBAL default, into the
+`videoGeneration` block of Pi's own `<agent dir>/settings.json`; `s` writes this PROJECT's default
+into `<cwd>/.pi/settings.json`, and only while Pi trusts the project — an untrusted project is
+refused and nothing is written. The block holds one key per section (`video`, `tts`, `music`,
+`engine`), and each write is the byte-preserving single-value splice of
+`lib/video-generation/settings.js`: neighbouring keys, indentation, escapes and line endings stay
+byte-identical, and a document that cannot be spliced is refused instead of rewritten. `escape`
+closes with nothing written.
+
+**The first run is the same rule the tools use.** When a section has no stored choice, the FIRST
+ready option in catalog order becomes the global default, once, and when nothing is ready nothing is
+written — that is `resolve.preflight` run once as the picker opens, and a render never writes. A
+stored choice that is not ready is never replaced by another option: the section reports it with its
+state and its remedy sentence instead.
+
+## The video tools: `video_assets` and `video_compose`
+
+Two tools and one skill. Both register inside the shell API gate like every other surface and
+outside the module switches, so they are there with `Worktrees+`, `Skills+` and `Codegraph+` off.
+None of their operations takes a provider, an engine or an option: a caller that passes one is
+REFUSED by name, so a model can never pick a provider the person did not. The effective option of a
+section is the project's stored choice, else the global one, else the first ready one
+(`lib/video-generation/resolve.js`).
+
+**`video_assets` — ten operations.** `preflight`, `status`, `artifact_write`, `artifact_read`,
+`stock_search`, `stock_fetch`, `narrate`, `music_search`, `music_fetch`, `music_synthesize`. It
+writes the four documents a person edits before pixels exist (`plan`, `script`, `scene_plan`,
+`timeline`), retrieves stock and music, narrates the script and records every media file it
+obtained in the production's `assets.json`. `preflight` takes an optional `sections` list (default
+all four) and answers `{ok, sections:[{section, option, state, remedy}]}`: `ok` is false when any
+asked section has no ready option, every `remedy` is the fixed sentence naming that section and
+`/video-generation`, and the report itself is never an error — it only reports, it reaches no
+network and it installs nothing.
+
+**The early refusal is the point.** Every operation that does work — everything but `preflight`,
+`status` and `artifact_read` — first re-checks ONLY its own section (`video` for the two stock
+operations, `tts` for narration, `music` for the three music operations) and, when that section is
+not ready, answers that remedy sentence VERBATIM and does nothing else: no handler, no child
+process, no fetch, no file. A missing option therefore can never surface in a later phase. The two
+music sources are exclusive — the search and the fetch need `Freesound`, the synthesizer needs
+`Local synth` — and a mismatch is one fixed sentence naming the section, the configured option and
+`/video-generation`.
+
+**`video_compose` — two operations.** `render {slug, html?}` composes the timeline the production
+already holds, and `probe {slug, file}` answers the duration and the picture size of one file in its
+`assets/` or `renders/`, read through `ffprobe`. `render` asks the `engine` section's preflight
+first and needs `ffmpeg` as well, because `ffmpeg` is the encoder and the muxer in both engines;
+`probe` needs `ffmpeg` alone. The `ffmpeg` engine is deterministic — the same timeline and the same
+input bytes produce the same output bytes — and takes no `html`. `HyperFrames` is reached through
+`npx` with a fixed argv and a bounded timeout, REQUIRES `html`, never guarantees the same bytes
+twice (the result declares its determinism instead of implying one), and a missing Node or package
+is refused with a structured blocker naming it: there is no fallback to `ffmpeg` anywhere. Nothing
+of a render survives except `renders/final.mp4` and the `render.json` that describes the file that
+really landed.
+
+**Where the files go.** The project keeps what a person edits and ships, the agent directory keeps
+what is heavy and can be fetched again (`lib/video-generation/roots.js` is the one place these are
+decided):
+
+```text
+<project>/.pi/video/<slug>/plan.json        what the production is for
+<project>/.pi/video/<slug>/script.json      what is said, in order
+<project>/.pi/video/<slug>/scene_plan.json  what is on screen, in order
+<project>/.pi/video/<slug>/assets.json      what was retrieved, with provenance and a digest
+<project>/.pi/video/<slug>/timeline.json    the cut the compose phase reads
+<project>/.pi/video/<slug>/render.json      the picture an engine wrote
+<project>/.pi/video/<slug>/assets/          the media this production recorded
+<project>/.pi/video/<slug>/renders/         the output an engine wrote
+<agent dir>/video/cache                     fetched and generated media, by SHA-256
+<agent dir>/video/models                    the installed local voice and its binary
+```
+
+The `slug` is ONE path segment — lowercase letters, digits, dashes and dots — and every read and
+write checks the resolved path again, so no caller-supplied string climbs out of the root. A
+workspace write validates the document first, refuses an existing file unless the caller asked to
+replace it, and lands through a same-directory temporary file renamed into place. `assets.json`
+names each cached file by SHA-256 beside its source and its licence, and a cached file that has gone
+missing is fetched again from that recorded source and verified — the cache path itself is never
+part of what a caller sees.
+
+**The five logins are Pi's, and none is a command of this package.** The extension registers five
+auth-only providers from ONE `session_start` handler, with the host's `ctx.modelRegistry` handed on
+so an id another extension already serves is left exactly as it is, and a lookup that cannot
+establish absence registers nothing rather than guess. Each is a Pi `/login` entry:
+
+| `/login` entry | Display name | What it unlocks |
+| --- | --- | --- |
+| `video-pexels` | `Pexels (stock video)` | the two stock operations for `Pexels` |
+| `video-pixabay` | `Pixabay (stock video)` | the two stock operations for `Pixabay` |
+| `video-freesound` | `Freesound (royalty-free music)` | `music_search` and `music_fetch` |
+| `video-azure` | `Azure (text to speech)` | `narrate` through `Azure` |
+| `video-elevenlabs` | `ElevenLabs (text to speech)` | `narrate` through `ElevenLabs` |
+
+A key is resolved through the host's registry only when an operation runs, only from THAT service's
+own provider id, and only as a stored API key: never an OAuth credential, never a key from the
+environment, never another provider's. The Azure credential is one string, `<region>:<key>`. This
+package stores no key, echoes none, logs none, and offers no fallback to another service: a missing
+key is the section's own sentence naming `/video-generation` and nothing else happens.
+
+**The skill.** `skills/video-generation/` ships with the package through `pi.skills` and is the one
+skill that carries more than its `SKILL.md`: `NOTICE.md` states the attribution its methodology is
+inspired by, `references/` is a deferred tree: one file per phase (`plan`, `script-voice`, `stock`,
+`music-audio`, `compose`, `hyperframes`, `qc-review`, `prompting`), one per kind of video under
+`workflows/` (`explainer`, `short-social`, `product-demo`, `silent-broll`), and the engine level
+under `compose/` (`ffmpeg.md`, plus `hyperframes/{index,composition,animation,cli,design}.md`);
+`assets/` holds the four artifact templates. A session loads the phase it is in and the engine file
+only when that engine runs, so the manual never costs the whole context. A failure of a stock or
+music provider is never handed back as it arrived: every string an upstream answer contributes is
+stripped of the resolved key in both its raw and percent-encoded forms, and a URL that carried it is
+dropped rather than offered, because this package would refuse to fetch it anyway. Its `hooks/triggers.json` is
+the [skill-trigger](#skill-triggers) manifest of this slice, data under `Skills+`: a prompt that
+asks for a video, in either language, makes it name its own `SKILL.md`. It rides the prompt and no
+other moment, because a model that never read the skill cannot be expected to avoid `ffmpeg` or
+`artifact_write` by hand: a rule there would only repeat a command it was never told about. Its first step is `video_assets` `preflight` for the sections the production will use,
+and when that answers `ok: false` it stops and reports every remedy before any plan, script, asset
+or render. No `scripts/` directory: a script run through `bash` would escape the fixed-argv and
+determinism rules of this slice.
+
 ## Deliberately absent
 
-This package is the worktree / ODD / files / issues / pull requests surface plus the ONE image tool:
-three agent tools (`worktree_create`, `worktree_list` and `image_generate`), six panels, one optional rail section and two tool designs on
+This package is the worktree / ODD / files / issues / pull requests surface plus the two
+model-facing slices: five agent tools (`worktree_create`, `worktree_list`, `image_generate`,
+`video_assets` and `video_compose`), six panels, one optional rail section and two tool designs on
 the shell API,
 no preference of its own, no customize panel, no plugin-tools
 toggles, no CodeGraph command or tool (only the prompt advice above), no
@@ -3743,8 +3913,8 @@ third line of its own on that page, [`Card message`](#the-card-message-switch) (
 `chat`), which gates the user prompt card and the identity line. It adds no command or tool of its own, and the file
 picker's `alt+p` and the issues panel's `alt+i` are bound on the host directly
 rather than contributed to any shell surface. There is
-nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/issues`, `/prs` and `/tasks` are
-always on: eight commands, and no diagnostics command among them — what the shell API has to say
+nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs` and `/tasks` are
+always on: nine commands, and no diagnostics command among them — what the shell API has to say
 it says as one notice, once per process (invariant 32). Paths,
 branches and arguments reach `git` and `gh` as fixed argv arrays,
 never as a shell string.

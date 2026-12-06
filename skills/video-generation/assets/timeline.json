@@ -1,0 +1,57 @@
+{
+  "width": 1080,
+  "height": 1080,
+  "fps": 30,
+  "segments": [
+    {
+      "id": "shot-1",
+      "kind": "image",
+      "file": "shot-01.png",
+      "duration": 3,
+      "motion": {
+        "type": "zoom_in",
+        "strength": 1.2
+      },
+      "caption": [
+        {
+          "text": "Most people never finish the first draft.",
+          "start": 0.3,
+          "end": 2.6
+        }
+      ]
+    },
+    {
+      "id": "shot-2",
+      "kind": "image",
+      "file": "shot-02.png",
+      "duration": 3,
+      "transition_in": {
+        "type": "crossfade",
+        "duration": 0.5
+      },
+      "motion": {
+        "type": "pan_right"
+      }
+    }
+  ],
+  "audio": {
+    "narration": [
+      {
+        "asset": "narration-01",
+        "start": 0.2
+      }
+    ],
+    "music": {
+      "asset": "music-01",
+      "volume": -18,
+      "fade_in": 1,
+      "fade_out": 1,
+      "ducking": {
+        "duck_db": 12,
+        "attack_ms": 200,
+        "release_ms": 500
+      }
+    },
+    "loudnorm_target": -14
+  }
+}

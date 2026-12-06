@@ -25,6 +25,7 @@ test('S14/A: adds exactly one session hook; checks then writes synchronously', a
   const host = await loadExtension({
     registerTool(tool) { if (tool.name === 'image_generate') calls.push(['tool', tool.name]); },
     registerProvider(provider) {
+      if (provider.id !== 'codex-images') return; // the video logins are another handler's writes
       calls.push(['write', provider.id]);
       if (refuseWrite) throw new Error('host refused provider');
       entry = provider;
@@ -37,8 +38,9 @@ test('S14/A: adds exactly one session hook; checks then writes synchronously', a
   assert.deepEqual(events(host).filter((name) => name !== 'session_start'),
     events(control).filter((name) => name !== 'session_start'));
   const starts = ({ hooks }) => hooks.filter(([name]) => name === 'session_start').map(([, fn]) => fn);
-  assert.equal(starts(host).length, starts(control).length + 1);
-  const getProvider = (id) => { calls.push(['read', id]); return entry; };
+  // the image login handler, and the video login handler the video tool attaches beside it
+  assert.equal(starts(host).length, starts(control).length + 2);
+  const getProvider = (id) => { if (id !== 'codex-images') return undefined; calls.push(['read', id]); return entry; };
   const ctx = { modelRegistry: { getProvider } };
   const event = { type: 'session_start', reason: 'startup' };
   const imageStarts = [];
@@ -82,6 +84,7 @@ test('S14/A: refusing only image_generate attaches no extra handler', async () =
   });
   const control = await loadExtension({});
   const events = ({ hooks }) => hooks.map(([name]) => name);
-  assert.deepEqual(events(refused), events(control));
+  // only the video login handler is added: the video tool landed and the image tool did not
+  assert.deepEqual([...events(refused)].sort(), [...events(control), 'session_start'].sort());
   assert.deepEqual(calls, []);
 });

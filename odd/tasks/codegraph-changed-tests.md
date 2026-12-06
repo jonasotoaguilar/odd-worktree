@@ -108,3 +108,6 @@ NATIVE_TOOLS, which is what lets a role text name it at all. Each prompt gained 
 paragraph: the gate drops a numbered step naming a tool the session does not hold, and would keep a paragraph, so a
 free sentence leaked `run_tests` into an explore-only session (the rules suite now pins that). The run shape became
 automatic in the same pass: no `mode`, one process per file, filtered to the selected cases in that process.
+
+L13. Full suite after the retirement: 5,825 tests, 5,819 pass, 0 fail, 5 skipped, 1 todo, exit 0. The eight tests the
+deleted suite carried are exactly the difference from the 5,833 before it.

@@ -166,18 +166,34 @@ def write_text(path, text, force=False):
 
 STAGING_DIRECTORY = "art/staging"
 STAGING_ENTRY = "art/staging/"
+# git answers for a path, so the probe is a draft file: `art/staging/**` covers the file and not the
+# folder, and one probe has to answer for every spelling a person may have written.
+STAGING_PROBE = STAGING_DIRECTORY + "/draft.png"
 
 
 def _staging_note(reason):
     sys.stderr.write("%s is not ignored: %s\n" % (STAGING_ENTRY, reason))
 
 
+def _dot_git_root(directory):
+    """The nearest ancestor holding `.git`, which is the root git reports without being run."""
+    while True:
+        if os.path.exists(os.path.join(directory, ".git")):
+            return directory
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+
+
 def repository_root(start=None):
-    """The repository git reports for `start` (the working directory by default), or None.
+    """The repository root for `start`, and the sentence that explains a decision git could not make.
 
     The session may stand in the primary checkout or in a worktree of it, so the root comes from
     git and never from the path the script happens to run with. A directory that does not exist
-    yet — the project's own `art/` — is walked up first, because git needs a real directory.
+    yet — the project's own `art/` — is walked up first, because git needs a real directory. A
+    missing git is not an answer either: the nearest `.git` ancestor still supplies the root so the
+    caller can read the entry out of the file by hand, and the note says why git was not asked.
     """
     directory = os.path.abspath(start or os.getcwd())
     while not os.path.isdir(directory) and os.path.dirname(directory) != directory:
@@ -191,26 +207,50 @@ def repository_root(start=None):
             universal_newlines=True,
         )
     except OSError:
-        _staging_note("git is not available")
-        return None
+        return _dot_git_root(directory), "git is not available"
     root = (result.stdout or "").strip()
     if result.returncode != 0 or not root:
-        _staging_note("not inside a git repository")
+        return None, "not inside a git repository"
+    return root, None
+
+
+def _git_ignores(root):
+    """Whether git itself says a draft under `art/staging` is ignored; None when git cannot answer."""
+    try:
+        result = subprocess.run(
+            ["git", "check-ignore", "--quiet", STAGING_PROBE],
+            cwd=root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
         return None
-    return root
+    if result.returncode in (0, 1):
+        return result.returncode == 0
+    return None
+
+
+def _carries_staging_entry(data):
+    """Whether the file already spells the entry, in any of its three spellings, read as bytes."""
+    entry = STAGING_DIRECTORY.encode("ascii")
+    return any(line.strip().rstrip(b"*").rstrip(b"/") == entry for line in data.split(b"\n"))
 
 
 def ensure_staging(start=None):
     """Make `art/staging/` exist and be ignored, in the repository git reports for `start`.
 
     Every command that establishes or writes into `art/` calls this, so the drafts stay local in
-    the primary checkout and in a worktree of it alike. It is idempotent: an entry written with a
-    trailing slash, without one, or as `art/staging/**` is the same entry. Nothing here may abort
-    the caller's own work, so a missing git, a directory outside a repository or a `.gitignore`
-    that cannot be read or written prints one short line and returns None.
+    the primary checkout and in a worktree of it alike. The decision is git's own — `git
+    check-ignore` says whether a draft under `art/staging` is really ignored — so an entry a later
+    `!` negation cancels is not mistaken for protection. The file is read and appended as bytes, so
+    no encoding can abort the command and every existing byte survives untouched. Without git the
+    text check decides, and it knows the same three spellings. Nothing here may abort the caller's
+    own work, so a missing git, a directory outside a repository or a `.gitignore` that cannot be
+    read or written prints one short line and returns None.
     """
-    root = repository_root(start)
+    root, note = repository_root(start)
     if root is None:
+        _staging_note(note)
         return None
     staging = os.path.join(root, STAGING_DIRECTORY)
     try:
@@ -219,21 +259,26 @@ def ensure_staging(start=None):
         _staging_note("cannot create %s: %s" % (staging, single_line(error.strerror or error)))
         return None
     ignore = os.path.join(root, ".gitignore")
-    text = ""
+    data = b""
     if os.path.exists(ignore):
         try:
-            with open(ignore, "r", encoding="utf-8") as handle:
-                text = handle.read()
+            with open(ignore, "rb") as handle:
+                data = handle.read()
         except OSError as error:
             _staging_note("cannot read %s: %s" % (ignore, single_line(error.strerror or error)))
             return None
-        if any(line.strip().rstrip("*").rstrip("/") == STAGING_DIRECTORY for line in text.splitlines()):
+    ignored = _git_ignores(root)
+    if ignored is None:
+        if _carries_staging_entry(data):
             return ignore
-    addition = STAGING_ENTRY + "\n"
-    if text and not text.endswith("\n"):
-        addition = "\n" + addition
+        _staging_note(note or "git could not answer")
+    elif ignored:
+        return ignore
+    addition = STAGING_ENTRY.encode("ascii") + b"\n"
+    if data and not data.endswith(b"\n"):
+        addition = b"\n" + addition
     try:
-        with open(ignore, "a", encoding="utf-8") as handle:
+        with open(ignore, "ab") as handle:
             handle.write(addition)
     except OSError as error:
         _staging_note("cannot write %s: %s" % (ignore, single_line(error.strerror or error)))

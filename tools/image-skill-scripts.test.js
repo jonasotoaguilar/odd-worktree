@@ -654,7 +654,7 @@ describe('art_bible.py', () => {
     assert.equal(clean.data.warnings.length, 1, 'the template names a hero_ref no project has');
 
     const project = projectFixture();
-    const copy = path.join(project, 'art', 'references', 'lamplighter-hero.png');
+    const copy = path.join(project, 'assets', 'references', 'lamplighter-hero.png');
     fs.mkdirSync(path.dirname(copy), { recursive: true });
     fs.copyFileSync(draw('sprite'), copy);
     const resolved = runJson('art_bible.py', ['validate', '--bible', path.join(project, 'art', 'art-bible.json'), '--strict']);
@@ -1094,5 +1094,99 @@ describe('art/staging is never versioned', () => {
     assert.equal(lines.length, 1, 'one short line, got: ' + init.stderr);
     assert.match(lines[0], /art\/staging/);
     assert.equal(fs.existsSync(path.join(dir, '.gitignore')), false, 'nothing is invented outside a repository');
+  });
+
+  // S5: a `.gitignore` is a byte file a person wrote, in whatever encoding they wrote it. Reading it
+  // as text made `init` abort with a UnicodeDecodeError on the first non-UTF-8 byte, and the draft
+  // it was protecting went into the repository untracked-but-versioned.
+  test('init preserves non-UTF-8 ignore bytes and protects staging', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    const original = Buffer.from([35, 32, 255, 10]);
+    fs.writeFileSync(ignore, original);
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, 'a non-UTF-8 .gitignore does not abort init: ' + init.stderr);
+
+    const expected = Buffer.concat([original, Buffer.from('art/staging/\n')]);
+    assert.deepEqual([...fs.readFileSync(ignore)], [...expected], 'every byte it found, then the entry');
+    const check = spawnSync(GIT, ['check-ignore', 'art/staging/draft.png'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(check.status, 0, 'git ignores the staging draft: ' + check.stderr);
+  });
+
+  // S5: the decision is git's own. `art/staging/` followed by a later `!art/staging/` reads like
+  // protection to a text scan and is none, so the draft landed versioned.
+  test('appends the entry when a later negation undoes it', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/\n!art/staging/\n';
+    fs.writeFileSync(ignore, content);
+    const before = spawnSync(GIT, ['check-ignore', 'art/staging/draft.png'], { cwd: repo, encoding: 'utf8' });
+    assert.notEqual(before.status, 0, 'the negation leaves the draft unignored, which is the case under test');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the entry the negation cancelled is appended');
+    const after = spawnSync(GIT, ['check-ignore', 'art/staging/draft.png'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(after.status, 0, 'git now ignores the staging draft: ' + after.stderr);
+
+    const again = runJson('art_bible.py', ['init', '--project', repo, '--force'], { cwd: repo });
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'git answers ignored, so nothing is added twice');
+  });
+});
+
+// --- the skill's layout: art/ is transversal, every final raster is under assets/ -------
+
+// image-generation T5 (S6): an approved hero reference is a final raster, so it lives in its kind
+// folder under `assets/` and never inside `art/`; every mention and the shipped template agree.
+// The same file states the order S5 needs: a draft lands in `art/staging` only after a command
+// established the ignore rule, because `image_generate` itself never adds it.
+
+const SKILL_DIR = path.join(ROOT, 'skills', 'image-generation');
+const SKILL_MD = path.join(SKILL_DIR, 'SKILL.md');
+const BIBLE_REFERENCE = path.join(SKILL_DIR, 'references', 'project-art-bible.md');
+
+function skillFiles() {
+  return [SKILL_MD, BIBLE_REFERENCE]
+    .concat(
+      fs.readdirSync(path.join(SKILL_DIR, 'references')).map((name) => path.join(SKILL_DIR, 'references', name)),
+    )
+    .concat(fs.readdirSync(ASSETS).map((name) => path.join(ASSETS, name)));
+}
+
+describe("the skill's layout", () => {
+  test('hands out an approved hero reference under assets/references', () => {
+    const template = JSON.parse(fs.readFileSync(path.join(ASSETS, 'art-bible.template.json'), 'utf8'));
+    assert.equal(template.characters[0].hero_ref, 'assets/references/lamplighter-hero.png');
+
+    for (const file of skillFiles()) {
+      const text = fs.readFileSync(file, 'utf8');
+      assert.equal(
+        text.includes('art/references'),
+        false,
+        path.relative(ROOT, file) + ' still sends an approved hero reference into art/',
+      );
+    }
+    const reference = fs.readFileSync(BIBLE_REFERENCE, 'utf8');
+    assert.match(reference, /the approved file under `assets\/references\/`/);
+    assert.match(reference, /a `hero_ref` path under `assets\/references\/`/);
+  });
+
+  test('states that art/ holds no final raster', () => {
+    const skill = fs.readFileSync(SKILL_MD, 'utf8');
+    assert.match(skill, /`art\/` holds no final raster/);
+    assert.match(skill, /assets\/references\//);
+  });
+
+  test('runs the command that establishes the ignore rule before the first draft', () => {
+    const rule = fs
+      .readFileSync(SKILL_MD, 'utf8')
+      .split('\n')
+      .find((line) => line.includes('before the first draft goes into'));
+    assert.ok(rule, 'SKILL.md states the order the staging folder needs');
+    assert.match(rule, /`scripts\/art_bible\.py init` \(or `bump`\)/);
+    assert.match(rule, /`scripts\/asset_manifest\.py record` \(or `approve`\)/);
+    assert.match(rule, /`art\/staging`/);
   });
 });

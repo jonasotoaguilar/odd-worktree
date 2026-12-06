@@ -228,7 +228,6 @@ const CANCELLED = 'The local generation was cancelled before it finished; nothin
 // (an unknown id, a model the store cannot find) are still pinned below.
 const ABORTED = 'image_generate was cancelled before it finished; nothing was saved and nothing is retried.';
 const RESERVE_REFUSED = 'image generation could not reserve space for the image (EEXIST). Nothing was sent, so no quota was used.';
-const LOCAL_ONLY = 'image_generate takes `seed`, `size` and `steps` only with a local model: the subscription and provider routes take `prompt` and `saveDir`, and the image is produced by the backend, which takes none of them. Nothing was sent.';
 const NO_PROVIDER = 'image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.';
 const DEFAULT_SAVED_LINE = "The original is saved at that path and is never overwritten. It lives in Pi's generated-images directory, in this session's own folder; pass `saveDir` to save it somewhere else.";
 const CALL_DIR_SAVED_LINE = 'The original is saved at that path and is never overwritten. It lives in the directory this call named in `saveDir`.';
@@ -638,7 +637,7 @@ describe('the tool offers a local model only when the runtime resolves and the m
     installModel(agentRoot, 'sd15');
     const { tool } = makeTool({ agentRoot, localBinding: null });
     // T26 (S16): there is no enum to hold a local value any more; what decides is the resolution.
-    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size']);
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'referencedImagePaths', 'saveDir', 'seed', 'size']);
     assert.match(tool.description, /local model/, 'and the description still names the local route');
   });
 
@@ -725,7 +724,7 @@ describe('the two generation options are optional, a local model applies them an
     const agentRoot = scratchRoot();
     const { tool } = makeTool({ agentRoot });
     const properties = tool.parameters.properties;
-    assert.deepEqual(Object.keys(properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size'], 'and no model parameter: the provider is selected in /image-generation');
+    assert.deepEqual(Object.keys(properties).sort(), ['background', 'outputFormat', 'prompt', 'referencedImagePaths', 'saveDir', 'seed', 'size'], 'and no model parameter: the provider is selected in /image-generation');
     for (const name of ['seed', 'size']) {
       assert.equal(properties[name].optional, true, `${name} is optional`);
       assert.match(properties[name].description, /local model/, `${name} says which models apply it`);

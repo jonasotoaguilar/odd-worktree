@@ -57,7 +57,7 @@ Every later icon repeats the six parts, with the deltas confined to the glyph:
 
 **Brief.** The new glyph's noun and its meaning in this product, plus the baseline's cell, weight, construction and optical size, unchanged.
 
-**Prompt.** `--asset aster-icons --delta "one monoline close glyph, same stroke, same round caps, same two-thirds optical size as the arrow, ink on transparent"`. Referencing the baseline in words is weaker than referencing it in pixels, but it is what today's tool allows: the tool takes no reference image, so the words and the measured gates are the whole consistency mechanism (`references/illustration-and-story.md` says the same for a cast).
+**Prompt.** `--asset aster-icons --delta "one monoline close glyph, same stroke, same round caps, same two-thirds optical size as the arrow, ink on transparent"`. Referencing the baseline in words is weaker than referencing it in pixels: on a provider that reads reference images, pass the baseline file in `referencedImagePaths`; on any other the words and the measured gates are the whole consistency mechanism (`references/illustration-and-story.md` says the same for a cast).
 
 **Size and grid.** The baseline's cell, cropped the same way.
 

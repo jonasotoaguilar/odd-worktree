@@ -11444,8 +11444,12 @@ let userPromptCardPendingEpoch;
 // package (the design registration, a `odd-worktree:shell-ready` announcement, a load that
 // resolved late) checks it before arming and again before patching.
 let userPromptCardSessionLive = false;
-// Whether this load already owns the session boundary (the pair below). A load may arm an
-// install only once it owns the shutdown that unwraps it, whichever path got there first.
+// Whether THIS factory call already owns the session boundary (the pair below). A load may arm an
+// install only once it owns the shutdown that unwraps it, whichever path got there first. It is an
+// episode, not a process: Pi caches this factory and calls it again for every session replacement
+// (`/resume`, `/new`, `/fork`) with a NEW `pi` object, and a boundary left on the previous
+// session's object is a handler the new runner never runs — the resumed transcript would keep
+// Pi's own prompt rows forever (`export default` resets it, like the surface registration beside it).
 let userPromptCardLifecycleRegistered = false;
 
 // The host package the shim needs (`UserMessageComponent`), resolved lazily through the same
@@ -11539,8 +11543,15 @@ function requestPromptCardRepaintNow() {
 }
 
 /**
- * The prompt card's session boundary — registered ONCE per load, by the factory, which owns it
- * beside the surface registration it gates.
+ * The prompt card's session boundary — registered ONCE per factory call, by the factory, which owns
+ * it beside the surface registration it gates.
+ *
+ * WHY PER CALL, NOT PER LOAD: Pi caches this extension's factory and calls it again for every
+ * session replacement with a fresh `pi` object, while the class the card wraps and the store it
+ * reads are the process's. A pair registered only for the first `pi` belongs to a runner no later
+ * session emits through, so the class would stay unpatched for the whole resumed session — the
+ * prompts would come back as Pi's own rows. The boundary therefore follows the same one-episode
+ * rule as the surface registration, and `export default` resets the claim.
  *
  * S7: the boundary may not live behind the surface's own registration (a load whose slot check
  * failed registered no surface and therefore no shutdown hook at all, so a session that woke the
@@ -11553,7 +11564,7 @@ function requestPromptCardRepaintNow() {
  * either, the session is never marked live, and `installUserPromptCard` refuses. A host that
  * cannot give this package a shutdown gets no patch, so its prompt stays Pi's own.
  *
- * Answers whether this load OWNS the teardown.
+ * Answers whether this call OWNS the teardown.
  */
 function registerUserPromptCardLifecycle(pi) {
   if (userPromptCardLifecycleRegistered) return true;
@@ -12692,6 +12703,11 @@ export default function (pi) {
   // `/reload` and expects the same surfaces again, which is why the episode starts
   // HERE, so nothing can register the surface twice.
   oddSurfaceRegistered = false;
+  // The prompt card's session boundary is an episode for the same reason, and one case more:
+  // Pi caches this factory and calls it again for every session REPLACEMENT (`/resume`, `/new`,
+  // `/fork`) with a new `pi` object, so the pair has to land on THAT object — the boundary the
+  // previous session owned belongs to a runner this session never emits through.
+  userPromptCardLifecycleRegistered = false;
   // S2/S3 (native-shell API T5): this package's own shell API factory FIRST. It republishes the
   // slot object and announces it on `pi.events`, and on `session_start` it arms the rows, the
   // rail and the card designs, so those surfaces exist before any part of this package looks for

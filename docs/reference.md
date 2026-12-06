@@ -2079,7 +2079,11 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   host import resolves, so the install asks the shell API for ONE repaint when it succeeds — the
   shell API's optional `requestRepaint`, one differential frame — and the prompts already on screen
   come back as cards instead of waiting for unrelated input. A refused install, a closed session
-  and a shell API without that member request nothing.
+  and a shell API without that member request nothing. The `session_start`/`session_shutdown` pair
+  that drives all of it is registered once per FACTORY CALL, not once per load: Pi caches the
+  factory and calls it again on `/resume`, `/new` and `/fork` with a new `pi` object, so a boundary
+  left on the replaced session's object would never run again and a resumed transcript would keep
+  Pi's own prompt rows for the whole session.
 - **Switch it off and Pi owns the prompt again.** `Card message` on `default`, an absent or throwing shell
   API, a width below six columns, or a Markdown shape that is not Pi's all hand the host's own rows
   back BYTE FOR BYTE (the very array the host handed over). Unlike the file cards — whose

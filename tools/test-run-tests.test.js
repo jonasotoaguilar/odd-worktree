@@ -29,11 +29,12 @@ function stubs(plan = {}) {
     if (args[0] === 'impact') return { ok: true, stdout: JSON.stringify({ definitions: [{ affected: [{ name: 'rate', kind: 'function' }, { name: 'rateCase', kind: 'function' }] }] }) };
     return { ok: false };
   };
+  const manifests = new Set(require('../lib/test-runner-detect.js').MANIFESTS);
   const readFile = async (file) => {
     if (file === 'Cargo.toml') return plan.cargo === undefined ? null : plan.cargo;
     if (file === 'go.mod') return plan.go === undefined ? null : plan.go;
     if (file === 'package.json') { manifestReads.push(file); return plan.package === undefined ? PACKAGE : plan.package; }
-    if (['pyproject.toml', 'pytest.ini', 'tox.ini', 'setup.cfg'].includes(file)) return null;
+    if (manifests.has(file)) return null;
     if (file === 'tools/money.test.js') return plan.source === undefined ? SOURCE : plan.source;
     return plan.sources === undefined ? SOURCE : (plan.sources[file] === undefined ? SOURCE : plan.sources[file]);
   };
@@ -73,7 +74,8 @@ test('S3: mode cases hands the runner one exact title, escaped for a regex filte
 
 test('S3: cargo runs the test target named by the file, because Rust has no title to filter by', async () => {
   const seam = stubs({ package: '[package]\nname = "x"\n', affected: 'crates/core/tests/catalog.rs\n' });
-  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\nname = "x"\n' : ['go.mod', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  const known = new Set(require('../lib/test-runner-detect.js').MANIFESTS);
+  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\nname = "x"\n' : known.has(file) ? null : SOURCE);
   const answer = await runTests({ mode: 'cases', project: '/repo', ...seam });
   assert.equal(answer.runner, 'cargo');
   assert.deepEqual(seam.execs[0].argv, ['cargo', 'test', '--test', 'catalog']);
@@ -136,7 +138,7 @@ test('S2: refresh ignores the record and detects again', async () => {
 test('S2: a tree that declares no runner answers one reason instead of running anything', async () => {
   const seam = stubs();
   seam.readFile = async () => null;
-  assert.deepEqual(await runTests({ project: '/repo', ...seam }), { ok: false, reason: 'unidentified' });
+  assert.deepEqual(await runTests({ project: '/repo', ...seam }), { ok: false, reason: 'unidentified', detail: null });
   assert.deepEqual(seam.execs, []);
 });
 

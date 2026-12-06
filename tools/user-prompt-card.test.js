@@ -1306,3 +1306,57 @@ test('S2: an install the gate never armed, and a shell API with no requestRepain
     await memberless.shutdown();
   }
 });
+
+// ---- S2 (prompt-card-fix): a resumed session paints the card again ----
+//
+// `/resume`, `/new` and `/fork` do NOT evaluate this extension again: Pi caches the factory the
+// first evaluation produced (`dist/core/extensions/loader.js` imports with `moduleCache: false`
+// but hands back the cached factory for a cache token) and calls it again for the NEW extension
+// registry, with a NEW `pi` object, while this module keeps its state. A session boundary
+// registered once per LOAD therefore stays on the previous session's `pi` — an object whose
+// handlers the new runner never runs — so `session_start` never reaches this card again and the
+// prompts of a resumed transcript keep Pi's own rows. The boundary is one episode per factory
+// call, exactly like the surface registration beside it.
+test('S2: a second factory call on the same module (a resumed session) registers its own boundary', async () => {
+  const shellApi = repaintShellApi();
+  const previous = globalThis[SHELL_API_SLOT];
+  globalThis[SHELL_API_SLOT] = shellApi.api;
+  try {
+    class Host {
+      render(width) {
+        return [`native ${width}`];
+      }
+    }
+    const native = Host.prototype.render;
+    const loaded = await loadExtensionModule(() => ({ UserMessageComponent: Host }));
+    const firstSession = extensionSession(loaded.hooks);
+    await firstSession('session_start');
+    await drain();
+    assert.notEqual(Host.prototype.render, native, 'the first session patches the class');
+    await firstSession('session_shutdown');
+    assert.equal(Host.prototype.render, native, 'the shutdown hook restores the host render');
+
+    // The resumed session's registry: the SAME module instance, its factory called again with a
+    // fresh `pi` object, which is what Pi does on a session replacement.
+    const hooks = [];
+    loaded.namespace.default({
+      registerCommand() {},
+      registerTool() {},
+      registerMessageRenderer() {},
+      registerEntryRenderer() {},
+      appendEntry() {},
+      events: {},
+      on: (event, handler) => hooks.push([event, handler]),
+    });
+    const resumedSession = extensionSession(hooks);
+    await resumedSession('session_start');
+    await drain();
+    assert.notEqual(Host.prototype.render, native, 'the resumed session patches the class again');
+    assert.equal(shellApi.state.repaints, 2, 'and asks for its own single repaint of the transcript');
+    await resumedSession('session_shutdown');
+    assert.equal(Host.prototype.render, native, 'and its own shutdown restores the host render');
+  } finally {
+    if (previous === undefined) delete globalThis[SHELL_API_SLOT];
+    else globalThis[SHELL_API_SLOT] = previous;
+  }
+});

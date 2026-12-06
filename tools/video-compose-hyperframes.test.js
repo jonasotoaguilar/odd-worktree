@@ -153,8 +153,8 @@ function healthyRun(extra = {}) {
     node: { status: 0, stdout: 'v22.11.0\n', stderr: '', error: null },
     ffmpeg: { status: 0, stdout: 'ffmpeg version 6.1.1-static\n', stderr: '', error: null },
     npx: (bin, argv) => {
-      if (argv[2] === 'doctor') return { status: 0, stdout: '{"version":"0.7.17","ok":true}\n', stderr: '', error: null };
-      if (argv[2] === 'inspect') return { status: 0, stdout: INSPECT_CLEARED, stderr: '', error: null };
+      if (argv.includes('doctor')) return { status: 0, stdout: '{"version":"0.7.17","ok":true}\n', stderr: '', error: null };
+      if (argv.includes('inspect')) return { status: 0, stdout: INSPECT_CLEARED, stderr: '', error: null };
       return OK;
     },
     ...extra,
@@ -243,6 +243,43 @@ describe('the pinned HyperFrames runtime', () => {
     await doctor({ run: again, cwd: workdir });
     for (const call of again.calls) assert.equal(call.opts.cwd, workdir);
     assert.deepEqual(again.calls[0].opts, { timeoutMs: 30000, cwd: workdir });
+  });
+
+  test('an offline doctor asks npx not to install, and the plain argv is untouched', async () => {
+    const offline = healthyRun();
+    const offlineResult = await doctor({ run: offline, offline: true });
+    assert.equal(offlineResult.ok, true);
+    assert.deepEqual(
+      offline.calls.find((call) => call.bin === 'npx').argv,
+      ['--no-install', '--yes', 'hyperframes@0.7.17', 'doctor', '--json'],
+      '--no-install sits immediately after npx',
+    );
+    assert.deepEqual(
+      offline.calls.find((call) => call.bin === 'npx').opts,
+      { timeoutMs: 300000 },
+      'and the bound is the one it always was',
+    );
+    assert.deepEqual(offline.calls.slice(0, 2).map((call) => call.bin), ['node', 'ffmpeg'], 'node and ffmpeg are asked as before');
+
+    // Without the flag nothing about the argv changed.
+    const online = healthyRun();
+    assert.equal((await doctor({ run: online })).ok, true);
+    assert.deepEqual(
+      online.calls.find((call) => call.bin === 'npx').argv,
+      ['--yes', 'hyperframes@0.7.17', 'doctor', '--json'],
+    );
+  });
+
+  test('an offline doctor still tells a missing package apart from a missing npx', async () => {
+    const missingPackage = healthyRun({ npx: { status: 1, stdout: '', stderr: 'npm error 404 Not Found', error: null } });
+    assert.deepEqual((await doctor({ run: missingPackage, offline: true })).blockers, [
+      { piece: 'hyperframes', sentence: HYPERFRAMES_SENTENCE },
+    ]);
+
+    const missingNpx = healthyRun({ npx: { status: null, stdout: '', stderr: '', error: spawnError('ENOENT', 'spawn npx ENOENT') } });
+    assert.deepEqual((await doctor({ run: missingNpx, offline: true })).blockers, [
+      { piece: 'npx', sentence: NPX_SENTENCE },
+    ]);
   });
 
   test('Node 20 is refused as the node piece, and npx is never asked', async () => {

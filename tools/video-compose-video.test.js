@@ -463,17 +463,20 @@ describe('the ASS document', () => {
 describe('the ffmpeg argv of one cut', () => {
   const PAD = 'pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black';
   const TAIL = 'trim=duration=2.5,setpts=PTS-STARTPTS,format=yuv420p,settb=AVTB';
+  // Both resamples of a still are lanczos, not the kernel ffmpeg picks when no flag is given (T19).
+  const FIT = 'scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos';
+  const UPSCALE = 'scale=3840:2160:flags=lanczos';
 
   /** The exact array, written out here so a change to it has to be a change to this test. */
   function expectedArgv({ assetsDir, output, subtitlesFile }) {
     const graph = [
-      `[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,${PAD},setsar=1,scale=3840:2160,` +
+      `[0:v]${FIT},${PAD},setsar=1,${UPSCALE},` +
         'zoompan=z=1+0.2*on/74:x=iw/2-(iw/zoom/2):y=ih/2-(ih/zoom/2):d=1:s=1920x1080:fps=30,' +
         TAIL +
         '[v0]',
-      `[1:v]scale=1920:1080:force_original_aspect_ratio=decrease,${PAD},setsar=1,fps=30,` +
+      `[1:v]${FIT},${PAD},setsar=1,fps=30,` +
         'trim=duration=2,setpts=PTS-STARTPTS,format=yuv420p,settb=AVTB[v1]',
-      `[2:v]scale=1920:1080:force_original_aspect_ratio=decrease,${PAD},setsar=1,fps=30,` +
+      `[2:v]${FIT},${PAD},setsar=1,fps=30,` +
         'trim=duration=1.5,setpts=PTS-STARTPTS,format=yuv420p,settb=AVTB[v2]',
       '[v0][v1]xfade=transition=fade:duration=0.5:offset=2[x1]',
       '[x1][v2]concat=n=2:v=1:a=0[x2]',
@@ -586,12 +589,31 @@ describe('the ffmpeg argv of one cut', () => {
     assert.equal(graph.split(';')[0].endsWith('[v0]'), true);
     assert.equal(
       graph.split(';')[0],
-      `[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,${PAD},setsar=1,fps=30,` +
+      `[0:v]${FIT},${PAD},setsar=1,fps=30,` +
         'trim=duration=2,setpts=PTS-STARTPTS,format=yuv420p,settb=AVTB[v0]',
     );
     assert.match(graph, /zoompan=z=1\.15:x=\(iw-iw\/zoom\)\*\(1-on\/59\):y=\(ih-ih\/zoom\)\/2:d=1:s=1920x1080:fps=30/);
     assert.match(graph, /zoompan=z=1\.4-0\.4\*on\/59:x=iw\/2-\(iw\/zoom\/2\):y=ih\/2-\(ih\/zoom\/2\):d=1:s=1920x1080:fps=30/);
     assert.equal(graph.includes('xfade'), false, 'no crossfade was declared');
+  });
+
+  test('every scale of a still resamples with lanczos, so fine detail keeps its edges', () => {
+    // MEASURED before the change (T19): an interface frame at the timeline's size upsampled by two
+    // against the native frame at twice the size answers 43.02 dB PSNR and 0.998797 SSIM with
+    // lanczos, 42.53 dB and 0.998769 with the kernel ffmpeg picks when no flag is given; a dense
+    // UI frame answers 31.28 dB against 30.80 dB. The fit scale is a downscale for a still larger
+    // than the frame: 50.97 dB against 49.50 dB.
+    const { assetsDir, output } = fixture();
+    const argv = video.buildArgv(cutTimeline(), { assetsDir, output });
+    const graph = argv[argv.indexOf('-filter_complex') + 1];
+    const scales = graph
+      .split(';')
+      .flatMap((chain) => [...chain.matchAll(/scale=[^,;\[]*/g)].map((match) => match[0]));
+    assert.deepEqual(
+      scales,
+      [FIT, UPSCALE, FIT, FIT],
+      'the fit scale of every segment, then the upscale that gives a moving still room to zoom, all lanczos',
+    );
   });
 
   test('a subtitle path ffmpeg cannot carry, and one it can, are both stated exactly', () => {

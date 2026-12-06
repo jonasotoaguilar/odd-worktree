@@ -20,7 +20,9 @@
 //   cuts, an accent hit on every cut start, a soft attack and release per chord and a master
 //   fade-out of `min(1.5, duration/4)`, written as a 48 kHz 16-bit stereo PCM WAV. It is fully
 //   deterministic — a seeded PRNG, never `Math.random`, never the clock — so the same inputs are
-//   the same SHA-256 and a different seed is a different one.
+//   the same SHA-256 and a different seed is a different one. The entry it answers records the
+//   seed, the mood and the tempo the render CONSUMED (the defaults included), so a bed can be
+//   asked for again from its own record.
 //
 // No test reaches the network, opens a Freesound key or runs a binary. Every directory this suite
 // opens lives in a scratch OS temp directory outside the worktree and is removed here.
@@ -109,6 +111,11 @@ const DURATION_INVALID = 'The music duration must be between 1 and 600 seconds.'
 const MOOD_INVALID = 'The music mood must be major or minor.';
 const TEMPO_INVALID = 'The music tempo must be between 40 and 240 beats per minute.';
 const SEED_INVALID = 'The music seed must be a whole number from 0 to 4294967295.';
+
+// The one pinned digest of each input set below: recording the seed, the mood and the tempo is an
+// additive change to the entry, so the bytes of the same request are unchanged.
+const DIGEST_OF_ONE_REQUEST = '4117f4361e6382bb4582b0db0b16ed58c01840a1065eafd2d6f8a6ab1659bcce';
+const DIGEST_OF_THE_DEFAULT_SEED = '90885cd3309414c10ef4131f132556d53336c37b77d2cd542fa0b2bd0564d372';
 
 // --- the injected HTTP layer ---------------------------------------------------------------
 
@@ -817,7 +824,18 @@ describe('musicSynthesize writes a native, deterministic WAV', () => {
 
     const result = await musicSynthesize({ cuts: [0.5, 1.5], duration: 3, mood: 'minor', cache });
 
-    assert.deepEqual(Object.keys(result).sort(), ['cuts', 'digest', 'duration', 'kind', 'licence', 'path', 'source']);
+    assert.deepEqual(Object.keys(result).sort(), [
+      'cuts',
+      'digest',
+      'duration',
+      'kind',
+      'licence',
+      'mood',
+      'path',
+      'seed',
+      'source',
+      'tempo',
+    ]);
     assert.match(result.digest, /^[0-9a-f]{64}$/);
     assert.equal(result.path, path.join(root, result.digest.slice(0, 2), result.digest));
     assert.equal(result.kind, 'audio');
@@ -825,10 +843,38 @@ describe('musicSynthesize writes a native, deterministic WAV', () => {
     assert.equal(result.licence, 'generated locally');
     assert.equal(result.duration, 3);
     assert.deepEqual(result.cuts, [0.5, 1.5]);
+    assert.equal(result.mood, 'minor');
+    assert.equal(result.tempo, 120, 'the default tempo is the one the render consumed');
+    assert.equal(result.seed, 1, 'the default seed is the one the render consumed');
     const sidecar = JSON.parse(fs.readFileSync(path.join(root, result.digest.slice(0, 2), `${result.digest}.json`), 'utf8'));
     assert.equal(sidecar.source, 'synth');
     assert.equal(sidecar.licence, 'generated locally');
     assert.equal(sidecar.size, fs.statSync(result.path).size);
+  });
+
+  test('the entry records the seed, the mood and the tempo that were really rendered with', async () => {
+    const defaults = await synth({ cuts: [0.5, 1.5], duration: 3, mood: 'major' });
+    assert.equal(defaults.seed, 1);
+    assert.equal(defaults.mood, 'major');
+    assert.equal(defaults.tempo, 120);
+
+    const explicit = await synth({ cuts: [0.5, 1.5], duration: 3, mood: 'minor', tempo: 96.5, seed: 4294967295 });
+    assert.equal(explicit.seed, 4294967295);
+    assert.equal(explicit.mood, 'minor');
+    assert.equal(explicit.tempo, 96.5);
+
+    const zero = await synth({ seed: 0 });
+    assert.equal(zero.seed, 0, 'seed 0 is a seed, not the default');
+  });
+
+  test('the same request is the same pinned bytes, so recording the seed changes no audio', async () => {
+    const { cache } = synthFixture();
+
+    const asked = await musicSynthesize({ cuts: [0.5, 1.5], duration: 3, mood: 'major', tempo: 96, seed: 7, cache });
+    assert.equal(asked.digest, DIGEST_OF_ONE_REQUEST);
+
+    const defaults = await musicSynthesize({ cuts: [0, 2], duration: 4, mood: 'minor', cache });
+    assert.equal(defaults.digest, DIGEST_OF_THE_DEFAULT_SEED);
   });
 
   test('the WAV header is the fixed 48 kHz 16-bit stereo PCM header', async () => {

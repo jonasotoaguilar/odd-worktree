@@ -3309,13 +3309,16 @@ distro package is needed. It is NOT a dependency of this package: the root manif
 the settings document is read from. When the confirmation says the runtime is missing, confirming
 installs it ONCE, before a byte of weights: one `execFile` with a fixed argv and NO shell — `npm` on
 POSIX, `npm.cmd` on Windows, and then `install --prefix <agent dir>/npm
-stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error` — bounded at 120 seconds,
-with its output captured and never printed — no raw npm output, no stack and no path of the child's
-ever reaches a person. The binding is then probed AGAIN, and only a binding that now resolves lets the
-model download start. If npm is absent (`ENOENT`), the install fails, or the binding still does not
-resolve, nothing is downloaded and the entry stays not installed, with ONE fixed sentence naming the
-remedy and the exact command: **The local image runtime could not be installed, so no model was
-downloaded: run `npm install --prefix <agent dir>/npm stable-diffusion-cpp-node-api@0.15.0` and try
+stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error --ignore-scripts` — bounded
+at 120 seconds, with its output captured and never printed — no raw npm output, no stack and no path
+of the child's ever reaches a person. `--ignore-scripts` is there because this pinned, prebuilt binding
+needs no lifecycle script, while an npm config that enforces an install-script allowlist
+(`strict-allow-scripts=true`) would otherwise refuse the install outright. The binding is then probed
+AGAIN, and only a binding that now resolves lets the model download start. If npm is absent (`ENOENT`),
+the install fails, or the binding still does not resolve, nothing is downloaded and the entry stays not
+installed, with ONE fixed sentence naming the remedy and the exact command: **The local image runtime
+could not be installed, so no model was downloaded: run `npm install --prefix <agent dir>/npm
+stable-diffusion-cpp-node-api@0.15.0 --ignore-scripts` and try
 again.** A cancelled confirmation installs neither the runtime nor the model, and a build whose
 binding already resolves never runs the installer at all.
 

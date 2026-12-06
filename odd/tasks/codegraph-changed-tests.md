@@ -93,3 +93,18 @@ makes that boundary a knob, keeping 5 as the default the user asked for.
 
 L10. The fixture used for L9 was committed only to be diffed against and then removed from the branch history; the
 tree is clean and the branch holds the feature and the depth fix alone.
+
+L11. User decided `affected_tests` is redundant and must go with no legacy, and asked for the three prompts that
+named it to use `changed_tests` instead, plus a separate mention of `run_tests` for running the tests of a change.
+Measured first, on this worktree: `affected_tests({files})` and `changed_tests({files, cases:false})` answer the same
+list in the same time (96-110 ms warm, 9 files; 5 files; 0 files), so nothing is lost. `changed_tests({files})` with
+cases costs 3.4-3.8 s on a wide impact set, and the user judged that detail to be the tool's whole point, so the
+description carries no `cases: false` clause.
+
+L12. Retired: lib/codegraph-affected.js and its suite deleted, the tool definition and handler gone, the name removed
+from NATIVE_TOOLS, the agent overlay, the card preview and the fixtures. `affected_tests` stays in OWNED_TOOLS as
+`RETIRED_AFFECTED_TOOL`, so an overlay an earlier version wrote is still cleaned. `run_tests` took its place in
+NATIVE_TOOLS, which is what lets a role text name it at all. Each prompt gained one numbered step rather than a free
+paragraph: the gate drops a numbered step naming a tool the session does not hold, and would keep a paragraph, so a
+free sentence leaked `run_tests` into an explore-only session (the rules suite now pins that). The run shape became
+automatic in the same pass: no `mode`, one process per file, filtered to the selected cases in that process.

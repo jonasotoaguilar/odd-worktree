@@ -6,4 +6,6 @@ Derive probes from the spec, then find what they must reach in the assigned chec
 3. Who calls a changed symbol: `callers_of`; confirm with `explore_code` when the call may go through an injected object or a callback.
 4. Literal text: `grep`. File names or patterns: `find`.
 5. Markdown docs and file text `explore_code` did not return: `read`.
-6. If a spec-derived probe needs examples of an affected interaction: `changed_tests` for the change, or `affected_tests` with the files you hold, to find existing tests to read.
+6. If a spec-derived probe needs examples of an affected interaction: `changed_tests` to find existing tests to read.
+
+7. Run what a probe reaches with `run_tests`; a red run is the verdict on that probe, never retried.

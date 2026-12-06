@@ -16,14 +16,13 @@ const {
 const { registerDiffDesign } = require('../lib/diff-design.js');
 // modular-tools S11: the CodeGraph card is a DESIGN of the `Card tool` line, and `not-covered` would
 // be a card nobody could switch on — so the line declares the `codegraph` tool AND the native tools
-// the card paints, `affected_tests` included (T7: the MCP spellings it used to declare are gone).
+// the card paints (T7: the MCP spellings it used to declare are gone).
 const CODEGRAPH_TOOLS = [
   'codegraph',
   'explore_code',
   'symbol_search',
   'callers_of',
   'impact_of',
-  'affected_tests',
   'changed_tests',
   'run_tests',
 ];

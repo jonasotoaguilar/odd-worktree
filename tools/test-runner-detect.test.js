@@ -4,7 +4,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { detectRunner, isTestFile, fileArgs, caseArgs, batchArgs, MANIFESTS } = require('../lib/test-runner-detect.js');
+const { detectRunner, isTestFile, fileArgs, caseArgs, casesArgs, batchArgs, MANIFESTS } = require('../lib/test-runner-detect.js');
 
 /** A tree as two seams: the files it has, read by their repository-relative name. */
 function tree(files, testFiles = []) {
@@ -120,6 +120,14 @@ test('S3: a case is handed over only where the runner can name one, and never in
   assert.equal(caseArgs('cargo', 'crates/core/tests/catalog.rs', one), null, 'Rust has no title to filter by');
   assert.equal(caseArgs('go-test', 'pkg/a/a_test.go', one), null);
   assert.equal(caseArgs('ctest', 'tests/test_money.cc', one), null);
+});
+
+test('S3: a runner that takes many case paths at once gets them in one command', () => {
+  const entries = [{ title: 'a', line: 3 }, { title: 'b', line: 9 }];
+  assert.deepEqual(casesArgs('pytest', 'tests/test_m.py', entries), ['tests/test_m.py::a', 'tests/test_m.py::b']);
+  assert.deepEqual(casesArgs('rspec', 'spec/m_spec.rb', entries), ['spec/m_spec.rb:3', 'spec/m_spec.rb:9']);
+  assert.deepEqual(casesArgs('node-test', 'tools/a.test.js', entries), ['--test-name-pattern', 'a', '--test-name-pattern', 'b', 'tools/a.test.js']);
+  assert.equal(casesArgs('vitest', 'a.test.ts', entries), null, 'vitest takes one title, so cases cost a process each');
 });
 
 test('S3: only a runner that pays per invocation gets every target in one command', () => {

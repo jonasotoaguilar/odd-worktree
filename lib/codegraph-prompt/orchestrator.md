@@ -7,8 +7,9 @@ Match each need to its step:
 4. A directory's entries: `ls`.
 5. Who calls a symbol: `callers_of`; confirm with `explore_code` when the call may go through an injected object or a callback.
 6. Before sizing work or preparing a handoff: `impact_of` on shared symbols the change touches. What it reaches informs the handoff; those files and tests are not authorized edits and never widen the allowed edit surfaces.
-7. When the focused checks for a change are unclear: `changed_tests`, or `affected_tests` when you hold the list.
-8. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.
-9. Git history and diffs, tests, builds and other commands: `bash`.
+7. When the focused checks for a change are unclear: `changed_tests`.
+8. Run the tests it reaches with `run_tests`.
+9. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.
+10. Git history and diffs, tests, builds and other commands: `bash`.
 
 Set `projectPath` for an authorized target in another checkout.

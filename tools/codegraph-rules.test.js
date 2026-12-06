@@ -17,10 +17,10 @@ const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8
 // T2/S6: the four native names the user fixed; `explore_code` is the gate of every text.
 const EXPLORE = 'explore_code';
 const ALL_TOOLS = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
-/** S1: the set a session holds when nothing is missing — the four and the two test answers — and no step is dropped. */
-const AFFECTED_TOOL = 'affected_tests';
+/** S1: the set a session holds when nothing is missing — the four and the two test tools — and no step is dropped. */
 const CHANGED_TOOL = 'changed_tests';
-const FULL_TOOLS = [...ALL_TOOLS, AFFECTED_TOOL, CHANGED_TOOL];
+const RUN_TOOL = 'run_tests';
+const FULL_TOOLS = [...ALL_TOOLS, CHANGED_TOOL, RUN_TOOL];
 // S17: the native `ls` rides the same overlay, so a text that names it needs the session to hold it too.
 const LS = 'ls';
 // T5: the spellings an earlier version used; a session holding only these gets no section any more.
@@ -251,7 +251,7 @@ describe('the six texts on disk', () => {
       assert.doesNotMatch(text, /\bmemory\b|\bdecision\b|\bpast\b/i, `${variant} routes nothing to memory`);
     }
     const last = file('orchestrator').split('\n').find((line) => /^\d+\. Markdown docs, skills, ODD/.test(line));
-    assert.equal(last, '8. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.', 'S22: the last step maps one need to `read` and routes nothing');
+    assert.equal(last, '9. Markdown docs, skills, ODD and file text `explore_code` did not return: `read`.', 'S22: the last step maps one need to `read` and routes nothing');
     const first = file('orchestrator').split('\n').find((line) => /^1\. /.test(line));
     assert.equal(
       first,
@@ -327,12 +327,14 @@ describe('the tools each role names', () => {
     }
   });
 
-  // S1: only the two roles that run tests carry the test answer; the explorers and the judges never ask for it.
-  test('the test answer is named by the orchestrator, the worker and the verifier, and by nobody else', () => {
+  // S1: only the two roles that run tests carry the test tools; the explorers and the judges never ask for them.
+  test('the test tools are named by the orchestrator, the worker and the verifier, and by nobody else', () => {
     const named = { orchestrator: true, worker: true, verify: true };
     for (const variant of rules.VARIANTS) {
       const text = file(variant);
-      assert.equal(text.includes(`\`${AFFECTED_TOOL}\``), named[variant] === true, variant);
+      for (const name of [CHANGED_TOOL, RUN_TOOL]) {
+        assert.equal(text.includes(`\`${name}\``), named[variant] === true, `${variant} ${name}`);
+      }
     }
   });
 
@@ -340,7 +342,7 @@ describe('the tools each role names', () => {
     const { NATIVE_TOOL_NAMES } = require('../lib/codegraph-native-tools.js');
     // `run_tests` is declared and granted, but no role text names it: the orchestrator text is at its ceiling, so the
     // tool reaches the model through its own description and guideline instead of a new step.
-    assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'affected_tests', 'changed_tests', 'run_tests'], 'S1: the two test answers and the run reach the roles that run tests');
+    assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'changed_tests', 'run_tests'], 'S1: the two test answers and the run reach the roles that run tests');
   });
 
   test('every role stays within a token budget', () => {
@@ -668,7 +670,7 @@ describe('the text follows the tools the session holds', () => {
     for (const [agent, variant] of Object.entries(AGENTS)) {
       const { env, argv } = child(agent, [EXPLORE]);
       const text = run({ selectedTools: [] }, env, argv);
-      assert.doesNotMatch(text, /`(?:symbol_search|callers_of|impact_of|affected_tests|changed_tests)`/, variant);
+      assert.doesNotMatch(text, /`(?:symbol_search|callers_of|impact_of|changed_tests|run_tests)`/, variant);
       assert.match(text, /`explore_code`/, `${variant} still names the gate`);
       // S13 and S16a: the `grep`/`find` step and the `read` step name no native tool, so they survive an
       // explore-only session.
@@ -679,7 +681,7 @@ describe('the text follows the tools the session holds', () => {
       assert.deepEqual(numbers(text), numbers(text).map((_, index) => index + 1), `${variant} renumbers from 1`);
     }
     const primary = run({ selectedTools: [EXPLORE] }, {}, ['node']);
-    assert.doesNotMatch(primary, /`(?:symbol_search|callers_of|impact_of)`/, 'orchestrator');
+    assert.doesNotMatch(primary, /`(?:symbol_search|callers_of|impact_of|changed_tests|run_tests)`/, 'orchestrator');
     // The orchestrator keeps the gate, the `grep`/`find`, the `read` and the `bash` step; `ls`, `search`, `callers`
     // and `impact` are dropped and the survivors renumber to 1..4.
     assert.deepEqual(numbers(primary), [1, 2, 3, 4]);
@@ -895,7 +897,7 @@ test('a child with an explicit selection does not get a section for a requested-
 test('role prompts use the graph for decisions, not routine checks', () => {
   const role = (name) => rules.sectionText(name);
   assert.match(role('orchestrator'), /on shared symbols the change touches/);
-  assert.match(role('orchestrator'), /When the focused checks for a change are unclear: `changed_tests`.*or `affected_tests`/);
+  assert.match(role('orchestrator'), /When the focused checks for a change are unclear: `changed_tests`/);
   assert.match(role('worker'), /If the change exposes an interaction the planned checks miss: `changed_tests`.*report the gap/);
   assert.match(role('verify'), /If a spec-derived probe needs examples of an affected interaction: `changed_tests`.*tests to read/);
   assert.match(role('explore'), /If the handoff needs to explain what a proposed change reaches: `impact_of`/);

@@ -64,19 +64,28 @@ test('S1: it asks changed_tests once and runs one process per test file', async 
   assert.equal(seam.execs[0].project, '/repo');
 });
 
-test('S3: mode cases hands the runner one exact title, escaped for a regex filter', async () => {
+test('S3: the only selected case is filtered in its one process, escaped for a regex filter', async () => {
   const source = "const { rate } = require('../lib/money.js');\ntest('rate (case)', () => { rate(); });\ntest('other', () => {});\n";
   const seam = stubs({ affected: 'tools/money.test.js\n', source });
   const answer = await runTests({ mode: 'cases', project: '/repo', ...seam });
   assert.equal(answer.ok, true);
-  assert.deepEqual(seam.execs[0].argv, ['node', '--test', '--test-name-pattern', 'rate \\(case\\)', 'tools/money.test.js']);
+  assert.deepEqual(seam.execs[0].argv, ['node', '--test', '--test-name-pattern', 'rate \\(case\\)', 'tools/money.test.js'], 'one process for the one selected case');
+});
+
+test('S3: two selected cases of one file still travel in ONE process', async () => {
+  const source = "const { rate, other } = require('../lib/money.js');\ntest('first case', () => { rate(); });\ntest('second case', () => { rate(); });\ntest('third case', () => { other(); });\n";
+  const seam = stubs({ affected: 'tools/money.test.js\n', source });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(seam.execs.length, 1, 'one start, both filters, and the third case never runs');
+  assert.deepEqual(seam.execs[0].argv, ['node', '--test', '--test-name-pattern', 'first case', '--test-name-pattern', 'second case', 'tools/money.test.js']);
+  assert.equal(answer.summary.files, 1);
 });
 
 test('S3: cargo runs the test target named by the file, because Rust has no title to filter by', async () => {
   const seam = stubs({ package: '[package]\nname = "x"\n', affected: 'crates/core/tests/catalog.rs\n' });
   const known = new Set(require('../lib/test-runner-detect.js').MANIFESTS);
   seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\nname = "x"\n' : known.has(file) ? null : SOURCE);
-  const answer = await runTests({ mode: 'cases', project: '/repo', ...seam });
+  const answer = await runTests({ project: '/repo', ...seam });
   assert.equal(answer.runner, 'cargo');
   assert.deepEqual(seam.execs[0].argv, ['cargo', 'test', '--test', 'catalog']);
 });

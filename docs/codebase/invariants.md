@@ -109,8 +109,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    of `Worktrees+`); the two designs
    (`lib/bash-design.js`, `lib/diff-design.js`) on the two lines the shell API owns, one
    `Card tool` line over `bash`, `read`, `write`, `edit`, the three
-   read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the seven native CodeGraph tools
-   this package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`, `affected_tests`,
+   read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the six native CodeGraph tools
+   this package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`, 
    `changed_tests` and the one that runs what the map reaches, `run_tests`) and the one image tool
    `image_generate`, which the image card asks about; the single
    `tool: "bash"` design on a shell API older

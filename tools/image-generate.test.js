@@ -230,11 +230,11 @@ describe('the image tool declares one fixed surface', () => {
     assert.equal(tool.prepareArguments, undefined, 'no compatibility shim: the schema is the input');
   });
 
-  test('the schema takes a prompt, a save directory, the two output options and the two local-only options — and no model', () => {
+  test('the schema takes a prompt, a save directory, the two output options, the references and the two local-only options — and no model', () => {
     const { tool } = makeTool();
     const params = tool.parameters;
     assert.equal(params.type, 'object');
-    assert.deepEqual(Object.keys(params.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size']);
+    assert.deepEqual(Object.keys(params.properties).sort(), ['background', 'outputFormat', 'prompt', 'referencedImagePaths', 'saveDir', 'seed', 'size']);
     assert.equal(params.properties.model, undefined, 'S16: the tool has no model parameter and no enum');
     assert.deepEqual(params.required, ['prompt'], 'the prompt is required; the save directory is not');
     assert.equal(params.properties.prompt.type, 'string');
@@ -250,7 +250,14 @@ describe('the image tool declares one fixed surface', () => {
     assert.deepEqual(params.properties.outputFormat.enum, ['png', 'jpeg', 'webp']);
     assert.equal(params.properties.outputFormat.optional, true);
     assert.match(params.properties.outputFormat.description, /overriding the `outputFormat` stored/);
-    assert.equal(params.additionalProperties, false, 'no parameter besides those seven is accepted');
+    // References: always declared, because the schema is fixed at registration; the route decides per call.
+    assert.equal(params.properties.referencedImagePaths.type, 'array');
+    assert.deepEqual(params.properties.referencedImagePaths.items, { type: 'string' });
+    assert.equal(params.properties.referencedImagePaths.maxItems, 5);
+    assert.equal(params.properties.referencedImagePaths.optional, true);
+    assert.match(params.properties.referencedImagePaths.description, /only some providers/i, 'it says not every provider reads them');
+    assert.match(params.properties.referencedImagePaths.description, /refuse|refused/i, 'and that a provider that cannot refuses before sending');
+    assert.equal(params.additionalProperties, false, 'no parameter besides those eight is accepted');
   });
 
   test('it registers through one call and never takes a per-turn hook', () => {
@@ -747,7 +754,7 @@ describe('a selected model is dispatched through the roster', () => {
         return jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] });
       },
     });
-    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size'], 'the tool offers no model value at all');
+    assert.deepEqual(Object.keys(tool.parameters.properties).sort(), ['background', 'outputFormat', 'prompt', 'referencedImagePaths', 'saveDir', 'seed', 'size'], 'the tool offers no model value at all');
     const ctx = { ...sessionCtx(), modelRegistry: readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } }) };
     const result = await run(tool, { prompt: 'a red fox' }, { ctx });
     assert.equal(result.isError === true, false, 'the tool answers instead of refusing');
@@ -922,7 +929,7 @@ describe('a request is validated before any directory or quota is spent', () => 
   });
 
   test('an unsupported parameter is refused, never silently ignored', async () => {
-    const refused = 'image_generate takes only `prompt`, `saveDir`, `background` and `outputFormat`, and `seed` and `size` for a local model; it has no quality, count, aspect-ratio or provider control.';
+    const refused = 'image_generate takes only `prompt`, `saveDir`, `background`, `outputFormat` and `referencedImagePaths`, and `seed` and `size` for a local model; it has no quality, count, aspect-ratio or provider control.';
     const cases = [
       [{ prompt: 'a red fox', n: 2 }, '2'],
       [{ prompt: 'a red fox', steps: 12 }, '12'],
@@ -2493,6 +2500,167 @@ describe('T32 (S30): the two output options, and the header the answer is read f
       assert.deepEqual(registry.calls.generateImages, []);
       assert.deepEqual(createdIn(generatedRoot(agentRoot)), []);
     }
+  });
+
+  // Reference images: one optional array in a static schema. The route decides at call time and a
+  // route that cannot read them refuses BEFORE anything is sent, because ignoring them would spend
+  // quota on an image that silently lacks what the caller asked to edit.
+  const REFERENCES_INVALID = 'image_generate takes `referencedImagePaths` as one to five non-empty path strings. Nothing was sent.';
+  const REFERENCES_UNSUPPORTED = 'image_generate cannot use reference images on this provider: only the ChatGPT subscription, the `openai` images wire and an openrouter model that accepts image input can; choose one with /image-generation. Nothing was sent.';
+  const REFERENCE_UNREADABLE = 'image_generate could not read a referenced image: each path must be a regular png, jpeg or webp file. Nothing was sent.';
+  const REFERENCE_TOO_LARGE = 'image_generate takes reference images of at most 20 MiB each and 50 MiB together. Nothing was sent.';
+
+  function writeReference(dir, name, bytes) {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, bytes);
+    return file;
+  }
+
+  test('the subscription route carries the reference images, read from the call\'s cwd, as bytes with their real MIME', async () => {
+    const agentRoot = scratchRoot();
+    const work = scratchRoot();
+    writeReference(work, 'cat.png', pngBytes());
+    const absolute = writeReference(work, 'dog.webp', webpBytes());
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'put a hat on it', referencedImagePaths: ['cat.png', absolute] }, { ctx: sessionCtx(SESSION_ID, work) });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.request, 1);
+    assert.deepEqual(seen.payloads[0].images, [
+      { mimeType: 'image/png', base64: pngBytes().toString('base64') },
+      { mimeType: 'image/webp', base64: webpBytes().toString('base64') },
+    ]);
+  });
+
+  test('a call without references sends no images key at all', async () => {
+    const { tool, seen } = makeTool({ agentRoot: scratchRoot() });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal('images' in seen.payloads[0], false);
+  });
+
+  test('referencedImagePaths that is not one to five non-empty strings is refused with one fixed sentence', async () => {
+    for (const bad of ['cat.png', [], ['a', 'b', 'c', 'd', 'e', 'f'], [''], [7], ['  ']]) {
+      const agentRoot = scratchRoot();
+      const { tool, seen } = makeTool({ agentRoot });
+      const result = await run(tool, { prompt: 'a red fox', referencedImagePaths: bad });
+      assert.equal(result.isError, true, JSON.stringify(bad));
+      assertSameText(textOf(result), REFERENCES_INVALID);
+      assert.equal(seen.request, 0);
+      assert.deepEqual(createdIn(generatedRoot(agentRoot)), []);
+    }
+  });
+
+  test('a reference that is missing, not an image or too large is refused before anything is sent or written', async () => {
+    const work = scratchRoot();
+    const notImage = writeReference(work, 'notes.png', Buffer.from('plain text pretending'));
+    const cases = [
+      [[path.join(work, 'missing.png')], REFERENCE_UNREADABLE, {}],
+      [[work], REFERENCE_UNREADABLE, {}],
+      [[notImage], REFERENCE_UNREADABLE, {}],
+      [[writeReference(work, 'big.png', pngBytes())], REFERENCE_TOO_LARGE, { io: { referenceSize: () => 20 * 1024 * 1024 + 1 } }],
+    ];
+    for (const [paths, sentence, overrides] of cases) {
+      const agentRoot = scratchRoot();
+      const { tool, seen } = makeTool({ agentRoot, ...overrides });
+      const result = await run(tool, { prompt: 'a red fox', referencedImagePaths: paths });
+      assert.equal(result.isError, true, sentence);
+      assertSameText(textOf(result), sentence);
+      assert.equal(seen.request, 0);
+      assert.equal(seen.auth, 0, 'not even the login is resolved');
+      assert.deepEqual(createdIn(generatedRoot(agentRoot)), []);
+    }
+  });
+
+  test('five references of 11 MiB each exceed the 50 MiB total', async () => {
+    const work = scratchRoot();
+    const files = ['a', 'b', 'c', 'd', 'e'].map((name) => writeReference(work, `${name}.png`, pngBytes()));
+    const agentRoot = scratchRoot();
+    const { tool, seen } = makeTool({ agentRoot, io: { referenceSize: () => 11 * 1024 * 1024 } });
+    const result = await run(tool, { prompt: 'a red fox', referencedImagePaths: files });
+    assert.equal(result.isError, true);
+    assertSameText(textOf(result), REFERENCE_TOO_LARGE);
+    assert.equal(seen.request, 0);
+  });
+
+  test('the bytes read are counted against the same budget, not the size the stat reported', async () => {
+    const work = scratchRoot();
+    const file = writeReference(work, 'grows.png', pngBytes());
+    const grown = Buffer.alloc(20 * 1024 * 1024 + 1);
+    pngBytes().copy(grown);
+    const agentRoot = scratchRoot();
+    const { tool, seen } = makeTool({ agentRoot, io: { referenceSize: () => pngBytes().length, readReference: () => grown } });
+    const result = await run(tool, { prompt: 'a red fox', referencedImagePaths: [file] });
+    assert.equal(result.isError, true);
+    assertSameText(textOf(result), REFERENCE_TOO_LARGE);
+    assert.equal(seen.request, 0);
+    assert.deepEqual(createdIn(generatedRoot(agentRoot)), []);
+  });
+
+  test('a matching signature with no image behind it is not a reference this tool sends', async () => {
+    const work = scratchRoot();
+    const truncated = writeReference(work, 'truncated.png', pngBytes().subarray(0, 8));
+    const headerOnly = writeReference(work, 'header-only.png', Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+    const agentRoot = scratchRoot();
+    for (const file of [truncated, headerOnly]) {
+      const { tool, seen } = makeTool({ agentRoot });
+      const result = await run(tool, { prompt: 'a red fox', referencedImagePaths: [file] });
+      assert.equal(result.isError, true);
+      assertSameText(textOf(result), REFERENCE_UNREADABLE);
+      assert.equal(seen.request, 0);
+    }
+  });
+
+  test('google refuses reference images before anything is sent, instead of ignoring them', async () => {
+    const agentRoot = scratchRoot();
+    const work = scratchRoot();
+    const file = writeReference(work, 'cat.png', pngBytes());
+    writeImageSettings(agentRoot, { provider: 'google' });
+    const registry = readyProvider('google');
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'put a hat on it', referencedImagePaths: [file] }, { ctx: storyCtx(registry) });
+    assert.equal(result.isError, true);
+    assertSameText(textOf(result), REFERENCES_UNSUPPORTED);
+    assert.equal(seen.request, 0);
+    assert.deepEqual(registry.calls.generateImages, []);
+    assert.deepEqual(createdIn(generatedRoot(agentRoot)), []);
+    assert.equal(storedBlock(agentRoot).provider, 'google', 'the selection is untouched: no route is swapped');
+  });
+
+  test('the openai wire posts the references as multipart images to /images/edits', async () => {
+    const agentRoot = scratchRoot();
+    const work = scratchRoot();
+    const file = writeReference(work, 'cat.png', pngBytes());
+    writeImageSettings(agentRoot, { provider: 'openai' });
+    const sent = [];
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async (url, init) => {
+        sent.push({ url, init });
+        return jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] });
+      },
+    });
+    const result = await run(tool, { prompt: 'put a hat on it', referencedImagePaths: [file] }, { ctx: storyCtx(readyProvider('openai')) });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.match(sent[0].url, /\/images\/edits$/);
+    assert.ok(sent[0].init.body instanceof FormData);
+    assert.equal(sent[0].init.body.get('prompt'), 'put a hat on it');
+    assert.equal(sent[0].init.body.get('image').type, 'image/png');
+  });
+
+  test('an openrouter model without image input refuses the references with the roster sentence', async () => {
+    const agentRoot = scratchRoot();
+    const work = scratchRoot();
+    const file = writeReference(work, 'cat.png', pngBytes());
+    writeImageSettings(agentRoot, { provider: 'openrouter' });
+    const registry = readyProvider('openrouter', {
+      models: [{ provider: 'openrouter', id: 'someone/image', name: 'Image', type: 'image', input: ['text'] }],
+    });
+    const { tool, seen } = makeTool({ agentRoot });
+    const result = await run(tool, { prompt: 'put a hat on it', referencedImagePaths: [file] }, { ctx: storyCtx(registry) });
+    assert.equal(result.isError, true);
+    assert.match(textOf(result), /accepts text prompts only; it cannot honour image references/);
+    assert.equal(seen.request, 0);
+    assert.deepEqual(registry.calls.generateImages, []);
   });
 
   test('the openai wire receives both options, and the saved file is the format the bytes are', async () => {

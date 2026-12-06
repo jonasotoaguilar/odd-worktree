@@ -134,7 +134,7 @@ Consistency comes from what you feed the route, in rising order of durability. C
 | Local model with a fixed seed and model files | One recipe exactly | slow | the same asset must repeat exactly |
 | Trained or fine-tuned model | A house style at scale | high | references stop scaling |
 
-Today the tool accepts no reference image: `image_generate` takes `prompt`, `saveDir`, `background`, `outputFormat`, and `seed`/`size`/`steps` on the local route only. So consistency rests on the locked blocks, the recorded recipe and the measured checks — and the report says so. If a future schema offers `referencedImagePaths`, the hero image becomes rung two and the report names the reference paths used; until then, never describe a reference image as attached.
+The tool accepts reference images through `referencedImagePaths`, but only the ChatGPT subscription, the `openai` wire and an openrouter model with image input read them; a provider that cannot refuses the call before sending. Where the provider reads them, the hero reference is rung three and the report names the reference paths used. Otherwise consistency rests on the locked blocks, the recorded recipe and the measured checks, and the report says so: never describe a reference image as attached unless the call carried it.
 
 ## Baseline-plus-delta
 

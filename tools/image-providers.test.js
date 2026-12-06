@@ -926,6 +926,15 @@ describe('the route capability table says what each route can really do', () => 
     }
   });
 
+  test('reference images are read by the subscription, the openai wire and openrouter (per model), and by nothing else', () => {
+    for (const id of ['codex', 'openai', 'openrouter']) {
+      assert.equal(providers.capabilitiesFor(id).imageReferences, true, `${id} can carry an input image`);
+    }
+    for (const id of ['google', 'local']) {
+      assert.equal(providers.capabilitiesFor(id).imageReferences, false, `${id} cannot, so a call that names one is refused`);
+    }
+  });
+
   test('an id this build cannot dispatch has no capabilities at all, never a default', () => {
     for (const id of ['', 'nope', 'local:sd15', null, undefined, 7]) {
       assert.equal(providers.capabilitiesFor(id), null, `${JSON.stringify(id)} is not a route this build knows`);

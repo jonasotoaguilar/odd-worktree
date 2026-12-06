@@ -276,6 +276,31 @@ test('one POST to the fixed endpoint carries the observed body, the credentials 
   await expectSuccess(result, calls);
 });
 
+test('reference images ride the same body as input_image data URLs after the prompt, and nothing else changes', async () => {
+  const { body } = bodyOf([bytesOf(sse([IMAGE_EVENT, COMPLETED_EVENT]))]);
+  const withImages = stubFetch(responseOf(200, body));
+  await expectSuccess(await call(withImages.impl, {
+    images: [{ mimeType: 'image/png', base64: 'AAAA' }, { mimeType: 'image/webp', base64: 'BBBB' }],
+  }), withImages.calls);
+  const sent = JSON.parse(withImages.calls[0].init.body);
+  assert.deepEqual(sent.input, [{
+    role: 'user',
+    content: [
+      { type: 'input_text', text: 'a lighthouse at dusk' },
+      { type: 'input_image', image_url: 'data:image/png;base64,AAAA' },
+      { type: 'input_image', image_url: 'data:image/webp;base64,BBBB' },
+    ],
+  }], 'the prompt keeps its own item and each reference is one more item in the same message');
+
+  // A call without references sends the body it always sent.
+  const without = stubFetch(responseOf(200, body));
+  await expectSuccess(await call(without.impl), without.calls);
+  assert.deepEqual(
+    JSON.parse(without.calls[0].init.body).input,
+    [{ role: 'user', content: [{ type: 'input_text', text: 'a lighthouse at dusk' }] }],
+  );
+});
+
 test('the routing model the caller names is the one the backend is asked for', async () => {
   const { body } = bodyOf([bytesOf(sse([IMAGE_EVENT, COMPLETED_EVENT]))]);
   const named = stubFetch(responseOf(200, body));

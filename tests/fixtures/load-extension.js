@@ -83,6 +83,12 @@ const IMPORTS_TO_STUB = [
   ['import { Type } from "@earendil-works/pi-ai";', TYPE_STUB],
   ['import { defineTool } from "@earendil-works/pi-coding-agent";', 'const defineTool = (def) => def;'],
   [SHELL_API_IMPORT, SHELL_API_STUB],
+  // S4 (T10): a grouped entry that gates on the published slot imports the shell API's own
+  // `lib/shell-api/api.ts` for the ONE thing that import does at module load — publish the object, so
+  // the gate answers the same way whatever order the host picked. A plain-JS suite cannot import a
+  // `.ts` graph, and the fixture publishes the slot itself unless a suite opted out
+  // (`installDefaultShellApi`), so the import is dropped here exactly like `extension.ts` above.
+  ['import "../../lib/shell-api/api.ts";', ''],
 ];
 
 function stubOnce(source, needle, replacement) {
@@ -133,15 +139,16 @@ function rewriteRelativeSpecifiers(source, entryPath, loadId) {
 }
 
 // The stubbed source is read once per entry per process; a test that asserts on the
-// source itself can read SRC directly. With no argument it answers every entry, joined in load
-// order — with one entry, exactly that entry's source. Each CALL is one load, so each call rewrites
-// the relative imports against a fresh module graph.
+// source itself reads the file (`SRC` is the monolith's). With an argument it answers that ONE
+// entry — the module a single entry's own load would compile (`loadExtension` loads the whole
+// directory that way, one scratch module per entry). With no argument it answers every entry as ONE
+// module that registers them all in load order (see `composedSource`), which is what a suite written
+// when the package had a single entry means by "the extension".
+// Each CALL is one load, so each call rewrites the relative imports against a fresh module graph.
 const stubbed = new Map();
 
 function stubbedSource(entryPath) {
-  if (entryPath === undefined) {
-    return entryPoints().map((entry) => stubbedSource(entry)).join('\n');
-  }
+  if (entryPath === undefined) return composedSource();
   let source = stubbed.get(entryPath);
   if (source === undefined) {
     source = fs.readFileSync(entryPath, 'utf8');
@@ -158,6 +165,153 @@ function stubbedSource(entryPath) {
   }
   loadCount += 1;
   return rewriteRelativeSpecifiers(source, entryPath, loadCount);
+}
+
+// S4 (T10): `extensions/` holds several entries, and a suite that says "the extension" means the
+// package. Those suites were written against ONE module with one default export, so the no-argument
+// form builds one: every entry's `import` declarations are merged into a single header (two entries
+// import the same seam, and a module binds a name once), each entry's default export becomes a named
+// function, and one default export calls them in the order Pi loads them. Every entry's text is
+// still in the result, so a suite that asserts on a string reads the whole package; a suite that
+// loads it still gets one factory, and the named exports of the entry that has them.
+//
+// Two consequences of composing rather than loading each entry as its own module (which is what
+// `loadExtension` and the host do): the entries share one module instance of what they both import,
+// and a top-level binding two entries declare independently would collide. The first is harmless for
+// a suite that asserts on what is registered; the second throws with the file named, never silently.
+const DEFAULT_EXPORT = /^export default function\s*([A-Za-z0-9_$]*)\s*\(/m;
+
+function composedSource() {
+  const header = new Map();
+  const bound = new Map();
+  const bodies = [];
+  const calls = [];
+  for (const [index, entryPath] of entryPoints().entries()) {
+    const entry = splitEntry(stubbedSource(entryPath), index, entryPath);
+    for (const statement of entry.imports) mergeImport(header, bound, statement, entryPath);
+    bodies.push(entry.body);
+    calls.push(`${entry.name}(pi);`);
+  }
+  const composed = [
+    renderImports(header),
+    ...bodies,
+    `export default function (pi) {\n  ${calls.join('\n  ')}\n}`,
+    '',
+  ].join('\n');
+  // A stub is a `const` declaration, so two entries that need the same one would declare it twice.
+  // The first one serves both; it is the same text either entry would have had.
+  return IMPORTS_TO_STUB
+    .map(([, replacement]) => replacement)
+    .filter((replacement) => replacement.startsWith('const '))
+    .reduce((text, declaration) => keepFirstDeclaration(text, declaration), composed);
+}
+
+// One entry's stubbed source, split into its top-level `import` declarations (the line as written,
+// plus what it binds) and the rest of the module. The default export is renamed so several of them
+// can live in one module; everything else, named exports included, is left exactly as it is.
+function splitEntry(source, index, entryPath) {
+  const match = DEFAULT_EXPORT.exec(source);
+  if (match === null) {
+    throw new Error(`expected one \`export default function\` in ${entryPath}: composing the entries needs it`);
+  }
+  const local = match[1];
+  const name = `__oddEntry${index}${local.length > 0 ? `_${local}` : ''}`;
+  const imports = [];
+  const body = [];
+  for (const line of source.replace(match[0], `function ${name}(`).split('\n')) {
+    if (line.startsWith('import ') === false) body.push(line);
+    else imports.push(parseImport(line, entryPath));
+  }
+  return { imports, body: body.join('\n'), name };
+}
+
+// The four shapes an entry may write: `import "url";`, `import d from "url";`,
+// `import * as ns from "url";` and `import d, { a as b } from "url";` (in any combination).
+function parseImport(statement, entryPath) {
+  const bare = /^import\s+(["'])([^"']+)\1\s*;$/.exec(statement);
+  if (bare !== null) return { url: bare[2], bindings: [], sideEffect: true };
+  const withFrom = /^import\s+(.+?)\s+from\s+(["'])([^"']+)\2\s*;$/.exec(statement);
+  if (withFrom === null) {
+    throw new Error(`expected a single-line import in ${entryPath}, found: ${statement}`);
+  }
+  const bindings = [];
+  let rest = withFrom[1].trim();
+  const named = /\{([^}]*)\}/.exec(rest);
+  if (named !== null) {
+    rest = rest.replace(named[0], '');
+    for (const specifier of named[1].split(',')) {
+      const text = specifier.trim();
+      if (text.length === 0) continue;
+      const parts = text.split(/\s+as\s+/);
+      const imported = parts[0].trim();
+      const local = (parts.length > 1 ? parts[1] : parts[0]).trim();
+      bindings.push({ kind: 'named', imported, local });
+    }
+  }
+  for (const part of rest.split(',')) {
+    const text = part.trim();
+    if (text.length === 0) continue;
+    const namespace = /^\*\s+as\s+([A-Za-z0-9_$]+)$/.exec(text);
+    if (namespace !== null) {
+      bindings.push({ kind: 'namespace', imported: '*', local: namespace[1] });
+      continue;
+    }
+    if (/^[A-Za-z0-9_$]+$/.test(text)) {
+      bindings.push({ kind: 'default', imported: 'default', local: text });
+      continue;
+    }
+    throw new Error(`expected a default or namespace import in ${entryPath}, found: ${text}`);
+  }
+  return { url: withFrom[3], bindings, sideEffect: false };
+}
+
+// The specifier minus this load's cache-busting query: two entries naming the same file are the same
+// module, and one binding serves both.
+function mergeImport(header, bound, statement, entryPath) {
+  const key = statement.url.replace(/\?odd-load=\d+$/, '');
+  let group = header.get(key);
+  if (group === undefined) {
+    group = { url: statement.url, sideEffect: false, named: new Map(), defaults: new Map(), namespaces: new Map() };
+    header.set(key, group);
+  }
+  if (statement.sideEffect) {
+    group.sideEffect = true;
+    return;
+  }
+  for (const binding of statement.bindings) {
+    const claim = `${key} ${binding.imported}`;
+    const owner = bound.get(binding.local);
+    if (owner !== undefined && owner !== claim) {
+      throw new Error(`${entryPath} binds \`${binding.local}\` to ${binding.imported} of ${key}, and another entry bound that name already: a composed copy needs one binding per name`);
+    }
+    bound.set(binding.local, claim);
+    if (binding.kind === 'named') group.named.set(binding.local, binding.imported);
+    else if (binding.kind === 'namespace') group.namespaces.set(binding.local, binding.local);
+    else group.defaults.set(binding.local, binding.local);
+  }
+}
+
+function renderImports(header) {
+  const lines = [];
+  for (const group of header.values()) {
+    const specifier = JSON.stringify(group.url);
+    const before = lines.length;
+    for (const local of group.namespaces.keys()) lines.push(`import * as ${local} from ${specifier};`);
+    for (const local of group.defaults.keys()) lines.push(`import ${local} from ${specifier};`);
+    if (group.named.size > 0) {
+      const specifiers = [...group.named.entries()].map(([local, imported]) => (local === imported ? imported : `${imported} as ${local}`));
+      lines.push(`import { ${specifiers.join(', ')} } from ${specifier};`);
+    }
+    if (lines.length === before && group.sideEffect) lines.push(`import ${specifier};`);
+  }
+  return lines.join('\n');
+}
+
+function keepFirstDeclaration(text, declaration) {
+  const first = text.indexOf(declaration);
+  if (first < 0) return text;
+  const rest = text.slice(first + declaration.length).split(declaration).join('');
+  return text.slice(0, first + declaration.length) + rest;
 }
 
 // S18 (issues-startup-performance T14) as amended by native-shell API T2/T5: the shell API is

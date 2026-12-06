@@ -67,10 +67,40 @@ function libFiles(dir = path.join(ROOT, 'lib'), base = dir) {
 const libNames = () => libFiles().map((file) => path.posix.basename(file));
 
 describe('manifest', () => {
-  test('declares one Pi extension entry point and ships only that surface (invariant 8)', () => {
+  // S4 (T10): `pi.extensions` names the DIRECTORY now, so a new extension needs no manifest change.
+  // What the host then loads is the tree, found by Pi's own discovery rules — a direct
+  // `extensions/*.ts|*.js`, a subdirectory's `index.ts|index.js`, and a subdirectory's
+  // `package.json` `pi.extensions`; nothing recurses past one level and nothing else counts. So the
+  // pin is the exact set that walk produces (a stray top-level module or a second `index.ts` is a
+  // second extension, not a helper) plus the factory shape every entry has to have.
+  test('declares the extensions directory as its Pi entry point, and only that surface is discoverable (invariant 8)', async () => {
     assert.equal(PKG.name, 'pi-odd-worktree');
     assert.ok(PKG.keywords.includes('pi-package'), 'keywords name the pi-package kind');
-    assert.deepEqual(PKG.pi.extensions, ['./extensions/odd-worktree-tools.ts']);
+    assert.deepEqual(PKG.pi.extensions, ['./extensions'],
+      'the manifest names the extensions directory, so a new extension needs no manifest change');
+    const extensionsDir = path.join(ROOT, 'extensions');
+    const discovered = [];
+    const nestedManifests = [];
+    for (const entry of fs.readdirSync(extensionsDir, { withFileTypes: true })) {
+      if (entry.isFile() && /\.(ts|js)$/.test(entry.name)) discovered.push(entry.name);
+      else if (entry.isDirectory()) {
+        if (fs.existsSync(path.join(extensionsDir, entry.name, 'package.json'))) nestedManifests.push(entry.name);
+        const index = ['index.ts', 'index.js'].map((name) => path.posix.join(entry.name, name)).find((rel) => fs.existsSync(path.join(extensionsDir, rel)));
+        if (index !== undefined) discovered.push(index);
+      }
+    }
+    assert.deepEqual(discovered.sort(), ['image/index.ts', 'odd-worktree-tools.ts', 'video/index.ts'],
+      'exactly three entries — the image and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(nestedManifests, [],
+      'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
+    // Pi reads the default export of every entry and fails that extension when it is not a function.
+    // Read through the loader's own stub, so this is the module the host would receive.
+    for (const relative of discovered) {
+      const copy = path.join(scratch('odd-entry-'), `${relative.replace(/[\\/]/g, '-')}.mjs`);
+      fs.writeFileSync(copy, stubbedSource(path.join(extensionsDir, relative)));
+      const mod = await import(pathToFileURL(copy).href);
+      assert.equal(typeof mod.default, 'function', `extensions/${relative} default-exports a factory function`);
+    }
     // native-shell API T5 (invariant 8): the shell API is this package's own code under `lib/`, so
     // there is no nested package and no negation: the list is the plain four entries again.
     // image-generation T3 (S4): `skills` joins the list because the ONE skill ships, declared once
@@ -263,6 +293,8 @@ describe('manifest', () => {
       path.join('docs', 'codebase', 'invariants.md'),
       path.join('lib', 'image-generation', 'auth.ts'),
       path.join('extensions', 'odd-worktree-tools.ts'),
+      path.join('extensions', 'image', 'index.ts'),
+      path.join('extensions', 'video', 'index.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
       // credential suite that once carried the deleted login name.
       path.join('tests', 'image', 'image-auth.test.js'),
@@ -292,7 +324,9 @@ describe('manifest', () => {
     assert.ok(auth.includes(`'${IMAGE_LOGIN_NAME}'`), 'with the display name the person reads in /login');
     assert.ok(auth.includes(`'${ACCOUNT_LOGIN}'`), 'and names the account login it falls back to');
 
-    const extension = read('extensions', 'odd-worktree-tools.ts');
+    // S4 (T10): image generation is its own entry now, so the claim is read in the file that
+    // registers it. The monolith no longer holds a line of it.
+    const extension = read('extensions', 'image', 'index.ts');
     // Pi 1.8's confirmed contract: the factory has no registry and a queued factory provider write is
     // applied blind, so the factory writes the TOOL only and one session_start event registers the
     // native login after asking `ctx.modelRegistry.getProvider`. Nothing is ever removed.

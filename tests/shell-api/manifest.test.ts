@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -28,7 +28,7 @@ test("pi.extensions is a non-empty array of package-root-relative paths", () => 
   }
 });
 
-test("every declared extension path resolves to an existing file inside the package", () => {
+test("every declared extension path resolves to an existing file or extensions directory inside the package", () => {
   for (const entry of manifest.pi.extensions) {
     const resolved = resolve(packageRoot, entry);
     const relativeToRoot = relative(packageRoot, resolved);
@@ -39,9 +39,22 @@ test("every declared extension path resolves to an existing file inside the pack
       `extension path escapes the package root: ${entry}`,
     );
     assert.ok(existsSync(resolved), `extension path does not exist: ${entry} -> ${resolved}`);
+    const stat = statSync(resolved);
     assert.ok(
-      statSync(resolved).isFile(),
-      `extension path is not a file: ${entry} -> ${resolved}`,
+      stat.isFile() || stat.isDirectory(),
+      `extension path is neither a file nor a directory: ${entry} -> ${resolved}`,
     );
+    if (stat.isDirectory()) {
+      // Pi discovers a directory's entries itself: a top-level `.ts`/`.js` file, or a
+      // subdirectory's `index.ts`/`index.js`. A directory that offers none loads nothing.
+      const discoverable = readdirSync(resolved, { withFileTypes: true }).filter((child) =>
+        child.isFile()
+          ? /\.(ts|js)$/.test(child.name)
+          : child.isDirectory() &&
+            (existsSync(resolve(resolved, child.name, "index.ts")) ||
+              existsSync(resolve(resolved, child.name, "index.js"))),
+      );
+      assert.ok(discoverable.length > 0, `extension directory offers no entry: ${entry}`);
+    }
   }
 });

@@ -1452,7 +1452,7 @@ an interactive session with overlay support, and no second surface in its place.
 
 ## Card style follows your shell
 
-The tool cards — the two worktree tools, the file cards and CodeGraph's rows —
+The tool cards — the two worktree tools, the file cards, CodeGraph's rows and the image card —
 follow the card style chosen in Gentle Shell — the
 rounded `╭ ╮ ╰ ╯` frame (`neon`) or the `▎` rail over a painted band (`float`,
 the default). Content, order, truncation, the collapsed three-row preview and
@@ -1507,7 +1507,7 @@ the elapsed time are identical in both; only the chrome differs.
   shows its heading and at most three body rows; at `minimal` it is the heading
   alone, closed by the rule that carries the elapsed time. A failure still says why at
   either level, and `ctrl+o` expands any card to everything. A host without Gentle
-  Shell reads as `default`. This holds for `/warp`, the CodeGraph card and the
+  Shell reads as `default`. This holds for `/warp`, the CodeGraph card, the image card and the
   file cards. The two worktree tool cards are the exception (S2): their three info
   rows are their point, so a collapsed `worktree_create`/`worktree_list` result
   keeps them at both levels.
@@ -1549,9 +1549,9 @@ tool-renderer resolver, builds the host's own card (whatever `Card style` and
 (`default` | `activity`; the shell API stores `default` as `native`) on every render pass, and hands the design the rows the host
 drew. On a shell API that can put several tools on one line (`0.6.0` and later) that is ONE
 `Card tool` row covering `bash`, the three read-only shell tools `grep`, `find`, `ls`, `read`, `write` and
-`edit`, the four background-job tools (`bash_background`, `monitor`, `job_stop` and `job_list`) and the five
-CodeGraph tools — the five native ones this package registers (`explore_code`,
-`symbol_search`, `callers_of`, `impact_of`), which have cards of their own and are declared here so those cards can be
+`edit`, the four background-job tools (`bash_background`, `monitor`, `job_stop` and `job_list`), the five
+CodeGraph tools — the native ones this package registers (`explore_code`,
+`symbol_search`, `callers_of`, `impact_of`) — and the one image tool `image_generate`, which have cards of their own and are declared here so those cards can be
 asked about them; on an older shell API the same design is registered for `bash` alone, the row is
 `Card bash` and the rest are drawn by the host (or, for a read, a write or an edit on a skill or an ODD
 artifact, by the file card). `write` and `edit` are on that line through a SCOPE rather than a bare
@@ -1610,8 +1610,8 @@ name keeps the generic heading, now drawn `$ bash` (in the host's `bashMode` rol
 of a bare `$`, so a card never claims an activity it cannot prove; a read-only heading
 that cannot be proved stays exactly as the host drew it, because those three have no
 generic word of their own. A tool the line does not cover (every MCP tool) is
-returned untouched, and so are `read`, `write` and `edit`, which the line declares for the file
-card's question alone and this design draws nothing for.
+returned untouched, and so are `read`, `write`, `edit` and `image_generate`, which the line declares
+for the file card's and the image card's own questions and this design draws nothing for.
 
 **What the classifier reads, and in what order.** One call can name several families; the card
 wears the most consequential one: `destructive`, then `codegraph`, `publishing`, `versioning`,
@@ -1865,6 +1865,46 @@ substrate (`lib/shell-card.js`) through the host's `registerToolRenderer` hook, 
   registered, executed or shadowed here: the arguments are only read, and every model-written string is drawn without
   terminal sequences.
 
+## The image card
+
+`image_generate` ships with no renderer of its own, so Pi draws a plain box and the conversation's card style
+never reaches it. This package draws it on the card substrate (`lib/shell-card.js`) through the host's
+`registerToolRenderer` hook: `lib/image-generation/card-resolver.js` claims the one tool and
+`lib/image-generation/card.js` draws its two slots, shaped like the jobs card and sharing its drawing helpers
+(`lib/file-card.js`, and `lib/codegraph-card-preview.js`'s `cardText` for plain text), so the cards read as one family in whichever style the shell has chosen.
+
+| Part | What it draws |
+| --- | --- |
+| Call | the tool's mark and name (`▣ image_generate`) and, once the answer exists, the model it sent with the thinking level that model runs at (`▣ image_generate · codex:gpt-6-astra · medium`), over the prompt the call asked for; expanded, the whole prompt |
+| Result | the `saved:` path with the image size (`saved: <absolute path> · 1536000 bytes`), everything else the answer printed once expanded, closing the frame with the call's duration |
+
+- **The switch** is the shell API's `Card tool` line, read through its published reader `resolveToolDesignSelection`. The line
+  declares `image_generate` (`lib/bash-design.js`), and only the answer `design` carrying `odd-worktree.bash-activity`
+  paints. `native`, `not-covered`, `missing`, another plugin's design, no shell API, a shell API older than the reader, a reader
+  that throws and an answer nothing can read all leave Pi's own box exactly as it was.
+- **When it is read.** On every paint, inside the component the host already mounted. Pi resolves a tool's renderers once
+  (`interactive-mode.js` hands the resolved definition to `ToolExecutionComponent` at construction) and never asks again, so a
+  gate read at resolver time could only reach the next card: the line is asked in the card's own `render(width)`, which is what
+  makes flipping `Card tool` repaint an image card already on screen.
+- **The model is known only from the answer.** `/image-generation` chooses the model, never the call, so the heading states the
+  tool alone until an answer exists and takes the model from the answer's own summary line
+  (`image_generate · <model>[ · <thinking>] · image/<fmt> · N bytes`, then `saved: <path>`). The result half hands it to the call
+  half through the one `context.state` cell the host shares between the two slots — the cell `markCardResult` writes — and the
+  host builds the result component before it renders the pass, so the heading above carries the model on the same frame the
+  answer first appears. The level is drawn exactly when the model has one, and a model with none states none (S4).
+- **Off, it draws exactly the host's own row.** `image_generate` has no renderer of its own, so `lib/file-card.js` reproduces
+  what Pi draws for one: the host's box — `Box(outputPad, 1, bgFn)` in `toolPendingBg` while the call streams, `toolErrorBg`
+  once it failed, `toolSuccessBg` otherwise — around the host's own fallback, `formatToolCallWithArgs` for the call and the
+  result's text read with `sanitizeBinaryOutput(stripAnsi(text))`. Nothing of this card's is drawn: no mark, no frame, no tone.
+  The box closes ONCE: the call carries its closing blank only while no result follows it, and the result half carries it
+  afterwards. An answer whose first line is not that summary, or that states no `saved:` line — a refusal, a cut answer, a
+  failed call — hands BOTH halves back to those rows.
+- **Content level.** Under `minimal` a collapsed card is the call alone; expanding is the reader's own ask, so the prompt and
+  the saved row come back at either level.
+- **Nothing else is claimed.** Any other tool is returned exactly as the chain resolved it. The tool is never registered,
+  executed or shadowed here: the arguments and the answer are only read, no settings document is opened, and every
+  model-written string is drawn without terminal sequences.
+
 ## The message cards
 
 Three custom messages carry no renderer anywhere: `gentle-pi.exploration-budget` and
@@ -1964,7 +2004,7 @@ It gates the [user prompt card](#the-user-prompt-card) and the
 [`## User identity` block](#the--user-identity-block-in-the-system-prompt). **The assistant's
 answer is never a card**: a frame around output puts its gutter and its rails in the way of copying
 a command, so this package does not patch `AssistantMessageComponent` at all. `Card tool`, the
-file cards, the jobs card, the CodeGraph card and the advisory message cards are untouched by it.
+file cards, the jobs card, the image card, the CodeGraph card and the advisory message cards are untouched by it.
 
 - **Read live, never cached.** The cards ask `cardMessageOn()` inside their own paint, on every
   frame: one `api.resolveToolDesignSelection` call with the coverage tool, `true` only for a `design`
@@ -2016,8 +2056,8 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
 - **When it draws.** Only while the `Card message` line says `chat`
   ([above](#the-card-message-switch)), asked INSIDE the patched `render` on every paint and never
   cached — that is what repaints a prompt already on screen when the line changes. The shell API's
-  `Card tool` line no longer decides it: that line keeps the file cards, the jobs card, the
-  CodeGraph card and the advisory message cards.
+  `Card tool` line no longer decides it: that line keeps the file cards, the jobs card, the image
+  card, the CodeGraph card and the advisory message cards.
 - **The heading is the name you stored.** `/identity <name>` keeps it in the shell API's own store and
   the card reads that document on every paint, never cached, so a name set or cleared while the
   transcript is on screen heads the prompts already on it too; after a write or a clear that
@@ -3025,15 +3065,19 @@ shell API gate and outside every module switch, beside the login and the tool.
 
 **The panel is the one `/warp` draws (T27).** `lib/image-generation/picker-view.js` is a pure
 component — `state + key -> new state/effect`, `render(width) -> lines` — mounted through
-`ctx.ui.custom` as a bottom-anchored, full-width overlay: a rounded frame whose bold title carries
-the screen's count (`Image generation · 2 sections`, `Image generation · 4 providers`, `Image generation · 2 local
-models`), then TWO dim header lines, a blank row, the list with the focused row on the theme's
-selection band, a blank row, and the legend with bold keys and muted labels. Above every screen the
-two header lines are the SELECTED PROVIDER and the SELECTED MODEL: `provider: codex · project` /
-`model: gpt-6-astra`, `provider: codex · global`, `provider: local · global` /
-`model: Stable Diffusion 1.5` (the local model's label) or `provider: none` / `model: none`. The
-scope suffix names the DOCUMENT that supplies the provider (S31a): `· project` for the project value, `· global` for the global one, and
-no suffix when the resolver picked the provider itself (`resolved`) or nothing is selected (`none`).
+`ctx.ui.custom` as a bottom-anchored, full-width overlay: a rounded frame whose bold title is the
+panel's name alone on the entry screen (`Image generation`) and counts only what its own list holds
+on each list (`Image generation · 4 providers`, `Image generation · 4 local models`), then TWO dim
+header lines, a blank row, the list with the focused row on the theme's selection band, a blank row,
+and the legend with bold keys and muted labels. Above every screen the two header lines are the
+SELECTED PROVIDER and the SELECTED MODEL: `provider: codex · project` /
+`model: gpt-6-astra · medium · global`, `provider: codex · global`, `provider: local · global` /
+`model: Stable Diffusion 1.5` (the local model's label) or `provider: none` / `model: none`. Each
+suffix names the DOCUMENT that supplies that half's own value (S31a, S7): `· project` for the project
+value, `· global` for the global one, and
+no suffix when the resolver picked the value itself (`resolved`), nothing is selected (`none`) or the
+model is the provider's own default, which no document holds. The model half also carries the
+thinking level chosen with that model when the model has one (S4).
 Both lines are resolved with the same `selection.resolveSelection` call the tool makes, from Pi's
 local readiness reads, the two stored scopes, the installed local models and this build's runtime
 binding, so the header can never disagree with what a call would use. The view truncates with an
@@ -3045,7 +3089,12 @@ marks focus with `▸` as well as the theme band, so state is never carried by c
 `↑↓ move · enter install/remove · d global · s project · esc back`. `enter` on an external provider
 opens its model list — and, since S31b, only when that provider is READY; on one that is not, it
 closes the panel and hands the person to Pi's own `/login` (see the hand-off below). `enter` on a
-local row runs its install or removal. `d` makes the focused entry the GLOBAL default provider and
+local row that is installed runs its removal; one that is not installed opens the install question as
+a page of this same panel (S1) — title `Image generation · Install <label>?`, the facts as rows,
+`enter install · esc back`, and `esc` returns to the list at the row it asked about — so the download
+starts in that frame and never from a dialog drawn behind it; a host with no `ctx.ui.custom` has no
+page to draw it in, so its install question stays the host's own confirmation. `d` makes the focused
+entry the GLOBAL default provider and
 `s` the PROJECT one, each only when it is ready (external) or installed with the runtime binding
 present (local); `s` is no longer a model key. A successful `d`/`s` confirms with one line naming
 the scope — `Image provider: <id> · saved in Pi's global image settings.` or `... project ...`.
@@ -3084,7 +3133,9 @@ credential, never runs the login and never calls a Pi private module.
 **The external list is the roster.** Every provider Pi knows is listed with its readiness —
 `ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
 (`current: <id>`) when it belongs to that provider, otherwise that provider's own default
-(`default: <id>`). One reader answers that status for the panel, the header, `canSelect`, the
+(`default: <id>`), with the thinking level chosen with that model beside it when that model reports
+one (`default: gpt-6-astra · medium`, S4) — a model that reports none shows none, and a level is
+never borrowed from another model of the same provider. One reader answers that status for the panel, the header, `canSelect`, the
 resolver and the tool (S32): a credential EXISTS when Pi's `getProviderAuthStatus(id)` reports
 `configured: true` and a `source` among the six the host's own `AuthStatus` declares — `stored`,
 `runtime`, `environment`, `fallback`, `models_json_key`, `models_json_command` (the older
@@ -3106,13 +3157,17 @@ refused with the `canSelect` sentence.
 **Then the effort.** After the model, the command offers that model's effort values when Pi's own
 metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels that map to
 something), and only the single `default` entry when it does not: a model that reports nothing is
-never given an invented level. A chosen level is stored under that provider's effort key; choosing
-`default` writes nothing, so the block never holds a level the provider does not accept.
+never given an invented level. In the model list the row that is `current` or `default` carries the
+level in effect beside it (`gpt-6-astra · current · medium`) and no other row does. A chosen level is
+stored under that provider's effort key; choosing `default` writes nothing, so the block never holds
+a level the provider does not accept.
 
-**The chosen model is written to Pi's global document, one key at a time, and per provider.** A
-model pick goes through `settings.writeImageSetting` — the byte-preserving single-key splice — into
-the `imageGeneration` block of Pi's global settings document, `<agent dir>/settings.json`. Choosing a
-model writes THAT
+**The chosen model is written to the document the selected provider lives in, one key at a time, and
+per provider (S2, S7).** A model pick goes through `settings.writeImageSetting` — the byte-preserving
+single-key splice — into the `imageGeneration` block of that document: the PROJECT one,
+`<cwd>/.pi/settings.json`, while the header reads `provider: … · project`, else Pi's global settings
+document, `<agent dir>/settings.json` — so a model chosen for the project stays the project's even
+when it names the same id the global selection names. Choosing a model writes THAT
 provider's own key — `codexModel`, `openaiModel`, `googleModel` or `openrouterModel`, the bare model
 id — and its effort beside it (`<provider>Effort`), so choosing a model for one provider never
 touches another provider's model and never changes the selected provider; the notification still
@@ -3131,7 +3186,11 @@ a read never writes, and the first new pick adds that provider's own key instead
 anything.
 
 **The local list is the catalog.** Every entry of `lib/image-generation/local/catalog.js`
-is a row that states what the model is FOR first, then its label, its installed state and its size:
+is a row, and the rows come in FOCUS RUNS (S9): the focus with the most entries first as one run,
+every other focus after it as its own run — a tie keeps the order the focuses first appear in — and
+the catalog's own order inside each run — so today's list is the three `general` models in catalog
+order and Pixel Art XL last. A row states what the model is FOR first, then its label, its installed
+state and its size:
 `local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base 6.94 GB`. The
 focus is one of `general`, `pixel-art`, `game-assets` and `brand`, and a focus no entry carries is
 simply not shown — no model is invented to fill one. The size column states what an install would
@@ -3180,13 +3239,15 @@ its component's `file` is the very name it always had on disk, so an install fro
 is still seen as installed. Amount the load-time validation: unique ids, a known focus, a known
 role, a plain (never nested) and unique file name, an `https` source, a positive byte count and a
 64-hex digest on every component, and a `requires` list that resolves with no cycle — a broken
-catalog is a `TypeError` at load, not a surprise mid-install. A not-installed row asks first:
-`Download:` the sum of the missing components, `Base: <label> · already installed` or `Base: <label> ·
-<n> downloaded with it` for a preset, one `File: <name> (<size>)` line per file it will fetch, the
-memory requirement stated as `estimated, not a measured minimum`, the format(s), the family, the
+catalog is a `TypeError` at load, not a surprise mid-install. A not-installed row asks first, on its
+own page of this panel (S1): `Download:` the sum of the missing components, `Base: <label> ·
+already installed` or `Base: <label> · <n> downloaded with it` for a preset, one `File: <name>
+(<size>)` line per file it will fetch, the memory requirement stated as `estimated, not a measured
+minimum`, the format(s), the family, the
 focus and the licence, plus `Commercial use: not allowed; this licence is NON-COMMERCIAL.` when the
 licence is one, and — when the native runtime binding does not resolve — exactly one more line,
-`Runtime: missing · installs with the model` (S35); only then does the transport run, offering ONE
+`Runtime: missing · installs with the model` (S35); its whole footer is `enter install · esc back`, and
+only that answer runs the transport in the same frame, offering ONE
 cancel path (`Escape`) that installs nothing. An installed row is removed after a confirmation naming
 every file the entry OWNS and its size (`File: <name>`, `Size: <bytes>`) — a preset's base files
 belong to the base entry and are not touched — and a removal is refused while another INSTALLED
@@ -3282,13 +3343,18 @@ it.
 
 **Every failure is one fixed sentence**, with no raw path, OS message or stack. A cancelled download
 says `The download was cancelled; nothing was installed.`; a settings write that cannot happen says
-`The choice could not be saved in Pi's image settings document.`; the local store's own fixed
+`The choice could not be saved in Pi's image settings document.`, or — for a write into the project
+document — `This project is not trusted by Pi, so the image provider cannot be saved for it: use d
+for the global default or trust the project first.`; the local store's own fixed
 sentences are reused as they are, `The download did not finish, so nothing was installed.` included.
 `/image-generation` takes no argument: what it reports, it reports through the picker.
 
 The one image tool uses what this command selected: the provider it stored in the scope that wins
 (the project document over the global one), and the model stored for that provider — the pick is not
-inert, and the command and the tool agree on one spelling. A provider
+inert, and the command and the tool agree on one spelling. The thinking level chosen with that model
+rides with it into the tool's own answer, whose first line is
+`image_generate · <model> · <thinking> · <mime> · <bytes>` — the level left out, separator included,
+for a model that has none (S4). A provider
 this build cannot dispatch is never selected, and the tool never swaps it for another one. When a
 stored provider stops being ready the tool falls back to the other scope and then to the resolver,
 and writes the replacement into the document that held the dead value — once, not on every call.
@@ -3550,8 +3616,10 @@ tool forwards its lower bound as the request's `limits`, so nothing is downloade
 refused here. Anything outside those bounds is `image generation could not confirm an image: …`,
 the placeholder is removed, and the MIME is never claimed for bytes that do not carry it.
 
-**The result is the image and its original.** The answer carries the text with the model, the MIME,
-the byte count and `saved: <absolute path>`, then the line that says where the file really lives —
+**The result is the image and its original.** The answer carries the text whose first line is
+`image_generate · <model> · <thinking> · <mime> · <bytes>` — the thinking level chosen with that
+model, and absent for a model that has none — then the `saved: <absolute path>` line, then the line
+that says where the file really lives —
 `The original is saved at that path and is never overwritten. It lives in Pi's generated-images
 directory, in this session's own folder; pass "saveDir" to save it somewhere else.` — then the image
 itself as `{ type: "image", mimeType, data }` in the format the bytes really are (`image/png`,

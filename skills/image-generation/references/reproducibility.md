@@ -71,7 +71,7 @@ Never edit a prompt file after generating: write the next attempt as a new file.
 
 ## Requested versus returned model
 
-The tool reports the model as the route returned it, in the first line of its answer: `image_generate · <model> · <mime> · <bytes>`. That label is the provider and the model that actually ran, which is not always the one you asked for: the subscription carries a routing model id, a provider may answer with a newer revision of the model, and a route may fall back inside itself before it starts.
+The tool reports the model as the route returned it, in the first line of its answer: `image_generate · <model> · <thinking> · <mime> · <bytes>`, where `<thinking>` is the level chosen with that model and is left out entirely — separator included — for a model that has none, so read the line from its end and take the model as what precedes the level, or the MIME when there is none. That label is the provider and the model that actually ran, which is not always the one you asked for: the subscription carries a routing model id, a provider may answer with a newer revision of the model, and a route may fall back inside itself before it starts.
 
 So:
 

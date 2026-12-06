@@ -102,7 +102,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    (`lib/bash-design.js`, `lib/diff-design.js`) on the two lines the shell API owns, one
    `Card tool` line over `bash`, `read`, `write`, `edit`, the three
    read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the five native CodeGraph tools this
-   package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of` and `affected_tests`; the single
+   package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of` and `affected_tests`) and the one
+   image tool `image_generate`, which the image card asks about; the single
    `tool: "bash"` design on a shell API older
    than 0.6.0) and one `Card file` line over `write` and `edit`, the first claiming `write` and
    `edit` through a scope limited to skill and ODD paths so the file card's question is
@@ -818,11 +819,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     a default-shell renderer (`read`, `write`), and untouched, with no box, no
     padding and no background, for one that frames itself (Pi's `edit`).
 
-    **The jobs and CodeGraph cards claim their tools on every answer, because Pi
-    never asks twice.** The host resolves a tool's renderers ONCE, when it mounts
+    **The jobs, image and CodeGraph cards claim their tools on every answer,
+    because Pi never asks twice.** The host resolves a tool's renderers ONCE, when it mounts
     the card (`interactive-mode.js` hands the definition it resolved to
     `ToolExecutionComponent`), so a `Card tool` gate read at resolver time could
-    only ever reach the next card. Both gates are therefore read INSIDE the
+    only ever reach the next card. The gates are therefore read INSIDE the
     component's `render(width)`, which the host does run on every frame, and both
     cards draw the host's own rows for every answer but `activity`:
     `bash_background`, `monitor`, `job_stop` and `job_list` have no renderer of their
@@ -830,7 +831,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `formatToolCallWithArgs` for the call, `createResultFallback` for the result
     (read with the host's own `sanitizeBinaryOutput(stripAnsi(...))`), inside the
     same reproduced box, whose ONE closing blank is the call's only while no result
-    follows and the result's afterwards; the CodeGraph card hands the row to the
+    follows and the result's afterwards; the image card is that same case exactly —
+    `image_generate` has no renderer of its own, so it reproduces that fallback for
+    both halves, and hands BOTH back when the answer's summary line
+    (`image_generate · <model>[ · <thinking>] · <mime> · <bytes>`) and its `saved:`
+    line are not the ones it can read; the CodeGraph card hands the row to the
     chain's own renderers, captured by reference when the card was built, and
     reproduces that same fallback for a tool whose definition resolved none (Pi's
     own `codegraph`, which declares `renderShell: "self"`: its rows are drawn bare,

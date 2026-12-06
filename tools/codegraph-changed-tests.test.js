@@ -134,6 +134,29 @@ test('S3: a changed line outside every case belongs to the whole file', async ()
   assert.equal(answer.cases['tools/money.test.js'].mode, 'all');
 });
 
+test('S2: depth is the knob for a chain the default cannot reach', async () => {
+  const source = "const { deepest, other } = require('../lib/deep.js');\ntest('deep case', () => { deepest(); });\ntest('shallow case', () => { other(); });\n";
+  const symbols = '**lib/deep.js** — 1 symbol\n\n**Symbols**\n- `top` (function) () — :2\n';
+  const seam = () => {
+    const built = stubs({ changed: ['lib/deep.js'], affected: 'tools/deep.test.js\n', hunks: { 'lib/deep.js': '@@ -2 +2 @@ function top() {' }, sources: { 'tools/deep.test.js': source } });
+    built.run = async (args) => {
+      if (args[0] === 'affected') return { ok: true, stdout: 'tools/deep.test.js\n' };
+      if (args[0] === 'node') return { ok: true, stdout: symbols };
+      if (args[0] === 'impact') {
+        const depth = Number(args[args.indexOf('-d') + 1]);
+        const reached = depth >= 8 ? [{ name: 'deepest', kind: 'function' }] : [{ name: 'other', kind: 'function' }];
+        return { ok: true, stdout: JSON.stringify({ definitions: [{ affected: reached }] }) };
+      }
+      return { ok: false };
+    };
+    return built;
+  };
+  const shallow = await changedTests({ files: ['lib/deep.js'], project: '/repo', ...seam() });
+  assert.deepEqual(shallow.cases['tools/deep.test.js'].entries.map((one) => one.title), ['shallow case'], 'the default depth cannot see the deep case');
+  const deep = await changedTests({ files: ['lib/deep.js'], depth: 8, project: '/repo', ...seam() });
+  assert.deepEqual(deep.cases['tools/deep.test.js'].entries.map((one) => one.title), ['deep case'], 'a deeper depth reaches it');
+});
+
 test('S2: a test file whose cases cannot be read is marked partial, never silently whole', async () => {
   const generated = "const { rate } = require('../lib/money.js');\nfor (const name of ['a', 'b']) {\n  test(name, () => { rate(); });\n}\n";
   const seam = stubs({ changed: ['lib/money.js'], affected: 'tools/money.test.js\n', hunks: { 'lib/money.js': '@@ -2 +2 @@ function rate() {' }, sources: { 'tools/money.test.js': generated } });

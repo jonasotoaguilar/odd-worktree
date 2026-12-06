@@ -54,7 +54,7 @@ test('the six tools declare their names, fields, exposure and prompt lines', () 
   assert.deepEqual([...pi.tools.keys()].sort(), ['affected_tests', 'callers_of', 'changed_tests', 'explore_code', 'impact_of', 'symbol_search']);
   const declared = {
     affected_tests: { properties: ['files', 'projectPath'], required: ['files'] },
-    changed_tests: { properties: ['base', 'cases', 'files', 'projectPath'], required: undefined },
+    changed_tests: { properties: ['base', 'cases', 'depth', 'files', 'projectPath'], required: undefined },
     explore_code: { properties: ['maxFiles', 'projectPath', 'query'], required: ['query'] },
     symbol_search: { properties: ['kind', 'limit', 'projectPath', 'query'], required: ['query'] },
     callers_of: { properties: ['file', 'limit', 'offset', 'projectPath', 'symbol'], required: ['symbol'] },

@@ -12,6 +12,7 @@
   },
   "include": [
     "lib/shell-api/**/*.ts",
+    "lib/extension-support/**/*.ts",
     "extensions/**/*.ts"
   ]
 }

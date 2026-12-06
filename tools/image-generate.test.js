@@ -1389,6 +1389,25 @@ describe("the default destination is Pi's generated-images directory, scoped by 
     assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content, 'no byte is added to a file holding an exception');
   });
 
+  // S5: a glob that names the directory protects it as written, and a CRLF terminator is still a rule
+  // about the directory — in both cases nothing is appended and both levels of draft stay ignored.
+  test('S5: wildcard and CRLF directory rules preserve bytes and protect both levels', { skip: GIT_SKIP }, async () => {
+    for (const content of ['art/stag*/\n', 'art/staging/\r\n']) {
+      const repo = gitRepository();
+      fs.writeFileSync(path.join(repo, '.gitignore'), content);
+      const result = await run(makeTool().tool, { prompt: 'a fern', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+      assert.ok(fs.existsSync(result.details.path), `${JSON.stringify(content)}: the save landed`);
+      assert.ok(gitIgnores(repo, result.details.path), `${JSON.stringify(content)}: git ignores the saved draft`);
+      assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), Buffer.from(content), `${JSON.stringify(content)}: no byte is added`);
+      for (const leaf of ['probe.png', 'probe.psd', 'sub/probe.png', 'sub/probe.psd']) {
+        const draft = path.join(repo, 'art', 'staging', leaf);
+        fs.mkdirSync(path.dirname(draft), { recursive: true });
+        fs.writeFileSync(draft, 'draft');
+        assert.ok(gitIgnores(repo, draft), `${JSON.stringify(content)}: ${leaf} is ignored too`);
+      }
+    }
+  });
+
   // S5: every spelling that names every draft in the directory is protection, so no byte is appended
   // to it — `art/staging/*` included, which the loop above (a made-up `.git` directory) does not cover.
   test('S5: the four spellings that name the directory are protection, and the draft is ignored', { skip: GIT_SKIP }, async () => {

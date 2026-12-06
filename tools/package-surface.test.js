@@ -650,7 +650,7 @@ describe('removed surface', () => {
     const lib = path.join(ROOT, 'lib');
     const shipped = fs.readdirSync(lib).filter((entry) => /^codegraph-/.test(entry)).sort();
     const allowed = [
-      'codegraph-affected.js', 'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-compaction.js',
+      'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-case-map.js', 'codegraph-changed-tests.js', 'codegraph-compaction.js',
       'codegraph-daemon.js',
       'codegraph-edit-sync.js', 'codegraph-index.js',
       'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-native-tools.js',

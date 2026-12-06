@@ -256,10 +256,10 @@ test('tool output reaches the card as text, without the terminal sequences aroun
 
 // ---- S1, S2: the combined heading of every CodeGraph tool ----
 
-test('S8: the five native tools are the only names this card claims, with their short name and field', () => {
+test('S8: the six native tools are the only names this card claims, with their short name and field', () => {
   // One table decides what the heading paints (L10): the registered name the agent calls, the short
   // name it reads, the argument that names the call and the knobs its own definition declares.
-  for (const [tool, short, field, knobs] of [['explore_code', 'explore', 'query', ['maxFiles']], ['symbol_search', 'search', 'query', ['kind', 'limit']], ['callers_of', 'callers', 'symbol', ['file', 'limit', 'offset']], ['impact_of', 'impact', 'symbol', ['file', 'depth']], ['affected_tests', 'affected', 'files', []]]) {
+  for (const [tool, short, field, knobs] of [['explore_code', 'explore', 'query', ['maxFiles']], ['symbol_search', 'search', 'query', ['kind', 'limit']], ['callers_of', 'callers', 'symbol', ['file', 'limit', 'offset']], ['impact_of', 'impact', 'symbol', ['file', 'depth']], ['changed_tests', 'changed', 'files', ['cases', 'depth']], ['run_tests', 'run', 'files', ['cases', 'depth', 'runner']]]) {
     assert.deepEqual(codegraphNativeTool(tool), { heading: short, field, knobs }, tool);
   }
   // The four MCP tools the entry used to expose are none of this card's any more, under either
@@ -270,7 +270,7 @@ test('S8: the five native tools are the only names this card claims, with their 
 });
 
 test('S1, S8: a declared field states its value, and a changed file list states the list', () => {
-  // The one reader a declared field goes through: a string array — the files `affected_tests` is
+  // The one reader a declared field goes through: a string array — the files `changed_tests` is
   // called with — is its entries as the card draws them, joined with `, ` in the order sent.
   assert.equal(headingField(['lib/a.js', 'lib/b.js']), 'lib/a.js, lib/b.js');
   assert.equal(headingField(['  lib/a.js  ', '\u001B[36mlib/b.js\u001B[39m', 'src/\u0007c.js']), 'lib/a.js, lib/b.js, src/c.js', 'trimmed, without the terminal sequences, in order');
@@ -340,18 +340,18 @@ test('S1, S8: the heading is the short name, the field it named, the checkout an
   });
   // The test answer is called with the files that changed, so its heading carries that list, in the
   // order the call sent it (S1, S8).
-  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', files: ['lib/a.js', 'lib/b.js'] }), {
-    title: 'affected',
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'changed_tests', operation: 'changed', files: ['lib/a.js', 'lib/b.js'] }), {
+    title: 'changed',
     lead: 'lib/a.js, lib/b.js',
     project: undefined,
     knobs: undefined,
   });
-  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', files: 'lib/a.js, lib/b.js' }), { title: 'affected', lead: 'lib/a.js, lib/b.js', project: undefined, knobs: undefined }, 'a field that states its own text is drawn as it always was');
-  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', files: ['lib/a.js'], project: 'gentle-shell' }), { title: 'affected', lead: 'lib/a.js', project: 'gentle-shell', knobs: undefined });
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'changed_tests', operation: 'changed', files: 'lib/a.js, lib/b.js' }), { title: 'changed', lead: 'lib/a.js, lib/b.js', project: undefined, knobs: undefined }, 'a field that states its own text is drawn as it always was');
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'changed_tests', operation: 'changed', files: ['lib/a.js'], project: 'gentle-shell' }), { title: 'changed', lead: 'lib/a.js', project: 'gentle-shell', knobs: undefined });
   // A call that sent no usable file list draws no field: the heading stays the short name alone.
   for (const files of [undefined, null, [], ['', 42, null, undefined], {}]) {
-    const heading = codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', ...(files === undefined ? {} : { files }) });
-    assert.equal(heading.title, 'affected', String(files));
+    const heading = codegraphHeading({ surface: 'native', tool: 'changed_tests', operation: 'changed', ...(files === undefined ? {} : { files }) });
+    assert.equal(heading.title, 'changed', String(files));
     assert.equal(heading.lead, undefined, `no field for ${JSON.stringify(files)}`);
   }
   // The `codegraph` tool still names its subcommand, and its input is the `query` it ran; a call

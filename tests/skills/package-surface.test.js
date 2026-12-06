@@ -1,0 +1,984 @@
+'use strict';
+// S4 surface: the standalone package always registers /warp, /odd, /files,
+// /issues and /identity plus the TWO agent worktree tools (S3/S4: `worktree_delete` and
+// `worktree_warp` are not registered, so `/warp` is the only front that moves
+// the session and the panel's ctrl+d the only one that removes a checkout),
+// loads in plain Pi with git as its only external dependency, and ships none of
+// the removed functionality
+// (customize panel, plugin-tools toggles, worktree mode file, perf tracing,
+// CodeGraph commands, a CodeGraph gate or any CodeGraph probe or sync; the one
+// CodeGraph touch is the append-only `## Code exploration` prompt section).
+// The issues reader, preview formatter and view are the migrated T2 units and
+// are shipped; `/issues` is the T3 command that mounts them, without any
+// worktree↔issue association.
+//
+// The bash activity is not a preference here: it is a design on this package's own shell
+// API `Card tool` line, so the shipped surface is exactly nine commands, two worktree tools
+// (plus the one image tool, the image generation picker and the two video tools with their own
+// picker, which are not a worktree surface), TWO
+// sidebar sections and the two designs (`activity`, `color`). `/identity` is the name the person
+// stores for their own prompt card and the orchestrator prompt: transversal like `/files`, so no
+// module switch gates it. `/image-generation` is the image generation picker beside the image tool: also
+// transversal, and it writes nothing of its own — one key at a time into Pi's settings document.
+//
+// Everything here reads the observable surface: the registered command and
+// tool objects, the manifest, the files on disk. No internal state is read.
+const { test, describe, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, loadExtension, stubbedSource } = require('../fixtures/load-extension.js');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+// T3: the one CodeGraph registration also registers the four native tools, and only where the CLI is installed (its own
+// gate). The expected list comes from the fixture's one helper, which settles the same fact for every suite.
+const AGENT_TOOLS = expectedAgentTools(['image_generate', 'video_assets', 'video_compose', 'worktree_create', 'worktree_list']);
+
+const savedEnv = { ...process.env };
+after(() => {
+  for (const key of Object.keys(process.env)) {
+    if (!(key in savedEnv)) delete process.env[key];
+  }
+  for (const [key, value] of Object.entries(savedEnv)) process.env[key] = value;
+});
+
+const REMOVED_LOGIN = ['odd', 'images'].join('-');
+// image-generation T17 (S14): the image login IS expected — Pi's own `/login` menu entry, id
+// `codex-images`, displayed as `Codex Images (ChatGPT subscription)`, beside the account login
+// Pi already stores. Only the retired name and the reference plugins are forbidden below.
+const IMAGE_LOGIN = ['codex', 'images'].join('-');
+const IMAGE_LOGIN_NAME = 'Codex Images (ChatGPT subscription)';
+const ACCOUNT_LOGIN = ['openai', 'codex'].join('-');
+// T5/S6 (the user's instruction): the two reference plugins and their authors were inspiration
+// only. No shipped file may name them — a comment describes the PROTOCOL, never a package or a
+// repository path. Assembled here so this suite never carries the text it forbids.
+const REFERENCE_NAMES = [['gentle', 'image', 'flow'].join('-'), ['pi', 'mono'].join('-'), ['pi', 'codex', 'image'].join('-')];
+
+describe('manifest', () => {
+  test('declares one Pi extension entry point and ships only that surface (invariant 8)', () => {
+    assert.equal(PKG.name, 'pi-odd-worktree');
+    assert.ok(PKG.keywords.includes('pi-package'), 'keywords name the pi-package kind');
+    assert.deepEqual(PKG.pi.extensions, ['./extensions/odd-worktree-tools.ts']);
+    // native-shell API T5 (invariant 8): the shell API is this package's own code under `lib/`, so
+    // there is no nested package and no negation: the list is the plain four entries again.
+    // image-generation T3 (S4): `skills` joins the list because the ONE skill ships, declared once
+    // on the manifest's `pi.skills` — no second entry. T30 (S22-S29) widens what that one skill
+    // may hold: its router, its references, its three assets and the Python scripts its workflow
+    // runs; T38/T39 (S37, S39) make that router six kind references wide, so the exact file list is
+    // pinned below and nothing else can ride along.
+    assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tests', 'README.md'],
+      'files ships extensions, lib, skills, tests and README.md');
+    assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation', 'video-generation'],
+      'exactly two skill directories');
+    // The relative path of every shipped file, from the skill directory named here: both skills pin
+    // their own exact list, so no reference, asset, hook or script can ride along unnoticed.
+    const walk = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full, base) : [path.relative(base, full).split(path.sep).join('/')];
+    });
+    assert.deepEqual(walk(path.join(ROOT, 'skills', 'image-generation')).filter((file) => !file.includes('__pycache__')).sort(), [
+      'SKILL.md',
+      'assets/art-bible.schema.json',
+      'assets/art-bible.template-brand.json',
+      'assets/art-bible.template.json',
+      'assets/asset-manifest.schema.json',
+      'hooks/triggers.json',
+      'references/alpha-and-formats.md',
+      'references/brand-assets.md',
+      'references/game-assets.md',
+      'references/icon-families.md',
+      'references/illustration-and-story.md',
+      'references/product-and-marketing.md',
+      'references/project-art-bible.md',
+      'references/reproducibility.md',
+      'references/web-assets.md',
+      'scripts/.gitignore',
+      'scripts/_common.py',
+      'scripts/art_bible.py',
+      'scripts/asset_manifest.py',
+      'scripts/asset_report.py',
+      'scripts/contact_sheet.py',
+      'scripts/key_to_alpha.py',
+      'scripts/pixel_normalize.py',
+      'scripts/sheet_tool.py',
+      'scripts/tile_check.py',
+    ], 'one SKILL.md, three kind-neutral references and the six kind references, three assets and the scripts the workflow runs, and nothing else');
+    // video-generation T9 (S9): TWO skills now ship. The image skill runs its own scripts; the video
+    // skill is the one that may carry the attribution notice the user asked for, its references, its
+    // asset templates and its `hooks/triggers.json` (DATA the Skills+ switch reads, never an
+    // executable) — and no `scripts/` (a script run through bash would escape the fixed-argv and
+    // determinism rules of this slice).
+    assert.deepEqual(walk(path.join(ROOT, 'skills', 'video-generation')).sort(), [
+      'NOTICE.md',
+      'SKILL.md',
+      'assets/plan.json',
+      'assets/publish.json',
+      'assets/scene_plan.json',
+      'assets/script.json',
+      'assets/timeline.json',
+      'hooks/triggers.json',
+      'references/clip-craft.md',
+      'references/compose.md',
+      'references/compose/ffmpeg.md',
+      'references/compose/hyperframes/animation.md',
+      'references/compose/hyperframes/cli.md',
+      'references/compose/hyperframes/composition.md',
+      'references/compose/hyperframes/design.md',
+      'references/compose/hyperframes/index.md',
+      'references/generate.md',
+      'references/hyperframes.md',
+      'references/music-audio.md',
+      'references/music/freesound.md',
+      'references/music/synth.md',
+      'references/own-media.md',
+      'references/plan.md',
+      'references/prompting.md',
+      'references/publish.md',
+      'references/qc-review.md',
+      'references/script-voice.md',
+      'references/stock.md',
+      'references/voices/azure.md',
+      'references/voices/elevenlabs.md',
+      'references/voices/google.md',
+      'references/voices/piper.md',
+      'references/workflows/explainer.md',
+      'references/workflows/product-demo.md',
+      'references/workflows/short-social.md',
+      'references/workflows/silent-broll.md',
+    ], 'one SKILL.md, its NOTICE.md, twenty-eight references (the common file of each phase beside the file of each option it offers, the file a phase file routes to and the publication phase), five asset templates and the hooks manifest, and no scripts directory');
+    const skill = fs.readFileSync(path.join(ROOT, 'skills', 'image-generation', 'SKILL.md'), 'utf8');
+    const front = skill.match(/^---\n([\s\S]*?)\n---\n/);
+    assert.ok(front, 'the skill opens with YAML frontmatter');
+    const frontLines = front[1].split('\n');
+    assert.ok(frontLines.includes('name: image-generation'), 'the name matches the directory');
+    const descriptions = frontLines.filter((line) => line.startsWith('description: '));
+    assert.equal(descriptions.length, 1, 'the description is one physical line');
+    assert.match(descriptions[0], /^description: "Trigger: /, 'and it leads with its trigger words');
+    assert.deepEqual(
+      skill.split('\n').filter((line) => line.startsWith('## ')).map((line) => line.slice(3).trim()),
+      ['Activation Contract', 'Hard Rules', 'Decision Gates', 'Execution Steps', 'Output Contract', 'References'],
+      'the style guide\'s six sections, in its order',
+    );
+    // the router names every file it ships, so no reference or script is dead weight, and its
+    // description stays one short line
+    const shippedByTheSkill = walk(path.join(ROOT, 'skills', 'image-generation'))
+      .filter((file) => /^(references|scripts)\//.test(file) && !file.includes('__pycache__') && !/(^|\/)(_common\.py|\.gitignore)$/.test(file));
+    for (const file of shippedByTheSkill) {
+      assert.ok(skill.includes(file.split('/').pop()), `SKILL.md names ${file}`);
+    }
+    assert.ok(descriptions[0].length - 'description: '.length <= 252, 'the description stays at 250 characters or less');
+    assert.equal(/\/image-model\b/.test(skill), false, 'the skill names the command /image-generation');
+    assert.equal(PKG.peerDependencies['@earendil-works/pi-coding-agent'], '*');
+    assert.equal(PKG.peerDependencies['@earendil-works/pi-tui'], '*');
+    assert.ok(!('dependencies' in PKG), 'no runtime dependencies are installed');
+    assert.equal(/herdr/i.test(JSON.stringify(PKG)), false, 'the manifest claims no integration the package does not have');
+    // native-shell API T5: `test` is the plain-JS gate it always was, and the shell API's TypeScript
+    // suite is its own script — the same two globs CI runs.
+    assert.equal(PKG.scripts.test, 'node --test tests/*/*.test.js', 'the plain-JS gate runs the grouped suite');
+    assert.equal(PKG.scripts['test:shell-api'], 'node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs',
+      'the shell API suite has its own script');
+  });
+
+  // Skill triggers (docs/reference.md "Skill triggers"): the image skill declares the prompts that
+  // should remind the model to read it, the manifest is DATA the plugin parses, and nothing else in
+  // it fires. A prompt phrase reminds; a phrase that only mentions an image does not.
+  test('the image skill declares the prompt triggers that remind the model to read it', () => {
+    const triggers = require('../../lib/skill-triggers.js');
+    const file = path.join(ROOT, 'skills', 'image-generation', 'hooks', 'triggers.json');
+    const manifest = triggers.parseTriggersManifest(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(
+      Object.entries(manifest).filter(([, entries]) => Array.isArray(entries) && entries.length > 0).map(([kind]) => kind),
+      ['prompt'],
+      'only prompt triggers are declared: running a script or opening the bible already means the skill was read',
+    );
+    // one reminder per session, so every case starts from a fresh one
+    const reminded = (text) => {
+      const session = triggers.createTriggerSession();
+      triggers.setSkills(session, [{
+        name: 'image-generation',
+        filePath: 'SKILL.md',
+        baseDir: path.join(ROOT, 'skills', 'image-generation'),
+      }]);
+      return triggers.notePrompt(session, text).map((reminder) => reminder.name);
+    };
+    assert.deepEqual(reminded('generá una imagen de un sprite para el juego'), ['image-generation'],
+      'a request for an image reminds');
+    assert.deepEqual(reminded('pixel art'), ['image-generation'], 'and a named asset kind reminds');
+    assert.deepEqual(reminded('Spritesheet para el jefe'), ['image-generation'], 'accents and case do not matter');
+    assert.deepEqual(reminded('abrí la imagen que generamos ayer'), [],
+      'mentioning an existing image does not remind');
+    assert.deepEqual(reminded('hacé un logo vectorial del proyecto'), [],
+      'vector logo work belongs to code, not to this skill');
+  });
+
+  // native-shell API T5 (invariant 1): there is ONE package manifest. The shell API is code inside
+  // this package — no `package.json` of its own — so its sources, its suite and its docs are
+  // shipped only through the root `files` list.
+  test('the shell API is code in this package, never a nested package (invariant 1)', () => {
+    assert.equal(fs.existsSync(path.join(ROOT, 'lib/shell-api/package.json')), false,
+      'no nested manifest exists');
+    assert.ok(!('name' in (PKG.lib ?? {})), 'and none is declared on the root manifest');
+    assert.ok(fs.existsSync(path.join(ROOT, 'lib/shell-api/extension.ts')), 'the entry can import the shell API factory');
+    assert.ok(fs.existsSync(path.join(ROOT, 'docs/shell-api/contract.md')), 'the contract ships for plugin authors');
+  });
+
+
+  // image-generation T5 (S6) as amended by T17 (S14): the retired image login is gone for good,
+  // and nothing this package ships may name one of the reference plugins. This reads the tree
+  // itself, so no sentence, comment, doc line or skill row can reintroduce either. `tools/` SHIPS
+  // (`files` on the manifest), so its suites are scanned like any other source file: a deleted
+  // name must not survive in a test either. Only the task record (`odd/`, the user's own quotes)
+  // and the three tool directories are out of the scan.
+  test('no shipped surface names the retired image login or a reference plugin', () => {
+    const files = [];
+    const skip = new Set(['.git', 'node_modules', 'odd', '.codegraph']);
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (skip.has(entry.name)) continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isSymbolicLink()) continue;
+        const stat = fs.statSync(full);
+        if (stat.isDirectory()) walk(full);
+        else if (stat.isFile()) files.push(full);
+      }
+    };
+    walk(ROOT);
+    for (const required of [
+      'README.md',
+      path.join('skills', 'image-generation', 'SKILL.md'),
+      path.join('docs', 'reference.md'),
+      path.join('docs', 'codebase', 'invariants.md'),
+      path.join('lib', 'image-generation', 'auth.js'),
+      path.join('extensions', 'odd-worktree-tools.ts'),
+      // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
+      // credential suite that once carried the deleted login name.
+      path.join('tests', 'image', 'image-auth.test.js'),
+      path.join('tests', 'skills', 'package-surface.test.js'),
+    ]) {
+      assert.ok(files.some((file) => path.relative(ROOT, file) === required), `${required} is scanned`);
+    }
+    for (const file of files) {
+      const where = path.relative(ROOT, file);
+      const text = fs.readFileSync(file, 'utf8');
+      assert.equal(text.includes(REMOVED_LOGIN), false, `${where} names no retired image login`);
+      assert.equal(text.includes(`/login ${REMOVED_LOGIN}`), false, `${where} names no /login command of ours`);
+      const lowered = text.toLowerCase();
+      for (const name of REFERENCE_NAMES) {
+        assert.equal(lowered.includes(name), false, `${where} names no reference plugin`);
+      }
+    }
+  });
+
+  // image-generation T17 (S14): the login entry is now EXPECTED, not forbidden. It is Pi's own
+  // `/login` menu (never a command of this package), so the id, the display name the person sees
+  // and both remedies are pinned here, in the files that ship them.
+  test('the image login Pi lists, and the account login it falls back to, are shipped', () => {
+    const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
+    const auth = read('lib', 'image-generation', 'auth.js');
+    assert.ok(auth.includes(`'${IMAGE_LOGIN}'`), 'auth.js registers the provider id Pi lists');
+    assert.ok(auth.includes(`'${IMAGE_LOGIN_NAME}'`), 'with the display name the person reads in /login');
+    assert.ok(auth.includes(`'${ACCOUNT_LOGIN}'`), 'and names the account login it falls back to');
+
+    const extension = read('extensions', 'odd-worktree-tools.ts');
+    // Pi 1.8's confirmed contract: the factory has no registry and a queued factory provider write is
+    // applied blind, so the factory writes the TOOL only and one session_start event registers the
+    // native login after asking `ctx.modelRegistry.getProvider`. Nothing is ever removed.
+    assert.ok(extension.includes('libRequire("image-generation/tool.js").registerImageGenerateTool(pi)'),
+      'the extension factory registers the tool inside the same gate');
+    assert.equal(extension.includes('libRequire("image-generation/auth.js").registerImageAuth(pi)'), false,
+      'and writes no provider from the factory: that write is queued and applied blind');
+    // The lifecycle wiring itself is asserted by BEHAVIOUR in the registration block below
+    // (`the image login is attached by exactly one lifecycle handler...`): a source string that merely
+    // mentions `session_start` cannot tell one image handler from another unit's.
+    assert.doesNotMatch(extension, /\.unregisterProvider\s*\(/,
+      'and nothing is ever removed: Pi 1.8 deletes another extension\'s entry without an owner check');
+
+    for (const doc of [['README.md'], ['docs', 'reference.md'], ['skills', 'image-generation', 'SKILL.md']]) {
+      const text = read(...doc);
+      assert.ok(text.includes(`/login ${IMAGE_LOGIN}`), `${doc.join('/')} names /login ${IMAGE_LOGIN} as the remedy`);
+      assert.ok(text.includes(`/login ${ACCOUNT_LOGIN}`), `${doc.join('/')} names the account login fallback`);
+    }
+  });
+
+  test('ships no module for the removed commands', () => {
+    const shipped = fs.readdirSync(path.join(ROOT, 'lib')).sort();
+    for (const gone of [
+      'issues-cache.js',
+      'herdr-plugin-check.js',
+      'gentle-sidebar.js',
+      'perf-trace.js',
+      'perf-analyze.js',
+      'host-settings.js',
+      'worktree-mode.js',
+      'moshi-prereq.js',
+      'live-session-changes.js',
+    ]) {
+      assert.equal(shipped.includes(gone), false, `lib/${gone} is not shipped`);
+    }
+    // The issue reader, preview formatter and view are the migrated units (T2
+    // S1,S3): the per-tab cache is still gone, but the `gh` client, the
+    // formatter and the issues view `/issues` mounts are shipped, so their
+    // presence is asserted rather than forbidden. The bash drawing is the
+    // classifier and the one design registered on the shell API. The file cards add
+    // their own four modules — a classifier, the card, its resolver and the document
+    // body Pi's Markdown draws — and own no preference at all (S1): they are gated by
+    // the shell API's `Card tool` line, which is the shell API's, not ours. The user
+    // prompt card is the one module that wraps a host class, and it adds no row, no
+    // command and no design of its own.
+    for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-description.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
+      assert.ok(shipped.includes(kept), `lib/${kept} is shipped`);
+    }
+    // image-generation T12 (S9, S10, S13) and T27 (S17-S19): the slice is this package's own code
+    // too, and every module it ships is named here — the login, the transport, the one tool, the
+    // settings block, the provider roster, the selected-provider resolver (T26), the local catalog
+    // and store, the `/image-generation` command and the pure panel view it mounts (T27), and the
+    // header alpha read of the saved bytes (T32). A new module is a new row here, not a quiet addition.
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
+      ['alpha.js', 'auth.js', 'card-resolver.js', 'card.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
+      'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command, its pure panel view and the alpha header read');
+    for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
+      assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
+    }
+    // S9 (card-message-fixes): the module is REMOVED, not unwired, so it may never come back — and
+    // neither may its suite. `host-render-shim.js` stays: the user prompt card wraps through it.
+    assert.equal(shipped.includes('assistant-message-card.js'), false, 'lib/assistant-message-card.js is gone (S9)');
+    assert.equal(fs.existsSync(path.join(ROOT, 'tools/assistant-message-card.test.js')), false,
+      'tools/assistant-message-card.test.js is gone (S9)');
+  });
+});
+
+describe('registration', () => {
+  // S2/S4 (native-shell API T5): the shipped surface is EIGHT commands — the shell API's status
+  // command is gone with `lib/shell-api/status.ts`, and the shell API registers no command of its
+  // own. This plain-JS suite cannot import a `.ts` file, so the fixture stubs the shell API import
+  // (a no-op factory) and what it observes here is the eight this package registers itself; the
+  // `shellApiExtension(pi)` call is pinned on the stubbed source below. `/image-generation` is the image
+  // generation picker (T12), transversal like `/identity`. `/video-generation` is the video sections'
+  // picker (T12), transversal for the same reason.
+  test('registers the nine commands, the two worktree tools, the one image tool and the two video tools', async () => {
+    delete process.env.GENTLE_WORKTREE_THREAD;
+    // image-generation T17 (S14): the tool is registered even on a host that cannot take the
+    // login provider, so an ordinary load registers it; the login entry is asserted separately.
+    const { commands, tools, messageRenderers } = await loadExtension({});
+    const registered = [...commands.keys()].sort();
+    assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'video-generation', 'warp'],
+      'exactly nine commands');
+    assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s five tools, plus the five native ones wherever the CLI is installed');
+    assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
+  });
+
+  // The bash activity is a design on the shell API's own line, not a preference. The
+  // two file-card switches ARE preferences of this package: one strict document in
+  // the Pi home for the pair, whose only control is the customize row group
+  // contributed through the shell API API (asserted below), never a command of ours.
+  test('the bash activity is a design, and this package owns no switch of its own', async () => {
+    const source = stubbedSource();
+    assert.ok(source.includes('libRequire("bash-design.js")'), 'the design reaches the shell API through its published API');
+    assert.equal(source.includes('registerCommand("card:bash"'), false, 'the design has no command name');
+    const lib = path.join(ROOT, 'lib');
+    for (const gone of ['card-bash-mode.js', 'card-bash-customize.js', 'bash-card.js', 'bash-card-resolver.js']) {
+      assert.equal(fs.existsSync(path.join(lib, gone)), false, `lib/${gone} is gone`);
+    }
+
+    // S1: the two file-card switches and their document are gone, and the extension
+    // names neither. The file card is gated by the shell API's own `Card tool` line.
+    assert.equal(source.includes('registerCardsCustomize'), false, 'no row provider is registered for a switch');
+    assert.equal(source.includes('card-files'), false, 'the extension never names their document');
+    const modules = fs.readdirSync(lib).filter((entry) => entry.endsWith('.js'));
+    const writers = modules.filter((entry) => /writeCardFileSwitch\b/.test(fs.readFileSync(path.join(lib, entry), 'utf8')));
+    assert.deepEqual(writers, [], 'no module writes a card-file switch any more');
+    const { commands } = await loadExtension({});
+    assert.equal(commands.has('card:bash'), false, 'no /card:bash command is registered');
+    for (const gone of ['card-style', 'card-bash', 'card-skill', 'card-odd', 'customize', 'worktree-mode']) {
+      assert.equal(commands.has(gone), false, `no /${gone} command`);
+    }
+  });
+
+  // native-shell API T2/T5 (S2/S4): the shell API is NATIVE — this package's own `lib/shell-api/`,
+  // imported by the entry itself — and it is reached ONLY that way: never by the package's name,
+  // so no host has to install anything for this extension to have the API.
+  test('the shell API is imported from this package only, and the surface still reaches it through its published object', async () => {
+    const source = stubbedSource();
+    const raw = fs.readFileSync(path.join(ROOT, 'extensions/odd-worktree-tools.ts'), 'utf8');
+    assert.ok(raw.includes(SHELL_API_IMPORT), 'the entry imports this package\'s own shell API');
+    assert.equal(source.includes(SHELL_API_STUB), true, 'and the plain-JS copy stubs that one import');
+    assert.equal(source.split('api.registerSection(').length - 1, 2, 'exactly two sidebar sections are contributed');
+    // T5 (S1): the count alone would drift silently, so the ids are asserted through
+    // the shell API that received them: one `GITHUB` and one `ODD`, and nothing else.
+    const shellApi = defaultShellApi();
+    const previous = globalThis[SHELL_SLOT];
+    globalThis[SHELL_SLOT] = shellApi.api;
+    try {
+      await loadExtension({});
+      assert.deepEqual(shellApi.sections.map((section) => section.id).sort(),
+        ['odd-worktree.issues', 'odd-worktree.odd-rail'],
+        'the two sections are the issues rail and the ODD rail');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+
+  test('the bash design is wired through exactly one registration and adds no name', async () => {
+    const source = stubbedSource();
+    assert.equal(source.split('design.registerBashDesign(').length - 1, 1, 'one registration call');
+    assert.equal(source.includes('registerBashCard'), false, 'no resolver of ours draws bash');
+    const { commands, tools } = await loadExtension({});
+    for (const gone of ['bash-card', 'card-bash', 'bash']) {
+      assert.equal(commands.has(gone), false, `the design adds no /${gone} command`);
+      assert.equal(tools.has(gone), false, `the design adds no ${gone} tool`);
+    }
+  });
+
+  test('the skill rules are three more hooks and add no name (invariant 22)', async () => {
+    // Invariant 22: Worktrees+ gates the two worktree guards; Skills+ gates the two read rules and
+    // the skill-trigger refusal of invariant 34.
+    const source = stubbedSource();
+    assert.equal(source.split('pi.on("tool_call"').length - 1, 5, 'the two worktree guards, the skill-read guard, the whole-read rule and the trigger refusal');
+    assert.ok(source.includes('libRequire("skill-read-guard.js")'), 'the decision comes from lib/skill-read-guard.js');
+    assert.ok(source.includes('libRequire("artifact-read-full.js")'), 'the whole-read decision comes from lib/artifact-read-full.js');
+    const { commands, tools } = await loadExtension({});
+    for (const gone of ['skill-read', 'skill_read', 'skill-read-guard']) {
+      assert.equal(commands.has(gone), false, `the guard adds no /${gone} command`);
+      assert.equal(tools.has(gone), false, `the guard adds no ${gone} tool`);
+    }
+  });
+
+  test('the three Card lines are registered once each, observed through the shell API\'s own object', async () => {
+    // S2/S6: what a caller observes is the REGISTRATION, not a spelling in the source. A shell API
+    // that publishes the release both lines need sees one design per line, each with its own id and
+    // label, and nothing else — so a second registration, a renamed id or a third row fails here.
+    const shellApi = defaultShellApi();
+    shellApi.api.VERSION = '0.9.0';
+    const previous = globalThis[SHELL_SLOT];
+    globalThis[SHELL_SLOT] = shellApi.api;
+    try {
+      await loadExtension({});
+      assert.deepEqual(
+        shellApi.designs.map((design) => [design.line, design.id, design.label]),
+        [['message', 'odd-worktree.chat', 'chat'], ['tool', 'odd-worktree.bash-activity', 'activity'], ['file', 'odd-worktree.file', 'color']],
+        'one design per line, once each',
+      );
+      // Every row this package registers comes with its own preview: the shell API now REQUIRES one, and a
+      // row without it is dropped from the menu instead of drawn from a placeholder.
+      for (const provider of shellApi.rows) {
+        const built = provider.rows({});
+        for (const row of built) {
+          assert.equal(typeof row.preview, 'function', `${provider.id} · ${row.label()} ${row.choice?.value}`);
+          const preview = row.preview();
+          assert.ok(preview.title.length > 0 && preview.sample.length > 0, `${provider.id} · ${row.label()}`);
+        }
+      }
+      // Every design this package registers explains itself: a description and a preview with a sample,
+      // so no highlighted value of `/gentle:customize` reads as an empty preview.
+      for (const design of shellApi.designs) {
+        assert.equal(typeof design.description, 'string', `${design.line} has a description`);
+        assert.ok(design.description.length > 0);
+        const preview = design.preview();
+        assert.ok(preview.title.length > 0 && preview.sample.length > 0, `${design.line} has a preview with a sample`);
+      }
+    } finally {
+      globalThis[SHELL_SLOT] = previous;
+    }
+  });
+
+  test('the file cards register through one hook call and own no preference (T2)', async () => {
+    // S1/S7: the card is drawn through the host's `registerToolRenderer`, and the ONE switch
+    // it obeys is the shell API's own line, asked through the published reader on every paint.
+    // Nothing of ours is registered for it: no command, no tool, no row provider, no store.
+    const source = stubbedSource();
+    const lines = source.split('\n').map((line) => line.trim());
+    assert.deepEqual(
+      lines.filter((line) => line.includes('registerFileCard(')),
+      ['libRequire("file-card-resolver.js").registerFileCard(pi, { metrics: () => resolveWorktreeToolCardMetrics(), agent: diffDesignSeamFacade() });'],
+      'the file card is wired through exactly one call, with the one highlighter seam `/files` uses',
+    );
+    assert.equal(source.includes('registerCardsCustomize'), false, 'and no switch provider is wired at all');
+    const { commands, tools } = await loadExtension({});
+    for (const gone of ['file-card', 'card-skill', 'card-odd']) {
+      assert.equal(commands.has(gone), false, `the card adds no /${gone} command`);
+      assert.equal(tools.has(gone), false, `the card adds no ${gone} tool`);
+    }
+  });
+
+  test('every tool keeps its declared name and description', async () => {
+    const { tools } = await loadExtension({});
+    const summary = (name) => {
+      const tool = tools.get(name);
+      return { name: tool.name, label: tool.label };
+    };
+    assert.deepEqual(summary('worktree_create'), { name: 'worktree_create', label: 'Worktree Create' });
+    assert.deepEqual(summary('worktree_list'), { name: 'worktree_list', label: 'Worktree List' });
+    assert.deepEqual(summary('image_generate'), { name: 'image_generate', label: 'Image Generate' });
+    // image-generation T26 (S15, S16): the provider is selected in `/image-generation` and never per call, so
+    // the tool's schema holds no provider and no model: no enum, no listing tool and no per-turn
+    // refresh can answer differently.
+    const image = tools.get('image_generate').parameters;
+    assert.deepEqual(image.required, ['prompt']);
+    assert.equal(Object.prototype.hasOwnProperty.call(image.properties, 'model'), false,
+      'the tool has no model parameter any more');
+    assert.deepEqual(Object.keys(image.properties).sort(), ['background', 'outputFormat', 'prompt', 'referencedImagePaths', 'saveDir', 'seed', 'size'],
+      'the two local-only options and no step count: the catalog decides that per model');
+    assert.match(tools.get('image_generate').description, /image-generation/, 'and the description names where the provider is chosen');
+    assert.match(tools.get('image_generate').description, /cannot choose a provider or a model/, 'saying a call cannot pick one');
+  });
+
+  // S3/S4: neither removal nor warp is an agent surface any more, so nothing the
+  // model can call names them. The guard they both used still refuses a live
+  // session (tools/worktree-tools.test.js), and the panel still discloses its
+  // caveats (tools/warp-delete-confirm.test.js) — those are the surviving checks.
+  // image-generation T5 (S6): the tool owns no login and asks the host for no provider, so a
+  // host without `registerProvider` keeps every worktree tool AND gets the image tool.
+  test('a host without a provider registry keeps both worktree tools and still gets the image tool', async () => {
+    const { tools } = await loadExtension({});
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS,
+      'the image tool no longer needs a provider registration');
+  });
+
+  // S14/A: the lifecycle half of the image login, observed through the host's own calls — never through
+  // a source string. The image handler is the one that WRITES `codex-images` when the registry reports no
+  // login, so the count is direct; and a refused tool must leave no handler (and no factory write) behind.
+  // video-generation T9 adds five auth-only providers of its own from ONE more `session_start` handler,
+  // so every count below is of the IMAGE id alone: a handler that writes another id is not this one.
+  test('the image login is attached by exactly one lifecycle handler, and a refused tool attaches none', async () => {
+    async function countImageHandlers(pi) {
+      const writes = [];
+      const loaded = await loadExtension({
+        registerProvider: (provider) => writes.push(provider.id),
+        unregisterProvider: () => {},
+        ...pi,
+      });
+      const atFactory = writes.length;
+      let handlers = 0;
+      for (const [event, handler] of loaded.hooks) {
+        if (event !== 'session_start') continue;
+        const before = writes.length;
+        try {
+          handler({ reason: 'startup' }, { modelRegistry: { getProvider: () => undefined } });
+        } catch {
+          // Another unit's handler; only this package's write is counted.
+        }
+        if (writes.slice(before).includes(IMAGE_LOGIN)) handlers += 1;
+      }
+      return { atFactory, handlers, writes: writes.filter((id) => id === IMAGE_LOGIN) };
+    }
+
+    const kept = await countImageHandlers({});
+    assert.equal(kept.atFactory, 0, 'no provider is written at the factory');
+    assert.equal(kept.handlers, 1, 'exactly one image login handler is attached');
+    assert.deepEqual(kept.writes, ['codex-images'], 'and it writes the native login once, when absent');
+
+    const refused = await countImageHandlers({
+      registerTool: () => {
+        throw new Error('this host refuses the tool');
+      },
+    });
+    assert.equal(refused.atFactory, 0, 'a refused tool leaves no factory write behind');
+    assert.equal(refused.handlers, 0, 'and no image login handler either');
+    assert.deepEqual(refused.writes, [], 'so nothing is registered for it');
+  });
+
+  test('no tool deletes a checkout or moves the session', async () => {
+    const { tools } = await loadExtension({});
+    assert.equal(tools.has('worktree_delete'), false, 'no delete tool is registered');
+    assert.equal(tools.has('worktree_warp'), false, 'no warp tool is registered');
+    const source = stubbedSource();
+    assert.equal(/registerTool\(worktreeCloseTool\)/.test(source), false, 'the close tool stays unregistered');
+    assert.equal(/registerTool\(worktreeWarpTool\)/.test(source), false, 'the warp tool stays unregistered');
+    assert.equal(/herdr/i.test(source), false, 'no Herdr workspace removal is promised anywhere');
+  });
+});
+
+describe('removed surface', () => {
+  test('the extension names no customize or Herdr-panel surface', () => {
+    const source = stubbedSource();
+    assert.equal(/herdr-gentle:/.test(source), false, 'no herdr-gentle: command name survives');
+    for (const gone of ['registerCustomizeCommand', 'executeWorktreeSessionOpen', 'startAgentSessionWatcher', 'customizePluginToolEnabled']) {
+      assert.equal(source.includes(gone), false, `${gone} is gone`);
+    }
+    for (const lib of ['worktree-mode.js', 'herdr-plugin-check.js', 'perf-trace.js']) {
+      assert.equal(source.includes(`libRequire("${lib}")`), false, `${lib} is not required`);
+    }
+  });
+
+  test('CodeGraph is wired through one registration and adds no command or tool (S2)', async () => {
+    const source = stubbedSource();
+    // The extension mentions CodeGraph to require the prompt section, the one registration (made with the
+    // module Off too, where it only keeps the agents' tools.json clean), the wiring a kept `Codegraph+` switch
+    // runs and the CARD — which is a design of the `Card tool` line, registered outside the module switch;
+    // the `Codegraph+` switch's own lines (`oddModules`) are the gate in front of the first two. The FIRST
+    // four are the create's own post-create step (`lib/codegraph-worktree.js`): the checkout
+    // `worktree_create` produced is prepared for CodeGraph in the background, through the same
+    // init/seed/index/sync decision, and not through `lib/worktree-hooks.js`.
+    const mentions = source.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
+    assert.deepEqual(
+      mentions.map((line) => line.trim()),
+      [
+        'function planPortedWorktreeCodegraph(input) {',
+        'const worktreeCodegraph = libRequire("codegraph-worktree.js");',
+        'const started = worktreeCodegraph.startWorktreeCodegraph({',
+        'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
+        'onChange: (key, on) => libRequire("codegraph-session.js").onCodegraphSwitch(key, on),',
+        'libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });',
+        'libRequire("bash-description.js").applyBashPrompt(event, libRequire("codegraph-rules.js").sessionTools(event.systemPromptOptions.selectedTools, process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS, oddChildSession()));',
+        'libRequire("codegraph-session.js").registerCodegraph(pi, { enabled: codegraphOn, metrics: () => resolveWorktreeToolCardMetrics() });',
+        'libRequire("codegraph-card.js").registerCodegraphCard(pi, {',
+      ],
+      'the CodeGraph references in the extension are the prompt section and its bash line, the one registration, the switch wiring, the card and the create\u2019s post-create step',
+    );
+    const { commands, tools } = await loadExtension({});
+    for (const gone of ['codegraph-hook', 'codegraph-init', 'codegraph-sync', 'codegraph']) {
+      assert.equal(commands.has(gone), false, `no /${gone} command`);
+      assert.equal(tools.has(gone), false, `no ${gone} tool`);
+    }
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'the package\u2019s own tools are still the two worktree tools, the image tool and the two video tools, beside the five native ones where the CLI is installed');
+  });
+
+  test('both worktree tools frame their own card, so the host draws no filled box under it', async () => {
+    const { tools } = await loadExtension({});
+    for (const name of ['worktree_create', 'worktree_list']) {
+      assert.equal(tools.get(name).renderShell, 'self', `${name} declares renderShell: self`);
+    }
+  });
+
+  test('worktree_create takes an optional base branch, and only that tool does', async () => {
+    const { tools } = await loadExtension({});
+    const create = tools.get('worktree_create').parameters;
+    assert.ok(create.properties.base, 'worktree_create has a base parameter');
+    // The host's schema builder is a shim in this harness, so optionality is read where it is
+    // declared: `base` goes through `opt(...)` like `copy_changes`, `odd` and `branch` do not.
+    const source = fs.readFileSync(path.join(ROOT, 'extensions', 'odd-worktree-tools.ts'), 'utf8');
+    assert.match(source, /\n    base: opt\(Type\.String\(/, 'base is optional: nothing changes without it');
+    assert.doesNotMatch(source, /\n    (odd|branch): opt\(/, 'odd and branch stay required');
+    assert.match(tools.get('worktree_create').description, /`base`/, 'the description names it');
+    assert.equal('base' in tools.get('worktree_list').parameters.properties, false, 'worktree_list is untouched');
+  });
+
+  test('the CodeGraph modules are a closed list with narrow powers (S1, S2)', () => {
+    const lib = path.join(ROOT, 'lib');
+    const shipped = fs.readdirSync(lib).filter((entry) => /^codegraph-/.test(entry)).sort();
+    const allowed = [
+      'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-case-map.js', 'codegraph-changed-tests.js', 'codegraph-compaction.js',
+      'codegraph-daemon.js',
+      'codegraph-edit-sync.js', 'codegraph-index.js',
+      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-native-tools.js',
+      'codegraph-paths.js', 'codegraph-prompt', 'codegraph-proxy.js',
+      'codegraph-role.js', 'codegraph-rules.js', 'codegraph-session.js', 'codegraph-status.js', 'codegraph-warmup.js',
+      'codegraph-worktree.js',
+    ];
+    for (const entry of shipped) assert.ok(allowed.includes(entry), `lib/${entry} is not an allowed CodeGraph module`);
+    const read = (name) => fs.readFileSync(path.join(lib, name), 'utf8');
+    // Code only: a comment may say what a module does not do.
+    const code = (name) => read(name).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    for (const entry of shipped.filter((name) => name.endsWith('.js'))) {
+      const text = code(entry);
+      for (const blocked of ['spawnSync', 'execSync', 'execFileSync']) {
+        assert.equal(text.includes(blocked), false, `${entry} never uses ${blocked}`);
+      }
+    }
+    // The prompt section only advises: it runs, probes and writes nothing.
+    const rules = code('codegraph-rules.js');
+    for (const forbidden of ['spawn', 'exec(', 'execFile', 'child_process', 'writeFile', 'codegraph.db']) {
+      assert.equal(rules.includes(forbidden), false, `the prompt section module never uses ${forbidden}`);
+    }
+    // The user's MCP configuration has exactly one writer, and it touches only its own entry.
+    for (const entry of shipped.filter((name) => name.endsWith('.js') && name !== 'codegraph-mcp-config.js')) {
+      assert.equal(/mcp\.json/.test(read(entry).replace(/\/\/.*$/gm, '')) && /writeFile|rename\(/.test(read(entry)), false, `${entry} does not write mcp.json`);
+    }
+    // The agents' tools.json has exactly one writer too, and it goes through the one atomic writer of the MCP module.
+    for (const entry of shipped.filter((name) => name.endsWith('.js') && name !== 'codegraph-agent-tools.js')) {
+      assert.equal(/tools\.json|TOOLS_FILE/.test(code(entry)), false, `${entry} does not name tools.json`);
+    }
+    const agentTools = code('codegraph-agent-tools.js');
+    assert.equal(/writeFile|rename\(|appendFile/.test(agentTools), false, 'the tools.json writer only calls the shared atomic writer');
+    assert.ok(agentTools.includes('writeAtomically('), 'and it does write through it');
+  });
+
+  test('the /issues command keeps its migrated client and view', () => {
+    const source = stubbedSource();
+    assert.ok(source.includes('pi.registerCommand("issues"'), 'the /issues command is registered');
+    assert.ok(source.includes('function registerIssuesCommand'), 'its registration is a named step');
+    assert.ok(source.includes('libRequire("gh-issues.js")'), 'the reader uses the migrated gh client');
+    assert.ok(source.includes('libRequire("issues-view.js")'), 'the reader mounts the migrated view');
+  });
+
+  test('the /prs command keeps its own client and view (T5, S1)', () => {
+    const source = stubbedSource();
+    assert.ok(source.includes('pi.registerCommand("prs"'), 'the /prs command is registered');
+    assert.ok(source.includes('function registerPrsCommand'), 'its registration is a named step');
+    assert.ok(source.includes('libRequire("gh-prs.js")'), 'the reader uses the migrated pull-request client');
+    assert.ok(source.includes('createPrsClient'), 'the client is built with the issues client INJECTED');
+    assert.ok(source.includes('libRequire("prs-view.js")'), 'the reader mounts the migrated pull-request view');
+    // S4 (T5): the rail's pull-request count is a SECOND READ on the one
+    // GITHUB section, never a second section. The package's other section is the
+    // ODD rail (odd-rail-section T5, S1), so the count is two and the pull
+    // requests still add no third one.
+    assert.equal(source.split('api.registerSection(').length - 1, 2, 'the two sections are the GITHUB rail and the ODD rail, and the PR count is no third one');
+    assert.ok(source.includes('loadPullRequests'), 'the one section reads pull requests for its header');
+    assert.ok(source.includes('libRequire("prs-rail-store.js")'), 'the count is persisted by the loader');
+  });
+
+  test('the loaded extension holds no reference to the removed packages', async () => {
+    const { commands } = await loadExtension({});
+    // `odd` is NOT in this list any more: it is the odd viewer's own name now. What must
+    // never come back is the customize panel and the Herdr worktree panel.
+    for (const gone of ['customize', 'herdr-gentle:warp']) {
+      assert.equal(commands.has(gone), false, `no /${gone} command`);
+    }
+    assert.equal(commands.has('issues'), true, '/issues is the migrated command');
+    // Modules only: `lib/` also holds the prompt prose (`lib/worktree-prompt/*.md`),
+    // which no module reads through `require`.
+    for (const file of fs.readdirSync(path.join(ROOT, 'lib'))) {
+      if (!fs.statSync(path.join(LIB_DIR, file)).isFile()) continue;
+      const text = fs.readFileSync(path.join(LIB_DIR, file), 'utf8');
+      assert.equal(/require\(['"]\.\/gh-issues\.js['"]\)/.test(text), false, `lib/${file} does not pull the issues reader`);
+    }
+  });
+});
+
+// ---- how the extension loads its own lib/ modules ----
+//
+// Pi loads an extension with jiti `moduleCache: false`
+// (`@earendil-works/pi-coding-agent` dist/core/extensions/loader.js:
+// `createJitiImpl(import.meta.url, { moduleCache: false, ... })`), so the
+// extension file is re-read on every load. Node's own require cache is a
+// different cache and it outlives a load, so a reloaded extension used to run
+// against the lib modules of the FIRST load. These cases prove the observable
+// half of that: a module rewritten on disk is seen by the NEXT load, and only by
+// the next load.
+const os = require('node:os');
+const { pathToFileURL } = require('node:url');
+
+const scratchDirs = [];
+after(() => {
+  for (const dir of scratchDirs) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+});
+
+function scratch(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  scratchDirs.push(dir);
+  return dir;
+}
+
+// The listing module this test rewrites: nothing else of the tool is replaced, so
+// what the assertion reads is the module on disk, reached through the public tool.
+const listingProbe = (marker) => [
+  "'use strict';",
+  `const MARKER = ${JSON.stringify(marker)};`,
+  'module.exports = {',
+  '  worktreeListView: () => ({ text: MARKER, details: { worktrees: [], hiddenOutside: 0 } }),',
+  '};',
+  '',
+].join('\n');
+
+// The git seam the list reads, faked so this case spawns no child: a repository
+// root and one main checkout are all `worktree_list` needs to reach the view.
+const gitStub = (root) => [
+  "'use strict';",
+  `const ROOT = ${JSON.stringify(root)};`,
+  'module.exports = {',
+  '  runArgvAsync: async () => ({ status: 1, stdout: "", stderr: "" }),',
+  '  repoIdentityAsync: async () => ({ root: ROOT }),',
+  '  listWorktreesAsync: async () => [{ path: ROOT, branch: "main", head: "1a2b3c4" }],',
+  '};',
+  '',
+].join('\n');
+
+/** Register an already-imported extension module against a fake host and hand back what the host received. */
+async function registered(copy) {
+  const mod = await import(pathToFileURL(copy).href);
+  const tools = new Map();
+  const messageRenderers = new Map();
+  const hooks = [];
+  mod.default({
+    registerCommand: () => {},
+    registerTool: (tool) => { tools.set(tool.name, tool); },
+    registerMessageRenderer: (type, renderer) => { messageRenderers.set(type, renderer); },
+    on: (event, handler) => { hooks.push([event, handler]); },
+  });
+  return { mod, tools, messageRenderers, hooks };
+}
+
+/** Load the extension against `libDir`, exactly as the host loads it: a fresh module each time. */
+async function loadFromLibDir(libDir) {
+  process.env.GENTLE_WORKTREE_LIB_DIR = libDir;
+  const copy = path.join(scratch('odd-ext-load-'), 'odd-worktree-tools.mjs');
+  fs.writeFileSync(copy, stubbedSource());
+  return registered(copy);
+}
+
+const listText = async (tools, cwd) => {
+  const result = await tools.get('worktree_list').execute('probe', {}, undefined, undefined, { cwd });
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  return result.content.map((part) => part.text).join('');
+};
+
+describe('the extension loads its lib modules once per load', () => {
+  const savedLibDir = process.env.GENTLE_WORKTREE_LIB_DIR;
+  after(() => {
+    if (savedLibDir === undefined) delete process.env.GENTLE_WORKTREE_LIB_DIR;
+    else process.env.GENTLE_WORKTREE_LIB_DIR = savedLibDir;
+  });
+
+  test('a rewritten module is seen by the next extension load, and only by it', async () => {
+    const libDir = path.join(scratch('odd-lib-fresh-'), 'lib');
+    fs.cpSync(LIB_DIR, libDir, { recursive: true });
+    const root = fs.realpathSync(scratch('odd-lib-root-'));
+    fs.writeFileSync(path.join(libDir, 'worktree-git.js'), gitStub(root));
+    fs.writeFileSync(path.join(libDir, 'worktree-list.js'), listingProbe('probe: first'));
+
+    const first = await loadFromLibDir(libDir);
+    assert.equal(await listText(first.tools, root), 'probe: first', 'the first load reads the module on disk');
+
+    fs.writeFileSync(path.join(libDir, 'worktree-list.js'), listingProbe('probe: second'));
+
+    assert.equal(await listText(first.tools, root), 'probe: first', 'one load reads its lib modules once, never again per call');
+
+    const second = await loadFromLibDir(libDir);
+    assert.notEqual(second.mod, first.mod, 'a load is a new extension instance');
+    assert.equal(await listText(second.tools, root), 'probe: second', 'a reloaded extension runs the NEW module, not the one the first load cached');
+    assert.equal(await listText(second.tools, root), 'probe: second', 'and it keeps reading it for its whole lifetime');
+  });
+
+  test('with no override the extension reads the lib/ beside itself', async () => {
+    // The production layout: <pkg>/extensions/<entry> with <pkg>/lib beside it, and
+    // no GENTLE_WORKTREE_LIB_DIR set at all.
+    const pkg = scratch('odd-pkg-');
+    fs.mkdirSync(path.join(pkg, 'extensions'));
+    fs.cpSync(LIB_DIR, path.join(pkg, 'lib'), { recursive: true });
+    const copy = path.join(pkg, 'extensions', 'odd-worktree-tools.mjs');
+    fs.writeFileSync(copy, stubbedSource());
+    delete process.env.GENTLE_WORKTREE_LIB_DIR;
+    const { tools } = await registered(copy);
+    // A directory outside any repository is refused by the READ module, so the
+    // answer proves the package's own lib directory resolved to real modules.
+    const loose = fs.realpathSync(scratch('odd-lib-loose-'));
+    const result = await tools.get('worktree_list').execute('probe', {}, undefined, undefined, { cwd: loose });
+    assert.equal(result.isError, true);
+    assert.equal(result.content.map((part) => part.text).join(''), `not a git repository: ${loose}`);
+  });
+});
+
+// ---- the click seam, wired end to end ----
+//
+// pi-tui's alternate screen delivers a click only to the component that claimed
+// the press, and the component it reaches is the one the host put in the
+// transcript — the card the render hook returned. A click moves the card it hit
+// and NOTHING else: expansion is resolved per row from the row's own state, so
+// these cases drive the registered surfaces with two cards at a time and assert
+// which one repainted and which one expanded. `ctrl+o`, the host's own
+// session-wide flag, still expands every card and is never written by a click.
+const probeMetrics = {
+  visibleWidth: (value) => [...value.replace(/\u001B\[[0-9;]*m/g, '')].length,
+  truncateToWidth: (value, width, ellipsis = '') => {
+    const text = value.replace(/\u001B\[[0-9;]*m/g, '');
+    if (width <= 0) return '';
+    if ([...text].length <= width) return value;
+    return `${[...text].slice(0, Math.max(0, width - [...String(ellipsis ?? '')].length)).join('')}${String(ellipsis ?? '')}`;
+  },
+  wrapTextWithAnsi: (value, width) => {
+    const text = value.replace(/\u001B\[[0-9;]*m/g, '');
+    if (width <= 0) return [text];
+    const rows = [];
+    const chars = [...text];
+    while (chars.length > width) rows.push(chars.splice(0, width).join(''));
+    rows.push(chars.join(''));
+    return rows;
+  },
+};
+
+const probeTheme = { fg: (_role, value) => value };
+
+function mouse(component, rows, type, x = 3, y = 0) {
+  return component.handleMouse({
+    type,
+    button: 'left',
+    x,
+    y,
+    width: 60,
+    height: rows.length,
+    screenX: x,
+    screenY: y,
+    shift: false,
+    alt: false,
+    ctrl: false,
+  });
+}
+
+const probeText = (label) => [1, 2, 3, 4, 5, 6, 7, 8].map((line) => `${label} line ${line}`).join('\n');
+const probeResult = (label) => ({ content: [{ type: 'text', text: probeText(label) }], details: {} });
+
+/** One tool row as the host drives it: one state per execution, a fresh context per render. */
+function toolRow(tool, label, expanded = false) {
+  const state = {};
+  const counter = { invalidations: 0 };
+  const build = (hostExpanded) => tool.renderResult(probeResult(label), { expanded: hostExpanded, isPartial: false }, probeTheme, {
+    isPartial: false,
+    expanded: hostExpanded,
+    state,
+    invalidate: () => { counter.invalidations += 1; },
+  });
+  const component = build(expanded);
+  const rows = component.render(60);
+  return {
+    component,
+    rows,
+    counter,
+    click: (x = 2, y = 0) => mouse(component, rows, 'click', x, y),
+    press: (x = 2, y = 0) => mouse(component, rows, 'press', x, y),
+    repaint: () => build(expanded).render(60),
+  };
+}
+
+describe('a click expands only the card it hit', () => {
+  test('one tool card expands, its sibling is untouched, and the host flag is never written', async () => {
+    const { mod, tools } = await loadFromLibDir(LIB_DIR);
+    try {
+      mod.setWorktreeToolCardMetrics(probeMetrics);
+      const clicked = toolRow(tools.get('worktree_create'), 'clicked');
+      const sibling = toolRow(tools.get('worktree_list'), 'sibling');
+      assert.ok(clicked.rows.length > 2 && sibling.rows.length > 2, 'both cards draw a body');
+
+      assert.deepEqual(clicked.press(2, 0), { handled: true, render: false }, 'the press claims the card so the host retargets the click');
+      assert.deepEqual(clicked.click(2, 0), { handled: true }, 'the click on the card is handled');
+      assert.equal(clicked.counter.invalidations, 1, 'the click repaints the card it hit');
+      assert.equal(sibling.counter.invalidations, 0, 'the sibling card is not repainted');
+
+      assert.ok(clicked.repaint().length > clicked.rows.length, 'the clicked card is expanded');
+      assert.deepEqual(sibling.repaint(), sibling.rows, 'the sibling card stays exactly as it was');
+    } finally {
+      mod.setWorktreeToolCardMetrics(undefined);
+    }
+  });
+
+  test('the warp confirmation card expands by itself and leaves another warp card collapsed', async () => {
+    const { messageRenderers } = await loadFromLibDir(LIB_DIR);
+    const warp = messageRenderers.get('worktree-warp');
+    const message = { customType: 'worktree-warp', content: 'session warped', details: { fromName: 'feat-one', name: 'feat-two', to: '/clone-worktrees/feat-two', branch: 'feat/two' } };
+    const other = { customType: 'worktree-warp', content: 'session warped', details: { fromName: 'feat-two', name: 'feat-three', to: '/clone-worktrees/feat-three', branch: 'feat/three' } };
+
+    const card = warp(message, {}, probeTheme);
+    const rows = card.render(60);
+    const sibling = warp(other, {}, probeTheme);
+    const siblingRows = sibling.render(60);
+
+    assert.deepEqual(mouse(card, rows, 'press', 3, 0), { handled: true, render: false }, 'the press claims the card');
+    assert.deepEqual(mouse(card, rows, 'click', 3, 0), { handled: true }, 'the click is handled');
+    const expanded = card.render(60);
+    assert.ok(expanded.length > rows.length, 'the clicked warp card is expanded');
+    assert.ok(expanded.some((row) => row.includes('/clone-worktrees/feat-two')), 'and shows its own path');
+    assert.deepEqual(sibling.render(60), siblingRows, 'the sibling warp card is untouched');
+  });
+
+  test('no click reaches for the session-wide expansion flag', () => {
+    const source = fs.readFileSync(path.join(ROOT, 'extensions', 'odd-worktree-tools.ts'), 'utf8');
+    for (const name of ['getToolsExpanded', 'setToolsExpanded']) {
+      assert.equal(source.includes(name), false, `${name} is not on a click path: one click moves one card, and ctrl+o stays the global one`);
+    }
+  });
+});

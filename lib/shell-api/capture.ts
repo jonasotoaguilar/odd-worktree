@@ -161,8 +161,19 @@ const SENTINEL_CATEGORY = "shell-api probe sentinel";
  * (JD-A-001).
  */
 const SYNTHETIC_PROOF_ROWS: readonly CustomizeRow[] = [
-  { label: "Shell API probe without a category", action: () => {} },
-  { category: SENTINEL_CATEGORY, label: "Shell API probe with a sentinel category", action: () => {} },
+  // The mapper only reads `category`; the preview is a placeholder that keeps each row a valid
+  // `CustomizeRow` without adding a third difference to the two these rows exist to prove.
+  {
+    label: "Shell API probe without a category",
+    action: () => {},
+    preview: () => ({ title: "Shell API probe", sample: "no category" }),
+  },
+  {
+    category: SENTINEL_CATEGORY,
+    label: "Shell API probe with a sentinel category",
+    action: () => {},
+    preview: () => ({ title: "Shell API probe", sample: "sentinel category" }),
+  },
 ];
 
 /** A provider that threw while its rows were built; its rows were dropped. */

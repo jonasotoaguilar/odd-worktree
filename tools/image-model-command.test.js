@@ -1144,15 +1144,16 @@ function strip(lines) {
 // --- 15. the command is /image-generation (S21) -------------------------------------------
 
 // S21 renamed the command. It is RENAMED and not aliased: one registration under the new id and
-// none under the old one, because an alias would be a ninth command and invariant 3 stays at
-// eight. The name is also what a person reads, so every shipped file they can open spells it the
-// new way; the file names and the internal identifiers are deliberately unchanged.
+// none under the old one, because an alias would be a ninth command and invariant 3 counts
+// registrations, not names. The name is also what a person reads, so every shipped file they can
+// open spells it the new way; the file names and the internal identifiers are deliberately
+// unchanged.
 test('15. the command is /image-generation, /image-model is not registered, and no shipped file spells /image-model', async () => {
   const { loadExtension } = require('./fixtures/load-extension.js');
   const loaded = await loadExtension({});
   assert.equal(loaded.commands.has('image-generation'), true, 'the picker registers under the new name');
   assert.equal(loaded.commands.has('image-model'), false, 'and the old name is not a second command');
-  assert.equal(loaded.commands.size, 8, 'still exactly eight commands: the rename is not a ninth');
+  assert.equal(loaded.commands.size, 9, 'still nine commands: the rename is not a tenth, and the video picker is the ninth');
 
   const root = path.join(__dirname, '..');
   const offenders = [];

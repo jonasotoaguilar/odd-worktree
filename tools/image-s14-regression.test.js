@@ -55,10 +55,10 @@ test('S14: the factory writes no provider, and the login lands once at session s
     } catch {
       // Another unit's session handler needs a fuller ctx; only this package's write is counted.
     }
-    if (providers.length > before) imageHandlers += 1;
+    if (providers.slice(before).includes('codex-images')) imageHandlers += 1;
   }
   assert.equal(imageHandlers, 1, 'exactly one image login handler is attached');
-  assert.deepEqual(providers, ['codex-images'], 'and it registers once, when the registry could not show it');
+  assert.deepEqual(providers.filter((id) => id === 'codex-images'), ['codex-images'], 'and it registers once, when the registry could not show it');
 });
 
 test('S14: an existing id or an unreadable registry is never overwritten, and nothing is removed', async () => {

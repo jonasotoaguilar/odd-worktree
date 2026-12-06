@@ -13,8 +13,9 @@
 // worktree↔issue association.
 //
 // The bash activity is not a preference here: it is a design on this package's own shell
-// API `Card tool` line, so the shipped surface is exactly eight commands, two worktree tools
-// (plus the one image tool and the image generation picker, which are not a worktree surface), TWO
+// API `Card tool` line, so the shipped surface is exactly nine commands, two worktree tools
+// (plus the one image tool, the image generation picker and the two video tools with their own
+// picker, which are not a worktree surface), TWO
 // sidebar sections and the two designs (`activity`, `color`). `/identity` is the name the person
 // stores for their own prompt card and the orchestrator prompt: transversal like `/files`, so no
 // module switch gates it. `/image-generation` is the image generation picker beside the image tool: also
@@ -32,7 +33,7 @@ const ROOT = path.resolve(__dirname, '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 // T3: the one CodeGraph registration also registers the four native tools, and only where the CLI is installed (its own
 // gate). The expected list comes from the fixture's one helper, which settles the same fact for every suite.
-const AGENT_TOOLS = expectedAgentTools(['image_generate', 'worktree_create', 'worktree_list']);
+const AGENT_TOOLS = expectedAgentTools(['image_generate', 'video_assets', 'video_compose', 'worktree_create', 'worktree_list']);
 
 const savedEnv = { ...process.env };
 after(() => {
@@ -69,10 +70,13 @@ describe('manifest', () => {
     assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tools', 'README.md'],
       'files ships extensions, lib, skills, tools and README.md');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
-    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation'], 'exactly one skill directory');
-    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation', 'video-generation'],
+      'exactly two skill directories');
+    // The relative path of every shipped file, from the skill directory named here: both skills pin
+    // their own exact list, so no reference, asset, hook or script can ride along unnoticed.
+    const walk = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
       const full = path.join(dir, entry.name);
-      return entry.isDirectory() ? walk(full) : [path.relative(path.join(ROOT, 'skills', 'image-generation'), full).split(path.sep).join('/')];
+      return entry.isDirectory() ? walk(full, base) : [path.relative(base, full).split(path.sep).join('/')];
     });
     assert.deepEqual(walk(path.join(ROOT, 'skills', 'image-generation')).filter((file) => !file.includes('__pycache__')).sort(), [
       'SKILL.md',
@@ -101,6 +105,38 @@ describe('manifest', () => {
       'scripts/sheet_tool.py',
       'scripts/tile_check.py',
     ], 'one SKILL.md, three kind-neutral references and the six kind references, three assets and the scripts the workflow runs, and nothing else');
+    // video-generation T9 (S9): TWO skills now ship. The image skill runs its own scripts; the video
+    // skill is the one that may carry the attribution notice the user asked for, its references, its
+    // asset templates and its `hooks/triggers.json` (DATA the Skills+ switch reads, never an
+    // executable) — and no `scripts/` (a script run through bash would escape the fixed-argv and
+    // determinism rules of this slice).
+    assert.deepEqual(walk(path.join(ROOT, 'skills', 'video-generation')).sort(), [
+      'NOTICE.md',
+      'SKILL.md',
+      'assets/plan.json',
+      'assets/scene_plan.json',
+      'assets/script.json',
+      'assets/timeline.json',
+      'hooks/triggers.json',
+      'references/compose.md',
+      'references/compose/ffmpeg.md',
+      'references/compose/hyperframes/animation.md',
+      'references/compose/hyperframes/cli.md',
+      'references/compose/hyperframes/composition.md',
+      'references/compose/hyperframes/design.md',
+      'references/compose/hyperframes/index.md',
+      'references/hyperframes.md',
+      'references/music-audio.md',
+      'references/plan.md',
+      'references/prompting.md',
+      'references/qc-review.md',
+      'references/script-voice.md',
+      'references/stock.md',
+      'references/workflows/explainer.md',
+      'references/workflows/product-demo.md',
+      'references/workflows/short-social.md',
+      'references/workflows/silent-broll.md',
+    ], 'one SKILL.md, its NOTICE.md, eighteen references, four asset templates and the hooks manifest, and no scripts directory');
     const skill = fs.readFileSync(path.join(ROOT, 'skills', 'image-generation', 'SKILL.md'), 'utf8');
     const front = skill.match(/^---\n([\s\S]*?)\n---\n/);
     assert.ok(front, 'the skill opens with YAML frontmatter');
@@ -308,16 +344,18 @@ describe('registration', () => {
   // own. This plain-JS suite cannot import a `.ts` file, so the fixture stubs the shell API import
   // (a no-op factory) and what it observes here is the eight this package registers itself; the
   // `shellApiExtension(pi)` call is pinned on the stubbed source below. `/image-generation` is the image
-  // generation picker (T12), transversal like `/identity`.
-  test('registers the eight commands, the two worktree tools and the one image tool', async () => {
+  // generation picker (T12), transversal like `/identity`. `/video-generation` is the video sections'
+  // picker (T12), transversal for the same reason.
+  test('registers the nine commands, the two worktree tools, the one image tool and the two video tools', async () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
     // image-generation T17 (S14): the tool is registered even on a host that cannot take the
     // login provider, so an ordinary load registers it; the login entry is asserted separately.
     const { commands, tools, messageRenderers } = await loadExtension({});
     const registered = [...commands.keys()].sort();
-    assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'warp'], 'exactly eight commands');
+    assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'video-generation', 'warp'],
+      'exactly nine commands');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
-    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s three tools, plus the five native ones wherever the CLI is installed');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s five tools, plus the five native ones wherever the CLI is installed');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);
   });
 
@@ -492,6 +530,8 @@ describe('registration', () => {
   // S14/A: the lifecycle half of the image login, observed through the host's own calls — never through
   // a source string. The image handler is the one that WRITES `codex-images` when the registry reports no
   // login, so the count is direct; and a refused tool must leave no handler (and no factory write) behind.
+  // video-generation T9 adds five auth-only providers of its own from ONE more `session_start` handler,
+  // so every count below is of the IMAGE id alone: a handler that writes another id is not this one.
   test('the image login is attached by exactly one lifecycle handler, and a refused tool attaches none', async () => {
     async function countImageHandlers(pi) {
       const writes = [];
@@ -510,9 +550,9 @@ describe('registration', () => {
         } catch {
           // Another unit's handler; only this package's write is counted.
         }
-        if (writes.length > before) handlers += 1;
+        if (writes.slice(before).includes(IMAGE_LOGIN)) handlers += 1;
       }
-      return { atFactory, handlers, writes };
+      return { atFactory, handlers, writes: writes.filter((id) => id === IMAGE_LOGIN) };
     }
 
     const kept = await countImageHandlers({});
@@ -583,7 +623,7 @@ describe('removed surface', () => {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
       assert.equal(tools.has(gone), false, `no ${gone} tool`);
     }
-    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'the package\u2019s own tools are still the two worktree tools and the image tool, beside the five native ones where the CLI is installed');
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'the package\u2019s own tools are still the two worktree tools, the image tool and the two video tools, beside the five native ones where the CLI is installed');
   });
 
   test('both worktree tools frame their own card, so the host draws no filled box under it', async () => {

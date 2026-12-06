@@ -650,40 +650,40 @@ test('S8: the root title is the panel name alone, and each sub-panel keeps its o
   assert.match(screen(local.view).rows[0], /^╭─ Image generation · 2 local models ─+ esc ─╮$/, 'the local list keeps its own');
 });
 
-test('S7/S4: the model header names its own scope and its thinking level, like the provider line', () => {
+test('S7: the model header names its own scope, like the provider line', () => {
   const codexRow = (extra) => ({ ...EXTERNAL_ROWS[0], ...extra });
 
   const project = makeView({
     selectedProvider: 'codex',
     selectedScope: 'project',
-    externals: [codexRow({ model: 'gpt-6-astra', effort: 'medium', modelScope: 'project' })],
+    externals: [codexRow({ model: 'gpt-6-astra', modelScope: 'project' })],
   });
   assert.equal(screen(project.view).rows[1], 'provider: codex · project');
-  assert.equal(screen(project.view).rows[2], 'model: gpt-6-astra · medium · project', 'the model line names its own scope');
+  assert.equal(screen(project.view).rows[2], 'model: gpt-6-astra · project', 'the model line names its own scope');
 
   // The provider is the project's and the model the global one: each line names the document it
   // comes from, so a project model stays the project's even when it names the global one.
   const globalModel = makeView({
     selectedProvider: 'codex',
     selectedScope: 'project',
-    externals: [codexRow({ model: 'gpt-6-astra', effort: 'medium', modelScope: 'global' })],
+    externals: [codexRow({ model: 'gpt-6-astra', modelScope: 'global' })],
   });
   assert.equal(screen(globalModel.view).rows[1], 'provider: codex · project');
-  assert.equal(screen(globalModel.view).rows[2], 'model: gpt-6-astra · medium · global');
+  assert.equal(screen(globalModel.view).rows[2], 'model: gpt-6-astra · global');
 
-  // A model that reports no thinking level shows none, and a model nothing is stored for carries no
-  // scope either: the provider's own default belongs to no document.
+  // A model nothing is stored for carries no scope either: the provider's own default belongs to no
+  // document.
   const silent = makeView({
     selectedProvider: 'openai',
     selectedScope: 'project',
     externals: [
       codexRow(),
-      { ...EXTERNAL_ROWS[1], model: 'gpt-image-1', effort: '', modelScope: 'project' },
+      { ...EXTERNAL_ROWS[1], model: 'gpt-image-1', modelScope: 'project' },
     ],
   });
-  assert.equal(screen(silent.view).rows[2], 'model: gpt-image-1 · project', 'no invented level');
+  assert.equal(screen(silent.view).rows[2], 'model: gpt-image-1 · project');
 
-  const unstored = makeView({ selectedProvider: 'codex', externals: [codexRow({ model: 'gpt-6-astra', effort: '', modelScope: '' })] });
+  const unstored = makeView({ selectedProvider: 'codex', externals: [codexRow({ model: 'gpt-6-astra', modelScope: '' })] });
   assert.equal(screen(unstored.view).rows[2], 'model: gpt-6-astra', 'the default model of a provider belongs to no document');
 
   // S7: a local selection has one document for both halves, so the model half names it too.

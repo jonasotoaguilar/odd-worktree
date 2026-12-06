@@ -1,6 +1,6 @@
 'use strict';
-// image-generation S3, and the card half of S4: `image_generate` drawn on this package's own card
-// substrate (`lib/shell-card.js`).
+// image-generation S3: `image_generate` drawn on this package's own card substrate
+// (`lib/shell-card.js`).
 //
 // The tool ships no renderer of its own, so Pi draws its plain default box and the conversation's
 // card style never reaches it — the job the jobs card solved for `bash_background`, `monitor`,
@@ -10,9 +10,9 @@
 // from the host's own source and independently of this package's implementation.
 //
 // The card reads only what the tool already prints: its answer's first line
-// (`image_generate · codex:gpt-6-astra · medium · image/png · N bytes`), the `saved: <path>` line
-// under it and the prompt the call carried. The model and its thinking level head the card; the
-// prompt and the saved path with the image size are its body.
+// (`image_generate · codex:gpt-6-astra · image/png · N bytes`), the `saved: <path>` line under it and
+// the prompt the call carried. The model heads the card; the prompt and the saved path with the image
+// size are its body.
 //
 // Every case goes through the public surface: the pure reader (`imageAnswer`), the resolver
 // `createImageCardResolver` hands back, and the rows a component draws for a width. Nothing reads
@@ -139,13 +139,13 @@ const PROMPT = 'a red fox head logo, flat vector';
 const SAVED = '/home/jona/.pi/agent/generated-images/s-1/img-8f3a.png';
 const DESTINATION = 'The original is saved at that path and is never overwritten. It lives in Pi\'s generated-images directory, in this session\'s own folder; pass `saveDir` to save it somewhere else.';
 
-// A subscription answer, with the thinking level the selected model runs at (S4).
+// A subscription answer.
 const CODEX = [
-  'image_generate · codex:gpt-6-astra · medium · image/png · 1536000 bytes',
+  'image_generate · codex:gpt-6-astra · image/png · 1536000 bytes',
   `saved: ${SAVED}`,
   DESTINATION,
 ].join('\n');
-// A model with no thinking level: the summary line carries no effort at all.
+// A second answer, for a different model: the summary line states the model and nothing beside it.
 const NO_THINKING = [
   'image_generate · codex:gpt-image-1 · image/png · 987 bytes',
   `saved: ${SAVED}`,
@@ -289,12 +289,11 @@ function piPass(resolver, callArgs, text, context, width) {
   return [...call.render(width), ...result.render(width)];
 }
 
-// ---- S4: the answer's own line is the only thing the card reads for the model ----
+// ---- S10: the answer's own line is the only thing the card reads for the model ----
 
-test('S4: the answer\'s summary line is parsed, and a model with no thinking level states none', () => {
+test('S10: the answer\'s summary line is parsed, and a level is not part of it', () => {
   assert.deepEqual(imageAnswer(CODEX), {
     model: 'codex:gpt-6-astra',
-    thinking: 'medium',
     mimeType: 'image/png',
     bytes: '1536000',
     path: SAVED,
@@ -302,9 +301,9 @@ test('S4: the answer\'s summary line is parsed, and a model with no thinking lev
   });
   const plain = imageAnswer(NO_THINKING);
   assert.equal(plain.model, 'codex:gpt-image-1', 'the model is stated');
-  assert.equal(Object.hasOwn(plain, 'thinking'), false, 'and a model without a thinking level carries no thinking field at all');
+  assert.equal(Object.hasOwn(plain, 'thinking'), false, 'and nothing beside it is read as a level');
   assert.deepEqual(plain.notes, [], 'the answer states nothing after the saved path');
-  // A local answer keeps the note it prints, and states no thinking level either.
+  // A local answer keeps the note it prints, and states no level either.
   assert.deepEqual(imageAnswer(LOCAL), {
     model: 'local:sd-tiny',
     mimeType: 'image/png',
@@ -319,7 +318,7 @@ test('S4: the answer\'s summary line is parsed, and a model with no thinking lev
     REFUSAL,
     '',
     'image_generate · codex:gpt-6-astra · image/png',
-    'image_generate · codex:gpt-6-astra · medium · image/png',
+    'image_generate · codex:gpt-6-astra · medium · image/png · 12 bytes',
     'image_generate · codex:gpt-6-astra · medium · image/png · many bytes',
     'image_generate · codex:gpt-6-astra · medium · text/plain · 12 bytes',
     `saved: ${SAVED}`,
@@ -331,16 +330,16 @@ test('S4: the answer\'s summary line is parsed, and a model with no thinking lev
     assert.equal(imageAnswer(value), undefined, String(value));
   }
   // The saved line is what carries the path: without it there is no answer to draw.
-  assert.equal(imageAnswer('image_generate · codex:gpt-6-astra · medium · image/png · 12 bytes'), undefined);
+  assert.equal(imageAnswer('image_generate · codex:gpt-6-astra · image/png · 12 bytes'), undefined);
 });
 
-// ---- S3, S4: the heading ----
+// ---- S3, S10: the heading ----
 
-test('S3, S4: the heading is the tool name, then the model with the thinking level beside it', () => {
+test('S3, S10: the heading is the tool name, then the model', () => {
   const heading = (text) => label(paintBoth(cardFor(), args(), text).callRows);
-  assert.equal(heading(CODEX), `${IMAGE_MARK} image_generate · codex:gpt-6-astra · medium`, 'one heading: the tool, then the model and its thinking level');
-  assert.equal(heading(NO_THINKING), `${IMAGE_MARK} image_generate · codex:gpt-image-1`, 'a model with no thinking level shows no thinking field');
-  assert.doesNotMatch(heading(NO_THINKING), / · medium/, 'and nothing is invented for it');
+  assert.equal(heading(CODEX), `${IMAGE_MARK} image_generate · codex:gpt-6-astra`, 'one heading: the tool, then the model');
+  assert.equal(heading(NO_THINKING), `${IMAGE_MARK} image_generate · codex:gpt-image-1`, 'the same for another model');
+  assert.doesNotMatch(heading(CODEX), / · medium/, 'and no level is invented for it');
   assert.equal(heading(LOCAL), `${IMAGE_MARK} image_generate · local:sd-tiny`, 'the same for a local model');
 
   // The mark, the title and the box wear the identity's role — never a colour written down here.
@@ -501,7 +500,7 @@ test('S3: a mounted card repaints when the line flips, in both directions', () =
   const call = callSlot(resolver)(args(), hostTheme, { args: args(), state, isPartial: false, ...SETTLED });
   const result = resultSlot(resolver)({ content: [{ type: 'text', text: CODEX }], details: {} }, { isPartial: false }, hostTheme, { args: args(), state, isPartial: false });
   const on = { call: call.render(90), result: result.render(90) };
-  assert.match(unpaint(on.call[0]), /▣ image_generate · codex:gpt-6-astra · medium/, 'the card is drawn while the line says activity');
+  assert.match(unpaint(on.call[0]), /▣ image_generate · codex:gpt-6-astra/, 'the card is drawn while the line says activity');
   // The line is turned off, and the SAME mounted components are repainted.
   publishShellApi(() => ({ kind: 'native' }));
   assert.deepEqual([...call.render(90), ...result.render(90)], piSettledRows(args(), CODEX, SETTLED, 90), 'flipped off, the rows are the host\'s own');

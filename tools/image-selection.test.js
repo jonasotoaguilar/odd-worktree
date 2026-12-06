@@ -240,16 +240,36 @@ test('canSelect echoes nothing for an id it does not know', () => {
 
 // --- the stored shape and its migration ---------------------------------------------------
 
-test('the selected provider has its own key, and one model (and effort) is remembered per provider', () => {
-  const block = { provider: 'google', openaiModel: 'gpt-image-1', googleModel: 'gemini-3-pro-image-preview', codexEffort: 'high' };
+test('the selected provider has its own key, and one model is remembered per provider', () => {
+  const block = { provider: 'google', openaiModel: 'gpt-image-1', googleModel: 'gemini-3-pro-image-preview' };
   assert.equal(settings.selectedProvider(block), 'google');
   assert.equal(settings.modelForProvider(block, 'openai'), 'gpt-image-1');
   assert.equal(settings.modelForProvider(block, 'google'), 'gemini-3-pro-image-preview');
   assert.equal(settings.modelForProvider(block, 'codex'), '', 'nothing stored for codex');
-  assert.equal(settings.effortForProvider(block, 'codex'), 'high');
-  assert.equal(settings.effortForProvider(block, 'google'), '');
   assert.equal(settings.modelKeyFor('openrouter'), 'openrouterModel');
-  assert.equal(settings.effortKeyFor('openrouter'), 'openrouterEffort');
+});
+
+test('S10: no thinking level is a key of the block, and a document that holds one keeps it', () => {
+  // The key a build before this one wrote is not part of the block any more: the read drops it, and
+  // writing another key leaves its bytes exactly as its owner left them.
+  for (const key of ['codexEffort', 'openaiEffort', 'googleEffort', 'openrouterEffort', 'effort']) {
+    assert.equal(settings.SETTING_KEYS.includes(key), false, `${key} is not a key of this block`);
+    assert.equal(settings.isValidValue(key, 'medium'), false, `${key} validates nothing`);
+  }
+
+  const agentRoot = scratchDir();
+  const file = path.join(agentRoot, 'settings.json');
+  const document = '{\n  "imageGeneration": {\n    "codexModel": "gpt-6.1-terra",\n    "codexEffort": "medium"\n  }\n}\n';
+  fs.writeFileSync(file, document);
+  const env = { PI_CODING_AGENT_DIR: agentRoot };
+  assert.deepEqual(settings.readImageSettings({ env }), { codexModel: 'gpt-6.1-terra' }, 'the stored level is not read');
+
+  settings.writeImageSetting({ document: 'global', key: 'provider', value: 'codex', env });
+  assert.equal(
+    fs.readFileSync(file, 'utf8'),
+    document.replace('"codexEffort": "medium"', '"codexEffort": "medium",\n    "provider": "codex"'),
+    'the unknown key survives the write byte for byte, and is never deleted',
+  );
 });
 
 test('a stored provider is validated: the four external ids or local:<id>, and nothing else', () => {
@@ -263,13 +283,13 @@ test('a stored provider is validated: the four external ids or local:<id>, and n
 });
 
 test('an old provider-qualified `model` keeps working as that provider\'s model, and is never lost', () => {
-  const block = { model: 'openai:gpt-image-1-mini', effort: 'low' };
+  const block = { model: 'openai:gpt-image-1-mini' };
   assert.equal(settings.selectedProvider(block), 'openai', 'the legacy spelling still selects its provider');
   assert.equal(settings.modelForProvider(block, 'openai'), 'gpt-image-1-mini', 'and is still that provider\'s model');
   assert.equal(settings.modelForProvider(block, 'google'), '', 'while no other provider inherits it');
-  assert.equal(settings.effortForProvider(block, 'openai'), 'low', 'and its effort is remembered with it');
 
-  // The document itself is never rewritten by a read: the legacy value is where its owner put it.
+  // The document itself is never rewritten by a read: the legacy value is where its owner put it, and
+  // a key this build does not know sits beside it untouched.
   const agentRoot = scratchDir();
   const file = path.join(agentRoot, 'settings.json');
   fs.writeFileSync(file, '{"imageGeneration":{"model":"codex:gpt-6.2-sol","effort":"high"}}\n');
@@ -282,7 +302,6 @@ test("a per-provider key wins over the legacy spelling, and an explicit provider
   const both = { model: 'openai:gpt-image-1', openaiModel: 'gpt-image-1-mini', provider: 'google' };
   assert.equal(settings.selectedProvider(both), 'google', 'the explicit key decides');
   assert.equal(settings.modelForProvider(both, 'openai'), 'gpt-image-1-mini', 'the per-provider key decides');
-  assert.equal(settings.effortForProvider({ model: 'codex:x', codexEffort: 'max' }, 'codex'), 'max');
 });
 
 test('a legacy `local:<id>` selection is read as the local provider it names, and never as a model', () => {
@@ -305,27 +324,13 @@ test('choosing one provider\'s model never changes the selected provider or anot
   settings.writeImageSetting({ ...target, key: 'provider', value: 'google' });
   settings.writeImageSetting({ ...target, key: 'openaiModel', value: 'gpt-image-1' });
   settings.writeImageSetting({ ...target, key: 'codexModel', value: 'gpt-6.2-sol' });
-  settings.writeImageSetting({ ...target, key: 'codexEffort', value: 'high' });
   const block = settings.readImageSettings({ env });
   assert.equal(settings.selectedProvider(block), 'google', 'the selected provider is untouched');
   assert.equal(settings.modelForProvider(block, 'openai'), 'gpt-image-1');
   assert.equal(settings.modelForProvider(block, 'codex'), 'gpt-6.2-sol');
-  assert.equal(settings.effortForProvider(block, 'codex'), 'high');
 });
 
-// --- a level's validity and a model's document (S4, S7 — image-ux-fixes) --------------------
-
-test('S4: a level is in effect only while the routed model reports it', () => {
-  // The list is what Pi says about the model a provider routes to; `null` is a host that reports
-  // nothing about it, and a host that reports nothing substantiates nothing.
-  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', ['low', 'medium', 'high']), 'medium');
-  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', ['low', 'high']), '',
-    'a level the model does not report is not the level anything ran at');
-  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', []), '', 'a model that reports none has no level');
-  assert.equal(settings.effortInEffect({ codexEffort: 'high' }, 'codex', null), '',
-    'a host that reports nothing about the model does not confirm the stored level');
-  assert.equal(settings.effortInEffect({}, 'codex', ['medium']), '', 'and no stored level is ever invented');
-});
+// --- a model's document (S7 — image-ux-fixes) -----------------------------------------------
 
 test('S7: modelSource names the document that supplies the model in effect', () => {
   const structured = { project: { codexModel: 'gpt-6.1-terra' }, global: { codexModel: 'gpt-6-sol' } };
@@ -338,24 +343,6 @@ test('S7: modelSource names the document that supplies the model in effect', () 
     { model: 'gpt-6-astra', scope: 'project' });
   assert.deepEqual(settings.modelSource(structured, 'openai'), { model: '', scope: '' }, 'another provider inherits nothing');
   assert.deepEqual(settings.modelSource({ project: {}, global: {} }, 'codex'), { model: '', scope: '' }, 'no document supplies it');
-});
-
-test('S4: a level is removed from the document without touching a neighbouring byte', () => {
-  const agentRoot = scratchDir();
-  const file = path.join(agentRoot, 'settings.json');
-  fs.writeFileSync(file, '{\n  "theme": "dark",\n  "imageGeneration": {\r\n    "codexModel": "gpt-6.1-terra",\r\n    "codexEffort": "medium"\r\n  }\n}\n');
-  const env = { PI_CODING_AGENT_DIR: agentRoot };
-  assert.deepEqual(settings.removeImageSetting({ document: 'global', key: 'codexEffort', env }),
-    { document: 'global', path: file, key: 'codexEffort', removed: true });
-  assert.equal(fs.readFileSync(file, 'utf8'),
-    '{\n  "theme": "dark",\n  "imageGeneration": {\r\n    "codexModel": "gpt-6.1-terra"\r\n  }\n}\n',
-    'the key and the comma that joined it are gone, and every other byte is untouched');
-  assert.deepEqual(settings.readImageSettings({ env }), { codexModel: 'gpt-6.1-terra' });
-
-  // The same key again writes nothing: there is nothing left to remove.
-  const before = fs.readFileSync(file, 'utf8');
-  assert.equal(settings.removeImageSetting({ document: 'global', key: 'codexEffort', env }).removed, false);
-  assert.equal(fs.readFileSync(file, 'utf8'), before, 'a document that does not hold the key is not rewritten');
 });
 
 // --- where a key came from, and where a replacement goes (S31a) ---------------------------

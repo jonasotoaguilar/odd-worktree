@@ -463,16 +463,16 @@ test('4. the stored model is marked as current in the provider row and in its mo
   assert.equal(bareUi.selectCalls[2].options.includes('gpt-6-sol · current'), false, 'and its model list marks nothing current');
 });
 
-// --- 5. effort only when the model reports values ----------------------------------------
+// --- 5. a model pick writes the model and nothing beside it ------------------------------
 
-test('5. effort is offered only for a model that reports values, and only a level is stored', async () => {
+test('5. a model pick writes the model alone, with no second step and no level', async () => {
   const f = fixture();
+  // Pi still reports levels for this routing id: no screen offers them and no document keeps one.
   const reporting = picker({
     selects: [
       'External providers',
       (options) => options.find((line) => line.startsWith('Codex (ChatGPT subscription)')),
       'gpt-6-astra · default',
-      'high',
     ],
   });
   await run(f, {
@@ -486,26 +486,15 @@ test('5. effort is offered only for a model that reports values, and only a leve
       },
     }),
   });
-  assert.equal(reporting.selectCalls[3].title, 'Codex (ChatGPT subscription) · gpt-6-astra effort', 'the model, then its effort');
-  assert.deepEqual(reporting.selectCalls[3].options, ['low', 'medium', 'high', 'Cancel'], 'only the values the model reports');
-  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra', codexEffort: 'high' }, "the model and effort are stored under that provider's own keys");
-  assert.deepEqual(texts(reporting), ['Image model: codex:gpt-6-astra · effort high · saved in Pi\'s global image settings.']);
-
-  const plain = fixture();
-  const silent = picker({
-    selects: [
-      'External providers',
-      (options) => options.find((line) => line.startsWith('OpenAI · ')),
-      'gpt-image-1 · default',
-      'default',
-    ],
-  });
-  await run(plain, {
-    ui: silent,
-    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
-  });
-  assert.deepEqual(silent.selectCalls[3].options, ['default', 'Cancel'], 'a model that reports none offers only the default');
-  assert.deepEqual(readBlock(plain.settingsFile), { openaiModel: 'gpt-image-1' }, 'the default is never stored as a level');
+  assert.deepEqual(reporting.selectCalls.slice(0, 3).map((call) => call.title), [
+    'Image generation',
+    'External providers',
+    'Codex (ChatGPT subscription) model',
+  ], 'the model list is the last question asked about this pick');
+  assert.deepEqual(reporting.selectCalls.filter((call) => /effort/u.test(call.title)), [], 'there is no effort step after it');
+  assert.deepEqual(reporting.selectCalls[2].options.slice(0, -1), ['gpt-6-astra · default'], 'the model list itself stays');
+  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra' }, "the model is stored under that provider's own key, and no level beside it");
+  assert.deepEqual(texts(reporting), ["Image model: codex:gpt-6-astra · saved in Pi's global image settings."]);
 });
 
 // --- 5c. every pick is written under that provider's own key -----------------------------
@@ -546,7 +535,7 @@ test('5c. every picker selection is stored under its own provider\'s key, never 
   ];
   for (const entry of cases) {
     const f = fixture();
-    const ui = picker({ selects: ['External providers', (options) => options.find((line) => line.startsWith(entry.row)), entry.modelLine, 'default'] });
+    const ui = picker({ selects: ['External providers', (options) => options.find((line) => line.startsWith(entry.row)), entry.modelLine] });
     await run(f, {
       ui,
       registry: registry({ statuses: entry.statuses, chat: entry.chat, image: entry.image }),
@@ -581,22 +570,6 @@ test('6. cancelling anywhere writes nothing and downloads nothing', async () => 
     registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
   });
   assert.equal(fs.existsSync(model.settingsFile), false, 'a cancelled model list writes nothing');
-
-  // The effort list: the model was already chosen, and still nothing is written.
-  const effort = fixture();
-  const effortUi = picker({
-    selects: [
-      'External providers',
-      (options) => options.find((line) => line.startsWith('OpenAI · ')),
-      'gpt-image-1 · default',
-      undefined,
-    ],
-  });
-  await run(effort, {
-    ui: effortUi,
-    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
-  });
-  assert.equal(fs.existsSync(effort.settingsFile), false, 'a cancelled effort writes nothing, not even the model');
 
   // The install confirmation.
   const install = fixture();
@@ -869,7 +842,6 @@ test('10. a refused provider, a missing transport and a failed write each say on
       'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1 · default',
-      'default',
     ],
   });
   await run(blocked, {
@@ -903,7 +875,6 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
       'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1-mini',
-      'default',
     ],
   });
   await run(f, {
@@ -1043,7 +1014,6 @@ test('13d. a run that draws its picker is unchanged: a cancel reports nothing, s
       'External providers',
       (options) => options.find((line) => line.startsWith('OpenAI · ')),
       'gpt-image-1 · default',
-      'default',
     ],
   });
   await run(f, {
@@ -1760,9 +1730,9 @@ test('20. enter on a model that is not installed confirms inside the panel, neve
 
 // --- 16d. T2 (S2, S7 — image-ux-fixes): the model lives where the provider lives ----------------
 
-test('16d. a model chosen for the project is written there with its thinking, and the panel repaints at once', async () => {
+test('16d. a model chosen for the project is written there, and the panel repaints at once', async () => {
   const f = fixture(true);
-  const ui = panelHost([['\r', 's'], ['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6.1-terra', 'medium']);
+  const ui = panelHost([['\r', 's'], ['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6.1-terra']);
   const result = await run(f, {
     ui,
     registry: registry({
@@ -1781,8 +1751,8 @@ test('16d. a model chosen for the project is written there with its thinking, an
     }),
   });
 
-  assert.deepEqual(readBlock(f.projectSettingsFile), { provider: 'codex', codexModel: 'gpt-6.1-terra', codexEffort: 'medium' },
-    'the project document holds the provider and the model chosen for it, together with its thinking');
+  assert.deepEqual(readBlock(f.projectSettingsFile), { provider: 'codex', codexModel: 'gpt-6.1-terra' },
+    'the project document holds the provider and the model chosen for it');
   assert.equal(fs.existsSync(f.settingsFile), false, 'the global document is written nothing');
   assert.equal(result.changed, true);
 
@@ -1790,12 +1760,12 @@ test('16d. a model chosen for the project is written there with its thinking, an
   const after = ui.mounts[2].firstFrame;
   const header = pageRows(after);
   assert.equal(header[1], 'provider: codex · project');
-  assert.equal(header[2], 'model: gpt-6.1-terra · medium · project', 'the new model, its thinking and its own scope, at once');
-  assert.equal(after.includes('Codex (ChatGPT subscription) · ready · current: gpt-6.1-terra · medium'), true,
-    'the row of the provider states the model and its thinking too');
+  assert.equal(header[2], 'model: gpt-6.1-terra · project', 'the new model and its own scope, at once');
+  assert.equal(after.includes('Codex (ChatGPT subscription) · ready · current: gpt-6.1-terra'), true,
+    'the row of the provider states the model too, and no level beside it');
   assert.deepEqual(texts({ notifications: ui.notifications }), [
     "Image provider: codex · saved in Pi's project image settings.",
-    "Image model: codex:gpt-6.1-terra · effort medium · saved in Pi's project image settings.",
+    "Image model: codex:gpt-6.1-terra · saved in Pi's project image settings.",
   ]);
 });
 
@@ -1808,7 +1778,7 @@ test('16e. a project pick wins over the host settings snapshot on the very next 
   const stalePi = {
     getSettings: () => ({ [settings.NAMESPACE]: { provider: 'codex', codexModel: 'gpt-6-astra' } }),
   };
-  const ui = panelHost([['\r', 's'], ['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6-sol', 'high']);
+  const ui = panelHost([['\r', 's'], ['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6-sol']);
   await run(f, {
     ui,
     pi: stalePi,
@@ -1823,14 +1793,14 @@ test('16e. a project pick wins over the host settings snapshot on the very next 
     }),
   });
 
-  assert.deepEqual(readBlock(f.projectSettingsFile), { provider: 'codex', codexModel: 'gpt-6-sol', codexEffort: 'high' },
+  assert.deepEqual(readBlock(f.projectSettingsFile), { provider: 'codex', codexModel: 'gpt-6-sol' },
     'the project document holds what the pick just wrote');
   assert.equal(ui.mounts.length, 3, 'the panel is mounted again right after the model pick');
   const header = pageRows(ui.mounts[2].firstFrame);
   assert.equal(header[1], 'provider: codex · project');
-  assert.equal(header[2], 'model: gpt-6-sol · high · project',
+  assert.equal(header[2], 'model: gpt-6-sol · project',
     'the frame after the pick shows the model the documents hold, not the host snapshot');
-  assert.equal(ui.mounts[2].firstFrame.includes('Codex (ChatGPT subscription) · ready · current: gpt-6-sol · high'), true,
+  assert.equal(ui.mounts[2].firstFrame.includes('Codex (ChatGPT subscription) · ready · current: gpt-6-sol'), true,
     'and so does the provider row of the same frame');
 });
 
@@ -1867,100 +1837,6 @@ test('16f. the model half names the document that supplies the model actually in
   const noneHeader = pageRows(noneUi.mounts[0].firstFrame);
   assert.equal(noneHeader[1], 'provider: codex', 'a resolved provider carries no scope');
   assert.equal(noneHeader[2], 'model: gpt-6-astra', 'and neither does a default model no document names');
-});
-
-// --- 21. T3 (S4 — image-ux-fixes): the thinking level rides with the model ---------------------
-
-// A codex model that reports the levels a person can pick, and the two cells that name a model.
-function reportingCodex() {
-  return registry({
-    statuses: { 'openai-codex': { configured: true, source: 'stored' } },
-    chat: {
-      'openai-codex': [
-        { id: 'gpt-6-astra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
-        { id: 'gpt-6-sol', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
-      ],
-    },
-  });
-}
-
-test('21. the thinking level rides with the model in the provider row and in every model entry', async () => {
-  const chosen = fixture();
-  fs.writeFileSync(chosen.settingsFile, `${JSON.stringify({ imageGeneration: { codexModel: 'gpt-6-sol', codexEffort: 'high' } })}\n`);
-  const chosenUi = picker({
-    selects: ['External providers', (options) => options.find((line) => line.startsWith('Codex')), 'Cancel'],
-  });
-  await run(chosen, { ui: chosenUi, registry: reportingCodex() });
-
-  assert.equal(
-    chosenUi.selectCalls[1].options.find((line) => line.startsWith('Codex')),
-    'Codex (ChatGPT subscription) · ready · current: gpt-6-sol · high',
-    'the model in effect states the level chosen with it',
-  );
-  assert.deepEqual(chosenUi.selectCalls[2].options, ['gpt-6-astra · default', 'gpt-6-sol · current · high', 'Cancel'],
-    'and so does its own entry in the model list, and only its own');
-
-  // The provider's own default: the level is the one stored for that provider, and only because the
-  // model reports it.
-  const withDefault = fixture();
-  fs.writeFileSync(withDefault.settingsFile, `${JSON.stringify({ imageGeneration: { codexEffort: 'medium' } })}\n`);
-  const withDefaultUi = picker({ selects: ['External providers', 'Cancel'] });
-  await run(withDefault, { ui: withDefaultUi, registry: reportingCodex() });
-  assert.equal(
-    withDefaultUi.selectCalls[1].options.find((line) => line.startsWith('Codex')),
-    'Codex (ChatGPT subscription) · ready · default: gpt-6-astra · medium',
-    'the default cell states the thinking too',
-  );
-
-  // A model that reports no levels shows no level, and a level it does not report is not shown for it.
-  const silent = fixture();
-  fs.writeFileSync(silent.settingsFile, `${JSON.stringify({ imageGeneration: { openaiModel: 'gpt-image-1', openaiEffort: 'high' } })}\n`);
-  const silentUi = picker({
-    selects: ['External providers', (options) => options.find((line) => line.startsWith('OpenAI')), 'Cancel'],
-  });
-  await run(silent, {
-    ui: silentUi,
-    registry: registry({ statuses: { openai: { configured: true, source: 'environment' } } }),
-  });
-  assert.equal(
-    silentUi.selectCalls[1].options.find((line) => line.startsWith('OpenAI')),
-    'OpenAI · ready · current: gpt-image-1',
-    'a model with no thinking level keeps today\'s exact cell',
-  );
-  for (const option of silentUi.selectCalls[2].options) {
-    assert.equal(/ · (?:off|minimal|low|medium|high|xhigh|max)$/.test(option), false, `the entry ${JSON.stringify(option)} states no level`);
-  }
-});
-
-// --- 21b. T3 (S4 — image-ux-fixes): a level the routed model does not report is not kept --------
-
-test('21b. a pick of a model that reports no levels leaves no stale level behind', async () => {
-  const f = fixture();
-  // A model that reports a level, and one that reports none.
-  const levels = registry({
-    statuses: { 'openai-codex': { configured: true, source: 'stored' } },
-    chat: {
-      'openai-codex': [
-        { id: 'gpt-6.1-terra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } },
-        { id: 'gpt-6-astra', type: 'chat', reasoning: false },
-      ],
-    },
-  });
-  const first = picker({ selects: ['External providers', (options) => options.find((line) => line.startsWith('Codex')), 'gpt-6.1-terra', 'medium'] });
-  await run(f, { ui: first, registry: levels });
-  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6.1-terra', codexEffort: 'medium' }, 'the level is stored with the model that reports it');
-
-  // The next pick is a model that reports none: the level stored for the old one must not survive it,
-  // and the frame after the pick must state no level at all.
-  const ui = panelHost([['\r', '\r'], ['\u001b', '\u001b']], ['gpt-6-astra · default', 'default']);
-  await run(f, { ui, registry: levels });
-  assert.deepEqual(readBlock(f.settingsFile), { codexModel: 'gpt-6-astra' },
-    'the document keeps the model and no level for it');
-  assert.equal(ui.mounts.length, 2, 'the panel is mounted again right after the model pick');
-  const header = pageRows(ui.mounts[1].firstFrame);
-  assert.equal(header[2], 'model: gpt-6-astra · global', 'the model that reports no level carries none');
-  assert.equal(ui.mounts[1].firstFrame.includes('Codex (ChatGPT subscription) · ready · current: gpt-6-astra'), true,
-    'and the provider row states exactly the model');
 });
 
 // --- 9e. S9 (image-ux-fixes): one run per focus, the dominant one first ------------------------

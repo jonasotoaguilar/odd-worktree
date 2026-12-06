@@ -91,6 +91,12 @@ test('S1: no files and no git answers one reason instead of throwing', async () 
   assert.deepEqual(await changedTests({ project: '/repo', ...seam }), { ok: false, reason: 'no-git' });
 });
 
+test('S1: a base that does not resolve is its own reason, not a missing checkout', async () => {
+  const seam = stubs();
+  seam.runGit = async () => ({ ok: false, stdout: '' });
+  assert.deepEqual(await changedTests({ base: 'nope', project: '/repo', ...seam }), { ok: false, reason: 'bad-base' });
+});
+
 test('S1: a run the index did not answer is one reason, never a throw', async () => {
   const seam = stubs({ changed: ['lib/money.js'], hunks: {} });
   seam.run = async () => ({ ok: false });

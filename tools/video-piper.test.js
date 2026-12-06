@@ -732,17 +732,21 @@ describe('the piper catalog', () => {
   });
 
   test('states the pre-install confirmation from the row, measured or published', () => {
+    // T12 (S20): the shared formatter states the name and the size once, then the total, the licence
+    // and whose digest it is — never the same licence or digest wording twice.
     const measured = binaryRow();
     assert.deepEqual(confirmationLines(measured), [
       `Download: ${ARCHIVE_NAME}, ${ARCHIVE_BYTES.length} bytes`,
+      `Total: ${ARCHIVE_BYTES.length} bytes`,
       'Licence: MIT',
-      'Digest: sha256 measured by this project on 2026-12-05 (not published by the publisher)',
+      `Digest: sha256 measured by this project on 2026-12-05, not published by the publisher, ${ARCHIVE_NAME}`,
     ]);
     const published = binaryRow({ digestSource: 'published', measuredOn: undefined });
     assert.deepEqual(confirmationLines(published), [
       `Download: ${ARCHIVE_NAME}, ${ARCHIVE_BYTES.length} bytes`,
+      `Total: ${ARCHIVE_BYTES.length} bytes`,
       'Licence: MIT',
-      'Digest: sha256 published by the publisher',
+      `Digest: sha256 published by the publisher, ${ARCHIVE_NAME}`,
     ]);
   });
 

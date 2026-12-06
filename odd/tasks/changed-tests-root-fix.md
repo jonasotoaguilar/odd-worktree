@@ -39,6 +39,16 @@ to run. Where the two answers disagree on a file, the verdict is one per-file qu
 itself — does that file reach that change (`affected -f <file>`) — so every added or dropped file
 is confirmed or refuted instead of assumed.
 
+S8. An empty reach is a fact about the graph, never a claim about the repository. When the graph
+attributes no test to a non-empty change, the answer says so and states how many test files the
+repository declares for that runner — a count read from git, which needs no graph. For a runner the
+table marks `batched` (it cannot be told "run this file": cargo, go), the map answers with that
+runner's own targets and marks the widening; `run_tests` never runs a widened set on its own, because
+an unattributed change is not a suite result.
+
+S9. `depth` means the same in both halves: the file graph receives it too, so a test beyond the graph's
+own default is not silently missing from an answer that claims to list what reaches the change.
+
 ## Tasks
 
 | ID | Specs | Route | Evidence |
@@ -50,11 +60,24 @@ is confirmed or refuted instead of assumed.
 | T5 | S6 | code-map rows: six tools, no hand-written count | `docs/codebase/code-map.md` |
 | T6 | S7 | differential matrix old base vs this branch over the nine real projects | L8, L9, L11 |
 | T6b | S7 | every delta judged by one per-file question to the index | L9 |
+| T7 | S8, S9 | attribution state, runner-own targets for a batched runner, one depth for both halves | L12 |
 
 Commits, in order: `0065e5b` (T1, T2), `8f753a1` (T3, T4), `ac1c134` (T5), `2d4a941` (T6's
-finding: the union, and the reverted weak-shape rule).
+finding: the union, and the reverted weak-shape rule), then T7 below.
 
 ## Log
+
+L12 (user, verbatim): "bien, entonces hay que resolverlo, esto es solo de rust u otros lenguajes
+tambien? recuerda dienar solucion general, a la raiz del problema, no un parche puntual" — and the gap
+itself, isolated (Node `execFile`, no shell, no rtk rewrite): in `rtk` the index says `src/lib.rs` is
+"used by 2 files" and a test file "has no other indexed file depending on it", because `tests/**` are
+separate crates importing `[lib] name` and the index does not map that name. So the graph attributes
+nothing, and the tool published that absence as "No test file reaches those changes". Not Rust-only:
+Go's depth cap hides 90 of 477 reached tests (engram), and any ecosystem whose tests name code by module
+(C#, Java, Swift) shares the missing-edge shape. Fixed generally: attribution state, a target count read
+from git, the runner's own targets for a `batched` runner, and `-d depth` passed to the file graph.
+Measured after: rtk answers 77 runner targets marked as a widening and `run_tests` refuses to run them
+(`reason: 'unattributed'`); sentinel stays attributed with 10 files; odd-worktree keeps 5 and 5.
 
 L1 (user, verbatim): "quiero que revices y pruebes en este y otros proyectos /home/jona/dev/projects
 (puedes crear worktree temporales con cambios y luego borralos) las tools de check_test y run_test,

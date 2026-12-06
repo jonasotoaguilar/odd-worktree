@@ -31,6 +31,7 @@ function stubs(plan = {}) {
       return { ok: true, stdout: (plan.changed || []).join('\0') };
     }
     if (joined === 'ls-files -z --others --exclude-standard') return { ok: true, stdout: (plan.untracked || []).join('\0') };
+    if (joined === 'ls-files -z') return { ok: true, stdout: (plan.repo === undefined ? [] : plan.repo).join('\0') };
     if (args.includes('-U0')) return { ok: true, stdout: (plan.hunks || {})[args[args.length - 1]] || '' };
     return { ok: true, stdout: '' };
   };
@@ -284,4 +285,43 @@ test('S1: a changed test file the index names is a target once, never twice', as
   seam.run = async (args) => (args[0] === 'affected' ? { ok: true, stdout: 'tools/money.test.js\n' } : { ok: false });
   const answer = await changedTests({ project: '/repo', ...seam });
   assert.deepEqual(answer.files, ['tools/money.test.js']);
+});
+
+test('S8: an empty reach is reported as unattributed, never as "no test"', async () => {
+  // The graph answered nothing. The repository still declares tests, so the honest answer is "I could not attribute
+  // this change", never the claim that no test reaches it.
+  const seam = stubs({ changed: ['lib/lib.js'], hunks: {}, repo: ['tests/a.test.js', 'tests/b.test.js', 'lib/lib.js'], manifests: { 'package.json': PACKAGE } });
+  seam.run = async (args) => (args[0] === 'node' ? { ok: true, stdout: '' } : args[0] === 'affected' ? { ok: true, stdout: '' } : { ok: true, stdout: impact([]) });
+  const answer = await changedTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.attribution, 'unattributed');
+  assert.deepEqual(answer.files, [], 'an addressable runner is not run whole on a guess');
+  assert.match(renderChangedTests(answer), /attributed no test/i);
+  assert.match(renderChangedTests(answer), /2/, 'and it states how many the repository declares');
+});
+
+test('S8: a runner that cannot address one file answers its own targets', async () => {
+  // `cargo` has no "run this file": its only answer is the target set, so an unattributed change runs that set rather
+  // than nothing. The rule is the table's `batched`, never a language.
+  const seam = stubs({ changed: ['src/lib.rs'], hunks: {}, repo: ['tests/a.rs', 'tests/b.rs', 'src/lib.rs'], manifests: { 'Cargo.toml': '[package]\nname = "x"\n[lib]\nname = "y"\n' } });
+  seam.run = async (args) => (args[0] === 'node' ? { ok: true, stdout: '' } : args[0] === 'affected' ? { ok: true, stdout: '' } : { ok: true, stdout: impact([]) });
+  const answer = await changedTests({ project: '/repo', ...seam });
+  assert.equal(answer.attribution, 'unattributed');
+  assert.deepEqual(answer.files, ['tests/a.rs', 'tests/b.rs'], 'the runner cannot be addressed per file, so its targets are the answer');
+  assert.match(renderChangedTests(answer), /attributed no test/i);
+});
+
+test('S8: a repository with no test file still says that nothing reaches', async () => {
+  const seam = stubs({ changed: ['lib/lib.js'], hunks: {}, repo: ['lib/lib.js'] });
+  seam.run = async (args) => (args[0] === 'node' ? { ok: true, stdout: '' } : args[0] === 'affected' ? { ok: true, stdout: '' } : { ok: true, stdout: impact([]) });
+  const answer = await changedTests({ project: '/repo', ...seam });
+  assert.equal(answer.attribution, 'no-targets');
+  assert.match(renderChangedTests(answer), /No test file reaches those changes/);
+});
+
+test('S9: the depth reaches the file graph too, not only the symbol queries', async () => {
+  const seam = stubs({ changed: ['lib/money.js'], hunks: { 'lib/money.js': '@@ -2 +2 @@ function rate() {' } });
+  await changedTests({ files: ['lib/money.js'], depth: 9, project: '/repo', ...seam });
+  const asked = seam.codegraph.find((call) => call.args[0] === 'affected');
+  assert.deepEqual(asked.args, ['affected', '-q', '--stdin', '-d', '9'], 'one depth for both halves');
 });

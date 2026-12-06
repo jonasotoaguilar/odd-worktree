@@ -20,6 +20,7 @@ function stubs(plan = {}) {
     if (joined === 'rev-parse --git-common-dir') return { ok: true, stdout: '/clone/.git\n' };
     if (joined.startsWith('diff --name-only')) return { ok: true, stdout: (plan.changed || ['lib/money.js']).join('\0') };
     if (joined === 'ls-files -z --others --exclude-standard') return { ok: true, stdout: '' };
+    if (joined === 'ls-files -z') return { ok: true, stdout: (plan.repo === undefined ? [] : plan.repo).join('\0') };
     if (args.includes('-U0')) return { ok: true, stdout: (plan.hunks || {})[args[args.length - 1]] || '@@ -2 +2 @@' };
     return { ok: true, stdout: '' };
   };
@@ -240,4 +241,19 @@ test('S4: a long case list and its command stay one readable line', () => {
   assert.match(text, /tools\/x\.test\.js/);
   assert.match(text, /node --test/);
   assert.match(text, /\+30 more|\u2026/, 'what was elided is stated');
+});
+
+test('S8: an unattributed change runs nothing, and says the runner would run its targets', async () => {
+  // The map widened to the runner's targets because the graph attributed nothing. Running them would turn an index gap
+  // into a suite result for a change nobody attributed, so the run states the fact and stops.
+  const seam = stubs({ affected: '', repo: ['crates/x/tests/a.rs', 'crates/x/tests/b.rs'] });
+  seam.run = async (args) => (args[0] === 'node' ? { ok: true, stdout: '' } : { ok: true, stdout: '' });
+  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\nname = "x"\n' : null);
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.reason, 'unattributed');
+  assert.equal(answer.declared, 2);
+  assert.equal(seam.execs.length, 0, 'nothing ran');
+  assert.match(renderRun(answer), /attributed no test/i);
+  assert.match(renderRun(answer), /declares 2 test files/);
 });

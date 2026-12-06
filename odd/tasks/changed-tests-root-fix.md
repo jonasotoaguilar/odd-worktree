@@ -197,3 +197,24 @@ became 7, and every remaining one is TypeScript.
 L17 (measured, this session): before S12's enumeration was trusted for the unit it covers, the same Rust answer
 carried \`src/test_util.rs\` and \`tests/common/mod.rs\` — helpers the toolchain compiles into other targets and never
 runs. Trusting the enclosure for its own unit removed both: sentinel 10 → 8, reviewgraph unchanged at 39.
+
+L18 (measured, this session — the toolchain sweep, every row of the table): one tiny real project per runner, and
+the argv the tool's own `commandsFor` builds, executed by the toolchain. All 28 rows pass except the one limit
+written below: node-test, bun, deno, jest, vitest, mocha, ava, playwright, pytest, go-test, cargo, maven, gradle,
+sbt, dotnet, rspec, phpunit, mix, swift, dart, busted, prove, dune, bazel, forge-test, testthat — and unittest,
+which no manifest can declare and is therefore reachable only by naming the runner.
+Toolchains installed for this, user-space and without sudo: maven 3.10.2 and gradle 9.9.3 and sbt 2.1.2 and
+r-base/r-testthat (mise), bazel 9.3.3 (mise), forge 1.10.1 (foundryup), jest/vitest/mocha/ava/playwright
+(npm), dotnet SDK 9.0.321 (dotnet-install.sh), php 8.5.8 + phpunit 11 (static-php + composer), busted 2.3.0
+(luarocks built from source), dune 3.25.0 (bootstrapped from source with the OCaml already present), swift
+6.0.3 (official tarball, with two library sonames symlinked for this distro).
+
+L19 (defect the sweep found, S16): `testthat::test_file("<f>")` alone does not load a package, so a real R
+package's test failed with `could not find function "rate"` — a red test that was really a missing environment.
+The row now loads the package when a DESCRIPTION is present and runs exactly the same file; a plain script
+project is unchanged.
+
+L20 (limit, not fixed, stated instead): `ctest` runs where its test set is configured. A CMake project that
+builds out of source keeps its `CTestTestfile.cmake` in `build/`, and this package does not guess a build
+directory. From the unit directory such a project answers "No tests were found!!!" while exiting 0 — which S13
+reports as SKIP, never as a passing suite. Configured in place (`cmake .`), the same row passes.

@@ -26,3 +26,12 @@ test('S15: a .NET project is named by its own project file, not by a fixed one',
   assert.equal(unit.status, 'identified');
   assert.equal(unit.runner, 'dotnet');
 });
+
+test('S16: an R package loads before its single test file runs, and a plain script still runs', () => {
+  // `testthat::test_file()` alone does not load a package, so a real test file fails with "could not find function" — a
+  // red test that is really a missing environment. Loading first when a DESCRIPTION is there serves both kinds of project.
+  const [expression] = RUNNERS.testthat.file('tests/testthat/test-money.R');
+  assert.match(expression, /testthat::test_file\("tests\/testthat\/test-money\.R"\)/);
+  assert.match(expression, /file\.exists\("DESCRIPTION"\)/, 'loads only when the project is a package');
+  assert.match(expression, /pkgload::load_all/, 'the package its tests expect is loaded');
+});

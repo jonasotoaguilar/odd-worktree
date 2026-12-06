@@ -247,3 +247,41 @@ test('S2: the symbol the query was asked about belongs to the reached names too'
   const answer = await changedTests({ project: '/repo', ...seam });
   assert.deepEqual(answer.cases['tools/money.test.js'].entries.map((entry) => entry.title), ['rate case'], 'the case calling rate is reached');
 });
+
+test('S2: the file graph widens what the changed symbols alone do not reach', async () => {
+  // `impact` follows calls; the index's own file graph also follows imports a symbol query cannot see (a crate-level
+  // `use`, a path alias). The answer is their union, so a widening never loses a test the file graph names.
+  const seam = stubs({ changed: ['lib/money.js'], hunks: { 'lib/money.js': '@@ -2 +2 @@ function rate() {' }, sources: { 'tools/money.test.js': TWO_CASES } });
+  seam.runGit = (() => { const inner = seam.runGit; return inner; })();
+  seam.run = async (args) => {
+    if (args[0] === 'affected') return { ok: true, stdout: 'tests/other.test.js\n' };
+    if (args[0] === 'node') return { ok: true, stdout: SYMBOLS };
+    return { ok: true, stdout: MONEY };
+  };
+  const answer = await changedTests({ project: '/repo', ...seam });
+  assert.deepEqual(answer.files, ['tests/other.test.js', 'tools/money.test.js'], 'the file graph first, then what the symbols reach');
+});
+
+test('S1: the index echo of the changed source file is dropped and its real tests stay', async () => {
+  const seam = stubs({
+    changed: ['lib/changed-tests.js'],
+    hunks: { 'lib/changed-tests.js': '@@ -2 +2 @@ function reach() {' },
+    symbols: { 'lib/changed-tests.js': '**lib/changed-tests.js**\n\n**Symbols**\n- `reach` (function) () — :2\n' },
+    impact: { reach: impact([{ name: 'reach', kind: 'function', filePath: 'tools/changed-tests.test.js' }]) },
+  });
+  // The index answers a module whose name resembles a test with the module itself: exactly the echo this drops.
+  seam.run = async (args) => {
+    if (args[0] === 'affected') return { ok: true, stdout: 'lib/changed-tests.js\n' };
+    if (args[0] === 'node') return { ok: true, stdout: '**lib/changed-tests.js**\n\n**Symbols**\n- `reach` (function) () — :2\n' };
+    return { ok: true, stdout: impact([{ name: 'reach', kind: 'function', filePath: 'tools/changed-tests.test.js' }]) };
+  };
+  const answer = await changedTests({ project: '/repo', ...seam });
+  assert.deepEqual(answer.files, ['tools/changed-tests.test.js']);
+});
+
+test('S1: a changed test file the index names is a target once, never twice', async () => {
+  const seam = stubs({ changed: ['tools/money.test.js'], hunks: { 'tools/money.test.js': '@@ -5,2 +5,2 @@' }, sources: { 'tools/money.test.js': TWO_CASES } });
+  seam.run = async (args) => (args[0] === 'affected' ? { ok: true, stdout: 'tools/money.test.js\n' } : { ok: false });
+  const answer = await changedTests({ project: '/repo', ...seam });
+  assert.deepEqual(answer.files, ['tools/money.test.js']);
+});

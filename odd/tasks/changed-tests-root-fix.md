@@ -14,10 +14,10 @@ Evidence: `codegraph affected -q --stdin` on `lib/codegraph-changed-tests.js` re
 itself; `codegraph affected -f 'tools/*.test.js'` returns the five real test files. `-f '*'` and
 `-f '**'` do not disable the filter, so the loss cannot be undone outside the backend.
 
-S2. The reached files and the reached cases come from ONE traversal, so they cannot disagree, and
-`depth` governs both. Evidence: before this feature `affected` answered the files and
-`impact -j` answered the case names, at different depths; `depth: 1` changed nothing about the
-file list.
+S2. The reached files are the union of the index's own file graph (which follows imports a symbol
+query cannot: a crate-level `use`, a path alias) and the reach of the changed symbols, and the cases
+come from those same symbol answers, so files and cases cannot disagree. `depth` governs the symbol
+half; the file graph keeps the depth it always had. Neither half may lose a file the other names.
 
 S3. Degradation widens or says so; it never narrows the answer to an empty list. A file whose
 cases cannot be read stays whole with a marker, a failed impact call is reported as partial, and
@@ -35,7 +35,9 @@ module registers.
 S7. The real projects keep answering what they answer today where the change reaches the same
 tests: node-test (odd-worktree, gentle-shell-bridge, herdr-gentle-shell), vitest (pi-lens-gs),
 pytest (raguard), cargo (reviewgraph, sentinel). Projects with no identifiable runner still refuse
-to run.
+to run. Where the two answers disagree on a file, the verdict is one per-file question to the index
+itself — does that file reach that change (`affected -f <file>`) — so every added or dropped file
+is confirmed or refuted instead of assumed.
 
 ## Tasks
 
@@ -78,6 +80,21 @@ the reached files off each node's `filePath`. `AFFECTED_ARGS` and the index's te
 gone. `looksLikeTest` in `lib/test-runner-detect.js` is the whole-table fallback for a project whose
 runner is not identified. RED first: the new map and run cases failed on their new expectations, then
 passed. `npm test`: 5916 tests, 5910 pass, 0 fail, 5 skipped.
+
+L9 (differential, this session): the full matrix — 25 pairs, none identical — showed the first design
+was WRONG in the direction that matters: replacing the index's file graph with a symbol-only
+traversal narrowed every answer (gentle-shell 571 → 312 for one file, sentinel 10 → 9, raguard 14 →
+14 after the polyglot fix but 6 before it). A test-selection tool may widen, never narrow. The reach
+is their union now, classified once by the table: after it, the only files the map drops are the
+misclassified source modules the defect was about, and every other project answers what it answered
+before.
+
+L10 (differential, this session): a second attempt — counting a shape that matches only through a
+parent directory (`tests/`, `test/`) for a runner the project declares — was reverted after it
+dropped nine real tests in gentle-shell (`tests/devbinary/*.devtest.ts`,
+`tests/maintainer/*.maintest.ts`, `tests/crosslane/cross-lane.mjs`), whose suite names its files
+with suffixes the table does not know. The map errs wide; `run_tests` still narrows with the
+project's own runner before it runs anything.
 
 L8 (differential, this session): the first matrix (base commit vs this branch, nine projects,
 21 differences) caught two regressions the unit tests could not: (a) `raguard` holds `apps/api`

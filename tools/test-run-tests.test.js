@@ -127,6 +127,7 @@ test('S2: a broken runner is detected again once, and the run retries with the n
   const answer = await runTests({ project: '/repo', ...seam });
   assert.equal(answer.ok, true);
   assert.equal(detections, 2, 'detected once, then once more after the broken run');
+  assert.equal(seam.execs.length, 4, 'two targets, then those two once more');
   assert.equal(answer.files.filter((entry) => entry.status === 'pass').length, 2);
 });
 

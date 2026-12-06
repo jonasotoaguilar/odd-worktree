@@ -1244,15 +1244,20 @@ describe("the default destination is Pi's generated-images directory, scoped by 
     assert.equal(fs.readFileSync(path.join(noNewline, '.gitignore'), 'utf8'), 'node_modules/\nart/staging/\n',
       'the entry follows a newline and every existing byte survives');
 
-    // Only that exact directory inside a repository: another directory, or no repository at all,
-    // leaves the file alone.
+    // Another directory, or no repository at all, leaves the file alone. A directory INSIDE the drafts
+    // directory is the same drafts directory: the entry the convention spells covers it too.
     const otherRepo = scratchRoot();
     fs.mkdirSync(path.join(otherRepo, '.git'));
-    for (const saveDir of ['assets', 'art/staging/drafts']) {
+    for (const saveDir of ['assets', 'art/other-drafts']) {
       const other = await run(makeTool().tool, { prompt: 'a red fox', saveDir }, { ctx: sessionCtx(SESSION_ID, otherRepo) });
       assert.equal(other.isError === true, false, saveDir);
     }
     assert.equal(fs.existsSync(path.join(otherRepo, '.gitignore')), false, 'nothing is written for another directory');
+    const nested = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging/drafts' }, { ctx: sessionCtx(SESSION_ID, otherRepo) });
+    assert.equal(nested.isError === true, false, 'the save in a directory inside it is not failed by it');
+    assert.equal(path.dirname(nested.details.path), path.join(otherRepo, 'art', 'staging', 'drafts'));
+    assert.equal(fs.readFileSync(path.join(otherRepo, '.gitignore'), 'utf8'), 'art/staging/\n',
+      'a directory inside the drafts directory is covered by the same entry');
 
     const loose = scratchRoot();
     const outside = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, loose) });
@@ -1347,6 +1352,41 @@ describe("the default destination is Pi's generated-images directory, scoped by 
     const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
     assert.equal(result.isError === true, false, 'the save is not failed by it');
     assert.equal(gitIgnores(repo, result.details.path), true, 'git ignores the draft this call saved');
+  });
+
+  // S5: the directory's protection is its own rule, and git is asked with four probes, so a negation
+  // of the directory itself — spelled with a wildcard the same way (`!art/stag*/`) — cancels it, and
+  // a save in a directory INSIDE it is covered by the same `art/staging/` entry. Either one left
+  // unhandled leaves the draft git will version.
+  test('S5: wildcard negation and nested saves cannot expose drafts', { skip: GIT_SKIP }, async () => {
+    for (const [name, content, saveDir] of [
+      ['a wildcard negation of the directory', 'art/staging/\n!art/stag*/\n', 'art/staging'],
+      ['a save in a directory inside it', 'notes.txt\n', 'art/staging/sub'],
+    ]) {
+      const repo = gitRepository();
+      fs.writeFileSync(path.join(repo, '.gitignore'), content);
+      const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir }, { ctx: sessionCtx(SESSION_ID, repo) });
+      assert.equal(result.isError === true, false, `${name}: the save is not failed by it`);
+      assert.equal(gitIgnores(repo, result.details.path), true, `${name}: git ignores the draft this call saved`);
+      const written = fs.readFileSync(path.join(repo, '.gitignore'), 'utf8');
+      assert.ok(written.endsWith('art/staging/\n'), `${name}: the entry is appended last, got ${JSON.stringify(written)}`);
+    }
+  });
+
+  // S5: a negation naming one draft inside the directory is a person's own exception, so the directory
+  // entry is never appended over it — `art/staging/**` keeps every other draft out of version control,
+  // and the file the person excepted stays versionable.
+  test('S5: a directory negation does not cancel a recursive contents rule', { skip: GIT_SKIP }, async () => {
+    const repo = gitRepository();
+    const content = 'art/staging/**\n!art/staging/\n!art/staging/hero.png\n';
+    fs.writeFileSync(path.join(repo, '.gitignore'), content);
+    const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(gitIgnores(repo, result.details.path), true, 'git ignores the draft this call saved');
+    const hero = path.join(repo, 'art', 'staging', 'hero.png');
+    fs.writeFileSync(hero, pngBytes());
+    assert.equal(gitIgnores(repo, hero), false, 'the exception the person wrote still holds');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content, 'no byte is added to a file holding an exception');
   });
 
   // S5: every spelling that names every draft in the directory is protection, so no byte is appended

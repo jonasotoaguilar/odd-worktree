@@ -39,7 +39,7 @@ const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 // registration gate and `settleInstall` below use — and `base` (sorted) otherwise. Every suite that asserts a literal
 // tool list reads it from here, so none of them can drift from that gate: the list is the package's own tools with the
 // CLI absent, and the same list plus the five native ones with it installed.
-const NATIVE_TOOL_NAMES = Object.freeze(['explore_code', 'symbol_search', 'callers_of', 'impact_of', 'affected_tests', 'changed_tests']);
+const NATIVE_TOOL_NAMES = Object.freeze(['explore_code', 'symbol_search', 'callers_of', 'impact_of', 'affected_tests', 'changed_tests', 'run_tests']);
 
 function expectedAgentTools(base) {
   const names = Array.isArray(base) ? [...base] : [];

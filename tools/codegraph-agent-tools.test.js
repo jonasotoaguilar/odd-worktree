@@ -26,8 +26,8 @@ const ALL_FOUR = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
 const THREE = ['explore_code', 'callers_of', 'impact_of'];
 /** S1: the test files a change reaches, held by the two roles that run tests. */
 const AFFECTED = 'affected_tests';
-const WRITE_SET = [...ALL_FOUR, AFFECTED, 'changed_tests'];
-const VERIFY_SET = [...THREE, AFFECTED, 'changed_tests'];
+const WRITE_SET = [...ALL_FOUR, AFFECTED, 'changed_tests', 'run_tests'];
+const VERIFY_SET = [...THREE, AFFECTED, 'changed_tests', 'run_tests'];
 const SEARCHERS = ['gentle-ai-explore', 'gentle-ai-worker'];
 const wantedFor = (agent) => {
   if (agent === 'gentle-ai-explore') return ALL_FOUR;
@@ -117,7 +117,7 @@ describe('On: add only the names the role uses', () => {
     put(home, { [EXPLORE]: { add: [], remove: ['symbol_search'] }, 'gentle-ai-verify': { add: [], remove: ['impact_of'] } });
     await agentTools.reconcileAgentTools({ configHome: home, enabled: true });
     assert.deepEqual(read(home)[EXPLORE], { add: ['explore_code', 'callers_of', 'impact_of'], remove: ['symbol_search'] });
-    assert.deepEqual(read(home)['gentle-ai-verify'], { add: ['explore_code', 'callers_of', AFFECTED, 'changed_tests'], remove: ['impact_of'] });
+    assert.deepEqual(read(home)['gentle-ai-verify'], { add: ['explore_code', 'callers_of', AFFECTED, 'changed_tests', 'run_tests'], remove: ['impact_of'] });
     const other = dir();
     put(other, { [EXPLORE]: { add: [], remove: ['explore_code', 'symbol_search', 'callers_of', 'impact_of'] } });
     await agentTools.reconcileAgentTools({ configHome: other, enabled: true });

@@ -380,8 +380,8 @@ describe('Codegraph+ wiring', () => {
   const ALL_FOUR = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
   const THREE = ['explore_code', 'callers_of', 'impact_of'];
   // S1: the two roles that run tests also hold the test answer, and no other role does.
-  const WRITE_SET = [...ALL_FOUR, 'affected_tests', 'changed_tests'];
-  const VERIFY_SET = [...THREE, 'affected_tests', 'changed_tests'];
+  const WRITE_SET = [...ALL_FOUR, 'affected_tests', 'changed_tests', 'run_tests'];
+  const VERIFY_SET = [...THREE, 'affected_tests', 'changed_tests', 'run_tests'];
   const setFor = (name) => {
     if (name === 'gentle-ai-explore') return ALL_FOUR;
     if (name === 'gentle-ai-worker') return WRITE_SET;

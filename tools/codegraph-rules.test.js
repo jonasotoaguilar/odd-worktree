@@ -338,7 +338,9 @@ describe('the tools each role names', () => {
 
   test('the native tools the overlay declares are the ones the texts name', () => {
     const { NATIVE_TOOL_NAMES } = require('../lib/codegraph-native-tools.js');
-    assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'affected_tests', 'changed_tests'], 'S1: the two test answers reach the roles that run tests');
+    // `run_tests` is declared and granted, but no role text names it: the orchestrator text is at its ceiling, so the
+    // tool reaches the model through its own description and guideline instead of a new step.
+    assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'affected_tests', 'changed_tests', 'run_tests'], 'S1: the two test answers and the run reach the roles that run tests');
   });
 
   test('every role stays within a token budget', () => {

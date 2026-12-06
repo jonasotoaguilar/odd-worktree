@@ -3578,16 +3578,21 @@ fallback: a single `no-session` folder under the same directory, and the answer 
 optional `saveDir` per-call directory wins over that default — an absolute path, or one resolved
 against the call's cwd, with no `~` expansion — so an asset can be put inside the project; a call
 that names a directory is saved there or refused, never quietly saved somewhere else. A call that
-saves into the repository's OWN `art/staging` — the skill's drafts directory — also makes sure that
-repository's `.gitignore` ignores it (S5), before the image exists, so the drafts stay local in the
-primary checkout and in a worktree of it alike. The decision is the text rule the skill's scripts
-fall back to without git: the LAST line naming the directory decides, in any of the three spellings
-`art/staging/`, `art/staging` and `art/staging/**`, so a later `!art/staging/` cancels the entry and
-protects nothing, and a rule naming one draft file is a different rule that says nothing about the
-directory. It is that one exact directory in that repository: a directory nested below it, a
-directory outside any repository, and a `.gitignore` that cannot be read or written are silence —
-this never fails the save and never adds a sentence to the answer — and nothing already in the file
-is touched, the entry being appended after a newline.
+saves into the repository's OWN `art/staging` — the skill's drafts directory — or anything below it
+also makes sure that repository's `.gitignore` ignores the directory (S5), before the image exists,
+so the drafts stay local in the primary checkout and in a worktree of it alike. An exception the file
+already carves for one draft — any `!` line naming a path inside `art/staging` — is left exactly as it
+is: the entry is not appended over it, so a file the person excepted never becomes ignored. Without
+such an exception the answer is git's own when git can be asked (four probes: a root-level and a
+nested draft, in two formats, all of which a rule about the directory ignores and a rule about one
+extension does not), and otherwise the text rule the skill's scripts fall back to: the LAST line
+naming the directory decides, in any of the four spellings `art/staging/`, `art/staging`,
+`art/staging/*` and `art/staging/**`, or as a glob that matches the directory, so a later
+`!art/staging/` cancels the entry and protects nothing, and a rule naming one draft file is a
+different rule that says nothing about the directory. A directory outside any repository and a
+`.gitignore` that cannot be read or written are silence — this never fails the save and never adds a
+sentence to the answer — and nothing already in the file is touched, the entry being appended after
+a newline.
 
 **The storage is reserved before the request, and every storage step is one sanitized refusal.**
 The tool creates the destination directory (mode `0700`; a tree that already holds earlier

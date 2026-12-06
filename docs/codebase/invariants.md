@@ -68,7 +68,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    and `details.alpha` read from that file's header (T32, S30)
    inline beside the path of the original it saved once in `<agent dir>/generated-images/<session id>/`
    or in the directory the call's own `saveDir` names — project storage included, and a destination at
-   the repository's own `art/staging` also makes that repository ignore it — never overwritten, never
+   or below the repository's own `art/staging` also makes that repository ignore it: four probes
+   (a root and a nested draft, in two formats) must all be ignored by git, and an exception the file
+   already carves for one draft is never overridden — never overwritten, never
    retried, naming its failure in one
    fixed sentence: no provider configured, the selected provider's missing login or key, a
    rejected credential, an exhausted quota or rate limit, a model the provider does not know, or

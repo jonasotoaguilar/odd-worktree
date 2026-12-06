@@ -1233,7 +1233,11 @@ describe('art/staging is never versioned', () => {
     assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the rule that wins last is the one appended');
     const lines = init.stderr.trim().split('\n');
     assert.equal(lines.length, 1, 'one short line saying git was not asked, got: ' + init.stderr);
-    assert.match(lines[0], /art\/staging/);
+    // S5: one sentence, and it reads true whether the file's own rule protects the directory or not.
+    assert.equal(
+      lines[0],
+      'art/staging/ was checked without git: git is not available, so the entry was read from .gitignore.',
+    );
 
     const again = runJson('art_bible.py', ['init', '--project', repo, '--force'], { cwd: repo, env: gitlessEnv() });
     assert.equal(again.code, 0, again.stderr);

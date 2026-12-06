@@ -446,7 +446,12 @@ def ensure_staging(start=None):
         return None
     ignored = _git_ignores(root)
     if ignored is None:
-        _staging_note(note or "git could not answer")
+        # The one sentence both halves print when git cannot answer: it states what happened, so it
+        # reads true whether the file's own rule protects the directory or not.
+        sys.stderr.write(
+            "%s was checked without git: %s, so the entry was read from .gitignore.\n"
+            % (STAGING_ENTRY, note or "git could not answer")
+        )
         if _carries_staging_entry(data):
             return ignore
     elif ignored:

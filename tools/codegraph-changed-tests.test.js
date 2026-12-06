@@ -6,6 +6,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const nodePath = require('node:path');
 const { changedTests, renderChangedTests } = require('../lib/codegraph-changed-tests.js');
 const { MANIFESTS } = require('../lib/test-runner-detect.js');
 
@@ -96,7 +97,7 @@ test('S1: a path repeated in the diff is asked once and answered once', async ()
 test('S1: nothing changed answers empty lists and asks the index nothing', async () => {
   const seam = stubs({ changed: [] });
   const answer = await changedTests({ project: '/repo', ...seam });
-  assert.deepEqual(answer, { ok: true, changed: [], files: [], cases: {}, partial: 0 });
+  assert.deepEqual(answer, { ok: true, changed: [], files: [], cases: {}, partial: 0, unsupported: [] });
   assert.deepEqual(seam.codegraph, []);
 });
 
@@ -153,7 +154,8 @@ test('S2: cases: false answers the files only and reads no test file', async () 
   const answer = await changedTests({ cases: false, project: '/repo', ...seam });
   assert.deepEqual(answer.files, ['tools/money.test.js']);
   assert.deepEqual(answer.cases, {});
-  assert.deepEqual(seam.reads.filter((file) => !MANIFESTS.includes(file)), [], 'no test file is read');
+  // S10 asks each unit's own manifests, so a manifest of a parent directory is read too; a test file still is not.
+  assert.deepEqual(seam.reads.filter((file) => !MANIFESTS.includes(nodePath.basename(file))), [], 'no test file is read');
 });
 
 test('S2: only the case that calls the changed symbol is reported', async () => {
@@ -296,7 +298,7 @@ test('S8: an empty reach is reported as unattributed, never as "no test"', async
   assert.equal(answer.ok, true);
   assert.equal(answer.attribution, 'unattributed');
   assert.deepEqual(answer.files, [], 'an addressable runner is not run whole on a guess');
-  assert.match(renderChangedTests(answer), /attributed no test/i);
+  assert.match(renderChangedTests(answer), /No test was attributed to this change/);
   assert.match(renderChangedTests(answer), /2/, 'and it states how many the repository declares');
 });
 
@@ -308,7 +310,7 @@ test('S8: a runner that cannot address one file answers its own targets', async 
   const answer = await changedTests({ project: '/repo', ...seam });
   assert.equal(answer.attribution, 'unattributed');
   assert.deepEqual(answer.files, ['tests/a.rs', 'tests/b.rs'], 'the runner cannot be addressed per file, so its targets are the answer');
-  assert.match(renderChangedTests(answer), /attributed no test/i);
+  assert.match(renderChangedTests(answer), /the index attributed no test: these are the runner's own 2 targets/);
 });
 
 test('S8: a repository with no test file still says that nothing reaches', async () => {

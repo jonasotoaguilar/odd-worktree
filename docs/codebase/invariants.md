@@ -55,7 +55,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    schema and its description are fixed at
    registration — no per-turn refresh, model listing tool, status command or background probe;
    the picker that chooses a provider and a model is `/image-generation`, its own command, which writes
-   the provider and one model (and effort) per provider into Pi's own settings document, and
+   the provider and one model per provider into Pi's own settings document and nothing else — no
+   thinking level is stored (S10), so a `<provider>Effort` a document holds is neither read nor
+   written nor removed — and
    `codex` is dispatched through the subscription transport asking for the routing model stored
    for it — and it accepts only an `OAuth`
    credential from `codex-images` or `openai-codex` and never falls back
@@ -64,8 +66,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    returns the accepted image — `png` by default, or the `jpeg`/`webp` the two output options asked
    for on a route whose wire can produce it, with the saved extension and MIME the format really is
    and `details.alpha` read from that file's header (T32, S30)
-   inline beside the path of the original it saved once in a fresh private OS-temp
-   directory (never project storage, never overwritten, never retried), naming its failure in one
+   inline beside the path of the original it saved once in `<agent dir>/generated-images/<session id>/`
+   or in the directory the call's own `saveDir` names — project storage included, and a destination at
+   or below the repository's own `art/staging` also makes that repository ignore it: four probes
+   (a root and a nested draft, in two formats) must all be ignored by git, and an exception the file
+   already carves for one draft is never overridden — never overwritten, never
+   retried, naming its failure in one
    fixed sentence: no provider configured, the selected provider's missing login or key, a
    rejected credential, an exhausted quota or rate limit, a model the provider does not know, or
    an image nobody can confirm — never by switching provider inside one call; `/image-generation` is the
@@ -74,9 +80,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
    installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
    the publisher's own file metadata rather than measured here, so a shipped install is decided by
-   the digest — whose chosen provider, model and `effort` are written one key at a time into Pi's own
+   the digest — whose chosen provider and model are written one key at a time into Pi's own
    settings document through the byte-preserving splice of `lib/image-generation/settings.js`
-   and never by reserializing it, and whose local install states size, estimated memory, format,
+   and never by reserializing it, whose one key besides the selected provider is that provider's model
+   — no thinking level is written, read or removed (S10: a `<provider>Effort` is an unknown key) —
+   and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
    downloads in ONE `https:` attempt through `lib/image-generation/local/download.js` — resuming
    from the `.partial` file it appends to and deleting nothing, bounded by the catalog's size plus
@@ -102,7 +110,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    (`lib/bash-design.js`, `lib/diff-design.js`) on the two lines the shell API owns, one
    `Card tool` line over `bash`, `read`, `write`, `edit`, the three
    read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the five native CodeGraph tools this
-   package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of` and `affected_tests`; the single
+   package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of` and `affected_tests`) and the one
+   image tool `image_generate`, which the image card asks about; the single
    `tool: "bash"` design on a shell API older
    than 0.6.0) and one `Card file` line over `write` and `edit`, the first claiming `write` and
    `edit` through a scope limited to skill and ODD paths so the file card's question is
@@ -845,11 +854,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     a default-shell renderer (`read`, `write`), and untouched, with no box, no
     padding and no background, for one that frames itself (Pi's `edit`).
 
-    **The jobs and CodeGraph cards claim their tools on every answer, because Pi
-    never asks twice.** The host resolves a tool's renderers ONCE, when it mounts
+    **The jobs, image and CodeGraph cards claim their tools on every answer,
+    because Pi never asks twice.** The host resolves a tool's renderers ONCE, when it mounts
     the card (`interactive-mode.js` hands the definition it resolved to
     `ToolExecutionComponent`), so a `Card tool` gate read at resolver time could
-    only ever reach the next card. Both gates are therefore read INSIDE the
+    only ever reach the next card. The gates are therefore read INSIDE the
     component's `render(width)`, which the host does run on every frame, and both
     cards draw the host's own rows for every answer but `activity`:
     `bash_background`, `monitor`, `job_stop` and `job_list` have no renderer of their
@@ -857,7 +866,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `formatToolCallWithArgs` for the call, `createResultFallback` for the result
     (read with the host's own `sanitizeBinaryOutput(stripAnsi(...))`), inside the
     same reproduced box, whose ONE closing blank is the call's only while no result
-    follows and the result's afterwards; the CodeGraph card hands the row to the
+    follows and the result's afterwards; the image card is that same case exactly —
+    `image_generate` has no renderer of its own, so it reproduces that fallback for
+    both halves, and hands BOTH back when the answer's summary line
+    (`image_generate · <model> · <mime> · <bytes>`) and its `saved:`
+    line are not the ones it can read; the CodeGraph card hands the row to the
     chain's own renderers, captured by reference when the card was built, and
     reproduces that same fallback for a tool whose definition resolved none (Pi's
     own `codegraph`, which declares `renderShell: "self"`: its rows are drawn bare,

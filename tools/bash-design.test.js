@@ -849,7 +849,7 @@ describe('the Card tool line', () => {
     // answers `undefined` for both (`computeActivity` knows only bash and the three read-only
     // shell marks), so their rows come back byte for byte and the host's own card is never lost.
     const design = designFor('0.6.0');
-    assert.deepEqual(design.tools, ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS]);
+    assert.deepEqual(design.tools, ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate']);
     const answer = (tool) => (design.tools.includes(tool) ? { kind: 'design', design } : { kind: 'not-covered' });
     assert.equal(answer('write').kind, 'design', 'a write is covered by the line');
     assert.equal(answer('write').design.id, BASH_DESIGN_ID);
@@ -869,7 +869,7 @@ describe('the Card tool line', () => {
   test('a 0.6.0 shell API gets ONE grouped registration over bash and the read-only tools', () => {
     const design = designFor('0.6.0');
     assert.equal(design.line, 'tool', 'the row the shell API derives is `Card tool`');
-    assert.deepEqual(design.tools, ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS]);
+    assert.deepEqual(design.tools, ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate']);
     assert.equal(Object.hasOwn(design, 'tool'), false, 'never both shapes');
     assert.equal(design.id, BASH_DESIGN_ID);
     assert.equal(design.label, BASH_DESIGN_LABEL);
@@ -1272,7 +1272,7 @@ describe('the scoped claim', () => {
 
   test('the line gains edit, and every other tool keeps its whole claim', () => {
     const design = toolsActivityDesign();
-    assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'edit']);
+    assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate', 'edit']);
     for (const tool of ['bash', 'grep', 'find', 'ls', 'read']) {
       assert.equal(Object.hasOwn(design.scopes, tool), false, `${tool} is claimed for every call`);
     }
@@ -1306,7 +1306,7 @@ describe('the scoped claim', () => {
         assert.equal(design.scopes.write, design.scopes.edit, version);
         continue;
       }
-      assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS], `${version}: today's tools`);
+      assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate'], `${version}: today's tools`);
       assert.deepEqual(
         Object.keys(design).sort(),
         ['apply', 'description', 'id', 'label', 'line', 'name', 'preview', 'tools'],
@@ -1326,7 +1326,7 @@ describe('the scoped claim', () => {
       const design = calls.at(-1);
       assert.equal(design.line, 'tool', version);
       assert.equal(design.scopes, undefined, `${version}: a prerelease of 0.9.0 does not meet the 0.9.0 cutoff`);
-      assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS], version);
+      assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate'], version);
     }
   });
 
@@ -1336,7 +1336,7 @@ describe('the scoped claim', () => {
     assert.equal(calls[0].id, 'odd-worktree.capability-probe', 'the grouped shape is still probed');
     const design = calls.at(-1);
     assert.equal(design.scopes, undefined, 'an unreadable release never takes a scoped registration');
-    assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS]);
+    assert.deepEqual([...design.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate']);
   });
 });
 
@@ -1364,7 +1364,7 @@ describe('the release rule is semver order, on both lines at once (S6)', () => {
       try {
         assert.deepEqual(registration.seen.map((design) => design.line), ['tool'], `${version}: the grouped line, and no file line`);
         assert.equal(registration.tags.scopes, undefined, `${version}: below 0.9.0, so no scope`);
-        assert.deepEqual([...registration.tags.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS], `${version}: ten tools, no edit`);
+        assert.deepEqual([...registration.tags.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate'], `${version}: ten tools, no edit`);
         assert.equal(registration.diff, undefined, `${version}: nothing is offered for a row the shell API would refuse`);
       } finally {
         registration.dispose();
@@ -1378,7 +1378,7 @@ describe('the release rule is semver order, on both lines at once (S6)', () => {
       try {
         assert.deepEqual(registration.seen.map((design) => design.line), ['tool', 'file'], `${version}: both lines`);
         assert.equal(registration.tags.scopes.write, registration.tags.scopes.edit, `${version}: the scope is on the line`);
-        assert.deepEqual([...registration.tags.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'edit'], `${version}: eleven tools`);
+        assert.deepEqual([...registration.tags.tools], ['bash', 'grep', 'find', 'ls', 'read', 'write', 'bash_background', 'monitor', 'job_stop', 'job_list', ...CODEGRAPH_TOOLS, 'image_generate', 'edit'], `${version}: eleven tools`);
         assert.equal(registration.diff.id, 'odd-worktree.file', version);
         assert.equal(registration.diff.label, 'color', version);
         assert.deepEqual([...registration.diff.tools], ['write', 'edit'], version);

@@ -63,6 +63,38 @@ const sessionDir = (agentRoot, sessionId = SESSION_ID) => path.join(generatedRoo
 /** What a directory holds, and nothing when it does not exist yet: `[]` means nothing was created. */
 const createdIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
+// S5: whether a draft is really ignored is git's own answer, so these cases run git in a repository
+// git made and ask it about the path the call saved. A machine without git skips them rather than
+// answering from the tool's own reading of the file, which is the reading under test.
+const GIT = process.env.GIT || 'git';
+const gitProbe = spawnSync(GIT, ['--version'], { encoding: 'utf8' });
+const GIT_SKIP = gitProbe.error ? `${GIT} is not available: ${gitProbe.error.message}` : false;
+
+/** A scratch repository git really initialised. */
+function gitRepository() {
+  const dir = scratchRoot();
+  const init = spawnSync(GIT, ['init', '--quiet', dir], { encoding: 'utf8' });
+  assert.equal(init.status, 0, `git init failed: ${init.stderr}`);
+  return dir;
+}
+
+/** git's own answer for one saved path: true when `git check-ignore` says it is ignored. */
+function gitIgnores(repo, file) {
+  const check = spawnSync(GIT, ['check-ignore', '--quiet', path.relative(repo, file)], { cwd: repo, encoding: 'utf8' });
+  assert.ok(check.status === 0 || check.status === 1, `git check-ignore answered neither way: ${check.status} ${check.stderr}`);
+  return check.status === 0;
+}
+
+/** The shortest WebP header the tool accepts, for a draft whose extension a png-only rule misses. */
+function webpImage() {
+  const bytes = Buffer.alloc(24);
+  bytes.write('RIFF', 0, 'latin1');
+  bytes.writeUInt32LE(16, 4);
+  bytes.write('WEBP', 8, 'latin1');
+  bytes.write('VP8 ', 12, 'latin1');
+  return bytes;
+}
+
 // The three destination sentences, verbatim: what the answer says about where the original
 // lives decides whether a person can find the file again, so each one is pinned here.
 const DEFAULT_SAVED_LINE = "The original is saved at that path and is never overwritten. It lives in Pi's generated-images directory, in this session's own folder; pass `saveDir` to save it somewhere else.";
@@ -271,6 +303,22 @@ describe('the provider is the one /image-generation selected, resolved on the ca
     assert.equal(result.details.model, 'codex:gpt-6.2-sol', 'the host\'s own merged view is the stored selection');
     assert.equal(seen.request, 1);
     assert.equal(fs.existsSync(path.join(agentRoot, 'settings.json')), false, 'and nothing is written for it');
+  });
+
+  // S2 (image-ux-fixes): `/image-generation` writes Pi's own documents, so a document WINS for every
+  // key it holds — the host's merged snapshot would otherwise keep answering the pre-pick value.
+  test('S2: a model the picker just wrote is the model a call sends, whatever the host snapshot says', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'codex', codexModel: 'gpt-6-astra' });
+    const { tool, seen } = makeTool({
+      agentRoot,
+      // The host's own merged view, read before the pick: it still names the model it replaced.
+      pi: { getSettings: () => ({ imageGeneration: { provider: 'codex', codexModel: 'gpt-6.2-sol' } }) },
+    });
+    const result = await run(tool, { prompt: 'a red fox' });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.payloads[0].model, 'gpt-6-astra', 'the wire is asked for the model the document holds');
+    assert.equal(result.details.model, 'codex:gpt-6-astra');
   });
 
   test('a stored provider that is still ready is kept, and a better-ranked one that is ready never takes over', async () => {
@@ -568,6 +616,47 @@ describe('a selected model is dispatched through the roster', () => {
     assert.ok(textOf(result).includes(DEFAULT_SAVED_LINE), 'the saved-destination sentence is unchanged');
     assert.equal(textOf(result).includes(PI_KEY), false, 'the key never reaches the answer');
     assert.deepEqual(registry.calls.auth, ['openai'], 'Pi resolves exactly the key of the named provider');
+  });
+
+  // S10 (image-ux-fixes): no thinking level is stored, read or printed — the request body never
+  // carried one. A document that still holds a level, and a host that still reports levels for the
+  // routed model, change nothing: the answer states the model alone, and the unknown key survives the
+  // call exactly as its owner left it.
+  test('S10: a stored level is neither read nor printed, and the result line states the model alone', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'codex', codexModel: 'gpt-6-astra', codexEffort: 'medium' });
+    const { tool, seen } = makeTool({ agentRoot });
+    const modelRegistry = {
+      getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'stored' } : {}),
+      isUsingOAuth: usesOAuth(),
+      getModels: (provider) => (provider === 'openai-codex'
+        ? [{ id: 'gpt-6-astra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } }]
+        : []),
+    };
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assert.equal(seen.request, 1, 'the subscription transport ran');
+    assert.equal(result.details.model, 'codex:gpt-6-astra');
+    assertTextMatches(textOf(result), /^image_generate · codex:gpt-6-astra · image\/png · \d+ bytes$/m,
+      'the model, the format and the size, and nothing between the model and the format');
+    assert.deepEqual(storedBlock(agentRoot), { provider: 'codex', codexModel: 'gpt-6-astra', codexEffort: 'medium' },
+      'the key this build does not know is neither read nor deleted');
+  });
+
+  // A model that reports no thinking level has none stored, so its line is byte for byte the line
+  // this tool has always answered.
+  test('S4: a model with no thinking level keeps today\'s exact result line', async () => {
+    const agentRoot = scratchRoot();
+    writeImageSettings(agentRoot, { provider: 'openai', openaiModel: 'gpt-image-1' });
+    const modelRegistry = readyRegistry({ statuses: { openai: { configured: true, source: 'environment' } } });
+    const { tool } = makeTool({
+      agentRoot,
+      fetchImpl: async () => jsonAnswer(200, { data: [{ b64_json: pngBytes().toString('base64') }] }),
+    });
+    const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry } });
+    assert.notEqual(result.isError, true, textOf(result));
+    assertTextMatches(textOf(result), /^image_generate · openai:gpt-image-1 · image\/png · \d+ bytes$/m,
+      'no thinking field appears for a model that reports none');
   });
 
   test('a stored google provider is sent over the Gemini wire', async () => {
@@ -1117,6 +1206,219 @@ describe("the default destination is Pi's generated-images directory, scoped by 
       assert.equal(result.isError === true, false, `${name}: the tool answers instead of refusing`);
       assert.equal(path.dirname(result.details.path), path.join(generatedRoot(agentRoot), 'no-session'), name);
       assert.ok(textOf(result).includes(SHARED_SCOPE_SAVED_LINE), `${name}: the answer names the fallback:`);
+    }
+  });
+
+  // S5 (image-ux-fixes): this tool is one of the components that saves into `art/staging`, so a call
+  // that saves there ensures the repository ignores it — only for that exact directory, in any of the
+  // convention's three spellings, byte-safely, and never at the cost of the save itself.
+  test('S5: a save into the repository\'s own art/staging ensures .gitignore ignores it', async () => {
+    const repo = scratchRoot();
+    fs.mkdirSync(path.join(repo, '.git'));
+    const { tool } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(path.dirname(result.details.path), path.join(repo, 'art', 'staging'));
+    assert.ok(fs.existsSync(result.details.path), 'the image is saved');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/\n', 'the entry the convention spells is appended');
+    assert.ok(textOf(result).includes(CALL_DIR_SAVED_LINE), 'and no notice was added to the answer');
+
+    // The three spellings the convention accepts are all protection, so no byte is added to them.
+    for (const existing of ['art/staging/', 'art/staging', 'art/staging/**']) {
+      const protectedRepo = scratchRoot();
+      fs.mkdirSync(path.join(protectedRepo, '.git'));
+      const content = `node_modules/\n${existing}\n`;
+      fs.writeFileSync(path.join(protectedRepo, '.gitignore'), content);
+      const protectedTool = makeTool();
+      const kept = await run(protectedTool.tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, protectedRepo) });
+      assert.equal(kept.isError === true, false, existing);
+      assert.equal(fs.readFileSync(path.join(protectedRepo, '.gitignore'), 'utf8'), content, `${existing}: the bytes are unchanged`);
+    }
+
+    // A file that does not end with a newline gets one before the entry, and every existing byte stays.
+    const noNewline = scratchRoot();
+    fs.mkdirSync(path.join(noNewline, '.git'));
+    fs.writeFileSync(path.join(noNewline, '.gitignore'), 'node_modules/');
+    const appended = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, noNewline) });
+    assert.equal(appended.isError === true, false);
+    assert.equal(fs.readFileSync(path.join(noNewline, '.gitignore'), 'utf8'), 'node_modules/\nart/staging/\n',
+      'the entry follows a newline and every existing byte survives');
+
+    // Another directory, or no repository at all, leaves the file alone. A directory INSIDE the drafts
+    // directory is the same drafts directory: the entry the convention spells covers it too.
+    const otherRepo = scratchRoot();
+    fs.mkdirSync(path.join(otherRepo, '.git'));
+    for (const saveDir of ['assets', 'art/other-drafts']) {
+      const other = await run(makeTool().tool, { prompt: 'a red fox', saveDir }, { ctx: sessionCtx(SESSION_ID, otherRepo) });
+      assert.equal(other.isError === true, false, saveDir);
+    }
+    assert.equal(fs.existsSync(path.join(otherRepo, '.gitignore')), false, 'nothing is written for another directory');
+    const nested = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging/drafts' }, { ctx: sessionCtx(SESSION_ID, otherRepo) });
+    assert.equal(nested.isError === true, false, 'the save in a directory inside it is not failed by it');
+    assert.equal(path.dirname(nested.details.path), path.join(otherRepo, 'art', 'staging', 'drafts'));
+    assert.equal(fs.readFileSync(path.join(otherRepo, '.gitignore'), 'utf8'), 'art/staging/\n',
+      'a directory inside the drafts directory is covered by the same entry');
+
+    const loose = scratchRoot();
+    const outside = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, loose) });
+    assert.equal(outside.isError === true, false);
+    assert.equal(fs.existsSync(path.join(loose, '.gitignore')), false, 'no repository, no entry');
+
+    // A `.gitignore` that cannot be read is silence: the image is saved and answered as always.
+    const unreadable = scratchRoot();
+    fs.mkdirSync(path.join(unreadable, '.git'));
+    fs.mkdirSync(path.join(unreadable, '.gitignore'));
+    const silence = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, unreadable) });
+    assert.equal(silence.isError === true, false, 'the save is not failed by an unreadable file');
+    assert.ok(fs.existsSync(silence.details.path), 'the image is saved');
+    assert.ok(textOf(silence).includes(CALL_DIR_SAVED_LINE), 'and the answer says exactly where it lives');
+  });
+
+  // S5: a rule naming one file inside the directory is a different rule, so it protects the directory
+  // nothing and the convention's own entry is appended.
+  test('S5: a single-file rule is not protection of the directory', async () => {
+    const repo = scratchRoot();
+    fs.mkdirSync(path.join(repo, '.git'));
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'art/staging/draft.png\n');
+    const { tool } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/draft.png\nart/staging/\n',
+      'one file ignored is not the directory ignored');
+  });
+
+  // S5: git reads a `.gitignore` top to bottom and the last matching rule wins, so an entry a later
+  // `!` negation cancels protects nothing — and appending is what wins, because it comes last.
+  test('S5: a later negation means the directory is unprotected, so the entry is appended', async () => {
+    const repo = scratchRoot();
+    fs.mkdirSync(path.join(repo, '.git'));
+    const content = 'art/staging/\n!art/staging/\n';
+    fs.writeFileSync(path.join(repo, '.gitignore'), content);
+    const { tool } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content + 'art/staging/\n',
+      'the rule that wins last is the one appended');
+  });
+
+  // S5: the shapes of the rule below, and the four spellings that are protection, ask git itself
+  // (`git check-ignore`) whether the draft this call saved is really ignored, in a repository git
+  // made: a rule the tool reads one way and git reads another is exactly what left drafts versioned,
+  // and no file-content assertion can stand in for git's answer.
+  test('S5: a rule indented by a leading space protects nothing, and the saved draft is ignored', { skip: GIT_SKIP }, async () => {
+    // git keeps a leading space as part of the pattern — ` art/staging/` names another path — and a
+    // no-break byte is not whitespace to git at all, so neither rule protects the directory.
+    for (const [name, content] of [
+      ['a space', Buffer.from(' art/staging/\n', 'latin1')],
+      ['a no-break byte', Buffer.concat([Buffer.from([0xa0]), Buffer.from('art/staging/\n', 'latin1')])],
+    ]) {
+      const repo = gitRepository();
+      fs.writeFileSync(path.join(repo, '.gitignore'), content);
+      const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+      assert.equal(result.isError === true, false, `${name}: the save is not failed by it`);
+      assert.equal(gitIgnores(repo, result.details.path), true, `${name}: git ignores the draft this call saved`);
+    }
+  });
+
+  // S5: `!/art/staging/` is the entry `art/staging/` anchored at the repository root, and a negation
+  // cancels it. A rule the tool does not recognise as a negation reads as protection and leaves the
+  // draft versioned.
+  test('S5: an anchored negation cancels the entry, and the saved draft is ignored', { skip: GIT_SKIP }, async () => {
+    const repo = gitRepository();
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'art/staging/\n!/art/staging/\n');
+    const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(gitIgnores(repo, result.details.path), true, 'git ignores the draft this call saved');
+  });
+
+  // S5: a glob that names one extension says nothing about a draft of another, so it is not
+  // protection of the directory. The saved draft here is a webp the rule does not name — only the
+  // convention's own entry keeps it out of version control.
+  test('S5: a glob that names one extension protects nothing, and the saved draft is ignored', { skip: GIT_SKIP }, async () => {
+    const repo = gitRepository();
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'art/staging/*.png\n');
+    const tool = makeTool({ requestImage: async () => ({ bytes: webpImage() }) }).tool;
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'art/staging', outputFormat: 'webp' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, textOf(result));
+    assert.match(result.details.path, /\.webp$/, 'the saved draft carries the extension that rule does not name');
+    assert.equal(gitIgnores(repo, result.details.path), true, 'git ignores the draft this call saved');
+  });
+
+  // S5: the last matching line decides, and a negation means not protected — appending is what wins,
+  // because it comes last.
+  test('S5: a later negation is the rule that decides, and the saved draft is ignored', { skip: GIT_SKIP }, async () => {
+    const repo = gitRepository();
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'art/staging/\n!art/staging/\n');
+    const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(gitIgnores(repo, result.details.path), true, 'git ignores the draft this call saved');
+  });
+
+  // S5: the directory's protection is its own rule, and git is asked with four probes, so a negation
+  // of the directory itself — spelled with a wildcard the same way (`!art/stag*/`) — cancels it, and
+  // a save in a directory INSIDE it is covered by the same `art/staging/` entry. Either one left
+  // unhandled leaves the draft git will version.
+  test('S5: wildcard negation and nested saves cannot expose drafts', { skip: GIT_SKIP }, async () => {
+    for (const [name, content, saveDir] of [
+      ['a wildcard negation of the directory', 'art/staging/\n!art/stag*/\n', 'art/staging'],
+      ['a save in a directory inside it', 'notes.txt\n', 'art/staging/sub'],
+    ]) {
+      const repo = gitRepository();
+      fs.writeFileSync(path.join(repo, '.gitignore'), content);
+      const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir }, { ctx: sessionCtx(SESSION_ID, repo) });
+      assert.equal(result.isError === true, false, `${name}: the save is not failed by it`);
+      assert.equal(gitIgnores(repo, result.details.path), true, `${name}: git ignores the draft this call saved`);
+      const written = fs.readFileSync(path.join(repo, '.gitignore'), 'utf8');
+      assert.ok(written.endsWith('art/staging/\n'), `${name}: the entry is appended last, got ${JSON.stringify(written)}`);
+    }
+  });
+
+  // S5: a negation naming one draft inside the directory is a person's own exception, so the directory
+  // entry is never appended over it — `art/staging/**` keeps every other draft out of version control,
+  // and the file the person excepted stays versionable.
+  test('S5: a directory negation does not cancel a recursive contents rule', { skip: GIT_SKIP }, async () => {
+    const repo = gitRepository();
+    const content = 'art/staging/**\n!art/staging/\n!art/staging/hero.png\n';
+    fs.writeFileSync(path.join(repo, '.gitignore'), content);
+    const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(gitIgnores(repo, result.details.path), true, 'git ignores the draft this call saved');
+    const hero = path.join(repo, 'art', 'staging', 'hero.png');
+    fs.writeFileSync(hero, pngBytes());
+    assert.equal(gitIgnores(repo, hero), false, 'the exception the person wrote still holds');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content, 'no byte is added to a file holding an exception');
+  });
+
+  // S5: a glob that names the directory protects it as written, and a CRLF terminator is still a rule
+  // about the directory — in both cases nothing is appended and both levels of draft stay ignored.
+  test('S5: wildcard and CRLF directory rules preserve bytes and protect both levels', { skip: GIT_SKIP }, async () => {
+    for (const content of ['art/stag*/\n', 'art/staging/\r\n']) {
+      const repo = gitRepository();
+      fs.writeFileSync(path.join(repo, '.gitignore'), content);
+      const result = await run(makeTool().tool, { prompt: 'a fern', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+      assert.ok(fs.existsSync(result.details.path), `${JSON.stringify(content)}: the save landed`);
+      assert.ok(gitIgnores(repo, result.details.path), `${JSON.stringify(content)}: git ignores the saved draft`);
+      assert.deepEqual(fs.readFileSync(path.join(repo, '.gitignore')), Buffer.from(content), `${JSON.stringify(content)}: no byte is added`);
+      for (const leaf of ['probe.png', 'probe.psd', 'sub/probe.png', 'sub/probe.psd']) {
+        const draft = path.join(repo, 'art', 'staging', leaf);
+        fs.mkdirSync(path.dirname(draft), { recursive: true });
+        fs.writeFileSync(draft, 'draft');
+        assert.ok(gitIgnores(repo, draft), `${JSON.stringify(content)}: ${leaf} is ignored too`);
+      }
+    }
+  });
+
+  // S5: every spelling that names every draft in the directory is protection, so no byte is appended
+  // to it — `art/staging/*` included, which the loop above (a made-up `.git` directory) does not cover.
+  test('S5: the four spellings that name the directory are protection, and the draft is ignored', { skip: GIT_SKIP }, async () => {
+    for (const existing of ['art/staging/', 'art/staging', 'art/staging/**', 'art/staging/*']) {
+      const repo = gitRepository();
+      const content = `node_modules/\n${existing}\n`;
+      fs.writeFileSync(path.join(repo, '.gitignore'), content);
+      const result = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+      assert.equal(result.isError === true, false, existing);
+      assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content, `${existing}: the bytes are unchanged`);
+      assert.equal(gitIgnores(repo, result.details.path), true, `${existing}: git ignores the draft this call saved`);
     }
   });
 

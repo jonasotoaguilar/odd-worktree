@@ -654,7 +654,7 @@ describe('art_bible.py', () => {
     assert.equal(clean.data.warnings.length, 1, 'the template names a hero_ref no project has');
 
     const project = projectFixture();
-    const copy = path.join(project, 'art', 'references', 'lamplighter-hero.png');
+    const copy = path.join(project, 'assets', 'references', 'lamplighter-hero.png');
     fs.mkdirSync(path.dirname(copy), { recursive: true });
     fs.copyFileSync(draw('sprite'), copy);
     const resolved = runJson('art_bible.py', ['validate', '--bible', path.join(project, 'art', 'art-bible.json'), '--strict']);
@@ -1011,5 +1011,410 @@ describe('asset_manifest.py', () => {
     const missing = runJson('asset_manifest.py', ['check', '--manifest', manifest], { cwd: project });
     assert.equal(missing.code, 1);
     assert.deepEqual(missing.data.missing, ['hero']);
+  });
+});
+
+// --- art/staging is never versioned ----------------------------------------------------
+
+// image-generation T5 (S5): a draft is temporary and stays local. The root comes from git, so a
+// session standing in the primary checkout or in a worktree of it lands on the same .gitignore.
+
+const GIT = process.env.GIT || 'git';
+const gitProbe = spawnSync(GIT, ['--version'], { encoding: 'utf8' });
+const GIT_SKIP = gitProbe.error ? GIT + ' is not available: ' + gitProbe.error.message : false;
+
+function gitRepository() {
+  const dir = scratch('git-project');
+  const result = spawnSync(GIT, ['init', '--quiet', dir], { encoding: 'utf8' });
+  assert.equal(result.status, 0, 'git init failed: ' + result.stderr);
+  return dir;
+}
+
+// The shell `PATH` decides whether the scripts find git at all: this directory holds only the
+// interpreter, so `git check-ignore` raises the same missing-executable error a machine without git
+// raises, and the text fallback has to decide.
+function gitlessEnv() {
+  const dir = scratch('gitless-bin');
+  const interpreter = spawnSync(PY, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
+  assert.equal(interpreter.status, 0, 'the interpreter path is readable: ' + interpreter.stderr);
+  const shim = path.join(dir, 'python3');
+  fs.writeFileSync(shim, '#!/bin/sh\nexec "' + interpreter.stdout.trim() + '" "$@"\n');
+  fs.chmodSync(shim, 0o755);
+  return Object.assign({}, process.env, { PATH: dir });
+}
+
+function stagingEntries(repo) {
+  const file = path.join(repo, '.gitignore');
+  if (!fs.existsSync(file)) {
+    return [];
+  }
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .map((line) => line.trim().replace(/\*+$/, '').replace(/\/+$/, ''))
+    .filter((line) => line === 'art/staging');
+}
+
+// The verdict is git's own: `check-ignore --quiet` exits 0 only for a path git really ignores, so a
+// README line or a rule about another format never reads as protection.
+function gitIgnores(repo, file) {
+  return spawnSync(GIT, ['check-ignore', '--quiet', file], { cwd: repo, encoding: 'utf8' }).status === 0;
+}
+
+describe('art/staging is never versioned', () => {
+  test('art_bible.py init creates art/staging and ignores it once', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    const staging = path.join(repo, 'art', 'staging');
+    assert.equal(fs.existsSync(staging) && fs.statSync(staging).isDirectory(), true, 'art/staging/ is created');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/\n');
+
+    const asset = path.join(repo, 'assets', 'character', 'lamplighter-front.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('sprite'), asset);
+    const recorded = runJson(
+      'asset_manifest.py',
+      ['record', asset, '--id', 'lamplighter-front', '--kind', 'character'],
+      { cwd: repo },
+    );
+    assert.equal(recorded.code, 0, recorded.stderr);
+    assert.equal(stagingEntries(repo).length, 1, 'the second run duplicates nothing');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/\n', 'the bytes are unchanged');
+  });
+
+  test('leaves an existing entry alone in all three spellings', { skip: SKIP || GIT_SKIP }, () => {
+    for (const existing of ['art/staging/', 'art/staging', 'art/staging/**']) {
+      const repo = gitRepository();
+      const content = 'node_modules/\n' + existing + '\n';
+      fs.writeFileSync(path.join(repo, '.gitignore'), content, 'utf8');
+      const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+      assert.equal(init.code, 0, init.stderr);
+      assert.equal(fs.existsSync(path.join(repo, 'art', 'staging')), true, 'art/staging/ is created');
+      assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content, existing + ' is not duplicated');
+    }
+  });
+
+  test('appends the entry after the lines a .gitignore already carries', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\ndist/\n', 'utf8');
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'node_modules/\ndist/\nart/staging/\n');
+  });
+
+  test('outside a git repository the script writes its file and says one line', { skip: SKIP }, () => {
+    const dir = scratch('no-repository');
+    const env = Object.assign({}, process.env, { GIT_CEILING_DIRECTORIES: path.dirname(dir) });
+    const init = runJson('art_bible.py', ['init', '--project', dir], { cwd: dir, env: env });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.existsSync(path.join(dir, 'art', 'art-bible.json')), true, 'the bible is written anyway');
+    const lines = init.stderr.trim().split('\n');
+    assert.equal(lines.length, 1, 'one short line, got: ' + init.stderr);
+    assert.match(lines[0], /art\/staging/);
+    assert.equal(fs.existsSync(path.join(dir, '.gitignore')), false, 'nothing is invented outside a repository');
+  });
+
+  // S5: a `.gitignore` is a byte file a person wrote, in whatever encoding they wrote it. Reading it
+  // as text made `init` abort with a UnicodeDecodeError on the first non-UTF-8 byte, and the draft
+  // it was protecting went into the repository untracked-but-versioned.
+  test('init preserves non-UTF-8 ignore bytes and protects staging', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    const original = Buffer.from([35, 32, 255, 10]);
+    fs.writeFileSync(ignore, original);
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, 'a non-UTF-8 .gitignore does not abort init: ' + init.stderr);
+
+    const expected = Buffer.concat([original, Buffer.from('art/staging/\n')]);
+    assert.deepEqual([...fs.readFileSync(ignore)], [...expected], 'every byte it found, then the entry');
+    const check = spawnSync(GIT, ['check-ignore', 'art/staging/draft.png'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(check.status, 0, 'git ignores the staging draft: ' + check.stderr);
+  });
+
+  // S5: the decision is git's own. `art/staging/` followed by a later `!art/staging/` reads like
+  // protection to a text scan and is none, so the draft landed versioned.
+  test('appends the entry when a later negation undoes it', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/\n!art/staging/\n';
+    fs.writeFileSync(ignore, content);
+    const before = spawnSync(GIT, ['check-ignore', 'art/staging/draft.png'], { cwd: repo, encoding: 'utf8' });
+    assert.notEqual(before.status, 0, 'the negation leaves the draft unignored, which is the case under test');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the entry the negation cancelled is appended');
+    const after = spawnSync(GIT, ['check-ignore', 'art/staging/draft.png'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(after.status, 0, 'git now ignores the staging draft: ' + after.stderr);
+
+    const again = runJson('art_bible.py', ['init', '--project', repo, '--force'], { cwd: repo });
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'git answers ignored, so nothing is added twice');
+  });
+
+  // S5: the rule protects the folder, not one name in it. `art/staging/draft.png` made
+  // `git check-ignore art/staging/draft.png` answer ignored while every other draft under the
+  // folder stayed versioned, which is exactly the case the rule exists for.
+  test('a single-file rule does not count as protection', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, 'art/staging/draft.png\n', 'utf8');
+    const before = spawnSync(GIT, ['check-ignore', '--quiet', 'art/staging/real-draft.png'], {
+      cwd: repo,
+      encoding: 'utf8',
+    });
+    assert.notEqual(before.status, 0, 'the single-file rule leaves another draft unignored, which is the case under test');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), 'art/staging/draft.png\nart/staging/\n');
+    const after = spawnSync(GIT, ['check-ignore', '--quiet', 'art/staging/real-draft.png'], {
+      cwd: repo,
+      encoding: 'utf8',
+    });
+    assert.equal(after.status, 0, 'git now ignores every staging draft: ' + after.stderr);
+  });
+
+  // S5: the rule protects the folder's contents, not one format in it. `art/staging/*.png` ignores
+  // every PNG draft — including both names a PNG probe asks about — while the Photoshop source
+  // beside it stays versioned, which is the case the rule exists for.
+  test('a rule naming one extension does not count as protection', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, 'art/staging/*.png\n', 'utf8');
+    assert.equal(gitIgnores(repo, 'art/staging/draft.png'), true, 'the extension rule ignores a PNG draft');
+    assert.equal(
+      gitIgnores(repo, 'art/staging/source.psd'),
+      false,
+      'and leaves another format versioned, which is the case under test',
+    );
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(
+      fs.readFileSync(ignore, 'utf8'),
+      'art/staging/*.png\nart/staging/\n',
+      'the rule that covers the folder is appended',
+    );
+    assert.equal(gitIgnores(repo, 'art/staging/source.psd'), true, 'git now ignores the Photoshop draft');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/source.png'), true, 'and one a level deeper');
+  });
+
+  // S5: a folder-wide rule followed by a `!` exception for one file IS protection, and that file is
+  // the person's own decision: appending over it would revoke what they wrote.
+  test('a deliberate exception under a folder-wide rule is left alone', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/**\n!art/staging/hero.png\n';
+    fs.writeFileSync(ignore, content, 'utf8');
+    assert.equal(gitIgnores(repo, 'art/staging/probe.psd'), true, 'the folder-wide rule ignores a draft');
+    assert.equal(gitIgnores(repo, 'art/staging/hero.png'), false, 'the person exempted one file, which is the case under test');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content, 'the file the person wrote is untouched');
+    assert.equal(gitIgnores(repo, 'art/staging/hero.png'), false, 'and the exception still stands');
+  });
+
+  // S5: without git the file itself decides, in the order it wrote the rules. `art/staging/` then
+  // `!art/staging/` read like protection to a scan that stops at the first match and is none, so
+  // the draft went into the repository while the person believed it stayed local.
+  test('without git the last rule naming art/staging decides', { skip: SKIP }, () => {
+    const repo = scratch('no-git');
+    fs.mkdirSync(path.join(repo, '.git'));
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/\n!art/staging/\n';
+    fs.writeFileSync(ignore, content, 'utf8');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the rule that wins last is the one appended');
+    const lines = init.stderr.trim().split('\n');
+    assert.equal(lines.length, 1, 'one short line saying git was not asked, got: ' + init.stderr);
+    // S5: one sentence, and it reads true whether the file's own rule protects the directory or not.
+    assert.equal(
+      lines[0],
+      'art/staging/ was checked without git: git is not available, so the entry was read from .gitignore.',
+    );
+
+    const again = runJson('art_bible.py', ['init', '--project', repo, '--force'], { cwd: repo, env: gitlessEnv() });
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the appended rule now wins, so nothing is added twice');
+    assert.equal(again.stderr.trim().split('\n').length, 1, 'the fallback still says it decided without git, got: ' + again.stderr);
+  });
+
+  // S5: both halves read ONE rule, and that rule is git's. A leading space is part of the name, so
+  // ` art/staging/` names a directory that does not exist here and protects nothing; trimming it
+  // made the fallback disagree with git and left the drafts versioned.
+  test('without git a rule git does not match is not protection', { skip: SKIP }, () => {
+    const repo = scratch('no-git-space');
+    fs.mkdirSync(path.join(repo, '.git'));
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, ' art/staging/\n', 'utf8');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(
+      fs.readFileSync(ignore, 'utf8'),
+      ' art/staging/\nart/staging/\n',
+      'the entry the leading space kept out is appended',
+    );
+    assert.equal(init.stderr.trim().split('\n').length, 1, 'one short line saying git was not asked, got: ' + init.stderr);
+  });
+
+  // S5: `/` anchors a rule at the repository root, which is where this directory is, so
+  // `!/art/staging/` negates the entry exactly as `!art/staging/` does.
+  test('without git an anchored negation cancels the entry too', { skip: SKIP }, () => {
+    const repo = scratch('no-git-anchored');
+    fs.mkdirSync(path.join(repo, '.git'));
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/\n!/art/staging/\n';
+    fs.writeFileSync(ignore, content, 'utf8');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(
+      fs.readFileSync(ignore, 'utf8'),
+      content + 'art/staging/\n',
+      'the entry the anchored negation cancelled is appended',
+    );
+    assert.equal(init.stderr.trim().split('\n').length, 1, 'one short line saying git was not asked, got: ' + init.stderr);
+  });
+
+  // S5: the four spellings git accepts, a trailing unescaped space it drops and an exception it
+  // keeps all read the same without git, so the fallback never contradicts git where git is absent.
+  test('without git every spelling of the directory protects it', { skip: SKIP }, () => {
+    const protectedBy = [
+      'art/staging\n',
+      'art/staging/\n',
+      'art/staging/*\n',
+      'art/staging/**\n',
+      'art/staging/   \n',
+      'art/staging/**\n!art/staging/hero.png\n',
+    ];
+    for (const content of protectedBy) {
+      const repo = scratch('no-git-spelling');
+      fs.mkdirSync(path.join(repo, '.git'));
+      const ignore = path.join(repo, '.gitignore');
+      fs.writeFileSync(ignore, content, 'utf8');
+
+      const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+      assert.equal(init.code, 0, init.stderr);
+      assert.equal(fs.readFileSync(ignore, 'utf8'), content, JSON.stringify(content) + ' is not duplicated');
+    }
+  });
+
+  // S5: the folder is covered when git ignores its contents, and the four probes are what asks. A
+  // rule about one format (`art/staging/*.psd`) together with a rule about one nested format leaves a
+  // root PNG draft and a nested Photoshop source versioned, so the probes are two formats at the root
+  // and the same two a level deeper — the rule holds only when all four are ignored.
+  test('S5: ignored probe names do not substitute for directory coverage', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, 'art/staging/*.psd\nart/staging/sub/*.png\n', 'utf8');
+    assert.equal(gitIgnores(repo, 'art/staging/probe.psd'), true, 'the format rule ignores the .psd probe');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/probe.png'), true, 'the nested rule ignores the nested probe');
+    assert.equal(gitIgnores(repo, 'art/staging/probe.png'), false, 'and leaves a root PNG draft versioned');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/probe.psd'), false, 'and a nested Photoshop source versioned');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    const appended = fs.readFileSync(ignore, 'utf8');
+    assert.equal(
+      appended,
+      'art/staging/*.psd\nart/staging/sub/*.png\nart/staging/\n',
+      'the rule that covers the whole folder is appended',
+    );
+    assert.equal(gitIgnores(repo, 'art/staging/draft.png'), true, 'git now ignores a root PNG draft');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/source.psd'), true, 'and a nested Photoshop source');
+  });
+
+  // S5: a `!` line that reaches inside the folder is a decision the person made about that file.
+  // Appending the folder rule over it re-ignores the excepted file, so nothing is appended and
+  // nothing is said — with git answering and without it. A negation of the folder itself
+  // (`!art/staging/`) is not such an exception: it cancels the rule and is no protection.
+  test('S5: preserve an explicit exception with and without Git', { skip: SKIP || GIT_SKIP }, () => {
+    const withoutGit = 'art/staging/**\n!art/staging/\n!art/staging/hero.png\n';
+    const silentRepo = gitRepository();
+    const gitlessIgnore = path.join(silentRepo, '.gitignore');
+    fs.writeFileSync(gitlessIgnore, withoutGit, 'utf8');
+    assert.equal(gitIgnores(silentRepo, 'art/staging/hero.png'), false, 'the exception keeps the file unignored');
+
+    const gitlessInit = runJson('art_bible.py', ['init', '--project', silentRepo], { cwd: silentRepo, env: gitlessEnv() });
+    assert.equal(gitlessInit.code, 0, gitlessInit.stderr);
+    assert.equal(fs.readFileSync(gitlessIgnore, 'utf8'), withoutGit, 'the exact bytes survive without git');
+    assert.equal(gitIgnores(silentRepo, 'art/staging/hero.png'), false, 'and the excepted file is still not ignored');
+    assert.equal(gitlessInit.stderr.trim(), '', 'a written exception is answered with silence, got: ' + gitlessInit.stderr);
+
+    const withGit = 'art/staging/**\n!art/staging/probe.psd\n';
+    const answering = gitRepository();
+    const answeredIgnore = path.join(answering, '.gitignore');
+    fs.writeFileSync(answeredIgnore, withGit, 'utf8');
+    assert.equal(gitIgnores(answering, 'art/staging/probe.psd'), false, 'the exception re-includes that name');
+
+    const answeredInit = runJson('art_bible.py', ['init', '--project', answering], { cwd: answering });
+    assert.equal(answeredInit.code, 0, answeredInit.stderr);
+    assert.equal(fs.readFileSync(answeredIgnore, 'utf8'), withGit, 'git answering changes nothing either');
+    assert.equal(gitIgnores(answering, 'art/staging/probe.psd'), false, 'and the exception still stands');
+  });
+});
+
+// --- the skill's layout: art/ is transversal, every final raster is under assets/ -------
+
+// image-generation T5 (S6): an approved hero reference is a final raster, so it lives in its kind
+// folder under `assets/` and never inside `art/`; every mention and the shipped template agree.
+// The same file states what protects the folder: `image_generate` ensures the ignore rule when it
+// saves into the repository's own `art/staging`, and the art commands ensure it too, so running one
+// of them first is a habit and not a condition on the tool.
+
+const SKILL_DIR = path.join(ROOT, 'skills', 'image-generation');
+const SKILL_MD = path.join(SKILL_DIR, 'SKILL.md');
+const BIBLE_REFERENCE = path.join(SKILL_DIR, 'references', 'project-art-bible.md');
+
+function skillFiles() {
+  return [SKILL_MD, BIBLE_REFERENCE]
+    .concat(
+      fs.readdirSync(path.join(SKILL_DIR, 'references')).map((name) => path.join(SKILL_DIR, 'references', name)),
+    )
+    .concat(fs.readdirSync(ASSETS).map((name) => path.join(ASSETS, name)));
+}
+
+describe("the skill's layout", () => {
+  test('hands out an approved hero reference under assets/references', () => {
+    const template = JSON.parse(fs.readFileSync(path.join(ASSETS, 'art-bible.template.json'), 'utf8'));
+    assert.equal(template.characters[0].hero_ref, 'assets/references/lamplighter-hero.png');
+
+    for (const file of skillFiles()) {
+      const text = fs.readFileSync(file, 'utf8');
+      assert.equal(
+        text.includes('art/references'),
+        false,
+        path.relative(ROOT, file) + ' still sends an approved hero reference into art/',
+      );
+    }
+    const reference = fs.readFileSync(BIBLE_REFERENCE, 'utf8');
+    assert.match(reference, /the approved file under `assets\/references\/`/);
+    assert.match(reference, /a `hero_ref` path under `assets\/references\/`/);
+  });
+
+  test('states that art/ holds no final raster', () => {
+    const skill = fs.readFileSync(SKILL_MD, 'utf8');
+    assert.match(skill, /`art\/` holds no final raster/);
+    assert.match(skill, /assets\/references\//);
+  });
+
+  test('says the tool itself ensures the ignore rule', () => {
+    const rule = fs
+      .readFileSync(SKILL_MD, 'utf8')
+      .split('\n')
+      .find((line) => line.includes('before the first draft goes into'));
+    assert.ok(rule, 'SKILL.md states which surface protects the staging folder');
+    assert.match(rule, /`image_generate` ensures the ignore rule/);
+    assert.match(rule, /`scripts\/art_bible\.py init` \(or `bump`\)/);
+    assert.match(rule, /`scripts\/asset_manifest\.py record` \(or `approve`\)/);
+    assert.match(rule, /`art\/staging`/);
+    assert.doesNotMatch(rule, /only writes the file it is given/, 'the sentence that made the tool unsafe is gone');
   });
 });

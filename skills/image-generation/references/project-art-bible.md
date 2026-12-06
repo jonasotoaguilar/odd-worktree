@@ -58,7 +58,7 @@ Decide each field once, because each one lands somewhere specific in the prompt:
 | `identity_recap` | no | appended to SUBJECT verbatim after the brief; it is the sentence every later call must reuse, so it is written once and never reworded |
 | `required_views` | no | the VIEW block; without it the block reads `single view`, which is the honest default for a raster surface |
 | `palette` | no | not in the prompt: the colours come from `style.palette` through the style lock. Keep the subject's roles consistent with the project palette by hand, because no script compares the two |
-| `hero_ref` | no | the approved file under `art/references/`; `validate` warns when it does not exist and `--strict` makes it an error |
+| `hero_ref` | no | the approved file under `assets/references/`; `validate` warns when it does not exist and `--strict` makes it an error |
 
 Example: `aster-mark`, `kind: "brand"`, brief "the Aster mark: a single page turned into an open curve, one accent dot", shape "one continuous stroke, equal thickness, generous margin", `identity_recap: "the Aster mark"`. The composed prompt then opens with `ASSET / aster-mark (brand)` and its SUBJECT block reads "the Aster mark: a single page turned into an open curve, one accent dot; the Aster mark; shape: one continuous stroke, equal thickness, generous margin".
 
@@ -70,7 +70,7 @@ Example: `aster-mark`, `kind: "brand"`, brief "the Aster mark: a single page tur
 
 Ask: who is this character in the game's terms (role, first appearance, what the player must recognise at a glance); what is the silhouette when filled black; what are the proportions in heads or tiles; which three details carry identity; which views are needed by the game's camera; and which single sentence describes this character for every future prompt.
 
-Decide: a silhouette description the shape can be tested against, a per-character palette subset of the project palette, `signature_details` as a short list of things that must appear in every view, proportions in a unit the scale unit supports, `required_views` limited to what the game really renders, one `identity_recap` sentence that reads after "The same" and is reused verbatim in every later prompt, and a `hero_ref` path under `art/references/` once an approved hero exists.
+Decide: a silhouette description the shape can be tested against, a per-character palette subset of the project palette, `signature_details` as a short list of things that must appear in every view, proportions in a unit the scale unit supports, `required_views` limited to what the game really renders, one `identity_recap` sentence that reads after "The same" and is reused verbatim in every later prompt, and a `hero_ref` path under `assets/references/` once an approved hero exists.
 
 Fields: `characters[]` — `id` (lowercase, dots and dashes), `role`, `silhouette`, `palette[]`, `signature_details[]`, `proportions`, `required_views[]`, `hero_ref` (optional until approved), `identity_recap`.
 
@@ -165,7 +165,7 @@ Then the admission gate, which is the only way an asset becomes a reference:
 
 1. The asset exists in `art/staging` and has been looked at.
 2. Its measurements pass at the asset's own spec (`asset_report.py`, plus `tile_check.py` or `sheet_tool.py loop-check` where the kind needs it).
-3. It moves to `art/assets/<kind>` as a new file, never over an existing one.
+3. It moves to `assets/<kind>` as a new file, never over an existing one.
 4. `asset_manifest.py record` wrote it FROM that path, and the entry's `checks.ok` is true — a record pointing into staging stops verifying the moment staging is cleaned. An opaque asset records without `--require-alpha`, and its entry says `alpha_required: false`; `SKILL.md` step 9 says so, and the report carries it.
 5. The person approved it: `asset_manifest.py approve --id <id> --by <person>`.
 6. Only now may it be named as a hero: `hero_ref` set, or used as the reference of another asset.

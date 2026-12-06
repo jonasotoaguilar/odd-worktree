@@ -766,7 +766,7 @@ describe('image settings read Pi documents and write one key atomically', () => 
     assert.equal(settings.SETTING_KEYS.includes('save'), false, 'S7 has a destination, not a save-mode matrix');
   });
 
-  test('pi.getSettings() is the effective block when the host offers it', () => {
+  test('the documents win for the keys they hold, and pi.getSettings() supplies the rest', () => {
     const fixture = settingsFixture();
     writeDocument(fixture.globalFile, {
       [settings.NAMESPACE]: { saveDir: '/documents', model: 'document-model' },
@@ -783,9 +783,12 @@ describe('image settings read Pi documents and write one key atomically', () => 
         },
       }),
     };
+    // One case, both halves: the picker writes these files, so a key a document holds comes from the
+    // document even while the host keeps answering its pre-pick snapshot; every key no document holds
+    // still comes from the host's own merged view.
     assert.deepEqual(settings.readImageSettings({ pi, ctx: fixture.untrusted, env: fixture.env }), {
-      saveDir: '/tmp/pi',
-      model: 'pi-model',
+      saveDir: '/documents',
+      model: 'document-model',
       transport: 'images',
       outputFormat: 'webp',
       background: 'auto',

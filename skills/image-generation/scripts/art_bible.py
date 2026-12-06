@@ -273,6 +273,7 @@ def do_init(args):
     existed = os.path.exists(destination)
     template = _common.read_bytes(TEMPLATE_PATH, "art bible template")
     _common.write_bytes(destination, template, args.force)
+    _common.ensure_staging(project)
     payload = {
         "command": "init",
         "bible": destination,
@@ -332,6 +333,7 @@ def do_bump(args):
         bible["revisions"] = revisions
     revisions.append(revision)
     _common.write_text(path, json.dumps(bible, indent=2) + "\n", True)
+    _common.ensure_staging(os.path.dirname(os.path.abspath(path)))
     payload = {
         "command": "bump",
         "bible": path,

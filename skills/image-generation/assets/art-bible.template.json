@@ -43,7 +43,7 @@
       "signature_details": ["brass hook lantern", "cracked round cap", "soot on the left cheek"],
       "proportions": "two heads tall, wide hands, no visible face",
       "required_views": ["front", "side"],
-      "hero_ref": "art/references/lamplighter-hero.png",
+      "hero_ref": "assets/references/lamplighter-hero.png",
       "identity_recap": "the lamplighter: a two-heads-tall figure in a torn blue cloak, holding a brass hook lantern in the right hand"
     }
   ],

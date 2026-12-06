@@ -36,7 +36,7 @@ A platform changes its exact pixel size without asking anyone: read the destinat
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/web/aster-home_1600x900.png \
+python3 "$SKILL/scripts/asset_report.py" assets/web/aster-home_1600x900.png \
   --expect-size 1600x900 --max-colors 64
 ```
 
@@ -64,9 +64,9 @@ Pass: the exact size, no baked checkerboard, and the colour count inside the cap
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/web/aster-og_1200x628.png \
+python3 "$SKILL/scripts/asset_report.py" assets/web/aster-og_1200x628.png \
   --expect-size 1200x628 --max-colors 64
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/web/aster-home_1600x900.png art/assets/web/aster-card_1080x1080.png art/assets/web/aster-og_1200x628.png \
+python3 "$SKILL/scripts/contact_sheet.py" assets/web/aster-home_1600x900.png assets/web/aster-card_1080x1080.png assets/web/aster-og_1200x628.png \
   --out art/staging/aster-web-set.png --cell 240 --columns 3
 ```
 
@@ -93,7 +93,7 @@ Pass: the exact size and ratio, the colour count, and the set read side by side 
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/web/aster-article_1200x800.png \
+python3 "$SKILL/scripts/asset_report.py" assets/web/aster-article_1200x800.png \
   --expect-size 1200x800 --max-colors 64
 ```
 

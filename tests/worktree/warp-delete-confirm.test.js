@@ -1,5 +1,5 @@
 'use strict';
-// S4 (UI consistency round 3): lib/warp-delete-confirm.js — the ONE builder
+// S4 (UI consistency round 3): lib/worktree/warp-delete-confirm.ts — the ONE builder
 // both warp keyboard surfaces use, tested through its exported functions.
 //
 // What is pinned here is the honesty of the disclosure, which the extension's
@@ -23,8 +23,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const confirmLib = require('../../lib/warp-delete-confirm.js');
-const changesLib = require('../../lib/worktree-changes.js');
+const confirmLib = require('../../lib/worktree/warp-delete-confirm.ts');
+const changesLib = require('../../lib/worktree/worktree-changes.ts');
 
 const roots = [];
 

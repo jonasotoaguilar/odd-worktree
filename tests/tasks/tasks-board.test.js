@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T1 (S1, S4-S9): `lib/tasks-board.js` — the pure board model.
+// tasks-board T1 (S1, S4-S9): `lib/tasks/tasks-board.ts` — the pure board model.
 //
 // Contract under test, as observable output only: the transitions between the
 // three columns, which fields each one sets or clears, the refusals, and the
@@ -8,7 +8,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const board = require('../../lib/tasks-board.js');
+const board = require('../../lib/tasks/tasks-board.ts');
 
 const T0 = 1_700_000_000_000;
 

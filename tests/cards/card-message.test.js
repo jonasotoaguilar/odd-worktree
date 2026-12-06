@@ -6,7 +6,7 @@
 const { test, describe, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const cardMessage = require('../../lib/card-message.js');
+const cardMessage = require('../../lib/cards/card-message.ts');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const OWN_STORE = 'odd-worktree';

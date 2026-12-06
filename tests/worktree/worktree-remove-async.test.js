@@ -1,6 +1,6 @@
 'use strict';
 // S6/T9b: a removal uses `git worktree remove` and NOTHING else. The module is
-// `lib/worktree-remove.js`, so the suite is named after the removal it covers;
+// `lib/worktree/worktree-remove.ts`, so the suite is named after the removal it covers;
 // the cases below drive the extension's own close (the seam the warp panel's
 // ctrl+d calls — the `worktree_delete` tool that used to wrap it is unregistered,
 // T6/S4).
@@ -26,7 +26,7 @@ const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { LIB_DIR, loadExtension, stubbedSource } = require('../fixtures/load-extension.js');
 
-const lib = require('../../lib/worktree-remove.js');
+const lib = require('../../lib/worktree/worktree-remove.ts');
 
 const TARGET = '/tmp/repo-worktrees/feat-doomed';
 const PRINCIPAL = '/tmp/repo';
@@ -209,7 +209,7 @@ describe('a real close removes with git alone', () => {
   function recordChildren() {
     // The git seam the extension itself loaded: one load compiles its own lib
     // modules, so the fake goes on THAT instance (the extension's libModule seam).
-    const gitLib = mod.libModule('worktree-git.js');
+    const gitLib = mod.libModule('worktree/worktree-git.ts');
     const original = gitLib.runArgvAsync;
     const calls = [];
     gitLib.runArgvAsync = async (bin, argv, options) => {
@@ -251,7 +251,7 @@ describe('a real close removes with git alone', () => {
     const repo = makeRepo();
     const target = await createCheckout(tools, repo, 'feat/slow');
 
-    const gitLib = mod.libModule('worktree-git.js');
+    const gitLib = mod.libModule('worktree/worktree-git.ts');
     const original = gitLib.runArgvAsync;
     const order = [];
     gitLib.runArgvAsync = async (bin, argv, options) => {

@@ -3,7 +3,7 @@
 // `gentle-pi.verifier-settle-reminder` are sent by Gentle Shell with no renderer registered
 // for either, and `odd-worktree.skill-trigger` is sent by this package the same way, so Pi
 // draws its default box and no card style ever reaches them. This package paints all three on
-// its own card substrate (`lib/shell-card.js`) through the shell API's message-design surface,
+// its own card substrate (`lib/cards/shell-card.ts`) through the shell API's message-design surface,
 // in whichever style the host has chosen and always in full.
 //
 // Every design FOLLOWS the `Card tool` line this package's tool design is selected on, so the
@@ -15,10 +15,10 @@
 const assert = require('node:assert/strict');
 const { after, afterEach, beforeEach, test } = require('node:test');
 
-const { MESSAGE_TYPES, shellApiTakesFollows, registerMessageCards } = require('../../lib/message-card.js');
-const { BASH_DESIGN_ID, TOOLS_LINE, toolsActivityDesign } = require('../../lib/bash-design.js');
-const { CARD_CONTENT, CARD_CONTENT_SLOT } = require('../../lib/card-content.js');
-const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/card-style.js');
+const { MESSAGE_TYPES, shellApiTakesFollows, registerMessageCards } = require('../../lib/cards/message-card.ts');
+const { BASH_DESIGN_ID, TOOLS_LINE, toolsActivityDesign } = require('../../lib/bash/bash-design.ts');
+const { CARD_CONTENT, CARD_CONTENT_SLOT } = require('../../lib/cards/card-content.ts');
+const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
 
 const ANSI = /\x1b\[[0-9;]*m/g;
 const stripAnsi = (value) => value.replace(ANSI, '');

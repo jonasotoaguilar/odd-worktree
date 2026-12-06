@@ -24,8 +24,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { loadExtension } = require('../fixtures/load-extension.js');
-const board = require('../../lib/tasks-board.js');
-const store = require('../../lib/tasks-board-store.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const store = require('../../lib/tasks/tasks-board-store.ts');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const NO_UI_LINE = 'tasks: the board needs an interactive session with overlay support';
@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 // `documents` is what the one published store holds beside `modules`, so a test can state the
-// stored language the panel header and a dispatch both read (`lib/tasks-language.js`).
+// stored language the panel header and a dispatch both read (`lib/tasks/tasks-language.ts`).
 function installShellApi(documents = {}) {
   const stored = { modules: { codegraph: true, worktrees: true }, ...documents };
   globalThis[SHELL_SLOT] = {

@@ -1,5 +1,5 @@
 'use strict';
-// Lib unit tests for lib/warp-create-picker.js (pure Node, no subprocess, no
+// Lib unit tests for lib/worktree/warp-create-picker.ts (pure Node, no subprocess, no
 // prompt): pagination, the reusable multi-select component driven with
 // synthetic keys, the single-select prompt and the inline name input.
 //
@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const picker = require('../../lib/warp-create-picker.js');
+const picker = require('../../lib/worktree/warp-create-picker.ts');
 
 // Optional real dependency: the host's pi-tui package. CI installs NO
 // dependencies, so resolve it once here and SKIP the tests that genuinely
@@ -68,7 +68,7 @@ describe('S1: no issue or ODD selection plumbing survives', { concurrency: false
   });
 
   test('the code runs no `gh` issue query and reads no odd/tasks directory', () => {
-    const code = fs.readFileSync(path.resolve(__dirname, '../../lib/warp-create-picker.js'), 'utf8')
+    const code = fs.readFileSync(path.resolve(__dirname, '../../lib/worktree/warp-create-picker.ts'), 'utf8')
       .split('\n')
       .filter((line) => !line.trimStart().startsWith('//'))
       .join('\n');
@@ -1123,7 +1123,7 @@ describe('S2: one-row key legends', { concurrency: false }, () => {
 });
 
 // S11/T9: every picker footer and header paints through the ONE shared palette
-// (lib/tui-paint.js) with the injected theme — a shortcut KEY (a button) is
+// (lib/shared/tui-paint.ts) with the injected theme — a shortcut KEY (a button) is
 // accent+bold and its description muted, a TITLE takes the `dim` title role
 // and stays bold, a static label is dim, a live value (the typed
 // query, the typed name) is the normal text role, a count is muted, and a rule

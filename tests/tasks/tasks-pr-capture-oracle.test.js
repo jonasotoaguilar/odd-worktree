@@ -20,7 +20,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { pullRequestNumberFromResult } = require('../../lib/tasks-pr-capture.js');
+const { pullRequestNumberFromResult } = require('../../lib/tasks/tasks-pr-capture.ts');
 
 let bin = '';
 let LOG = '';

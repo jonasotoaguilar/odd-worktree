@@ -16,12 +16,12 @@ const {
   createUsageSource,
   fetchOpenCodeGoUsage,
   parseOpenCodeGoUsage,
-} = require('../../lib/opencode-usage.js');
+} = require('../../lib/usage/opencode-usage.ts');
 // The plan literals below are asserted against the engine that produces them, for the provider the
-// source publishes: DeepSeek's schedule. The engine is provider-agnostic now (lib/peak-schedule.js
+// source publishes: DeepSeek's schedule. The engine is provider-agnostic now (lib/shared/peak-schedule.ts
 // reads the registry), so the same call takes the provider explicitly.
-const { providerById } = require('../../lib/peak-providers.js');
-const { formatPeakState, peakStateFor } = require('../../lib/peak-schedule.js');
+const { providerById } = require('../../lib/shared/peak-providers.ts');
+const { formatPeakState, peakStateFor } = require('../../lib/shared/peak-schedule.ts');
 
 const NOW = Date.parse('2026-09-23T12:00:00Z');
 // 2026-09-23 is a Wednesday: 03:40 UTC is inside the first peak window, 04:30 UTC between them.

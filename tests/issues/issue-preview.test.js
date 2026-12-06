@@ -1,6 +1,6 @@
 'use strict';
 // T2 (issues-panel S1,S3): the migrated issue preview formatter,
-// lib/issue-preview.js. In the source package (S16) one formatter served the
+// lib/issues/issue-preview.ts. In the source package (S16) one formatter served the
 // worktree detail/edit pane and the Issues viewer; it is migrated whole, so its
 // field set cannot shrink in the move. These tests pin the formatter's own
 // contract (field order, omitted empties, pending read, injected clock) so the
@@ -9,7 +9,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { issueDetailLines, relativeTime, wrapText } = require('../../lib/issue-preview.js');
+const { issueDetailLines, relativeTime, wrapText } = require('../../lib/issues/issue-preview.ts');
 
 const plain = (_role, text) => String(text);
 const bold = (text) => String(text);
@@ -372,7 +372,7 @@ describe('a linked PR of another repository (D29)', () => {
 });
 
 // The reading pane separates its blocks with the horizontal rule the ODD reader
-// already draws (`lib/odd-markdown.js` paints `'─'.repeat(width)`), as wide as
+// already draws (`lib/odd/odd-markdown.ts` paints `'─'.repeat(width)`), as wide as
 // the pane and in the muted role: the metadata block from the body, the body
 // from the comments and each comment from the next. No rule before the first
 // row, none after the last, and none for a block the issue does not have.

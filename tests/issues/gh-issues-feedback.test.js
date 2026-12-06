@@ -1,7 +1,7 @@
 'use strict';
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const gh = require('../../lib/gh-issues.js');
+const gh = require('../../lib/issues/gh-issues.ts');
 afterEach(() => gh.setGhRunner(null));
 const ok = (doc) => ({ status: 0, stdout: JSON.stringify(doc), stderr: '' });
 const field = (argv, name) => argv.find((value) => value.startsWith(`${name}=`))?.slice(name.length + 1);

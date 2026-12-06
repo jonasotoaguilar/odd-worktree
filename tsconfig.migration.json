@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "moduleDetection": "force",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "lib": ["ESNext"],
+    "types": ["node"]
+  },
+  "include": [
+    "lib/bash/**/*.ts",
+    "lib/cards/**/*.ts",
+    "lib/codegraph/**/*.ts",
+    "lib/files/**/*.ts",
+    "lib/issues/**/*.ts",
+    "lib/odd/**/*.ts",
+    "lib/shared/**/*.ts",
+    "lib/skills/**/*.ts",
+    "lib/tasks/**/*.ts",
+    "lib/testrunner/**/*.ts",
+    "lib/usage/**/*.ts",
+    "lib/worktree/**/*.ts"
+  ]
+}

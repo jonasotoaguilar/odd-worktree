@@ -20,8 +20,8 @@ const {
   formatPeakState,
   nextTransitionFor,
   peakStateFor,
-} = require('../../lib/peak-schedule.js');
-const { providerById } = require('../../lib/peak-providers.js');
+} = require('../../lib/shared/peak-schedule.ts');
+const { providerById } = require('../../lib/shared/peak-providers.ts');
 
 const DEEPSEEK = providerById('deepseek');
 const CLAUDE = providerById('claude');

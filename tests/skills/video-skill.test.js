@@ -2215,7 +2215,7 @@ describe('the shipped size', () => {
 // to avoid `ffmpeg` or `artifact_write` by hand, so a rule on those calls would only repeat a command
 // it was never told about.
 describe('the triggers manifest', () => {
-  const triggers = require('../../lib/skill-triggers.js');
+  const triggers = require('../../lib/skills/skill-triggers.ts');
   const TRIGGERS_FILE = path.join(SKILL_DIR, 'hooks', 'triggers.json');
   const REMINDER = `Read and follow the skill \`video-generation\`: \`${SKILL_FILE}\``;
 

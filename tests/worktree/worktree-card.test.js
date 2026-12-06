@@ -1,7 +1,7 @@
 'use strict';
 // S5/S6: the `/warp` message card — the third bash surface — drawn on the same
 // substrate as the two tool cards. Every case reads the public surface of
-// lib/worktree-card.js (`createWarpMessageRenderer`) and asserts what a reader
+// lib/worktree/worktree-card.ts (`createWarpMessageRenderer`) and asserts what a reader
 // sees: the heading, the two ordered rows, the path and branch an expanded card
 // adds, the ctrl+o hint and the closing rule — in whichever style the shell chose.
 //
@@ -14,9 +14,9 @@ const assert = require('node:assert/strict');
 const { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { createWarpMessageRenderer, safeText, stripAnsi, wrapTextToWidth } = require('../../lib/worktree-card.js');
-const { CARD_STYLE_SCHEMA } = require('../../lib/card-style.js');
-const { CARD_CONTENT } = require('../../lib/card-content.js');
+const { createWarpMessageRenderer, safeText, stripAnsi, wrapTextToWidth } = require('../../lib/worktree/worktree-card.ts');
+const { CARD_STYLE_SCHEMA } = require('../../lib/cards/card-style.ts');
+const { CARD_CONTENT } = require('../../lib/cards/card-content.ts');
 
 // ---- the style seam: the process-wide slot, and a scratch preference home ----
 
@@ -278,7 +278,7 @@ test('a theme without the background role falls back to the neon outline', () =>
 // ---- the content level: `minimal` is the heading line alone ----
 //
 // The level is the user's choice in Gentle Shell, published on the process-wide slot
-// `lib/card-content.js` reads — the same level the two tool cards and the CodeGraph
+// `lib/cards/card-content.ts` reads — the same level the two tool cards and the CodeGraph
 // card read. The renderer takes the same reader seam (`cardContent`), so a case
 // injects a level instead of touching the real slot, and the default reader stays
 // the real one, asked on every paint.
@@ -441,13 +441,13 @@ test('the module keeps its character wrapping helper', () => {
 // ---- one chrome, no second recipe ----
 
 test('the card composes through the substrate and keeps no tone table of its own', () => {
-	const source = readFileSync(join(__dirname, '..', '..', 'lib', 'worktree-card.js'), 'utf8');
-	assert.match(source, /require\('\.\/shell-card\.js'\)/, 'the card draws on lib/shell-card.js');
+	const source = readFileSync(join(__dirname, '..', '..', 'lib', 'worktree', 'worktree-card.ts'), 'utf8');
+	assert.match(source, /require\('\.\.\/cards\/shell-card\.ts'\)/, 'the card draws on lib/cards/shell-card.ts');
 	for (const name of ['floatRows', 'cardTop', 'cardLine', 'cardBottom']) {
 		assert.match(source, new RegExp(`\\b${name}\\b`), `${name} is the substrate's`);
 	}
 	for (const forbidden of ['FLOAT_BG_ROLE', 'floatBgRoleForTone', 'toolPendingBg', 'toolSuccessBg', 'toolErrorBg', 'FLOAT_CHROME', 'withChrome']) {
-		assert.equal(source.includes(forbidden), false, `${forbidden} lives in lib/shell-card.js only`);
+		assert.equal(source.includes(forbidden), false, `${forbidden} lives in lib/cards/shell-card.ts only`);
 	}
 	assert.doesNotMatch(source, /\b(?:neon|float)\b\s*[:=]/, 'the card never names a style itself');
 });

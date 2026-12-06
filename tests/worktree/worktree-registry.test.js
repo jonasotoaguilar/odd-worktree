@@ -20,7 +20,7 @@ const {
 	ownedCheckouts,
 	parseWorktreePorcelain,
 	worktreeDirectoryPath,
-} = require('../../lib/worktree-registry.js');
+} = require('../../lib/worktree/worktree-registry.ts');
 
 const MAIN_ROOT = '/work/demo';
 const WORKTREES = '/work/demo-worktrees';

@@ -1,5 +1,5 @@
 'use strict';
-// T6 (files-picker S1-S6, S14, S15): `lib/files-picker-view.js` — the `/files`
+// T6 (files-picker S1-S6, S14, S15): `lib/files/files-picker-view.ts` — the `/files`
 // panel, as a composition of T1's listing, T4's rows and T5's preview.
 //
 // Contract under test, as observable output only: the card frame, the `›` search
@@ -28,8 +28,8 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createFilesPickerView } = require('../../lib/files-picker-view.js');
-const { FRAGMENT_MARK_ROLE } = require('../../lib/files-preview.js');
+const { createFilesPickerView } = require('../../lib/files/files-picker-view.ts');
+const { FRAGMENT_MARK_ROLE } = require('../../lib/files/files-preview.ts');
 
 // Optional real dependency: the host's pi-tui package, which owns the ONE matcher
 // this view's keys are written against. CI installs no dependencies, so resolve it

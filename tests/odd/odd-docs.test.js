@@ -1,5 +1,5 @@
 'use strict';
-// T3 (odd-viewer S2,S6) tests: lib/odd-docs.js — discovery and reading of
+// T3 (odd-viewer S2,S6) tests: lib/odd/odd-docs.ts — discovery and reading of
 // the current checkout's odd documents.
 //
 // Contract under test: only `odd/tasks/*.md` of the given root, recursive
@@ -33,7 +33,7 @@ const {
   readOddDoc,
   commitCacheInfo,
   COMMIT_CACHE_LIMIT,
-} = require('../../lib/odd-docs.js');
+} = require('../../lib/odd/odd-docs.ts');
 
 const roots = [];
 after(() => {

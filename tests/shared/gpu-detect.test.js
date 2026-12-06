@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 
-const { detectGpu, describeGpu } = require('../../lib/gpu-detect.js');
+const { detectGpu, describeGpu } = require('../../lib/shared/gpu-detect.ts');
 
 const DRM = '/sys/class/drm';
 const LOADER_DIRS = ['/usr/lib', '/usr/lib64', '/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu', '/lib/x86_64-linux-gnu'];
@@ -379,11 +379,11 @@ describe('the shared GPU detector', () => {
   });
 
   test('the module requires no slice, starts no child and opens no socket', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'gpu-detect.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'shared', 'gpu-detect.ts'), 'utf8');
     const code = source.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/^\s*\/\/.*$/gmu, '');
     const required = [...code.matchAll(/require\((['"])([^'"]+)\1\)/gu)].map((match) => match[2]);
     for (const target of required) {
-      assert.ok(target.startsWith('node:'), `gpu-detect.js requires only Node built-ins, not ${target}`);
+      assert.ok(target.startsWith('node:'), `gpu-detect.ts requires only Node built-ins, not ${target}`);
     }
     assert.doesNotMatch(code, /child_process|node:net|node:https|node:http|\bfetch\s*\(/u,
       'the detector starts no child, opens no socket and has nothing that can hang the panel');

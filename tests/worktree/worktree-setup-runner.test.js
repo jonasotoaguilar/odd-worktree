@@ -1,8 +1,8 @@
 'use strict';
 // T4d: the create's own background setup task.
 //
-// `lib/worktree-setup.js` owns the closed command table and its plan;
-// `lib/worktree-setup-runner.js` owns the task: one tracked child per planned command,
+// `lib/worktree/worktree-setup.ts` owns the closed command table and its plan;
+// `lib/worktree/worktree-setup-runner.ts` owns the task: one tracked child per planned command,
 // its own log under the system temp directory, and the ONE completion notice built
 // from the child process outcome. S1/S3: nothing is persisted — there is no record to
 // read back, so every assertion is about the child, its log and the notice.
@@ -20,8 +20,8 @@ const {
 	WORKTREE_SETUP_TIMEOUT_MS,
 	isWorktreeSetupRunning,
 	startWorktreeSetup,
-} = require('../../lib/worktree-setup-runner.js');
-const { worktreeSetupReadyText } = require('../../lib/worktree-setup.js');
+} = require('../../lib/worktree/worktree-setup-runner.ts');
+const { worktreeSetupReadyText } = require('../../lib/worktree/worktree-setup.ts');
 
 const scratch = [];
 function track(dir) {

@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const triggers = require('../../lib/skill-triggers.js');
+const triggers = require('../../lib/skills/skill-triggers.ts');
 const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
 
 // Every fixture skill lives under the system temp directory and is removed when this file ends: a

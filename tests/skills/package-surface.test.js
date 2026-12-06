@@ -55,6 +55,17 @@ const ACCOUNT_LOGIN = ['openai', 'codex'].join('-');
 // repository path. Assembled here so this suite never carries the text it forbids.
 const REFERENCE_NAMES = [['gentle', 'image', 'flow'].join('-'), ['pi', 'mono'].join('-'), ['pi', 'codex', 'image'].join('-')];
 
+// Every module this package ships, as a path relative to `lib/` with `/` separators: the modules
+// are grouped under their own `lib/<module>/` directory, so a claim about "the modules lib/ holds"
+// is a walk of the tree rather than one directory listing.
+function libFiles(dir = path.join(ROOT, 'lib'), base = dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? libFiles(full, base) : [path.relative(base, full).split(path.sep).join('/')];
+  });
+}
+const libNames = () => libFiles().map((file) => path.posix.basename(file));
+
 describe('manifest', () => {
   test('declares one Pi extension entry point and ships only that surface (invariant 8)', () => {
     assert.equal(PKG.name, 'pi-odd-worktree');
@@ -67,8 +78,8 @@ describe('manifest', () => {
     // may hold: its router, its references, its three assets and the Python scripts its workflow
     // runs; T38/T39 (S37, S39) make that router six kind references wide, so the exact file list is
     // pinned below and nothing else can ride along.
-    assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tests', 'README.md'],
-      'files ships extensions, lib, skills, tests and README.md');
+    assert.deepEqual(PKG.files, ['assets', 'extensions', 'lib', 'skills', 'tests', 'README.md'],
+      'files ships assets, extensions, lib, skills, tests and README.md');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation', 'video-generation'],
       'exactly two skill directories');
@@ -185,7 +196,7 @@ describe('manifest', () => {
   // should remind the model to read it, the manifest is DATA the plugin parses, and nothing else in
   // it fires. A prompt phrase reminds; a phrase that only mentions an image does not.
   test('the image skill declares the prompt triggers that remind the model to read it', () => {
-    const triggers = require('../../lib/skill-triggers.js');
+    const triggers = require('../../lib/skills/skill-triggers.ts');
     const file = path.join(ROOT, 'skills', 'image-generation', 'hooks', 'triggers.json');
     const manifest = triggers.parseTriggersManifest(fs.readFileSync(file, 'utf8'));
     assert.deepEqual(
@@ -303,19 +314,23 @@ describe('manifest', () => {
   });
 
   test('ships no module for the removed commands', () => {
-    const shipped = fs.readdirSync(path.join(ROOT, 'lib')).sort();
+    // Modules only, by their stem: `lib/` also holds no prose any more, and a module that came back
+    // under any grouping directory would still be "shipped".
+    const shippedStems = libFiles()
+      .filter((file) => file.endsWith('.ts') || file.endsWith('.js'))
+      .map((file) => path.posix.basename(file).replace(/\.(ts|js)$/, ''));
     for (const gone of [
-      'issues-cache.js',
-      'herdr-plugin-check.js',
-      'gentle-sidebar.js',
-      'perf-trace.js',
-      'perf-analyze.js',
-      'host-settings.js',
-      'worktree-mode.js',
-      'moshi-prereq.js',
-      'live-session-changes.js',
+      'issues-cache',
+      'herdr-plugin-check',
+      'gentle-sidebar',
+      'perf-trace',
+      'perf-analyze',
+      'host-settings',
+      'worktree-mode',
+      'moshi-prereq',
+      'live-session-changes',
     ]) {
-      assert.equal(shipped.includes(gone), false, `lib/${gone} is not shipped`);
+      assert.equal(shippedStems.includes(gone), false, `lib/${gone} is not shipped`);
     }
     // The issue reader, preview formatter and view are the migrated units (T2
     // S1,S3): the per-tab cache is still gone, but the `gh` client, the
@@ -327,8 +342,8 @@ describe('manifest', () => {
     // the shell API's `Card tool` line, which is the shell API's, not ours. The user
     // prompt card is the one module that wraps a host class, and it adds no row, no
     // command and no design of its own.
-    for (const kept of ['gh-issues.js', 'issue-preview.js', 'issues-view.js', 'gh-prs.js', 'pr-preview.js', 'prs-view.js', 'prs-rail-store.js', 'issues-section.js', 'warp-selector-view.js', 'odd-view.js', 'worktree-git.js', 'worktree-registry.js', 'worktree-session-guard.js', 'skill-read-guard.js', 'bash-activity.js', 'bash-description.js', 'bash-inline-script.js', 'bash-design.js', 'bash-frame.js', 'diff-design.js', 'skill-odd-card.js', 'file-card.js', 'file-card-resolver.js', 'file-card-markdown.js', 'user-prompt-card.js', 'host-render-shim.js', 'card-message.js']) {
-      assert.ok(shipped.includes(kept), `lib/${kept} is shipped`);
+    for (const kept of ['issues/gh-issues.ts', 'issues/issue-preview.ts', 'issues/issues-view.ts', 'issues/gh-prs.ts', 'issues/pr-preview.ts', 'issues/prs-view.ts', 'issues/prs-rail-store.ts', 'issues/issues-section.ts', 'worktree/warp-selector-view.ts', 'odd/odd-view.ts', 'worktree/worktree-git.ts', 'worktree/worktree-registry.ts', 'worktree/worktree-session-guard.ts', 'skills/skill-read-guard.ts', 'bash/bash-activity.ts', 'bash/bash-description.ts', 'bash/bash-inline-script.ts', 'bash/bash-design.ts', 'bash/bash-frame.ts', 'shared/diff-design.ts', 'cards/skill-odd-card.ts', 'files/file-card.ts', 'files/file-card-resolver.ts', 'files/file-card-markdown.ts', 'cards/user-prompt-card.ts', 'shared/host-render-shim.ts', 'cards/card-message.ts']) {
+      assert.ok(libFiles().includes(kept), `lib/${kept} is shipped`);
     }
     // image-generation T12 (S9, S10, S13) and T27 (S17-S19): the slice is this package's own code
     // too, and every module it ships is named here — the login, the transport, the one tool, the
@@ -338,12 +353,12 @@ describe('manifest', () => {
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
       ['alpha.js', 'auth.js', 'card-resolver.js', 'card.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
       'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command, its pure panel view and the alpha header read');
-    for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
-      assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);
+    for (const gone of ['card-files-mode', 'cards-customize']) {
+      assert.equal(shippedStems.includes(gone), false, `lib/${gone} is gone (S1)`);
     }
     // S9 (card-message-fixes): the module is REMOVED, not unwired, so it may never come back — and
-    // neither may its suite. `host-render-shim.js` stays: the user prompt card wraps through it.
-    assert.equal(shipped.includes('assistant-message-card.js'), false, 'lib/assistant-message-card.js is gone (S9)');
+    // neither may its suite. `shared/host-render-shim.ts` stays: the user prompt card wraps through it.
+    assert.equal(shippedStems.includes('assistant-message-card'), false, 'lib/assistant-message-card is gone (S9)');
     assert.equal(fs.existsSync(path.join(ROOT, 'tools/assistant-message-card.test.js')), false,
       'tools/assistant-message-card.test.js is gone (S9)');
   });
@@ -379,15 +394,15 @@ describe('registration', () => {
     assert.ok(source.includes('libRequire("bash-design.js")'), 'the design reaches the shell API through its published API');
     assert.equal(source.includes('registerCommand("card:bash"'), false, 'the design has no command name');
     const lib = path.join(ROOT, 'lib');
-    for (const gone of ['card-bash-mode.js', 'card-bash-customize.js', 'bash-card.js', 'bash-card-resolver.js']) {
-      assert.equal(fs.existsSync(path.join(lib, gone)), false, `lib/${gone} is gone`);
+    for (const gone of ['card-bash-mode', 'card-bash-customize', 'bash-card', 'bash-card-resolver']) {
+      assert.equal(libNames().includes(`${gone}.js`) || libNames().includes(`${gone}.ts`), false, `lib/${gone} is gone`);
     }
 
     // S1: the two file-card switches and their document are gone, and the extension
     // names neither. The file card is gated by the shell API's own `Card tool` line.
     assert.equal(source.includes('registerCardsCustomize'), false, 'no row provider is registered for a switch');
     assert.equal(source.includes('card-files'), false, 'the extension never names their document');
-    const modules = fs.readdirSync(lib).filter((entry) => entry.endsWith('.js'));
+    const modules = libFiles().filter((entry) => entry.endsWith('.ts') || entry.endsWith('.js'));
     const writers = modules.filter((entry) => /writeCardFileSwitch\b/.test(fs.readFileSync(path.join(lib, entry), 'utf8')));
     assert.deepEqual(writers, [], 'no module writes a card-file switch any more');
     const { commands } = await loadExtension({});
@@ -610,9 +625,9 @@ describe('removed surface', () => {
     // module Off too, where it only keeps the agents' tools.json clean), the wiring a kept `Codegraph+` switch
     // runs and the CARD — which is a design of the `Card tool` line, registered outside the module switch;
     // the `Codegraph+` switch's own lines (`oddModules`) are the gate in front of the first two. The FIRST
-    // four are the create's own post-create step (`lib/codegraph-worktree.js`): the checkout
+    // four are the create's own post-create step (`lib/codegraph/codegraph-worktree.ts`): the checkout
     // `worktree_create` produced is prepared for CodeGraph in the background, through the same
-    // init/seed/index/sync decision, and not through `lib/worktree-hooks.js`.
+    // init/seed/index/sync decision, and not through `lib/worktree/worktree-hooks.ts`.
     const mentions = source.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
     assert.deepEqual(
       mentions.map((line) => line.trim()),
@@ -659,40 +674,42 @@ describe('removed surface', () => {
 
   test('the CodeGraph modules are a closed list with narrow powers (S1, S2)', () => {
     const lib = path.join(ROOT, 'lib');
-    const shipped = fs.readdirSync(lib).filter((entry) => /^codegraph-/.test(entry)).sort();
+    // The grouping directory is the module: every `codegraph-*` module lives in `lib/codegraph/`, so
+    // the list is the whole tree filtered by stem, and a module placed anywhere else still shows up.
+    const shipped = libFiles().filter((file) => /(^|\/)codegraph-[^/]*$/.test(file)).sort();
     const allowed = [
-      'codegraph-agent-tools.js', 'codegraph-card-preview.js', 'codegraph-card.js', 'codegraph-case-map.js', 'codegraph-changed-tests.js', 'codegraph-compaction.js',
-      'codegraph-daemon.js',
-      'codegraph-edit-sync.js', 'codegraph-index.js',
-      'codegraph-lock.js', 'codegraph-mcp-config.js', 'codegraph-mcp.js', 'codegraph-native-tools.js',
-      'codegraph-paths.js', 'codegraph-prompt', 'codegraph-proxy.js',
-      'codegraph-role.js', 'codegraph-rules.js', 'codegraph-session.js', 'codegraph-status.js', 'codegraph-warmup.js',
-      'codegraph-worktree.js',
+      'codegraph/codegraph-agent-tools.ts', 'codegraph/codegraph-card-preview.ts', 'codegraph/codegraph-card.ts', 'codegraph/codegraph-case-map.ts', 'codegraph/codegraph-changed-tests.ts', 'codegraph/codegraph-compaction.ts',
+      'codegraph/codegraph-daemon.ts',
+      'codegraph/codegraph-edit-sync.ts', 'codegraph/codegraph-index.ts',
+      'codegraph/codegraph-lock.ts', 'codegraph/codegraph-mcp-config.ts', 'codegraph/codegraph-mcp.ts', 'codegraph/codegraph-native-tools.ts',
+      'codegraph/codegraph-paths.ts', 'codegraph/codegraph-proxy.ts',
+      'codegraph/codegraph-role.ts', 'codegraph/codegraph-rules.ts', 'codegraph/codegraph-session.ts', 'codegraph/codegraph-status.ts', 'codegraph/codegraph-warmup.ts',
+      'codegraph/codegraph-worktree.ts',
     ];
     for (const entry of shipped) assert.ok(allowed.includes(entry), `lib/${entry} is not an allowed CodeGraph module`);
     const read = (name) => fs.readFileSync(path.join(lib, name), 'utf8');
     // Code only: a comment may say what a module does not do.
     const code = (name) => read(name).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    for (const entry of shipped.filter((name) => name.endsWith('.js'))) {
+    for (const entry of shipped.filter((name) => name.endsWith('.ts'))) {
       const text = code(entry);
       for (const blocked of ['spawnSync', 'execSync', 'execFileSync']) {
         assert.equal(text.includes(blocked), false, `${entry} never uses ${blocked}`);
       }
     }
     // The prompt section only advises: it runs, probes and writes nothing.
-    const rules = code('codegraph-rules.js');
+    const rules = code('codegraph/codegraph-rules.ts');
     for (const forbidden of ['spawn', 'exec(', 'execFile', 'child_process', 'writeFile', 'codegraph.db']) {
       assert.equal(rules.includes(forbidden), false, `the prompt section module never uses ${forbidden}`);
     }
     // The user's MCP configuration has exactly one writer, and it touches only its own entry.
-    for (const entry of shipped.filter((name) => name.endsWith('.js') && name !== 'codegraph-mcp-config.js')) {
+    for (const entry of shipped.filter((name) => name !== 'codegraph/codegraph-mcp-config.ts')) {
       assert.equal(/mcp\.json/.test(read(entry).replace(/\/\/.*$/gm, '')) && /writeFile|rename\(/.test(read(entry)), false, `${entry} does not write mcp.json`);
     }
     // The agents' tools.json has exactly one writer too, and it goes through the one atomic writer of the MCP module.
-    for (const entry of shipped.filter((name) => name.endsWith('.js') && name !== 'codegraph-agent-tools.js')) {
+    for (const entry of shipped.filter((name) => name !== 'codegraph/codegraph-agent-tools.ts')) {
       assert.equal(/tools\.json|TOOLS_FILE/.test(code(entry)), false, `${entry} does not name tools.json`);
     }
-    const agentTools = code('codegraph-agent-tools.js');
+    const agentTools = code('codegraph/codegraph-agent-tools.ts');
     assert.equal(/writeFile|rename\(|appendFile/.test(agentTools), false, 'the tools.json writer only calls the shared atomic writer');
     assert.ok(agentTools.includes('writeAtomically('), 'and it does write through it');
   });
@@ -729,12 +746,11 @@ describe('removed surface', () => {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
     }
     assert.equal(commands.has('issues'), true, '/issues is the migrated command');
-    // Modules only: `lib/` also holds the prompt prose (`lib/worktree-prompt/*.md`),
-    // which no module reads through `require`.
-    for (const file of fs.readdirSync(path.join(ROOT, 'lib'))) {
-      if (!fs.statSync(path.join(LIB_DIR, file)).isFile()) continue;
+    // Modules only: `lib/` holds execution and nothing else now (the prompt prose lives under
+    // `assets/prompts/worktree/`), and every module is walked, wherever its grouping directory is.
+    for (const file of libFiles()) {
       const text = fs.readFileSync(path.join(LIB_DIR, file), 'utf8');
-      assert.equal(/require\(['"]\.\/gh-issues\.js['"]\)/.test(text), false, `lib/${file} does not pull the issues reader`);
+      assert.equal(/require\(['"](?:\.\.?\/)*issues\/gh-issues\.ts['"]\)|require\(['"]\.\/gh-issues\.ts['"]\)/.test(text), false, `lib/${file} does not pull the issues reader`);
     }
   });
 });

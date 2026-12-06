@@ -1,6 +1,6 @@
 'use strict';
 // image-generation S3: `image_generate` drawn on this package's own card substrate
-// (`lib/shell-card.js`).
+// (`lib/cards/shell-card.ts`).
 //
 // The tool ships no renderer of its own, so Pi draws its plain default box and the conversation's
 // card style never reaches it — the job the jobs card solved for `bash_background`, `monitor`,
@@ -29,9 +29,9 @@ const {
   imageAnswer,
 } = require('../../lib/image-generation/card.js');
 const { createImageCardResolver, registerImageCard } = require('../../lib/image-generation/card-resolver.js');
-const { applyBashActivityHeading, toolsActivityDesign } = require('../../lib/bash-design.js');
-const { CARD_CONTENT, CARD_CONTENT_SLOT } = require('../../lib/card-content.js');
-const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/card-style.js');
+const { applyBashActivityHeading, toolsActivityDesign } = require('../../lib/bash/bash-design.ts');
+const { CARD_CONTENT, CARD_CONTENT_SLOT } = require('../../lib/cards/card-content.ts');
+const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
 
 // ---- the injected text seam (fakes: plain ASCII, each character one column) ----
 

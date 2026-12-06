@@ -2,7 +2,7 @@
 // S15: three defects a real toolchain sweep found, each with the fact that proves it.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { detectRunner, RUNNERS, batchArgs, fileArgs } = require('../../lib/test-runner-detect.js');
+const { detectRunner, RUNNERS, batchArgs, fileArgs } = require('../../lib/testrunner/test-runner-detect.ts');
 
 test('S15: ctest cannot address one file, so it runs the suite instead of a name that matches nothing', () => {
   // `ctest -R <stem>` with a source file's name finds no test and exits 0: a false PASS is worse than a honest run.
@@ -20,7 +20,7 @@ test('S15: a mix.exs is an Elixir project whatever its project body says', () =>
 
 test('S15: a .NET project is named by its own project file, not by a fixed one', async () => {
   // `MyApp.csproj` is the manifest in every real .NET repository; a fixed list of names never finds it.
-  const { unitOf } = require('../../lib/test-units.js');
+  const { unitOf } = require('../../lib/testrunner/test-units.ts');
   const files = { 'MyApp.csproj': '<Project Sdk="Microsoft.NET.Sdk"></Project>', 'MoneyTests.cs': 'public class MoneyTests {}' };
   const unit = await unitOf('MoneyTests.cs', async (file) => (Object.hasOwn(files, file) ? files[file] : null), new Map(), async (dir) => (dir === '.' ? Object.keys(files) : []));
   assert.equal(unit.status, 'identified');

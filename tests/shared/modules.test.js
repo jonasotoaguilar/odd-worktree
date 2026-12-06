@@ -7,7 +7,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const modules = require('../../lib/modules.js');
+const modules = require('../../lib/shared/modules.ts');
 
 // A shell API whose `createStore` keeps one in-memory file per plugin id, like the real one.
 function fakeShellApi(initial = {}) {

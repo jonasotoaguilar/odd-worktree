@@ -31,7 +31,7 @@ const path = require('node:path');
 
 const { WorkspaceError } = require('../../lib/video-generation/errors.js');
 const { sha256File } = require('../../lib/video-generation/digest.js');
-const { whichCommand } = require('../../lib/which-command.js');
+const { whichCommand } = require('../../lib/shared/which-command.ts');
 const { buildMixArgv, mixAudio, muxAudio } = require('../../lib/video-generation/compose/audio.js');
 
 // Every scratch directory this suite opens lives outside the worktree and is removed here.

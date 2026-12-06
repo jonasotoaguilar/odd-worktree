@@ -7,8 +7,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const nodePath = require('node:path');
-const { changedTests, renderChangedTests } = require('../../lib/codegraph-changed-tests.js');
-const { MANIFESTS } = require('../../lib/test-runner-detect.js');
+const { changedTests, renderChangedTests } = require('../../lib/codegraph/codegraph-changed-tests.ts');
+const { MANIFESTS } = require('../../lib/testrunner/test-runner-detect.ts');
 
 const SYMBOLS = '**lib/money.js** — 3 symbols\n\n**Symbols**\n- `rate` (function) (value) — :2\n- `price` (function) (base) — :6\n- `unrelated` (function) (x) — :9\n';
 const PACKAGE = JSON.stringify({ scripts: { test: 'node --test tools/*.test.js' } });

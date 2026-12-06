@@ -20,7 +20,7 @@ const {
 	worktreeSetupFailureText,
 	worktreeSetupReadyText,
 	worktreeSetupRuleFor,
-} = require('../../lib/worktree-setup.js');
+} = require('../../lib/worktree/worktree-setup.ts');
 
 // ---- S21: the command table ----
 

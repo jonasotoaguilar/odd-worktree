@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T4 (S5): `lib/tasks-pr-capture.js` — did this bash result create a
+// tasks-board T4 (S5): `lib/tasks/tasks-pr-capture.ts` — did this bash result create a
 // pull request, and which number?
 //
 // Contract under test: only a SUCCESSFUL `gh pr create` in command position
@@ -16,11 +16,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const board = require('../../lib/tasks-board.js');
-const store = require('../../lib/tasks-board-store.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const store = require('../../lib/tasks/tasks-board-store.ts');
 const { loadExtension } = require('../fixtures/load-extension.js');
-const { bashCreatesPullRequest } = require('../../lib/issues-bash-mutation.js');
-const { pullRequestNumberFromResult } = require('../../lib/tasks-pr-capture.js');
+const { bashCreatesPullRequest } = require('../../lib/issues/issues-bash-mutation.ts');
+const { pullRequestNumberFromResult } = require('../../lib/tasks/tasks-pr-capture.ts');
 
 const URL12 = 'Creating pull request for feat/x into main in o/r\n\nhttps://github.com/o/r/pull/12\n';
 

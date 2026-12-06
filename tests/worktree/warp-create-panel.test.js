@@ -28,9 +28,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const panel = require('../../lib/warp-create-panel.js');
-const realGit = require('../../lib/worktree-git.js');
-const createLib = require('../../lib/worktree-create.js');
+const panel = require('../../lib/worktree/warp-create-panel.ts');
+const realGit = require('../../lib/worktree/worktree-git.ts');
+const createLib = require('../../lib/worktree/worktree-create.ts');
 
 const scratch = [];
 after(() => {
@@ -49,7 +49,7 @@ const REPO = scratchDir('repo');
 execFileSync('git', ['init', '-q', REPO], { stdio: 'ignore' });
 
 // The worktree root the panel derives its target from: `<repo-parent>` +
-// `<repo-name>-worktrees`, exactly what lib/worktree-git.js lays out.
+// `<repo-name>-worktrees`, exactly what lib/worktree/worktree-git.ts lays out.
 const WORKTREE_ROOT = path.join(path.dirname(REPO), `${path.basename(REPO)}-worktrees`);
 
 function stripAnsi(text) {

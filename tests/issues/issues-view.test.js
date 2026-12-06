@@ -1,5 +1,5 @@
 'use strict';
-// T2 (issues-panel S1,S3) tests: the migrated lib/issues-view.js — the pure
+// T2 (issues-panel S1,S3) tests: the migrated lib/issues/issues-view.ts — the pure
 // four-bucket issues overlay (list on the left, issue detail on the right) that
 // `/issues` mounts once that command is wired. The view moved whole from the
 // source package's issues panel, so these tests pin the same contract there.
@@ -25,9 +25,9 @@
 const { test, describe, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createIssuesView } = require('../../lib/issues-view.js');
-const ghIssues = require('../../lib/gh-issues.js');
-const layout = require('../../lib/view-layout.js');
+const { createIssuesView } = require('../../lib/issues/issues-view.ts');
+const ghIssues = require('../../lib/issues/gh-issues.ts');
+const layout = require('../../lib/shared/view-layout.ts');
 
 // Optional real host helpers, guarded exactly like tools/odd-view.test.js:
 // CI installs no dependencies, so the byte-level key assertions run only
@@ -4219,9 +4219,9 @@ describe('issues search row for empty and long results (S3)', () => {
 });
 
 // S16 (T6 hand-over): the Issues preview is the SAME formatter the worktree
-// detail uses — lib/issue-preview.js — so the two surfaces cannot drift.
+// detail uses — lib/issues/issue-preview.ts — so the two surfaces cannot drift.
 describe('issues preview shares lib/issue-preview.js (S16)', () => {
-  const { issueDetailLines } = require('../../lib/issue-preview.js');
+  const { issueDetailLines } = require('../../lib/issues/issue-preview.ts');
 
   function rightColumn(view, width, rows = 24) {
     const panes = readerPanes(width);
@@ -4948,7 +4948,7 @@ describe('issues view bucket arrows and palette (S10/S11)', () => {
 
 // S12: «em issues, la preview igual hagamoslo como un md estilizado». The
 // preview's FREE TEXT — the issue body and every comment body — renders through
-// `lib/odd-markdown.js`, the same renderer the ODD document pane uses, so a
+// `lib/odd/odd-markdown.ts`, the same renderer the ODD document pane uses, so a
 // report written in markdown reads as headings, inline formatting and code
 // instead of raw syntax. The metadata rows (number, title, state, labels,
 // counts) stay the shared formatter's own (S16), and a control sequence in a
@@ -5227,7 +5227,7 @@ describe('issues view opens on one issue (S7)', () => {
 
   // S9 (T10) part 2: the first frame of a numbered open shows what the rail
   // already knows — number, title, state, labels, assignees, author — through
-  // the ONE pending rendering `lib/issue-preview.js` already owns. A bare
+  // the ONE pending rendering `lib/issues/issue-preview.ts` already owns. A bare
   // `loading…` pane is the defect this pins: the body may still be on its way,
   // but the identity of the issue never waits for it.
   test('the first frame of a numbered open carries the known facts instead of a bare loading… pane', async () => {

@@ -30,7 +30,7 @@ const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { SHELL_SLOT, LIB_DIR, defaultShellApi, loadExtension, stubbedSource } = require('../fixtures/load-extension.js');
 
-const guard = require('../../lib/worktree-session-guard.js');
+const guard = require('../../lib/worktree/worktree-session-guard.ts');
 
 const NOW = 1_800_000_000_000;
 const TOKEN_A = 'AbCdEfGhIjKlMnOpQrStUv';

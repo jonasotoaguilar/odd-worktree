@@ -6,12 +6,12 @@ const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const os = require('node:os');
 
-const prompt = require('../../lib/odd-worktrees-prompt.js');
+const prompt = require('../../lib/odd/odd-worktrees-prompt.ts');
 
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PROMPT_DIR = path.resolve(__dirname, '..', '..', 'lib', 'worktree-prompt');
+const PROMPT_DIR = path.resolve(__dirname, '..', '..', 'assets', 'prompts', 'worktree');
 const SECTION_FILE = path.join(PROMPT_DIR, 'odd-worktrees.md');
 const SECTION = fs.readFileSync(SECTION_FILE, 'utf8').trim();
 

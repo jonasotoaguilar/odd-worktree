@@ -18,7 +18,7 @@ test("the card resolver and the extension read the slot the API publishes", () =
   const slot = Symbol.keyFor(SHELL_API_KEY);
   assert.ok(slot !== undefined, "the slot key is a registered symbol");
 
-  for (const path of ["lib/file-card-resolver.js", "extensions/odd-worktree-tools.ts"]) {
+  for (const path of ["lib/files/file-card-resolver.ts", "extensions/odd-worktree-tools.ts"]) {
     const source = read(path);
     assert.ok(names(source, slot), `${path} names the slot ${slot}`);
     assert.ok(names(source, API_SCHEMA), `${path} gates on the schema ${API_SCHEMA}`);

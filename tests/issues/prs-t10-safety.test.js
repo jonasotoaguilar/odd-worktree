@@ -10,8 +10,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createPrsClient } = require('../../lib/gh-prs');
-const { createPrsView } = require('../../lib/prs-view');
+const { createPrsClient } = require('../../lib/issues/gh-prs.ts');
+const { createPrsView } = require('../../lib/issues/prs-view.ts');
 
 const pin = { scope: 'github.com/octo/repo' };
 const ok = (x) => ({ status: 0, stdout: JSON.stringify(x), stderr: '', error: null });
@@ -216,7 +216,7 @@ test('S2: close reads the role and writes in one resolved scope', async () => {
     return { ok: true, identity: resolved.at(-1), nameWithOwner: `octo/repo-${resolved.length}` };
   };
   // The injected module's own child seam, resolving a checkout exactly like
-  // lib/gh-issues.js: an explicit pin wins, a checkout is resolved again.
+  // lib/issues/gh-issues.ts: an explicit pin wins, a checkout is resolved again.
   const runGh = async (argv, opts = {}) => {
     let identity = null;
     if (opts.scope !== undefined) {

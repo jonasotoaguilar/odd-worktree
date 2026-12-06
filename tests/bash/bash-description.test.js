@@ -6,7 +6,7 @@
 // prohibition appears: S5c forbids that form, and a prohibition blocks the combined commands that are valid.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { bashDescription, applyBashPrompt, BASH_SNIPPET } = require('../../lib/bash-description.js');
+const { bashDescription, applyBashPrompt, BASH_SNIPPET } = require('../../lib/bash/bash-description.ts');
 
 // The one sentence every session reads, whatever it declares.
 const FIRST = 'Run a shell command in the working directory: git and gh (status, diff, log, show, branches, pull requests), tests, builds, linters, package managers and other command-line programs. Returns stdout and stderr, truncated to the last 2000 lines or 50KB, the full output saved to a temp file when it is truncated; optional timeout in seconds.';

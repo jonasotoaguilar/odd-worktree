@@ -1,5 +1,5 @@
 'use strict';
-// T14 (odd-rail-section L11's redesign): lib/odd-listing.js, the ONE listing value
+// T14 (odd-rail-section L11's redesign): lib/odd/odd-listing.ts, the ONE listing value
 // the ODD panel's list and the bare `/odd` menu both consume, so their labels and
 // their ORDER can never diverge again and no two rows can collide.
 //
@@ -16,10 +16,10 @@
 //   (or another label) takes ` #2`, ` #3`. Every label in the listing is unique.
 // - Order: ONE comparator (`compareEntries`) — `mtimeMs` descending, then name in
 //   code units, then the CHECKOUT that holds the copy, then path in code units,
-//   exactly the rule lib/odd-docs.js's `orderDocs` and lib/odd-group.js's
+//   exactly the rule lib/odd/odd-docs.ts's `orderDocs` and lib/odd/odd-group.ts's
 //   `compareDocs` already use. A caller that
 //   hands an entry a finite `order` keeps ITS sequence (the extension passes main's
-//   lib/odd-docs.js rank, whose commit recency is not mtime), with
+//   lib/odd/odd-docs.ts rank, whose commit recency is not mtime), with
 //   `compareEntries` breaking ties; a caller that hands nothing gets the
 //   comparator's order, exactly as before. The menu is the panel's order flattened
 //   group by group, main's group first, so picking the first entry opens what the
@@ -38,15 +38,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const listing = require('../../lib/odd-listing.js');
+const listing = require('../../lib/odd/odd-listing.ts');
 const { buildListing, compareEntries } = listing;
 
-const SRC = path.join(__dirname, '..', '..', 'lib', 'odd-listing.js');
+const SRC = path.join(__dirname, '..', '..', 'lib', 'odd', 'odd-listing.ts');
 const MAIN_ROOT = path.resolve('/odd-listing/checkout');
 const TASKS = path.join(MAIN_ROOT, 'odd', 'tasks');
 const rootOf = (...parts) => path.resolve('/odd-listing', ...parts);
 
-// A grouped-model document (`odd-group.js`'s shape) and its group.
+// A grouped-model document (`lib/odd/odd-group.ts`'s shape) and its group.
 const doc = (root, name, mtimeMs) => ({ name, docPath: path.join(root, 'odd', 'tasks', `${name}.md`), mtimeMs });
 const checkoutGroup = (checkoutName, checkoutRoot, docs, isMain = false) => ({
   checkoutName,
@@ -349,7 +349,7 @@ describe('order: ONE comparator, flattened group by group', () => {
   });
 
   // L11/T16: the order a caller HANDS OVER is preserved. Main's documents are
-  // ranked by lib/odd-docs.js (commit recency, then display name) and the caller
+  // ranked by lib/odd/odd-docs.ts (commit recency, then display name) and the caller
   // passes that rank as each entry's `order`; the listing must not re-rank them by
   // mtime, or the menu's first entry opens a different file than the rank named.
   test('a caller’s per-entry order is the PRIMARY key, and compareEntries only breaks ties', () => {
@@ -534,7 +534,7 @@ describe('the value shape, and purity', () => {
   test('it is pure: no fs, no git, no clock, and only the two documented exports', () => {
     const source = fs.readFileSync(SRC, 'utf8');
     for (const forbidden of ['node:fs', 'node:child_process', 'node:os', 'Date.now', 'new Date', 'localeCompare(']) {
-      assert.equal(source.includes(forbidden), false, `lib/odd-listing.js must not use ${forbidden}`);
+      assert.equal(source.includes(forbidden), false, `lib/odd/odd-listing.ts must not use ${forbidden}`);
     }
     assert.deepEqual(Object.keys(listing).sort(), ['buildListing', 'compareEntries']);
   });

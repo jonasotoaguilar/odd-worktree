@@ -12,8 +12,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createPrsClient } = require('../../lib/gh-prs');
-const { createPrsView } = require('../../lib/prs-view');
+const { createPrsClient } = require('../../lib/issues/gh-prs.ts');
+const { createPrsView } = require('../../lib/issues/prs-view.ts');
 
 const pin = { scope: 'github.com/octo/repo' };
 const ENTERPRISE = 'github.company.example/amber/widget';
@@ -30,7 +30,7 @@ const send = (view, ...keys) => keys.forEach((key) => view.handleInput(key));
 function clientMock({ permission = 'WRITE', state = 'OPEN', body = 'PR body', reported = 'amber/widget' } = {}) {
   const writes = [];
   const children = [];
-  // The injected child seam, resolving a call exactly like lib/gh-issues.js:
+  // The injected child seam, resolving a call exactly like lib/issues/gh-issues.ts:
   // an explicit pin wins and a bare `owner/name` is qualified with the default
   // host, otherwise the environment's own GH_REPO stands.
   const runGh = async (argv, opts = {}) => {

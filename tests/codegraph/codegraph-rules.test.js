@@ -9,8 +9,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const rules = require('../../lib/codegraph-rules.js');
-const index = require('../../lib/codegraph-index.js');
+const rules = require('../../lib/codegraph/codegraph-rules.ts');
+const index = require('../../lib/codegraph/codegraph-index.ts');
 
 const DIR = rules.PROMPT_DIR;
 const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8').trim();
@@ -28,7 +28,7 @@ const OLD_MCP = ['mcp__codegraph__codegraph_explore', 'mcp__codegraph__*', 'mcp_
 // S16b: these two offer alternatives chosen by the need, so they match a need to its step instead of ordering it.
 const MENU_ROLES = ['orchestrator', 'explore'];
 
-// S10 and S11b: what an index is belongs to `lib/codegraph-index.js`; both predicates are injected by the caller.
+// S10 and S11b: what an index is belongs to `lib/codegraph/codegraph-index.ts`; both predicates are injected by the caller.
 function run(options, env, argv, cwd) {
   const event = { systemPromptOptions: options };
   const returned = rules.appendCodegraphSection(event, {
@@ -339,7 +339,7 @@ describe('the tools each role names', () => {
   });
 
   test('the native tools the overlay declares are the ones the texts name', () => {
-    const { NATIVE_TOOL_NAMES } = require('../../lib/codegraph-native-tools.js');
+    const { NATIVE_TOOL_NAMES } = require('../../lib/codegraph/codegraph-native-tools.ts');
     // `run_tests` is declared and granted, but no role text names it: the orchestrator text is at its ceiling, so the
     // tool reaches the model through its own description and guideline instead of a new step.
     assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'changed_tests', 'run_tests'], 'S1: the two test answers and the run reach the roles that run tests');
@@ -593,10 +593,10 @@ describe('index scope', () => {
     assert.ok(event.systemPromptOptions.appendSystemPrompt);
   });
 
-  // S10 and S11b: the knowledge lives in `lib/codegraph-index.js`; this module only asks through the injected
+  // S10 and S11b: the knowledge lives in `lib/codegraph/codegraph-index.ts`; this module only asks through the injected
   // predicate, and holds no index file name and no `existsSync` of its own.
   test('the prompt module holds no index file name and no `existsSync` of its own', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'codegraph-rules.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'codegraph', 'codegraph-rules.ts'), 'utf8');
     assert.doesNotMatch(source, /existsSync|codegraph\.db|\.codegraph/);
   });
 
@@ -613,7 +613,7 @@ describe('index scope', () => {
   // S11b: the index question is answered in one place, so `findIndexRoot` asks `isIndexed` rather than repeating the
   // database-file test — the database file name stays in `isIndexed` alone.
   test('`findIndexRoot` delegates the database test to `isIndexed`', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'codegraph-index.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'codegraph', 'codegraph-index.ts'), 'utf8');
     const body = /function findIndexRoot\([\s\S]*?\n}/.exec(source);
     assert.ok(body, 'findIndexRoot is defined');
     assert.match(body[0], /isIndexed\(dir, exists\)/);
@@ -862,7 +862,7 @@ describe('extension wiring', () => {
     }
   });
 
-  // S11b: the extension answers both questions through `lib/codegraph-index.js`. A child outside an index and a
+  // S11b: the extension answers both questions through `lib/codegraph/codegraph-index.ts`. A child outside an index and a
   // checkout gets nothing, which only holds when the extension supplies `exists` too — the prompt module has no
   // fallback of its own and fails open without it.
   test('the extension answers the index question through `codegraph-index.js`', async () => {

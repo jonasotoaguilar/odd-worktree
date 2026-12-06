@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T3 (S1, S2, S4, S11, S12): `lib/tasks-panel.js` — the `/tasks`
+// tasks-board T3 (S1, S2, S4, S11, S12): `lib/tasks/tasks-panel.ts` — the `/tasks`
 // command's body: resolve the clone, mount the overlay, run the loop around it.
 //
 // Contract under test, through a fake `ctx.ui`: no overlay UI or no repository is
@@ -16,10 +16,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const board = require('../../lib/tasks-board.js');
-const store = require('../../lib/tasks-board-store.js');
-const guard = require('../../lib/worktree-session-guard.js');
-const { openTasksPanel, NO_UI_LINE, PRESENCE_REFRESH_MS, createSessionLiveness } = require('../../lib/tasks-panel.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const store = require('../../lib/tasks/tasks-board-store.ts');
+const guard = require('../../lib/worktree/worktree-session-guard.ts');
+const { openTasksPanel, NO_UI_LINE, PRESENCE_REFRESH_MS, createSessionLiveness } = require('../../lib/tasks/tasks-panel.ts');
 
 const strip = (value) => String(value).replace(/\x1b\[[0-9;]*m/g, '');
 // tasks-form-corrections S1: the description a NEW task's field opens with, as REAL text.
@@ -873,7 +873,7 @@ describe('sending and live changes', () => {
 });
 
 describe('the live-status circle (S14, L4)', () => {
-  // One published presence header, exactly the shape `lib/worktree-session-guard.js`
+  // One published presence header, exactly the shape `lib/worktree/worktree-session-guard.ts`
   // validates, under the agent home the panel is pointed at. `corrupt` writes a file
   // whose name matches and whose body does not, which is what a half-written record or a
   // different publisher leaves behind.

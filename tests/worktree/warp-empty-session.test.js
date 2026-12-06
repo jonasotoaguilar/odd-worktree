@@ -27,7 +27,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
 const { LIB_DIR, stubbedSource } = require('../fixtures/load-extension.js');
-const warpSessionsLib = require('../../lib/worktree-warp-sessions.js');
+const warpSessionsLib = require('../../lib/worktree/worktree-warp-sessions.ts');
 
 const STAMP = '2026-01-01T00:00:00.000Z';
 const savedEnv = { ...process.env };
@@ -82,7 +82,7 @@ const message = (role, text) => (id, parentId) => ({
 const userSays = (text) => message('user', text);
 const assistantSays = (text) => message('assistant', text);
 const toolResult = (text) => message('toolResult', text);
-// The four warp bookkeeping shapes (lib/worktree-warp-sessions.js): none of
+// The four warp bookkeeping shapes (lib/worktree/worktree-warp-sessions.ts): none of
 // them is conversation.
 const registration = () => (id, parentId) => ({
   type: 'custom', id, parentId, timestamp: STAMP,

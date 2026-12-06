@@ -1,5 +1,5 @@
 'use strict';
-// S9 (issues-sidebar, T14): lib/related-issues-cache.js — the in-process cache of the
+// S9 (issues-sidebar, T14): lib/issues/related-issues-cache.ts — the in-process cache of the
 // three scoped issue views (`mine`, `assigned`, `involved`).
 //
 // Pure by contract: no imports, no child process and no clock but the one
@@ -19,7 +19,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createIssuesCache } = require('../../lib/related-issues-cache.js');
+const { createIssuesCache } = require('../../lib/issues/related-issues-cache.ts');
 
 const ID = 'github.com/myfork/project';
 const OTHER = 'github.com/myfork/other';

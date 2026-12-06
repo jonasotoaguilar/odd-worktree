@@ -9,12 +9,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const board = require('../../lib/tasks-board.js');
-const store = require('../../lib/tasks-board-store.js');
-const controller = require('../../lib/tasks-controller.js');
-const claims = require('../../lib/tasks-claim-tag.js');
-const { pullRequestNumberFromResult } = require('../../lib/tasks-pr-capture.js');
-const { createTasksView } = require('../../lib/tasks-view.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const store = require('../../lib/tasks/tasks-board-store.ts');
+const controller = require('../../lib/tasks/tasks-controller.ts');
+const claims = require('../../lib/tasks/tasks-claim-tag.ts');
+const { pullRequestNumberFromResult } = require('../../lib/tasks/tasks-pr-capture.ts');
+const { createTasksView } = require('../../lib/tasks/tasks-view.ts');
 
 let dir;
 let file;

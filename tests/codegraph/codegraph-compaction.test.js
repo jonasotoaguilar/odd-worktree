@@ -1,7 +1,7 @@
 'use strict';
 // A compaction leaves the index stale while the session goes on (S2, S3): one background sync, never an init,
 // never a notification, and never a second sync of the same project at the same time as another session's. The
-// coordination itself is `lib/codegraph-lock.js`; here it is driven through `compactionSync` and the public lease.
+// coordination itself is `lib/codegraph/codegraph-lock.ts`; here it is driven through `compactionSync` and the public lease.
 
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,9 +9,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { compactionSync } = require('../../lib/codegraph-compaction.js');
-const { isInitLocked, isInitRunning, syncLease, tryAcquireInitLock } = require('../../lib/codegraph-lock.js');
-const { SYNC_TIMEOUT_MS } = require('../../lib/codegraph-index.js');
+const { compactionSync } = require('../../lib/codegraph/codegraph-compaction.ts');
+const { isInitLocked, isInitRunning, syncLease, tryAcquireInitLock } = require('../../lib/codegraph/codegraph-lock.ts');
+const { SYNC_TIMEOUT_MS } = require('../../lib/codegraph/codegraph-index.ts');
 
 const CWD = path.join('some', 'repo');
 const has = (...present) => (p) => present.some((name) => p.endsWith(name));

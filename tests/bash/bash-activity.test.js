@@ -25,8 +25,8 @@ const {
 	inferBashActivity,
 	isCodegraphCommand,
 	shellCommandSegments,
-} = require('../../lib/bash-activity.js');
-const { codegraphCallFromCommand } = require('../../lib/codegraph-card-preview.js');
+} = require('../../lib/bash/bash-activity.ts');
+const { codegraphCallFromCommand } = require('../../lib/codegraph/codegraph-card-preview.ts');
 
 // The host TUI is a peer dependency this package does not install, so the width
 // assertion below is the only one that needs it: it runs where the host is present
@@ -69,7 +69,7 @@ test('every activity wears its own mark and a theme role', () => {
 		destructive: { glyph: '⚠', titleRole: 'error' },
 		checking: { glyph: '✓', titleRole: 'mdHeading' },
 		formatting: { glyph: '≋', titleRole: 'syntaxFunction' },
-		// The pencil the host's own edit card heads with (`✎ edit`, `lib/diff-design.js`), a
+		// The pencil the host's own edit card heads with (`✎ edit`, `lib/shared/diff-design.ts`), a
 		// narrow single-cell glyph: it declares no gap, so one space in the heading is the
 		// column the reader sees (`✎ implementing`).
 		implementing: { glyph: '✎', titleRole: 'syntaxFunction' },
@@ -783,7 +783,7 @@ test('a codegraph call names its own card identity', () => {
 });
 
 // Two readers answer the same question about one command: this classifier, and the
-// CodeGraph card's own `codegraphCallFromCommand` (lib/codegraph-card-preview.js).
+// CodeGraph card's own `codegraphCallFromCommand` (lib/codegraph/codegraph-card-preview.ts).
 // They must not disagree, or a call would be drawn by one identity and read as
 // another; whatever the card claims, this module calls a CodeGraph command.
 test('the classifier agrees with the CodeGraph card\'s own reader', () => {

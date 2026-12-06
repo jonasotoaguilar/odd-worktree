@@ -1,5 +1,5 @@
 'use strict';
-// T2 (prs-panel S3,S6): the pull request preview formatter, lib/pr-preview.js.
+// T2 (prs-panel S3,S6): the pull request preview formatter, lib/issues/pr-preview.ts.
 // It is the issues preview's row/pane design applied to a pull request: the
 // same identity block, the same omission of absent metadata, the same pending
 // rendering, plus the two blocks S3 asks for — `Changes` and `Checks` — and the
@@ -10,7 +10,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { pullRequestDetailLines } = require('../../lib/pr-preview.js');
+const { pullRequestDetailLines } = require('../../lib/issues/pr-preview.ts');
 
 const plain = (_role, text) => String(text);
 const bold = (text) => String(text);
@@ -281,7 +281,7 @@ describe('linked issue click ranges (S6)', () => {
 });
 
 // The reading pane separates its blocks with the horizontal rule the ODD reader
-// already draws (`lib/odd-markdown.js` paints `'─'.repeat(width)`), as wide as
+// already draws (`lib/odd/odd-markdown.ts` paints `'─'.repeat(width)`), as wide as
 // the pane and in the muted role: the metadata block (the `Changes` and `Checks`
 // summaries included) from the body, the body from the comments and each
 // comment from the next. No rule before the first row, none after the last, and

@@ -3,7 +3,7 @@
 // Gentle Shell publishes; a host without it, or a slot that holds anything else, reads as `default` and never throws.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { CARD_CONTENT, CARD_CONTENT_SLOT, cardContentLevel } = require('../../lib/card-content.js');
+const { CARD_CONTENT, CARD_CONTENT_SLOT, cardContentLevel } = require('../../lib/cards/card-content.ts');
 
 test('the two levels are default and minimal', () => {
   assert.deepEqual(CARD_CONTENT, { DEFAULT: 'default', MINIMAL: 'minimal' });

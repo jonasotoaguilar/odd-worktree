@@ -2,7 +2,7 @@
 // T6 (L9, S23 — video-providers-local): the ONE npm binding both slices install.
 //
 // Contract under test:
-// - `lib/sd-binding.js` states the package, the version, the prefix, the automation's fixed argv and
+// - `lib/shared/sd-binding.ts` states the package, the version, the prefix, the automation's fixed argv and
 //   the exact command a person runs by hand, ONCE, outside both slices.
 // - `lib/image-generation/local/runtime-install.js` re-exports the SAME names from it, so every text
 //   and every existing image test stays identical.
@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 
-const binding = require('../../lib/sd-binding.js');
+const binding = require('../../lib/shared/sd-binding.ts');
 const imageInstall = require('../../lib/image-generation/local/runtime-install.js');
 const imageRuntime = require('../../lib/image-generation/local/runtime.js');
 
@@ -79,12 +79,12 @@ describe('the shared binding module', () => {
   });
 
   test('it requires no slice, and the video modules this task adds require no image slice', () => {
-    const shared = path.join(ROOT, 'lib', 'sd-binding.js');
+    const shared = path.join(ROOT, 'lib', 'shared', 'sd-binding.ts');
     for (const target of requiresOf(fs.readFileSync(shared, 'utf8'))) {
-      assert.ok(target.startsWith('node:'), `sd-binding.js requires only Node built-ins, not ${target}`);
+      assert.ok(target.startsWith('node:'), `sd-binding.ts requires only Node built-ins, not ${target}`);
     }
     for (const relative of [
-      path.join('lib', 'sd-binding.js'),
+      path.join('lib', 'shared', 'sd-binding.ts'),
       path.join('lib', 'video-generation', 'wan', 'engine.js'),
       path.join('lib', 'video-generation', 'wan', 'install.js'),
       path.join('lib', 'video-generation', 'readiness.js'),

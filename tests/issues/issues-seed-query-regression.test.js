@@ -7,7 +7,7 @@
 // request starts and replaced by its answer.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createIssuesView } = require('../../lib/issues-view.js');
+const { createIssuesView } = require('../../lib/issues/issues-view.ts');
 
 test('S3/S9: seeded and fresh rows share query-bound counts and debounce behavior', async () => {
   const tick = () => new Promise(setImmediate);

@@ -1,6 +1,6 @@
 'use strict';
 // T1 (S1, S2, S3, S4): the CodeGraph preparation of a created checkout, through the two exports of
-// lib/codegraph-worktree.js only. Nothing here runs a real codegraph, git, lock or daemon: the CLI probe,
+// lib/codegraph/codegraph-worktree.ts only. Nothing here runs a real codegraph, git, lock or daemon: the CLI probe,
 // the command, the lock, the status verdict, the warm-up and the notify are all injected, and every
 // scratch directory lives under the system temp directory and is removed here.
 
@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { prepareWorktreeCodegraph, startWorktreeCodegraph } = require('../../lib/codegraph-worktree.js');
+const { prepareWorktreeCodegraph, startWorktreeCodegraph } = require('../../lib/codegraph/codegraph-worktree.ts');
 
 let sequence = 0;
 const scratch = [];

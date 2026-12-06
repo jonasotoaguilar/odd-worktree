@@ -21,7 +21,7 @@ const {
 	planWorktreeCreate,
 	worktreeCreateView,
 	worktreeDestinationPath,
-} = require('../../lib/worktree-create.js');
+} = require('../../lib/worktree/worktree-create.ts');
 
 const MAIN_ROOT = '/dev/projects/repo';
 const DESTINATION = '/dev/projects/repo-worktrees/worktree-tools';
@@ -162,7 +162,7 @@ test("S27: the outside-a-repository sentence is the contract's exact text", () =
 });
 
 test('S7: the ODD segment vocabulary is the one rule and the one sentence', async () => {
-	const { isWorktreeSegment } = require('../../lib/worktree-create.js');
+	const { isWorktreeSegment } = require('../../lib/worktree/worktree-create.ts');
 	for (const good of ['worktree-tools', 'login_ui', 'v1.2', 'a']) assert.equal(isWorktreeSegment(good), true, good);
 	for (const bad of ['', ' ', 'a/b', 'a\\b', '..', '/abs', undefined, 'a\u0000b']) {
 		assert.equal(isWorktreeSegment(bad), false, JSON.stringify(bad));

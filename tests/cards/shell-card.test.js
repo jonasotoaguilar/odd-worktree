@@ -1,6 +1,6 @@
 'use strict';
 // S5 / T5a: the card drawing substrate in its TWO styles. Every case reads the
-// public surface of lib/shell-card.js and pins what the source branch
+// public surface of lib/cards/shell-card.ts and pins what the source branch
 // (lib/shell-card.ts and tests/shell-card.test.ts) draws — the rounded neon frame
 // and the float rail. Width measurement, truncation and wrapping are the injected
 // `metrics` seam, so this suite supplies deterministic fakes and never needs
@@ -15,7 +15,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { basename, join } = require('node:path');
 const {
 	CARD_GLYPH,
 	CARD_STYLE,
@@ -35,8 +35,8 @@ const {
 	floatRows,
 	headingFits,
 	markCardResult,
-} = require('../../lib/shell-card.js');
-const { CARD_STYLE_SCHEMA, cardStyle } = require('../../lib/card-style.js');
+} = require('../../lib/cards/shell-card.ts');
+const { CARD_STYLE_SCHEMA, cardStyle } = require('../../lib/cards/card-style.ts');
 
 // ---- the style seam: the process-wide slot, and a scratch preference home ----
 
@@ -832,9 +832,25 @@ test('a hostile toggle never breaks the card or the transcript', () => {
 	assert.deepEqual(cardMouseEvent(mouseEvent({}), ROWS, boom), { handled: true }, 'the click stays handled even when the toggle throws');
 });
 
+// The lib tree these claims are measured against, by file NAME: every module lives under
+// its own lib/<module>/ directory, so a module is found by walking the tree rather than by
+// spelling one flat path.
+const LIB = join(__dirname, '..', '..', 'lib');
+function libTree(dir = LIB) {
+	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+		const full = join(dir, entry.name);
+		return entry.isDirectory() ? libTree(full) : [full];
+	});
+}
+function libSource(name) {
+	const matches = libTree().filter((file) => basename(file) === name);
+	assert.equal(matches.length, 1, `exactly one lib/ module is named ${name}`);
+	return readFileSync(matches[0], 'utf8');
+}
+
 test('the card source writes no colour and no raw escape literal', () => {
-	for (const file of ['shell-card.js', 'worktree-cards.js', 'card-style.js']) {
-		const source = readFileSync(join(__dirname, '..', '..', 'lib', file), 'utf8');
+	for (const file of ['shell-card.ts', 'worktree-cards.ts', 'card-style.ts']) {
+		const source = libSource(file);
 		assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b/, `${file} names no hex colour`);
 		assert.doesNotMatch(source, /\b(?:rgb|rgba|hsl|hsla)\(/, `${file} composes no colour function`);
 		assert.equal(source.includes('\x1b'), false, `${file} holds no raw escape character`);
@@ -844,36 +860,37 @@ test('the card source writes no colour and no raw escape literal', () => {
 
 test('the tone to background table has exactly one owner in lib/', () => {
 	// S5/S6: the visible cards (/warp included) name a tone and nothing else. The
-	// role a tone paints behind a float card is decided in `shell-card.js`, once, so
+	// role a tone paints behind a float card is decided in `lib/cards/shell-card.ts`, once, so
 	// no card can drift into its own palette.
 	//
-	// `file-card.js` is the one exception, and for a different job: it names the HOST's
+	// `lib/files/file-card.ts` is the one exception, and for a different job: it names the HOST's
 	// own three box roles (`toolPendingBg`, `toolErrorBg`, `toolSuccessBg`) only to
 	// reproduce the box the host itself draws around a row this card hands back (a
 	// `registerToolRenderer` resolver runs per tool name, so its `renderShell: 'self'`
 	// would otherwise strip the host's box from every forwarded read/write row). Every
-	// tone role `file-card.js` DRAWS still comes from here.
+	// tone role `lib/files/file-card.ts` DRAWS still comes from here.
 	//
-	// `diff-design.js` owns no host background role at all: a changed row of the `edit`
+	// `lib/shared/diff-design.ts` owns no host background role at all: a changed row of the `edit`
 	// diff wears its TEXT role (`toolDiffRemoved`/`toolDiffAdded`) and asks for no
 	// background, so the module names none of the host's background roles.
-	const lib = join(__dirname, '..', '..', 'lib');
-	const source = (file) => readFileSync(join(lib, file), 'utf8');
+	const source = libSource;
 	const roles = /tool(?:Success|Pending|Error)Bg/;
-	const owners = readdirSync(lib)
-		.filter((file) => file.endsWith('.js'))
-		.filter((file) => roles.test(source(file)));
+	const owners = libTree()
+		.filter((file) => file.endsWith('.ts') || file.endsWith('.js'))
+		.filter((file) => roles.test(readFileSync(file, 'utf8')))
+		.map((file) => basename(file))
+		.sort();
 	// A module naming one of these roles beyond the three named here is a second palette.
-	assert.deepEqual(owners, ['file-card.js', 'shell-card.js']);
+	assert.deepEqual(owners, ['file-card.ts', 'shell-card.ts']);
 
 	// The host box names each of the host's roles exactly once IN CODE, inside its own
 	// table: a fourth background role, a copy of ours, or a second table would all
 	// break it. Prose is not a palette, so comments are stripped first.
-	const card = source('file-card.js')
+	const card = source('file-card.ts')
 		.replace(/\/\*[\s\S]*?\*\//g, '')
 		.replace(/^\s*\/\/.*$/gm, '');
 	const named = [...card.matchAll(/\btool(?:Success|Pending|Error)Bg\b/g)].map((match) => match[0]).sort();
-	assert.deepEqual(named, ['toolErrorBg', 'toolPendingBg', 'toolSuccessBg'], 'file-card.js names the host box roles and no other');
+	assert.deepEqual(named, ['toolErrorBg', 'toolPendingBg', 'toolSuccessBg'], 'lib/files/file-card.ts names the host box roles and no other');
 	assert.match(
 		card,
 		/const HOST_BOX = Object\.freeze\(\{[\s\S]*?PENDING: 'toolPendingBg',[\s\S]*?ERROR: 'toolErrorBg',[\s\S]*?SUCCESS: 'toolSuccessBg',?[\s\S]*?\}\);/,
@@ -881,19 +898,19 @@ test('the tone to background table has exactly one owner in lib/', () => {
 	);
 	// And no tone is mapped to a background role there: that would be a tone table of
 	// its own, which is exactly what this assertion protects.
-	assert.doesNotMatch(card, /(?:CARD_TONE\.\w+|['"]?(?:info|success|warning|error)['"]?)\s*:\s*['"]tool\w+Bg['"]/, 'file-card.js owns no tone -> background table');
+	assert.doesNotMatch(card, /(?:CARD_TONE\.\w+|['"]?(?:info|success|warning|error)['"]?)\s*:\s*['"]tool\w+Bg['"]/, 'lib/files/file-card.ts owns no tone -> background table');
 	assert.doesNotMatch(card, /['"]tool\w+Bg['"]\s*:\s*(?:CARD_TONE|[A-Z_]{2,})/, 'no background role is a key of a table of its own');
 
-	// `diff-design.js` gets the same treatment, because tolerating a third owner is not
+	// `lib/shared/diff-design.ts` gets the same treatment, because tolerating a third owner is not
 	// the goal: a changed row wears its text role, so the module names NO host background
 	// role and would fail here the day one came back as a band. Prose is not a palette, so
 	// comments are stripped the same way.
-	const design = source('diff-design.js')
+	const design = source('diff-design.ts')
 		.replace(/\/\*[\s\S]*?\*\//g, '')
 		.replace(/^\s*\/\/.*$/gm, '');
 	const designNamed = [...design.matchAll(/\btool(?:Success|Pending|Error)Bg\b/g)].map((match) => match[0]).sort();
-	assert.deepEqual(designNamed, [], 'diff-design.js names no background role: a changed row wears its text role');
+	assert.deepEqual(designNamed, [], 'lib/shared/diff-design.ts names no background role: a changed row wears its text role');
 	// And no tone is mapped to a background role there either: a band role decided by a
 	// tone would be a palette of its own, which is exactly what this protects.
-	assert.doesNotMatch(design, /(?:CARD_TONE\.\w+|['"]?(?:info|success|warning|error)['"]?)\s*:\s*['"]tool\w+Bg['"]/, 'diff-design.js owns no tone -> background table');
+	assert.doesNotMatch(design, /(?:CARD_TONE\.\w+|['"]?(?:info|success|warning|error)['"]?)\s*:\s*['"]tool\w+Bg['"]/, 'lib/shared/diff-design.ts owns no tone -> background table');
 });

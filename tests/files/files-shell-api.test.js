@@ -144,7 +144,7 @@ async function settled(sinks) {
 // the fake runner fails fast and the gate closes without a child process.
 async function stubGh() {
   const { LIB_DIR } = require('../fixtures/load-extension.js');
-  const ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  const ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   ghIssues.setGhRunner(async () => ({ status: 1, stdout: '', stderr: 'no gh here', error: null }));
   ghIssues.setGitRunner(async () => ({ status: 1, stdout: '', stderr: 'no git here', error: null }));
 }

@@ -4,7 +4,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCaseMap } = require('../../lib/codegraph-case-map.js');
+const { parseCaseMap } = require('../../lib/codegraph/codegraph-case-map.ts');
 
 const IMPORT = "const test = require('node:test');\nconst assert = require('node:assert/strict');\nconst { rate, price, unrelated } = require('../../lib/money.js');\n";
 

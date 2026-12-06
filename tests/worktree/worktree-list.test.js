@@ -18,13 +18,13 @@ const {
 	worktreeListDetails,
 	worktreeListFooters,
 	worktreeListView,
-} = require('../../lib/worktree-list.js');
+} = require('../../lib/worktree/worktree-list.ts');
 
 const MAIN_ROOT = '/work/demo';
 const WORKTREES = '/work/demo-worktrees';
 const PROJECT = 'demo';
 
-/** One `git worktree list` entry: the shape lib/worktree-git.js parses. */
+/** One `git worktree list` entry: the shape lib/worktree/worktree-git.ts parses. */
 const entry = (path, branch, head = '1a2b3c4d5e') => (branch === null ? { path, head, detached: true } : { path, branch, head });
 
 const MAIN = entry(MAIN_ROOT, 'main');

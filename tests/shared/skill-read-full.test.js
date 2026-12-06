@@ -11,7 +11,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const os = require('node:os');
 
-const { isArtifactMarkdown, keepArtifactReadWhole } = require('../../lib/artifact-read-full.js');
+const { isArtifactMarkdown, keepArtifactReadWhole } = require('../../lib/shared/artifact-read-full.ts');
 const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
 
 // S5: the module switch is read from the shell API's own store when the extension registers, so a

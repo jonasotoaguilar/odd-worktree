@@ -1,12 +1,12 @@
 'use strict';
-// T8 (odd-rail-section S8, S9): lib/odd-session.js, the record of the ODD
+// T8 (odd-rail-section S8, S9): lib/odd/odd-session.ts, the record of the ODD
 // documents THIS session wrote or edited.
 //
 // Contract under test, through the public surface only:
 // - ONLY a `write` or an `edit` registers (S8). `read`, `bash`, `grep`, a missing
 //   tool name and every other tool never do, and neither does a `.md` that is not
 //   directly under an `odd/tasks` directory: a document outside it, one nested
-//   below it, a dotfile, a non-Markdown file. The rule is lib/odd-docs.js's scan
+//   below it, a dotfile, a non-Markdown file. The rule is lib/odd/odd-docs.ts's scan
 //   rule (`<root>/odd/tasks/*.md`, non-recursive, dotfiles skipped, the `.md`
 //   suffix case-insensitive), stated lexically so no file is read.
 // - The event is the shape the extension's own readers accept (mirrored here):
@@ -33,7 +33,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-const { createOddSession, TOUCH_ENTRY_TYPE } = require('../../lib/odd-session.js');
+const { createOddSession, TOUCH_ENTRY_TYPE } = require('../../lib/odd/odd-session.ts');
 
 const CWD = '/home/me/repo';
 const ENTRY_TYPE = 'odd-worktree.odd-touch';
@@ -295,7 +295,7 @@ describe('restore (S8/S9)', () => {
 //   `files_changed:` block, and the `Spec: odd/tasks/<name>.md` line of a
 //   successful `subagent_run`/`subagent_continue` task;
 // - nothing else, and every malformed entry is SKIPPED instead of thrown on.
-const { associatedFromHistory } = require('../../lib/odd-session.js');
+const { associatedFromHistory } = require('../../lib/odd/odd-session.ts');
 
 const assistant = (id, blocks) => ({
   type: 'message',

@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T5 (S6, S7, S10, D5): `lib/tasks-sessions.js` — which sessions exist,
+// tasks-board T5 (S6, S7, S10, D5): `lib/tasks/tasks-sessions.ts` — which sessions exist,
 // what to call them, and which ones are the same work after a `/warp` fork.
 //
 // Contract under test: the index answers a name or "gone" per id, never throws,
@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const sessions = require('../../lib/tasks-sessions.js');
+const sessions = require('../../lib/tasks/tasks-sessions.ts');
 
 describe('createSessionIndex', () => {
   const index = sessions.createSessionIndex([

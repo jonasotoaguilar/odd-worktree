@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { removeCodegraphServer, CODEGRAPH_SERVER, mcpConfigPath } = require('../../lib/codegraph-mcp-config.js');
+const { removeCodegraphServer, CODEGRAPH_SERVER, mcpConfigPath } = require('../../lib/codegraph/codegraph-mcp-config.ts');
 
 const scratch = [];
 const dir = () => {

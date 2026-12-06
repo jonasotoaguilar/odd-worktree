@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { whichCommand } = require('../../lib/which-command.js');
+const { whichCommand } = require('../../lib/shared/which-command.ts');
 
 const scratch = [];
 function tempDir(tag) {
@@ -120,7 +120,7 @@ test('the environment it reads is the one it was given, never process.env', () =
 });
 
 test('the probe runs nothing: the module holds no child process', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../lib/which-command.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../../lib/shared/which-command.ts'), 'utf8');
   assert.equal(/child_process/.test(source), false, 'no child process, no spawn, no exec');
   assert.equal(/\bexecFile\b|\bspawnSync\b|\bspawn\(/.test(source), false, 'and no way to run the candidate');
 });

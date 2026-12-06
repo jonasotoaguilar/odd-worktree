@@ -11,7 +11,7 @@ const {
   describeEngines,
   parseStatusReport,
   readStatus,
-} = require('../../lib/codegraph-status.js');
+} = require('../../lib/codegraph/codegraph-status.ts');
 
 /** A report shaped like the CLI's: the fields this decision reads, plus what it must ignore. */
 function report(index, extra = {}) {

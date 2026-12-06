@@ -12,7 +12,7 @@ const {
   diffColorDesign,
   registerDiffDesign,
   seedDiffDesignSelection,
-} = require('../../lib/diff-design.js');
+} = require('../../lib/shared/diff-design.ts');
 
 const WIDTH = 60;
 // Pi's whole BACKGROUND vocabulary: the only tokens whose slot in the host's token table is a

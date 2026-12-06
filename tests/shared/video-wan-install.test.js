@@ -26,10 +26,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { afterEach, describe, test } = require('node:test');
 
-const { describeGpu } = require('../../lib/gpu-detect.js');
+const { describeGpu } = require('../../lib/shared/gpu-detect.ts');
 const { WorkspaceError } = require('../../lib/video-generation/errors.js');
 const { entryOf } = require('../../lib/video-generation/wan/catalog.js');
-const { BINDING_SPEC, manualCommand, npmArgv } = require('../../lib/sd-binding.js');
+const { BINDING_SPEC, manualCommand, npmArgv } = require('../../lib/shared/sd-binding.ts');
 const { ENGINE_PHASE, createWanInstaller } = require('../../lib/video-generation/wan/install.js');
 
 const scratch = [];

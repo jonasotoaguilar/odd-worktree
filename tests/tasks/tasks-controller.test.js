@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T3/T10 (S4, S7, S8, S11, S12): `lib/tasks-controller.js` — what a key of
+// tasks-board T3/T10 (S4, S7, S8, S11, S12): `lib/tasks/tasks-controller.ts` — what a key of
 // the board DOES to the shared document and to the agent.
 //
 // Contract under test: send puts the description in front of the agent and moves
@@ -20,10 +20,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const board = require('../../lib/tasks-board.js');
-const store = require('../../lib/tasks-board-store.js');
-const controller = require('../../lib/tasks-controller.js');
-const claims = require('../../lib/tasks-claim-tag.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const store = require('../../lib/tasks/tasks-board-store.ts');
+const controller = require('../../lib/tasks/tasks-controller.ts');
+const claims = require('../../lib/tasks/tasks-claim-tag.ts');
 
 let dir;
 let file;

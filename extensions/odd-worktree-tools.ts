@@ -113,13 +113,49 @@ function purgeLibRequireCache(dir) {
   }
 }
 
+// `lib/` groups its modules by what they do (`lib/<module>/<name>.ts`) while a caller names one
+// by its bare file name ("worktree-git.js"), so a name resolves to the one file that carries that
+// stem. A path that exists under `dir` as given wins: a test's `GENTLE_WORKTREE_LIB_DIR` may
+// point at a flat directory, and the modules that never moved ("image-generation/...") are
+// reached the same way. A stem two groups carry is ambiguous and resolves to nothing.
+const libIndexes = new Map();
+
+function libIndex(dir) {
+  let index = libIndexes.get(dir);
+  if (index !== undefined) return index;
+  index = new Map();
+  const ambiguous = new Set();
+  try {
+    for (const group of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!group.isDirectory()) continue;
+      for (const entry of fs.readdirSync(path.join(dir, group.name))) {
+        const stem = entry.replace(/\.(ts|js)$/, "");
+        if (stem === entry) continue;
+        if (index.has(stem)) ambiguous.add(stem);
+        else index.set(stem, path.join(dir, group.name, entry));
+      }
+    }
+  } catch {
+    // An unreadable directory has no index; the require below reports the missing file.
+  }
+  for (const stem of ambiguous) index.delete(stem);
+  libIndexes.set(dir, index);
+  return index;
+}
+
+function libFile(dir, name) {
+  const direct = path.join(dir, name);
+  if (fs.existsSync(direct)) return direct;
+  return libIndex(dir).get(name.replace(/\.(ts|js)$/, "")) ?? direct;
+}
+
 function libRequire(name) {
   const dir = libDir();
   if (!purgedLibDirs.has(dir)) {
     purgedLibDirs.add(dir);
     purgeLibRequireCache(dir);
   }
-  return require(path.join(dir, name));
+  return require(libFile(dir, name));
 }
 
 // Test seam only, never a public surface: the lib module instance THIS extension
@@ -13263,7 +13299,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
       }
     }
     // S4 (comments-plus): the inline-comment rules ride the same append-only channel, for the
-    // primary session and for a `gentle-ai-worker` child only (`lib/comments-prompt.js`).
+    // primary session and for a `gentle-ai-worker` child only (`assets/prompts/comments/code-comments.md`).
     // `Comments+` is their only switch, so nothing here reads `ODD_WORKTREE_PROMPT`.
     if (oddModules.comments) {
       try {

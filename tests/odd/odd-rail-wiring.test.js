@@ -23,7 +23,7 @@
 //   disposed section neither reads nor dispatches again.
 //
 // The git reads are observed through the module instance THIS load uses
-// (`libModule('worktree-git.js').runArgvAsync`), so the evidence is the argv and
+// (`libModule('worktree/worktree-git.ts').runArgvAsync`), so the evidence is the argv and
 // the checkout each read ran in, never a count the source could satisfy some
 // other way.
 
@@ -287,7 +287,7 @@ async function offset(ms) {
 }
 
 function observeGit(mod) {
-  const gitLib = mod.libModule('worktree-git.js');
+  const gitLib = mod.libModule('worktree/worktree-git.ts');
   const real = gitLib.runArgvAsync;
   const calls = [];
   gitLib.runArgvAsync = (bin, argv, options) => {
@@ -610,7 +610,7 @@ test('T6 round 4: a failed worktree-list refresh never labels an unregistered ch
   const ctx = ctxFor(linked, [], { associated: ['first', 'second'] });
   startSession(e, ctx);
   const section = sectionOf(e);
-  const gitLib = e.mod.libModule('worktree-git.js');
+  const gitLib = e.mod.libModule('worktree/worktree-git.ts');
   const real = gitLib.runArgvAsync;
   let failedRead;
   try {

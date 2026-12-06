@@ -5,7 +5,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { MAX_SUBJECT, autoIdentityName, humanizeOddName } = require('../../lib/odd-auto-identity.js');
+const { MAX_SUBJECT, autoIdentityName, humanizeOddName } = require('../../lib/odd/odd-auto-identity.ts');
 
 describe('the ODD name an identity uses', () => {
   test('a slug reads as a sentence', () => {

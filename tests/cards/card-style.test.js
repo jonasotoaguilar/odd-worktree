@@ -25,7 +25,7 @@ const {
 	cardStyleHome,
 	parseCardStyleFile,
 	resolveCardStyle,
-} = require('../../lib/card-style.js');
+} = require('../../lib/cards/card-style.ts');
 
 const VALID = (style) => JSON.stringify({ schema: CARD_STYLE_SCHEMA, style });
 

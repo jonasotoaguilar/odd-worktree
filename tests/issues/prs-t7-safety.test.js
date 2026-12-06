@@ -1,8 +1,8 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createPrsClient } = require('../../lib/gh-prs');
-const { createPrsView } = require('../../lib/prs-view');
+const { createPrsClient } = require('../../lib/issues/gh-prs.ts');
+const { createPrsView } = require('../../lib/issues/prs-view.ts');
 
 const pin = { scope: 'github.com/octo/repo' };
 const ok = (x) => ({ status: 0, stdout: JSON.stringify(x) });

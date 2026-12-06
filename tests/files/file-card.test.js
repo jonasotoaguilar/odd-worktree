@@ -1,7 +1,7 @@
 'use strict';
 // T3 (S1/S2): the file card — a `read`, `edit` or `write` call whose path names a
 // customized skill or an ODD artifact heads as that file, on this package's card
-// substrate (`lib/shell-card.js`), through the host's `registerToolRenderer` hook.
+// substrate (`lib/cards/shell-card.ts`), through the host's `registerToolRenderer` hook.
 //
 // Every case goes through the public surface: the resolver's slots, the heading and
 // row helpers the module exports, and the lines a component draws for a width.
@@ -23,21 +23,21 @@ const {
   PREVIEW_ROWS,
   fileCardHeading,
   fileResultRows,
-} = require('../../lib/file-card.js');
-const { createFileCardResolver, registerFileCard } = require('../../lib/file-card-resolver.js');
+} = require('../../lib/files/file-card.ts');
+const { createFileCardResolver, registerFileCard } = require('../../lib/files/file-card-resolver.ts');
 // The design this package registers on the shell API's `Card tool` line: the card's one
 // switch is that line's answer for the tool being drawn, so the card is only painted
 // for a tool the line actually covers. Its `apply` is the row pass the shell API runs around
 // every painted call, which is what the one-drawer case composes with the card.
-const { applyBashActivityHeading, toolsActivityDesign } = require('../../lib/bash-design.js');
+const { applyBashActivityHeading, toolsActivityDesign } = require('../../lib/bash/bash-design.ts');
 // The classifier itself, so the two-line fake below resolves exactly as the shell API does.
-const { fileCardIdentity } = require('../../lib/skill-odd-card.js');
+const { fileCardIdentity } = require('../../lib/cards/skill-odd-card.ts');
 // The substrate a `renderShell: "self"` chain renderer draws its own card on. This package's
-// `lib/shell-card.js` is the port of Gentle Shell's, which is what draws a `read` today, so a case
+// `lib/cards/shell-card.ts` is the port of Gentle Shell's, which is what draws a `read` today, so a case
 // that composes the card with the chain's own card uses the real rows.
-const { CARD_TONE, cardBottom, cardLine, cardTopRows, floatRows } = require('../../lib/shell-card.js');
-const { CARD_CONTENT_SLOT } = require('../../lib/card-content.js');
-const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/card-style.js');
+const { CARD_TONE, cardBottom, cardLine, cardTopRows, floatRows } = require('../../lib/cards/shell-card.ts');
+const { CARD_CONTENT_SLOT } = require('../../lib/cards/card-content.ts');
+const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
 
 // ---- the injected text seam (fakes: plain ASCII, each character one column) ----
 
@@ -2238,22 +2238,22 @@ test('S1/S2: with both lines on, each read is drawn exactly ONCE', () => {
 // ---- purity ----
 
 test('the card modules carry no colour, no escape and no host package', () => {
-  for (const file of ['file-card.js', 'file-card-resolver.js']) {
-    const source = readFileSync(join(__dirname, '..', '..', 'lib', file), 'utf8');
+  for (const file of ['file-card.ts', 'file-card-resolver.ts']) {
+    const source = readFileSync(join(__dirname, '..', '..', 'lib', 'files', file), 'utf8');
     assert.doesNotMatch(source, /@earendil-works/u, `${file} requires no host package`);
     assert.doesNotMatch(source, /\\u001b|\\x1b|String\.fromCharCode\(27\)/u, `${file} writes no escape sequence down`);
     assert.doesNotMatch(source, /#[0-9a-fA-F]{6}\b/u, `${file} writes no hexadecimal colour`);
-    assert.doesNotMatch(source, /require\(['"](?!\.\/|node:)/u, `${file} imports only its own modules and Node builtins`);
+    assert.doesNotMatch(source, /require\(['"](?!\.{1,2}\/|node:)/u, `${file} imports only its own modules and Node builtins`);
     assert.doesNotMatch(source, /registerTool\(|\.execute\b|registerCommand\(/u, `${file} registers and runs nothing`);
   }
-  // This card's own tone table is `lib/shell-card.js`'s alone. The ONLY background
+  // This card's own tone table is `lib/cards/shell-card.ts`'s alone. The ONLY background
   // roles named here are the host's own box roles, reproduced for the rows this card
   // hands back (a resolver cannot see a call's args, so it cannot tell the host's
   // default-shell read/write rows apart at claim time).
-  const card = readFileSync(join(__dirname, '..', '..', 'lib', 'file-card.js'), 'utf8');
+  const card = readFileSync(join(__dirname, '..', '..', 'lib', 'files', 'file-card.ts'), 'utf8');
   const named = [...card.matchAll(/\btool[A-Za-z]+Bg\b/gu)].map((match) => match[0]);
   assert.deepEqual([...new Set(named)].sort(), ['toolErrorBg', 'toolPendingBg', 'toolSuccessBg'], 'only the host box\'s three roles are named');
-  const resolver = readFileSync(join(__dirname, '..', '..', 'lib', 'file-card-resolver.js'), 'utf8');
+  const resolver = readFileSync(join(__dirname, '..', '..', 'lib', 'files', 'file-card-resolver.ts'), 'utf8');
   assert.doesNotMatch(resolver, /tool(?:Success|Pending|Error)Bg/u, 'the resolver names no background role at all');
 });
 

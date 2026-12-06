@@ -1,6 +1,6 @@
 'use strict';
 // T1 (S1): which file a read/edit/write call names, and what the card that heads as
-// it says — the pure classification lib/file-card.js will draw. Only the module's
+// it says — the pure classification lib/files/file-card.ts will draw. Only the module's
 // public surface is asserted: the identity a path wears, the file's name, whether it
 // is Markdown, the line range only a read states, and the document a call draws.
 //
@@ -22,7 +22,7 @@ const {
 	fileCardSkillPath,
 	isMarkdownFile,
 	markdownDocumentSource,
-} = require('../../lib/skill-odd-card.js');
+} = require('../../lib/cards/skill-odd-card.ts');
 
 const identity = (path) => fileCardIdentity(path)?.identity;
 

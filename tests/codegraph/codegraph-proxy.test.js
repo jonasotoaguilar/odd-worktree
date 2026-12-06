@@ -9,9 +9,9 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createCodegraphProxy } = require('../../lib/codegraph-proxy.js');
-const { PROJECT_ENV } = require('../../lib/codegraph-paths.js');
-const { whichCommand } = require('../../lib/which-command.js');
+const { createCodegraphProxy } = require('../../lib/codegraph/codegraph-proxy.ts');
+const { PROJECT_ENV } = require('../../lib/codegraph/codegraph-paths.ts');
+const { whichCommand } = require('../../lib/shared/which-command.ts');
 
 function fakeChild(behaviour) {
   const child = new EventEmitter();
@@ -180,7 +180,7 @@ test('a directory inside the indexed checkout reuses its stdio client', { skip: 
 });
 
 test('a cold warm-up launches with the same allowlist as the native proxy', async () => {
-  const { warmUpDaemon } = require('../../lib/codegraph-warmup.js');
+  const { warmUpDaemon } = require('../../lib/codegraph/codegraph-warmup.ts');
   let allowlist;
   await warmUpDaemon(REPO, 100, {
     status: () => 'missing',

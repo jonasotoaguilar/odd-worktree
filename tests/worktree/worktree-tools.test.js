@@ -188,7 +188,7 @@ before(async () => {
 });
 
 // The create is instant on BOTH fronts, and its setup runs on the ported
-// `lib/worktree-setup-runner.js` task rather than on any seam this file could
+// `lib/worktree/worktree-setup-runner.ts` task rather than on any seam this file could
 // reach; this file therefore loads the extension itself — same stubs, same lib
 // override, same fake host as the shared fixture — and keeps the registrations.
 async function loadExtensionWithModule(pi) {

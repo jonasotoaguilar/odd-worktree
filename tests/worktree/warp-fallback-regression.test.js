@@ -1,9 +1,9 @@
 'use strict';
 // D-A: a card's text is measured, wrapped and clipped BEFORE it is painted.
 //
-// The two card families (`lib/worktree-card.js`'s `/warp` message card and
-// `lib/worktree-cards.js`'s tool cards) draw on the one substrate of
-// `lib/shell-card.js`. That substrate hands a body row to the injected text seam
+// The two card families (`lib/worktree/worktree-card.ts`'s `/warp` message card and
+// `lib/worktree/worktree-cards.ts`'s tool cards) draw on the one substrate of
+// `lib/cards/shell-card.ts`. That substrate hands a body row to the injected text seam
 // and then paints it; a row that is painted FIRST is measured and clipped a
 // second time as if every escape character were a column. With the host's
 // ANSI-aware helpers that only costs a redundant pass. With the package's own
@@ -31,8 +31,8 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
-const { createWarpMessageRenderer, localTruncate } = require('../../lib/worktree-card.js');
-const { createWorktreeCards } = require('../../lib/worktree-cards.js');
+const { createWarpMessageRenderer, localTruncate } = require('../../lib/worktree/worktree-card.ts');
+const { createWorktreeCards } = require('../../lib/worktree/worktree-cards.ts');
 
 // ---- the style seam: the process-wide slot, and a scratch preference home ----
 
@@ -104,7 +104,7 @@ const ansiAware = {
 
 /**
  * The same seam with ANSI-UNWARE clipping, which is exactly the pairing the
- * package's own fallback uses (`lib/worktree-card.js`'s local `visibleWidth`
+ * package's own fallback uses (`lib/worktree/worktree-card.ts`'s local `visibleWidth`
  * beside its local `truncateToWidth`): the measurement ignores escapes, the
  * clip counts every character of them as a column.
  */
@@ -347,7 +347,7 @@ const HOST_RULE = [
 	{ width: 4, shown: 'abc…' },
 ];
 
-// `lib/worktree-card.js` owns the only clip this package implements (the
+// `lib/worktree/worktree-card.ts` owns the only clip this package implements (the
 // fallback seam of the `/warp` card), so its rule is stated directly.
 test("the local fallback truncator implements the host's rule at every width", () => {
 	for (const { width, shown } of HOST_RULE) {

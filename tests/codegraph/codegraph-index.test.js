@@ -31,7 +31,7 @@ const {
   warmOutcomeNotice,
   worktreeIndexAction,
   worktreeOf,
-} = require('../../lib/codegraph-index.js');
+} = require('../../lib/codegraph/codegraph-index.ts');
 
 const CWD = path.join('some', 'repo');
 const has = (...present) => (p) => present.some((name) => p.endsWith(name));

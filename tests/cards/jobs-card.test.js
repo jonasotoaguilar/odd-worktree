@@ -3,7 +3,7 @@
 // Gentle Shell with no renderer of their own, so Pi draws its plain default box and the
 // conversation's card style never reaches them. While the shell API's `Card tool` line answers
 // `activity` for the tool being drawn, this package draws them on its own card substrate
-// (`lib/shell-card.js`), in whichever style the shell has chosen. Any other answer — and the
+// (`lib/cards/shell-card.ts`), in whichever style the shell has chosen. Any other answer — and the
 // absence of an answer — draws what Pi draws for a tool with no renderer, inside the card that
 // was already mounted.
 //
@@ -23,11 +23,11 @@
 const assert = require('node:assert/strict');
 const { after, afterEach, beforeEach, test } = require('node:test');
 
-const { JOB_TOOLS } = require('../../lib/jobs-card.js');
-const { createJobsCardResolver, registerJobsCard } = require('../../lib/jobs-card-resolver.js');
-const { applyBashActivityHeading, toolsActivityDesign } = require('../../lib/bash-design.js');
-const { CARD_CONTENT, CARD_CONTENT_SLOT } = require('../../lib/card-content.js');
-const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/card-style.js');
+const { JOB_TOOLS } = require('../../lib/cards/jobs-card.ts');
+const { createJobsCardResolver, registerJobsCard } = require('../../lib/cards/jobs-card-resolver.ts');
+const { applyBashActivityHeading, toolsActivityDesign } = require('../../lib/bash/bash-design.ts');
+const { CARD_CONTENT, CARD_CONTENT_SLOT } = require('../../lib/cards/card-content.ts');
+const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
 
 const ANSI = /\x1b\[[0-9;]*m/g;
 const stripAnsi = (value) => value.replace(ANSI, '');

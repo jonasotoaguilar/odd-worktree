@@ -26,11 +26,11 @@ const {
   fetchClaudeUsage,
   parseClaudeUsage,
   resetWaveClaim,
-} = require('../../lib/claude-usage.js');
+} = require('../../lib/usage/claude-usage.ts');
 // The plan literals are asserted against the engine that produces them, for the registry entry the
 // source publishes: Claude's schedule.
-const { providerById } = require('../../lib/peak-providers.js');
-const { formatPeakState, peakStateFor } = require('../../lib/peak-schedule.js');
+const { providerById } = require('../../lib/shared/peak-providers.ts');
+const { formatPeakState, peakStateFor } = require('../../lib/shared/peak-schedule.ts');
 const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
 
 const FIXTURE = path.resolve(__dirname, '..', 'fixtures', 'claude-credentials.json');

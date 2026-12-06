@@ -1,5 +1,5 @@
 'use strict';
-// T2 (issues-panel S1,S3): tests for the migrated lib/gh-issues.js — the only
+// T2 (issues-panel S1,S3): tests for the migrated lib/issues/gh-issues.ts — the only
 // place that runs `gh`. CommonJS, injectable runner, fixed argv (never a shell
 // string), JSON parsed, never throws. The client moved whole from the source
 // package's issues panel, so its contract is pinned here unchanged.
@@ -17,7 +17,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const ghIssues = require('../../lib/gh-issues.js');
+const ghIssues = require('../../lib/issues/gh-issues.ts');
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures');
 function fixture(name) {
@@ -774,7 +774,7 @@ describe('argv shell safety', () => {
   });
 
   test('the module source never builds a shell string for gh', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'gh-issues.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'issues', 'gh-issues.ts'), 'utf8');
     assert.ok(!/exec\s*\(/.test(src), 'no child_process.exec with a shell string');
     assert.ok(!/execSync\s*\(/.test(src), 'no child_process.execSync with a shell string');
     assert.ok(!/shell\s*:\s*true/.test(src), 'no shell:true spawn option');

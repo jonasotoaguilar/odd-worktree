@@ -17,7 +17,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { decideSkillReadGuard } = require('../../lib/skill-read-guard.js');
+const { decideSkillReadGuard } = require('../../lib/skills/skill-read-guard.ts');
 const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
 
 // modular-tools (`Skills+`): the two read rules are their own half and that switch is OFF

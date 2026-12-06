@@ -1,6 +1,6 @@
 'use strict';
 // S10 preview: the collapsed CodeGraph card only states facts the program
-// printed. Every case goes through lib/codegraph-card-preview.js and its
+// printed. Every case goes through lib/codegraph/codegraph-card-preview.ts and its
 // injected-free surface (the module is pure: no Pi, no theme, no disk), and the
 // inputs are the recorded output shapes in tools/fixtures/card-codegraph-outputs.js
 // or the command strings a `bash` call carries.
@@ -23,7 +23,7 @@ const {
   headingField,
   projectPathSegment,
   cardText,
-} = require('../../lib/codegraph-card-preview.js');
+} = require('../../lib/codegraph/codegraph-card-preview.ts');
 const {
   EXPLORE,
   EXPLORE_PINNED,

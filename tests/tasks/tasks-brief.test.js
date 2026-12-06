@@ -1,6 +1,6 @@
 'use strict';
-// tasks-brief T3 (S3-S6), files-tasks-prompts T5 (S10) and T7 (S9): `lib/tasks-brief.js` — what the
-// board DISPATCHES when a task is sent — and `lib/tasks-language.js`, the persisted language it is
+// tasks-brief T3 (S3-S6), files-tasks-prompts T5 (S10) and T7 (S9): `lib/tasks/tasks-brief.ts` — what the
+// board DISPATCHES when a task is sent — and `lib/tasks/tasks-language.ts`, the persisted language it is
 // written in.
 //
 // Contract under test, as the text itself: the task's own words travel VERBATIM — the title line
@@ -28,8 +28,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const brief = require('../../lib/tasks-brief.js');
-const language = require('../../lib/tasks-language.js');
+const brief = require('../../lib/tasks/tasks-brief.ts');
+const language = require('../../lib/tasks/tasks-language.ts');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const STORE = 'odd-worktree';
@@ -210,7 +210,7 @@ describe('the deep brief a send dispatches', () => {
   });
 
   test('the seed is the board\'s own text and nothing else, so the two can never drift (S3, S11)', () => {
-    const board = require('../../lib/tasks-board.js');
+    const board = require('../../lib/tasks/tasks-board.ts');
     const cases = [
       task({ title: 'T', description: 'body' }),
       task({ title: 'T', description: '' }),
@@ -304,7 +304,7 @@ describe('a task that must create its issue (S4, S5, S10)', () => {
 
     test(`${code}: the prose is its own Markdown file, rendered with its one placeholder`, () => {
       const file = brief.PROMPT_FILES[code];
-      assert.ok(fs.existsSync(file), `${code}: the prose lives beside the others in lib/tasks-prompt`);
+      assert.ok(fs.existsSync(file), `${code}: the prose lives beside the others in assets/prompts/tasks`);
       const template = fs.readFileSync(file, 'utf8').trim();
       assert.equal(template.split('{{issue}}').length - 1, 1, `${code}: the placeholder is stated once`);
       assert.doesNotMatch(template, /^# Proposal/m, 'the seed and its heading stay in code');
@@ -397,7 +397,7 @@ describe('the language a send carries (S10)', () => {
   });
 });
 
-// S10: the persisted choice behind `lib/tasks-language.js` — one document, read synchronously,
+// S10: the persisted choice behind `lib/tasks/tasks-language.ts` — one document, read synchronously,
 // keeping every other key, `es` for every doubt and nothing written without a store.
 describe('the persisted language (S10)', () => {
   test('a stored choice is what every reader sees, and `es` is what an empty store answers', () => {

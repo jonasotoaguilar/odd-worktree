@@ -6,8 +6,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { registerNativeTools } = require('../../lib/codegraph-native-tools.js');
-const { bashDescription } = require('../../lib/bash-description.js');
+const { registerNativeTools } = require('../../lib/codegraph/codegraph-native-tools.ts');
+const { bashDescription } = require('../../lib/bash/bash-description.ts');
 
 // L12: the ceiling bounds the cost every session pays for a description. The `explore_code` text is 589 chars; the bound
 // is 600, the next hundred, so a routine copy edit does not fail the test while a paragraph more still does.

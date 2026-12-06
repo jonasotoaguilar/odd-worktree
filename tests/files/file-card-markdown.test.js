@@ -18,7 +18,7 @@ const {
   fileCardMarkdownTheme,
   loadMarkdownClass,
   markdownRows,
-} = require('../../lib/file-card-markdown.js');
+} = require('../../lib/files/file-card-markdown.ts');
 
 // The roles the host's own theme tokens declare for Markdown (`theme-tokens.ts:67-76`).
 const HOST_ROLES = {
@@ -134,7 +134,7 @@ test('a document that cannot be drawn answers no rows, so the caller keeps its p
 
 test('the host package is resolved lazily, so a host without it costs no import', () => {
   // Reading the module never loads the package; only asking for the class does.
-  const source = readFileSync(join(__dirname, '..', '..', 'lib', 'file-card-markdown.js'), 'utf8');
+  const source = readFileSync(join(__dirname, '..', '..', 'lib', 'files', 'file-card-markdown.ts'), 'utf8');
   const requires = source.match(/require\('([^']+)'\)/gu) ?? [];
   assert.deepEqual(requires, ["require('@earendil-works/pi-tui')"], 'the one require is the host package, inside the function');
   // Whatever this machine has, the answer is a function or undefined — never a throw.

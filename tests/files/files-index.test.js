@@ -1,5 +1,5 @@
 'use strict';
-// T1 (files-picker S6, S13, S16) tests: lib/files-index.js — the Git listing,
+// T1 (files-picker S6, S13, S16) tests: lib/files/files-index.ts — the Git listing,
 // each file's change state with its age, and the bounded preview reader.
 //
 // The public surface only: the exact argv the injected runner receives, the
@@ -29,7 +29,7 @@ const {
   parseHunkRanges,
   FILE_PREVIEW_LIMITS,
   FILE_PREVIEW_BINARY_NOTICE,
-} = require('../../lib/files-index.js');
+} = require('../../lib/files/files-index.ts');
 
 const LIST_ARGV = ['ls-files', '-z', '--cached', '--others', '--exclude-standard'];
 const STATUS_ARGV = ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all'];
@@ -741,7 +741,7 @@ test('a line wider than the cap ends in the ellipsis mark', () => {
 });
 
 // S2: a per-line width clip is visible in that line's own `…` and never costs a
-// LINE. The concrete report was lib/codegraph-prompt/judge.md — five lines, one
+// LINE. The concrete report was assets/prompts/codegraph/judge.md — five lines, one
 // of them 527 characters.
 test('S2: a clipped line keeps its line and the preview reports no truncation', () => {
   const root = tempDir();

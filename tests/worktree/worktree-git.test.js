@@ -15,7 +15,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const git = require('../../lib/worktree-git.js');
+const git = require('../../lib/worktree/worktree-git.ts');
 
 const roots = [];
 after(() => {

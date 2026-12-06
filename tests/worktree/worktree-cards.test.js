@@ -1,6 +1,6 @@
 'use strict';
 // S5 / T5b: the two worktree tools' call and result cards, drawn on the substrate
-// of lib/shell-card.js (T5a). Every case goes through the module's public surface
+// of lib/cards/shell-card.ts (T5a). Every case goes through the module's public surface
 // — `createWorktreeCards({ metrics })` and the renderer it hands back per tool —
 // and reads the lines an injected component produces for a width.
 //
@@ -13,10 +13,10 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { before, after, test } = require('node:test');
 
-const { ELLIPSIS, WORKTREE_CARD_TOOLS, createWorktreeCards } = require('../../lib/worktree-cards.js');
-const { worktreeListView } = require('../../lib/worktree-list.js');
-const { CARD_STYLE } = require('../../lib/card-style.js');
-const { CARD_CONTENT } = require('../../lib/card-content.js');
+const { ELLIPSIS, WORKTREE_CARD_TOOLS, createWorktreeCards } = require('../../lib/worktree/worktree-cards.ts');
+const { worktreeListView } = require('../../lib/worktree/worktree-list.ts');
+const { CARD_STYLE } = require('../../lib/cards/card-style.ts');
+const { CARD_CONTENT } = require('../../lib/cards/card-content.ts');
 
 // ---- the injected text seam (fakes: plain ASCII, each character one column) ----
 
@@ -370,7 +370,7 @@ test('a collapsed result shows at most three body rows and marks what it hides',
 // ---- the content level: `minimal` is the call alone, `default` the preview ----
 //
 // The level is the user's choice in Gentle Shell, published on the process-wide slot
-// `lib/card-content.js` reads, exactly as the CodeGraph card reads it. The factory
+// `lib/cards/card-content.ts` reads, exactly as the CodeGraph card reads it. The factory
 // takes the same reader seam (`cardContent`), so a case injects a level instead of
 // touching the real slot, and the default reader stays the real one.
 const CARD_CONTENT_SLOT = Symbol.for('gentle-pi.card-content');
@@ -558,10 +558,10 @@ test('the same inputs draw the same lines, and the source imports no host packag
 	const twice = resultRows('worktree_create', textResult(CREATE_TEXT), { expanded: true, isPartial: false }, taggedTheme, { durationMs: 1200 }, 60);
 	assert.deepEqual(twice, once);
 
-	const source = readFileSync(join(__dirname, '..', '..', 'lib', 'worktree-cards.js'), 'utf8');
+	const source = readFileSync(join(__dirname, '..', '..', 'lib', 'worktree', 'worktree-cards.ts'), 'utf8');
 	assert.doesNotMatch(source, /@earendil-works/, 'no host package is required');
 	assert.doesNotMatch(source, /\\u001b|\\x1b/, 'no escape sequence is written down');
-	assert.doesNotMatch(source, /require\(['"](?!\.\/|node:)/, 'the only imports are the substrate and Node builtins, if any');
+	assert.doesNotMatch(source, /require\(['"](?!\.{1,2}\/|node:)/, 'the only imports are the substrate and Node builtins, if any');
 	for (const forbidden of ['Date', 'process.', 'Math.random']) {
 		assert.doesNotMatch(source, new RegExp(forbidden.replace('.', '\\.')), `${forbidden} stays out: the module is a pure function of its inputs`);
 	}

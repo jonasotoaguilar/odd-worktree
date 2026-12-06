@@ -4,7 +4,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { createEditSync } = require('../../lib/codegraph-edit-sync.js');
+const { createEditSync } = require('../../lib/codegraph/codegraph-edit-sync.ts');
 
 function harness(overrides = {}) {
   const timers = [];

@@ -1,6 +1,6 @@
 'use strict';
-// T2 (prs-panel S1,S2,S3,S6,S7): lib/prs-view.js — the pure pull request panel,
-// cloned from lib/issues-view.js: the same framed reader (search row, tabs, note
+// T2 (prs-panel S1,S2,S3,S6,S7): lib/issues/prs-view.ts — the pure pull request panel,
+// cloned from lib/issues/issues-view.ts: the same framed reader (search row, tabs, note
 // row, list | pane, one footer legend), the same server-page and search seams,
 // the same capability-gated editors and the same error handling — with the
 // pull request buckets, the merge mode, the linked-issues editor and the two
@@ -13,8 +13,8 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createPrsView } = require('../../lib/prs-view.js');
-const layout = require('../../lib/view-layout.js');
+const { createPrsView } = require('../../lib/issues/prs-view.ts');
+const layout = require('../../lib/shared/view-layout.ts');
 
 function strip(value) {
   return String(value).replace(/\x1b\[[0-9;]*m/g, '');

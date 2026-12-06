@@ -1,0 +1,330 @@
+'use strict';
+// The one place that wires CodeGraph into a session. The extension calls `registerCodegraph(pi)` once and everything else
+// lives here, so the extension itself stays a single line:
+//
+//   - session start (a primary session): take this package's MCP entry out of the global configuration once per process,
+//     then create-or-sync the session's index and warm its daemon, in the background and never awaited by the host;
+//   - compaction: one background sync of an existing index, never an init;
+//   - a successful `edit` or `write`: a debounced sync of the edited file's checkout;
+//   - before a CodeGraph search: a bounded join of the index work this process already has in flight for that checkout
+//     (never a new one, and nothing at all when nothing is in flight);
+//   - the CodeGraph tool card, through the host's renderer hook;
+//   - shutdown: every pending window is cleared.
+//
+// All of it applies only when the `codegraph` CLI is installed (probed once per process): without it nothing is registered.
+// No handler throws into the host, and every collaborator is injectable.
+
+const nodeOs = require('node:os');
+const nodePath = require('node:path');
+
+const index = require('./codegraph-index.ts');
+const { compactionSync } = require('./codegraph-compaction.ts');
+const { createEditSync } = require('./codegraph-edit-sync.ts');
+const { liveDaemon } = require('./codegraph-daemon.ts');
+const { removeCodegraphServer } = require('./codegraph-mcp-config.ts');
+const { applyCodegraphSwitch, registerAgentToolsSync } = require('./codegraph-agent-tools.ts');
+const { sessionIndexRole } = require('./codegraph-role.ts');
+const { warmUpDaemon } = require('./codegraph-warmup.ts');
+const { NATIVE_TOOL_NAMES, registerNativeTools } = require('./codegraph-native-tools.ts');
+
+const MCP_FILE = 'mcp.json';
+
+// S2: how long a search may wait for the index write already in flight before it runs against the index as it is.
+const JOIN_BUDGET_MS = 5000;
+const JOIN_BUDGET_ENV = 'ODD_WORKTREE_CODEGRAPH_JOIN_MS';
+const MCP_CODEGRAPH_PREFIX = 'mcp__codegraph__';
+
+/** The agent directory the host reads its MCP configuration from: its own override, else `~/.pi/agent`. */
+function agentDirOf(env) {
+  const named = env && env.PI_CODING_AGENT_DIR;
+  return typeof named === 'string' && named.length > 0 ? named : nodePath.join(nodeOs.homedir(), '.pi', 'agent');
+}
+
+function notifier(ctx) {
+  return (notice) => {
+    try {
+      if (notice && ctx && ctx.ui && typeof ctx.ui.notify === 'function') ctx.ui.notify(notice.text, notice.level);
+    } catch {
+      // Telling the user is never worth failing the session.
+    }
+  };
+}
+
+/**
+ * What the user is told about the MCP entry: that it went and a reload replaces it with the native tools; that it stayed
+ * because it is not this package's, so the same tools will appear twice; a warning when it could not be read; and nothing
+ * when there was no entry to begin with.
+ */
+function mcpNotice(result) {
+  if (!result) return undefined;
+  if (result.status === 'removed') {
+    return { text: `CodeGraph MCP entry removed from ${MCP_FILE}: reload Pi so the native tools replace it`, level: 'info' };
+  }
+  if (result.status === 'kept') {
+    return {
+      text: `the CodeGraph entry of ${MCP_FILE} is still there and is not this package's: the same tools will appear twice until you remove it`,
+      level: 'warning',
+    };
+  }
+  if (result.status === 'invalid' || result.status === 'unreadable' || result.status === 'failed') {
+    return { text: `could not check the CodeGraph entry of ${MCP_FILE} (${result.status}); the file was left untouched`, level: 'warning' };
+  }
+  return undefined;
+}
+
+function sessionCwd(event, ctx) {
+  if (ctx && typeof ctx.cwd === 'string' && ctx.cwd.length > 0) return ctx.cwd;
+  if (event && typeof event.cwd === 'string' && event.cwd.length > 0) return event.cwd;
+  return process.cwd();
+}
+
+/**
+ * S2: whether this tool call is a CodeGraph search — any of the native tools this package registers, or any tool the
+ * CodeGraph MCP server exposes. Read from the event alone: the decision is made before the tool runs, from what it will
+ * do. The native `codegraph` tool an earlier version observed is gone from this harness, and nothing here names it.
+ */
+function isCodegraphSearch(event) {
+  const name = event && typeof event.toolName === 'string' ? event.toolName : '';
+  if (name.length === 0) return false;
+  if (name.startsWith(MCP_CODEGRAPH_PREFIX)) return true;
+  return NATIVE_TOOL_NAMES.has(name);
+}
+
+/** The join budget in ms: five seconds by default, a positive override from the environment, and 0 to never join. */
+function joinBudgetMs(env) {
+  const raw = env && env[JOIN_BUDGET_ENV];
+  if (raw === undefined || raw === null || String(raw).trim().length === 0) return JOIN_BUDGET_MS;
+  const parsed = Number(String(raw).trim());
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : JOIN_BUDGET_MS;
+}
+
+/** The seams, switches and collaborators one session wiring is given. */
+interface SessionDeps {
+  env?: any;
+  hasBinary?: (command: string) => boolean;
+  enabled?: boolean;
+  impl?: any;
+  registryDir?: string;
+  delay?: (ms: number) => any;
+  run?: (...args: any[]) => any;
+  spawn?: (...args: any[]) => any;
+  clock?: any;
+  joinIndexWork?: (root: string, budgetMs: number) => any;
+}
+
+/** The seams one `Codegraph+` switch flip is given. */
+interface SwitchDeps {
+  env?: any;
+  configHome?: string;
+}
+
+function registerCodegraph(pi, deps: SessionDeps = {}) {
+  const env = deps.env || process.env;
+  const impl = {
+    removeCodegraphServer,
+    registerAgentToolsSync,
+    prepareProject: index.prepareProject,
+    compactionSync,
+    createEditSync,
+    warmUpDaemon,
+    registerNativeTools,
+    ...(deps.impl || {}),
+  };
+  if (typeof pi?.on !== 'function') return { registered: false };
+  const cli = index.cliAvailable({ hasBinary: deps.hasBinary });
+  // `tools.json` follows the switch AND the CLI, so its check runs with the module Off too: the agents carry the CodeGraph
+  // server only while both hold. Everything below is the module's own wiring and needs both.
+  impl.registerAgentToolsSync(pi, { enabled: deps.enabled !== false, hasCli: () => cli, env });
+  if (deps.enabled === false || !cli) return { registered: false };
+
+  const child = env.GENTLE_PI_AGENTS_CHILD === '1';
+  const role = sessionIndexRole(env);
+  const registryDir = deps.registryDir;
+  let mcpChecked = false;
+  // S2: the index writes this process already asked for, per checkout. Registering one here is what lets a
+  // search join it; nothing in this map starts work of its own.
+  const indexWork = new Map(); // checkout root -> Set of promises this process started
+  const delay = typeof deps.delay === 'function' ? deps.delay : (ms) => new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  });
+
+  // The CodeGraph CARD is not registered here (modular-tools S11): it is a design, so its switch is
+  // the shell API's `Card tool` line and the extension registers it beside the file and jobs cards,
+  // outside this module. What CodeGraph does is never decided by what is drawn.
+
+  const editSync = impl.createEditSync({
+    role,
+    available: () => true,
+    daemonLive: (root) => liveDaemon(root, { registryDir }) !== undefined,
+    sync: (root) => index.requestCoordinatedSync({ project: root, run: deps.run }),
+  });
+
+  // T3: the four native tools and the one stdio proxy behind them. Registered here, after the module's own gate, so a
+  // module Off or a missing CLI registers none of them; their proxies start on the first call, so nothing is spawned here.
+  let nativeTools = { dispose: () => {} };
+  try {
+    nativeTools = impl.registerNativeTools(pi, { env, spawn: deps.spawn, clock: deps.clock }) || nativeTools;
+  } catch {
+    // A tool surface that cannot register never fails the session.
+  }
+
+  /**
+   * Runs index work this process asks for and keeps it visible under its checkout, so a search can join it.
+   * The caller gets the very same promise, rejection and all; the copy kept here is always settled-and-forgotten,
+   * so it can never be an unhandled rejection or a leak.
+   */
+  function trackIndexWork(root: string, start: () => any): Promise<any> {
+    const work = Promise.resolve().then(start);
+    let pending = indexWork.get(root);
+    if (pending === undefined) {
+      pending = new Set();
+      indexWork.set(root, pending);
+    }
+    pending.add(work);
+    const forget = () => {
+      const live = indexWork.get(root);
+      if (live === undefined) return;
+      live.delete(work);
+      if (live.size === 0) indexWork.delete(root);
+    };
+    work.then(forget, forget);
+    return work;
+  }
+
+  /**
+   * S2: what a search may join, or `undefined` when there is nothing — which is the synchronous answer that keeps
+   * an idle checkout at zero latency. Only work already asked for is joined: our own preparations and post-init
+   * syncs, and the edit sync's running window. Nothing here starts one.
+   */
+  function joinInFlightWork(root, budgetMs) {
+    const waiting = [];
+    const pending = indexWork.get(root);
+    if (pending !== undefined) {
+      for (const work of pending) waiting.push(Promise.resolve(work).then(() => undefined, () => undefined));
+    }
+    try {
+      if (editSync && typeof editSync.inFlight === 'function' && editSync.inFlight(root) === true) {
+        const idle = typeof editSync.whenIdle === 'function' ? editSync.whenIdle(root, budgetMs) : undefined;
+        if (idle !== undefined && idle !== null) waiting.push(Promise.resolve(idle).then(() => undefined, () => undefined));
+      }
+    } catch {
+      // A window that cannot report itself is simply not joined.
+    }
+    if (waiting.length === 0) return undefined;
+    return Promise.all(waiting).then(() => undefined, () => undefined);
+  }
+
+  const joinIndexWork = typeof deps.joinIndexWork === 'function' ? deps.joinIndexWork : joinInFlightWork;
+
+  /** The wait a search gets: bounded by the budget and never rejecting, whatever the joined work or the seam does. */
+  function boundedWait(work, budgetMs) {
+    const settled = Promise.resolve(work).then(() => undefined, () => undefined);
+    let expiry;
+    try {
+      expiry = Promise.resolve(delay(budgetMs)).then(() => undefined, () => undefined);
+    } catch {
+      // A timer seam that cannot arm its timer must never remove the cap: the wait answers as expired instead, so the
+      // tool runs at once rather than awaiting joined work that may never settle.
+      expiry = Promise.resolve();
+    }
+    return Promise.race([settled, expiry]);
+  }
+
+  async function startSession(event, ctx) {
+    const notify = notifier(ctx);
+    try {
+      if (!child && !mcpChecked) {
+        mcpChecked = true;
+        notify(mcpNotice(await impl.removeCodegraphServer({ agentDir: agentDirOf(env) })));
+      }
+    } catch {
+      // The MCP entry is never worth stopping the index.
+    }
+    try {
+      const cwd = sessionCwd(event, ctx);
+      // Never awaited by the host, and joined by a search that arrives while it runs.
+      const result = await trackIndexWork(cwd, () => impl.prepareProject({
+        cwd,
+        env,
+        role,
+        reason: event && event.reason,
+        hasBinary: deps.hasBinary,
+        onStart: (action, verdict) => notify({ text: index.indexStartNotice(action, verdict), level: 'info' }),
+        onIndexed: (indexed) => notify(index.indexOutcomeNotice(indexed, cwd)),
+        warm: (root) => impl.warmUpDaemon(root, undefined, { registryDir, background: true }),
+      }));
+      if (result && (result.warm === 'ok' || result.warm === 'failed')) notify(index.warmOutcomeNotice(result.warm, cwd));
+    } catch {
+      // The index preparation never breaks a session.
+    }
+  }
+
+  pi.on('session_start', (event, ctx) => {
+    // Never awaited: the host's own startup does not wait for an index.
+    void startSession(event, ctx);
+  });
+
+  // S2: the pre-execution hook. Pi awaits this answer and BLOCKS the tool when the hook throws
+  // (docs/extensions.md:3253), so it answers `undefined` for every other tool and whenever nothing is in flight,
+  // and the promise it does answer with is budget-capped and never rejects. It never starts a sync, init or seed.
+  pi.on('tool_call', (event, ctx) => {
+    try {
+      if (!isCodegraphSearch(event)) return undefined;
+      const budgetMs = joinBudgetMs(env);
+      if (!(budgetMs > 0)) return undefined;
+      const work = joinIndexWork(sessionCwd(event, ctx), budgetMs);
+      if (work === undefined || work === null) return undefined;
+      return boundedWait(work, budgetMs);
+    } catch {
+      // Waiting for the index is never worth blocking a search.
+      return undefined;
+    }
+  });
+
+  pi.on('session_compact', (event, ctx) => {
+    // S2: the compaction's sync is tracked exactly like the session-start preparation and the post-init sync, so a
+    // search arriving while it runs joins it. The host is still handed nothing: the work runs off its path.
+    const cwd = sessionCwd(event, ctx);
+    void trackIndexWork(cwd, () => impl.compactionSync({ cwd, env, role, hasBinary: deps.hasBinary })).catch(() => {});
+  });
+
+  // S3: the one thing a finished call still does here. Nothing is appended to a result any more: the native
+  // `codegraph init` this handler used to observe no longer exists in this harness.
+  pi.on('tool_result', (event, ctx) => {
+    try {
+      void Promise.resolve(editSync.onToolResult(event, ctx)).catch(() => {});
+    } catch {
+      // The edit sync never fails a tool result.
+    }
+    return undefined;
+  });
+
+  pi.on('session_shutdown', () => {
+    try {
+      editSync.dispose();
+    } catch {
+      // Shutdown never fails on a timer.
+    }
+    try {
+      if (typeof nativeTools.dispose === 'function') nativeTools.dispose();
+    } catch {
+      // Closing a proxy is never worth failing a shutdown.
+    }
+  });
+
+  return { registered: true };
+}
+
+/**
+ * The moment `Codegraph+` is switched on the `Tools` page: On takes this package's MCP entry out and adds the agents, so
+ * the next `/reload` already has the native tools; Off only takes the agents out. Any other switch is not CodeGraph's.
+ * Never throws.
+ */
+async function onCodegraphSwitch(key, on, deps: SwitchDeps = {}) {
+  if (key !== 'codegraph') return undefined;
+  const env = deps.env || process.env;
+  return applyCodegraphSwitch({ on, env, agentDir: agentDirOf(env), configHome: deps.configHome });
+}
+
+module.exports = { registerCodegraph, onCodegraphSwitch, agentDirOf, mcpNotice };

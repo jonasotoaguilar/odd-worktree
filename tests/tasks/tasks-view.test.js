@@ -1,7 +1,7 @@
 'use strict';
 // tasks-board T2 (S3, S4, S5, S11, S13) and T1a (S1, S2, S12), tasks-panel-polish T2
 // (S3, S5, S9, S13, S17, S18), tasks-panel-views T1-T6 (S1-S5, S7-S9):
-// `lib/tasks-view.js` — the kanban card and the views the panel shows in its body.
+// `lib/tasks/tasks-view.ts` — the kanban card and the views the panel shows in its body.
 //
 // Contract under test, as observable output only: the three columns with their
 // counts, the `Tasks · <project>` frame title and the blank row under it, the two rows
@@ -16,9 +16,9 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const board = require('../../lib/tasks-board.js');
-const controller = require('../../lib/tasks-controller.js');
-const { createTasksView, createdAge } = require('../../lib/tasks-view.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const controller = require('../../lib/tasks/tasks-controller.ts');
+const { createTasksView, createdAge } = require('../../lib/tasks/tasks-view.ts');
 
 // files-tasks-prompts S10: the language the brief is written in lives behind the published shell
 // API, so a mount decides what the panel can read and persist.

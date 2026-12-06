@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const mcp = require('../../lib/codegraph-mcp.js');
+const mcp = require('../../lib/codegraph/codegraph-mcp.ts');
 const { isCodegraphServerMissing, readExposureWarning, readMissingServerWarning } = mcp;
 
 const AGENT = '/agent-with-no-files';

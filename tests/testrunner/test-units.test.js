@@ -5,8 +5,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { unitsFor, unitOf } = require('../../lib/test-units.js');
-const { detectRunner } = require('../../lib/test-runner-detect.js');
+const { unitsFor, unitOf } = require('../../lib/testrunner/test-units.ts');
+const { detectRunner } = require('../../lib/testrunner/test-runner-detect.ts');
 
 /** A tree as `{ path: content }`: the one seam every unit read goes through. */
 const tree = (files) => async (path) => (Object.hasOwn(files, path) ? files[path] : null);

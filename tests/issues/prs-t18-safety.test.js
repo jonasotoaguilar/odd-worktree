@@ -10,7 +10,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createPrsClient } = require('../../lib/gh-prs');
+const { createPrsClient } = require('../../lib/issues/gh-prs.ts');
 
 const pin = { scope: 'github.com/octo/repo' };
 const ok = (doc) => ({ status: 0, stdout: JSON.stringify(doc), stderr: '', error: null });

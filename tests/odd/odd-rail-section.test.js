@@ -1,5 +1,5 @@
 'use strict';
-// T3 (odd-rail-section S1, S2, S5, S6): lib/odd-rail-section.js, the pure module.
+// T3 (odd-rail-section S1, S2, S5, S6): lib/odd/odd-rail-section.ts, the pure module.
 //
 // Contract under test, through the public surface only:
 // - the section is the `ODD` card, labelled `odd`, visible by default, and it
@@ -33,7 +33,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createOddRailSection } = require('../../lib/odd-rail-section.js');
+const { createOddRailSection } = require('../../lib/odd/odd-rail-section.ts');
 
 // ---------------------------------------------------------------------------
 // The injected-seam harness.
@@ -544,7 +544,7 @@ test('S1: a ready list with no associated ODD draws ONE dim `no ODD associated` 
   await handle.refresh();
 
   const rows = handle.section.lines({});
-  // Exactly the `EMPTY_ROW` of lib/issues-section.js: one dim line, a copy per
+  // Exactly the `EMPTY_ROW` of lib/issues/issues-section.ts: one dim line, a copy per
   // frame, and no click — there is nothing behind it to open.
   assert.deepEqual(rows, [{ label: 'no ODD associated', tone: 'dim' }]);
   assert.equal('onClick' in rows[0], false, 'the empty line is inert, like the issues one');

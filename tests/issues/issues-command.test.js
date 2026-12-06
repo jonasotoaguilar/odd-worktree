@@ -25,7 +25,7 @@
 //
 // The TypeScript extension is plain JS under the hood, so the shared fixture
 // copies it to a temporary .mjs with the package imports stubbed; `gh` is
-// injected through the real lib/gh-issues.js `setGhRunner` seam (same module
+// injected through the real lib/issues/gh-issues.ts `setGhRunner` seam (same module
 // instance the extension loads via GENTLE_WORKTREE_LIB_DIR), so no live `gh`
 // runs and no real GitHub mutation is possible.
 
@@ -42,8 +42,8 @@ const { LIB_DIR, stubbedSource, installDefaultShellApi, withGhPath } = require('
 // its own lib modules, so a fake must reach THAT instance — the extension's
 // `libModule` seam — instead of a separate `require` of the same path. Each load
 // below rebinds these, so a case always patches the instance its handler uses.
-let ghIssues = require('../../lib/gh-issues.js');
-let worktreeGit = require('../../lib/worktree-git.js');
+let ghIssues = require('../../lib/issues/gh-issues.ts');
+let worktreeGit = require('../../lib/worktree/worktree-git.ts');
 
 const roots = [];
 after(() => {
@@ -117,7 +117,7 @@ function fixture(name) {
 //
 // S13 (T11): the issues surfaces are registered only when the local presence probe
 // finds `gh`, and that probe reads PATH (the extension compiles its own
-// `lib/gh-issues.js`, so a seam set here would not reach it). The load therefore
+// `lib/issues/gh-issues.ts`, so a seam set here would not reach it). The load therefore
 // runs with a PATH that answers the way the case asked — present unless it passes
 // `{ gh: false }` — so the machine the suite runs on decides nothing.
 async function loadExtension(options = {}) {
@@ -140,8 +140,8 @@ async function loadExtension(options = {}) {
     const mod = await import(pathToFileURL(copy).href);
     const factory = mod.default;
     factory(api);
-    ghIssues = mod.libModule('gh-issues.js');
-    worktreeGit = mod.libModule('worktree-git.js');
+    ghIssues = mod.libModule('issues/gh-issues.ts');
+    worktreeGit = mod.libModule('worktree/worktree-git.ts');
     modsFor.set(hooks, mod);
     return { commands, hooks, api, mod, factory };
   });
@@ -259,7 +259,7 @@ function captureIssuesView() {
   return {
     holder,
     attach(mod) {
-      lib = mod.libModule('issues-view.js');
+      lib = mod.libModule('issues/issues-view.ts');
       original = lib.createIssuesView;
       lib.createIssuesView = (options) => {
         holder.options = options;
@@ -1277,7 +1277,7 @@ describe('/issues page seam (S5,D1)', () => {
     let loaded = null;
     try {
       loaded = await loadExtension();
-      lib = loaded.mod.libModule('issues-view.js');
+      lib = loaded.mod.libModule('issues/issues-view.ts');
       realCreate = lib.createIssuesView;
       realPage = ghIssues.getIssuePage;
       ghIssues.getIssuePage = (params, opts) => {

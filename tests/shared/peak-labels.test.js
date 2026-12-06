@@ -8,9 +8,9 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { PEAK_WIDGET_KEY, panelSchedule, peakWidgetLine } = require('../../lib/peak-labels.js');
-const { providerById } = require('../../lib/peak-providers.js');
-const { formatBoundaryClock, formatPeakState, peakStateFor } = require('../../lib/peak-schedule.js');
+const { PEAK_WIDGET_KEY, panelSchedule, peakWidgetLine } = require('../../lib/shared/peak-labels.ts');
+const { providerById } = require('../../lib/shared/peak-providers.ts');
+const { formatBoundaryClock, formatPeakState, peakStateFor } = require('../../lib/shared/peak-schedule.ts');
 
 const DEEPSEEK = providerById('deepseek');
 const CLAUDE = providerById('claude');

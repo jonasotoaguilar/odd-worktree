@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { readManifestDefault } = require('../../lib/skill-triggers.js');
+const { readManifestDefault } = require('../../lib/skills/skill-triggers.ts');
 
 const CAP = 16 * 1024;
 const BODY = '{"bash":["git branch"]}';

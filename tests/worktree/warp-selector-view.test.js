@@ -1,6 +1,6 @@
 'use strict';
 // T2/T3 + T4 (warp S2,S3,S4,S5,S6,S9,S12,S16; worktree-ui-feedback S4,S12,S15)
-// tests: lib/warp-selector-view.js — the warp surface as ONE component with
+// tests: lib/worktree/warp-selector-view.ts — the warp surface as ONE component with
 // two views: the S4 bottom panel
 // (`Warp · n worktrees` title (S16), the current worktree's detail line, the
 // focused worktree's detail line, a SCROLLABLE window of up to seven
@@ -60,7 +60,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createWarpSelectorView, formatFactsLine, LIST_BLOCK_LINES } = require('../../lib/warp-selector-view.js');
+const { createWarpSelectorView, formatFactsLine, LIST_BLOCK_LINES } = require('../../lib/worktree/warp-selector-view.ts');
 
 function strip(value) {
   return String(value).replace(/\x1b\[[0-9;]*m/g, '');
@@ -762,7 +762,7 @@ describe('ordering and both ages (S12)', () => {
 
   test('renders both ages in the package style, from just now to years', () => {
     const line = (facts) => formatFactsLine(facts, { now: NOW });
-    // The suffix matches lib/issues-view.js, so one clock never reads two ways
+    // The suffix matches lib/issues/issues-view.ts, so one clock never reads two ways
     // across the package's surfaces.
     assert.ok(line({ createdAt: ago(30_000), lastActivity: ago(30_000) }).endsWith('created just now · modified just now'));
     assert.ok(line({ createdAt: ago(60_000), lastActivity: ago(2 * 60_000) }).endsWith('created 1m ago · modified 2m ago'));
@@ -1426,7 +1426,7 @@ describe('S1: no issue or ODD association is rendered', () => {
 
 // ---------------------------------------------------------------------------
 // S11/T9: every footer and header token paints through the ONE shared palette
-// (lib/tui-paint.js) with the injected theme — a shortcut KEY (a button) is
+// (lib/shared/tui-paint.ts) with the injected theme — a shortcut KEY (a button) is
 // accent+bold, its description muted, a TITLE takes the `dim` title role,
 // ordinary values are the text role and counts/labels are muted
 // or dim — while the focus cue stays monochrome (`▸`), so a theme that answers

@@ -1,5 +1,5 @@
 'use strict';
-// T2 (odd-viewer S5) tests: lib/odd-markdown.js — the pure markdown ->
+// T2 (odd-viewer S5) tests: lib/odd/odd-markdown.ts — the pure markdown ->
 // styled-lines renderer for the document pane.
 //
 // Contract under test (observable output only): headings of every level
@@ -13,7 +13,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { renderOddMarkdown } = require('../../lib/odd-markdown.js');
+const { renderOddMarkdown } = require('../../lib/odd/odd-markdown.ts');
 
 // The injected paint seam: roles are tagged so tests can assert styling
 // without depending on a theme implementation.

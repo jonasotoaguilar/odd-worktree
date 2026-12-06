@@ -5,7 +5,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const nodePath = require('node:path');
-const { runnerRecordFile, readRunnerRecord, writeRunnerRecord, recordIsCurrent, RECORD_FILE } = require('../../lib/test-runner-cache.js');
+const { runnerRecordFile, readRunnerRecord, writeRunnerRecord, recordIsCurrent, RECORD_FILE } = require('../../lib/testrunner/test-runner-cache.ts');
 
 const RECORD = { version: 2, status: 'identified', runner: 'node-test', fingerprint: 'abc', command: ['node', '--test'] };
 

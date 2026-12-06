@@ -22,7 +22,7 @@
 // - the one GITHUB section reads the pull requests too, paints `N issues · M pr`,
 //   routes a row whose issue links a PR to the PR panel with `review` winning
 //   over `mine`, keeps the old `/issues N` call for every other row, persists its
-//   count through lib/prs-rail-store.js from the async loader alone, and a
+//   count through lib/issues/prs-rail-store.ts from the async loader alone, and a
 //   mutation made in the panel invalidates that count;
 // - the session start preload is DISPATCHED and never awaited, and only for a
 //   section the host was actually drawing.
@@ -473,14 +473,14 @@ async function boot(options = {}) {
   const loaded = await loadExtension({
     sendUserMessage: (text, sendOpts) => { sent.push({ text, opts: sendOpts }); },
   }, options);
-  ghIssues = loaded.mod.libModule('gh-issues.js');
+  ghIssues = loaded.mod.libModule('issues/gh-issues.ts');
   const gh = makeGithub(options);
   ghIssues.setGhRunner(gh.runner);
   ghIssues.setGitRunner(identityGit());
-  // `lib/gh-prs.js` keeps its own runner seam: the issue client is injected for
+  // `lib/issues/gh-prs.ts` keeps its own runner seam: the issue client is injected for
   // its identity and scope helpers, and `runGh` is not one of the seams it
   // exports, so the pull-request client's own `setGhRunner` is the lever.
-  const ghPrs = loaded.mod.libModule('gh-prs.js');
+  const ghPrs = loaded.mod.libModule('issues/gh-prs.ts');
   ghPrs.setGhRunner(gh.runner);
   restores.push(() => { ghPrs.setGhRunner(null); });
   loaded.mod.setIssuesTuiLoader(async () => stubTui);
@@ -630,7 +630,7 @@ describe('/prs overlay and reads (S1, S3)', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const { ctx } = makeCtx(root);
     const mount = await mountCommand(b.loaded, 'prs', '', ctx, { capture });
 
@@ -667,7 +667,7 @@ describe('/prs overlay and reads (S1, S3)', () => {
     await drawSection(registered[0], ctx);
     await waitFor(() => String(registered[0].meta(ctx)).includes(' pr'));
 
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
 
     const pages = capture.options.pages;
@@ -684,7 +684,7 @@ describe('/prs overlay and reads (S1, S3)', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const { ctx } = makeCtx(root);
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     const page = await capture.options.loadPullRequestPage({ bucketId: 'all', cursor: null, limit: 2, query: '' });
@@ -699,7 +699,7 @@ describe('/prs overlay and reads (S1, S3)', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const { ctx } = makeCtx(root);
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     const detail = await capture.options.loadPullRequest(69);
@@ -718,7 +718,7 @@ describe('/prs overlay and reads (S1, S3)', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const { ctx } = makeCtx(root);
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     assert.equal(typeof capture.options.loadIssueCandidates, 'function', 'the view is wired to a candidate seam');
@@ -741,7 +741,7 @@ describe('/prs overlay and reads (S1, S3)', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const worktreeGit = b.loaded.mod.libModule('worktree-git.js');
+    const worktreeGit = b.loaded.mod.libModule('worktree/worktree-git.ts');
     const original = worktreeGit.runArgvAsync;
     const argvSeen = [];
     // Only the opener's own child is faked: every other git call of the command
@@ -753,7 +753,7 @@ describe('/prs overlay and reads (S1, S3)', () => {
       return { status: 0, stdout: '', stderr: '', error: null };
     };
     restores.push(() => { worktreeGit.runArgvAsync = original; });
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const { ctx } = makeCtx(root);
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     const result = await capture.options.actions.openBrowser(69);
@@ -838,7 +838,7 @@ describe('S6: linked numbers open the other panel without stacking', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const { ctx } = makeCtx(root);
     const mount = await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     const order = [];
@@ -855,7 +855,7 @@ describe('S6: linked numbers open the other panel without stacking', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const capture = captureView(b.loaded.mod, 'issues-view.js', 'createIssuesView');
+    const capture = captureView(b.loaded.mod, 'issues/issues-view.ts', 'createIssuesView');
     const { ctx } = makeCtx(root);
     const mount = await mountCommand(b.loaded, 'issues', '', ctx, { capture });
     const order = [];
@@ -871,7 +871,7 @@ describe('S6: linked numbers open the other panel without stacking', () => {
     const b = await boot();
     await warmGate(b.loaded);
     const root = makeCheckout();
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const { ctx } = makeCtx(root);
     const mount = await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     // The rail's own click holds the /issues guard: this click must leave the
@@ -933,7 +933,7 @@ describe('S4/S5: the one section counts and routes pull requests', () => {
 
     // The command the host runs next consumes the bucket hint: 69 is in both
     // buckets and `review` wins, so the panel opens on that list.
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     const mount = await mountCommand(b.loaded, 'prs', '69', ctx, { capture });
     assert.equal(capture.options.initialPullRequest, 69);
     assert.equal(capture.options.initialBucket, 'review');
@@ -1003,7 +1003,7 @@ describe('S4/S5: the one section counts and routes pull requests', () => {
     await drawSection(section, ctx);
     const readsBefore = b.gh.state.railReads;
 
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     const merged = await capture.options.actions.mergePullRequest(69, { method: 'merge', subject: 'Merge it', body: 'Body' });
     assert.equal(merged.ok, true);
@@ -1024,7 +1024,7 @@ describe('S5: the session-start preload is dispatched, never awaited', () => {
   // by the first `session_start`, after the shell API is published late.
   function spySectionFactory(mod) {
     const holder = { calls: 0 };
-    const lib = mod.libModule('issues-section.js');
+    const lib = mod.libModule('issues/issues-section.ts');
     const original = lib.createIssuesSection;
     lib.createIssuesSection = (options) => {
       const handle = original(options);
@@ -1182,7 +1182,7 @@ describe('T8b: the exact count, the cold-start paint and the /prs refusal', () =
     await waitFor(() => section.meta(ctx) === '2 issues · 2 pr');
 
     // A write made in the panel drops the identity, so nothing may hydrate it back.
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     const merged = await capture.options.actions.mergePullRequest(69, { method: 'merge', subject: 's', body: 'b' });
     assert.equal(merged.ok, true);
@@ -1207,7 +1207,7 @@ describe('T8b: the exact count, the cold-start paint and the /prs refusal', () =
     await warmGate(b.loaded);
     const ctx = sessionCtx(root);
     await fireSessionStart(b.loaded.hooks, ctx);
-    const capture = captureView(b.loaded.mod, 'prs-view.js', 'createPrsView');
+    const capture = captureView(b.loaded.mod, 'issues/prs-view.ts', 'createPrsView');
     await mountCommand(b.loaded, 'prs', '', ctx, { capture });
     assert.ok(capture.options, 'the panel opened');
 

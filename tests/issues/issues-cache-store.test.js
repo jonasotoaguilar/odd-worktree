@@ -1,11 +1,11 @@
 'use strict';
-// T3 (issues-startup-perf S4): lib/issues-cache-store.js — the DISK half of the
+// T3 (issues-startup-perf S4): lib/issues/issues-cache-store.ts — the DISK half of the
 // issues read cache.
 //
 // Contract under test, through the public surface only (`load`, `save`,
 // `directory`):
 // - ONE small versioned JSON document holds an entry per repository identity,
-//   keyed exactly like `lib/related-issues-cache.js` keys its own entries, and
+//   keyed exactly like `lib/issues/related-issues-cache.ts` keys its own entries, and
 //   under `$XDG_CACHE_HOME/odd-worktree/` (falling back to
 //   `~/.cache/odd-worktree/`);
 // - an entry round-trips: the three bucket rows, `counts`, `truncated`,
@@ -28,7 +28,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createIssuesCacheStore } = require('../../lib/issues-cache-store.js');
+const { createIssuesCacheStore } = require('../../lib/issues/issues-cache-store.ts');
 
 const FILE = 'issues-cache.json';
 const IDENTITY = 'github.com/myfork/project';

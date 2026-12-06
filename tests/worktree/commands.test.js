@@ -136,7 +136,7 @@ async function loadExtensionWithModule(pi) {
 // own rule (<repo-parent>/<repo-name>-worktrees/<odd>) instead of remembering
 // a flattened spelling.
 function portedDestination(repo, odd) {
-  const create = require('../../lib/worktree-create.js');
+  const create = require('../../lib/worktree/worktree-create.ts');
   return create.worktreeDestinationPath(fs.realpathSync(repo), odd);
 }
 
@@ -569,7 +569,7 @@ describe('/odd', () => {
 test('S1 (T1): the awaited session_start resolves while the discovery git read is pending', async () => {
   const repo = makeRepo();
   const loaded = await loadExtensionWithModule({});
-  const git = loaded.mod.libModule('worktree-git.js');
+  const git = loaded.mod.libModule('worktree/worktree-git.ts');
   const realIdentity = git.repoIdentityAsync;
   const realList = git.listWorktreesAsync;
   let released;

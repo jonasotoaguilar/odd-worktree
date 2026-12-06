@@ -1,5 +1,5 @@
 'use strict';
-// T3/T4 (odd-viewer S3,S4,S6) tests: lib/odd-view.js — the two-pane odd
+// T3/T4 (odd-viewer S3,S4,S6) tests: lib/odd/odd-view.ts — the two-pane odd
 // viewer component (list on the left, styled document on the right).
 //
 // Contract under test, as observable output only: the component renders
@@ -13,8 +13,8 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createOddView, RELOAD_SUPERSEDED } = require('../../lib/odd-view.js');
-const layout = require('../../lib/view-layout.js');
+const { createOddView, RELOAD_SUPERSEDED } = require('../../lib/odd/odd-view.ts');
+const layout = require('../../lib/shared/view-layout.ts');
 
 function strip(value) {
   return String(value).replace(/\x1b\[[0-9;]*m/g, '');
@@ -1289,7 +1289,7 @@ describe('createOddView round-3 geometry, capacity and page marker (S5,S8,S14,S1
 
 // ---------------------------------------------------------------------------
 // round-3 T3 S1: the preview scroll bindings ODD shares through
-// lib/preview-scroll-keys.js. The default pair is ctrl+j/k — the one the user
+// lib/shared/preview-scroll-keys.ts. The default pair is ctrl+j/k — the one the user
 // asked for, printed whatever the terminal reports — while ctrl+shift+j/k and
 // the printable J/K stay working alternates whose hints leave the row. A bare
 // LF byte is Enter on a legacy terminal and never pages.
@@ -1896,7 +1896,7 @@ describe('odd view palette (S11)', () => {
 
 // ---------------------------------------------------------------------------
 // S12: the list shows the most recently modified document first — the order
-// lib/odd-docs.js already returns — and ONE shortcut alternates it with a
+// lib/odd/odd-docs.ts already returns — and ONE shortcut alternates it with a
 // case-insensitive alphabetical order. The focused document survives the
 // toggle, the visible window re-anchors on it, the name filter composes with
 // both orders, and the ONE footer legend names the key and the active order.
@@ -2472,7 +2472,7 @@ describe('createOddView positional open (S6)', () => {
 // T9 → odd-dedupe T4 (S6): the panel is ONE flat listing. The loader hands it
 // `groups` — one entry per checkout, each carrying the documents that checkout
 // holds, already elected so an ODD NAME appears once — and the view flattens the
-// model through lib/odd-listing.js: one row per document, each carrying at its
+// model through lib/odd/odd-listing.ts: one row per document, each carrying at its
 // RIGHT where its copy lives (`main` or the worktree's own name), ordered by
 // modification time, the newest created or modified first (then the name, then the
 // checkout, all code units). There is no division by checkout: no group header row,
@@ -2483,7 +2483,7 @@ describe('createOddView positional open (S6)', () => {
 describe('createOddView flat listing (T9 → T4: S6, S10, S11, S13)', () => {
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   // The grouped model names a document's absolute location `docPath`
-  // (lib/odd-group.js); the older `path` spelling keeps working.
+  // (lib/odd/odd-group.ts); the older `path` spelling keeps working.
   const groupDoc = (name, root = '/wt/main') => ({ name, docPath: `${root}/odd/tasks/${name}.md`, mtimeMs: 1 });
   const checkout = (checkoutName, checkoutRoot, isMain, docs) => ({ checkoutName, checkoutRoot, isMain, docs });
   const MAIN = checkout('main', '/wt/main', true, [groupDoc('alpha'), groupDoc('bravo')]);

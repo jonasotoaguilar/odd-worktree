@@ -1,5 +1,5 @@
 'use strict';
-// S8 (T6): the issue capture — the pure detector (`lib/tasks-issue-capture.js`), its
+// S8 (T6): the issue capture — the pure detector (`lib/tasks/tasks-issue-capture.ts`), its
 // controller half (`onIssueCreated`) and the `tool_result` observation that feeds them.
 //
 // Contract under test: only a SUCCESSFUL `gh issue create` that the call ENDED with and
@@ -20,10 +20,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const board = require('../../lib/tasks-board.js');
-const store = require('../../lib/tasks-board-store.js');
-const controller = require('../../lib/tasks-controller.js');
-const { issueNumberFromResult } = require('../../lib/tasks-issue-capture.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const store = require('../../lib/tasks/tasks-board-store.ts');
+const controller = require('../../lib/tasks/tasks-controller.ts');
+const { issueNumberFromResult } = require('../../lib/tasks/tasks-issue-capture.ts');
 const { loadExtension } = require('../fixtures/load-extension.js');
 
 const ISSUE_URL = 'Creating issue in o/r\n\nhttps://github.com/o/r/issues/12\n';

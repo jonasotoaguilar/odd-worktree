@@ -1,6 +1,6 @@
 'use strict';
 // T4 (S6, S10, S11, S13): the `/odd` command's half of the grouped panel. The
-// view (`lib/odd-view.js`) and the model (`lib/odd-group.js`) have their own
+// view (`lib/odd/odd-view.ts`) and the model (`lib/odd/odd-group.ts`) have their own
 // suites; this one mounts the REGISTERED command against a real git checkout and
 // a fake host, so what it asserts is what the wiring actually hands over:
 //
@@ -15,7 +15,7 @@
 //     follow the session's registered worktrees (corrected S7).
 //
 // The git reads are observed through the module instance THIS load uses
-// (`libModule('worktree-git.js').runArgvAsync`, the seam every async git read in
+// (`libModule('worktree/worktree-git.ts').runArgvAsync`, the seam every async git read in
 // the extension goes through), so the argv and the checkout each read ran in are
 // the evidence, never a count the source could satisfy some other way.
 
@@ -205,7 +205,7 @@ async function load(modules) {
 // extension reaches git through `libRunner(git)` → `runArgvAsync`, so replacing
 // that one function observes all of it.
 function observeGit(mod) {
-  const gitLib = mod.libModule('worktree-git.js');
+  const gitLib = mod.libModule('worktree/worktree-git.ts');
   const real = gitLib.runArgvAsync;
   const calls = [];
   gitLib.runArgvAsync = (bin, argv, options) => {
@@ -250,7 +250,7 @@ async function waitForRankedListing(observed, roots) {
 // promises is exactly the two reloads a human can start faster than the disk
 // answers them — and the test decides which one lands first.
 function deferGroups(mod) {
-  const group = mod.libModule('odd-group.js');
+  const group = mod.libModule('odd/odd-group.ts');
   const real = group.groupOddDocs;
   const pending = [];
   let armed = false;
@@ -965,7 +965,7 @@ test('T6 independent: a late initial rank cannot replace a newer all-mode listin
   const other = addWorktree(repo, 'rank-witness');
   writeTask(other, 'all-witness', '# All mode witness\n');
   const host = mountHost();
-  const docs = loaded.mod.libModule('odd-docs.js');
+  const docs = loaded.mod.libModule('odd/odd-docs.ts');
   const original = docs.listOddDocsAsync;
   let release;
   docs.listOddDocsAsync = async (...args) => {
@@ -1044,7 +1044,7 @@ test('T6 round 4: a failed all-worktree Git read keeps drawn rows and hint (S11/
   const registered = addWorktree(repo, 'registered');
   writeTask(linked, 'linked-private', '# Private\n');
   writeTask(registered, 'session-witness', '# Registered\n');
-  const g = e.mod.libModule('worktree-git.js');
+  const g = e.mod.libModule('worktree/worktree-git.ts');
   const run = g.runArgvAsync;
   let failedRead;
   const host = mountHost();
@@ -1134,7 +1134,7 @@ test('T6 round 4: every release order leaves the latest applied load (S11/S13/D2
     const label = plan.order.join('>');
     const host = mountHost();
     const deferred = deferGroups(e.mod);
-    const docs = e.mod.libModule('odd-docs.js');
+    const docs = e.mod.libModule('odd/odd-docs.ts');
     const realList = docs.listOddDocsAsync;
     let releaseRank = null;
     let rankHeld = true;
@@ -1297,8 +1297,8 @@ test('E1: every release order and latest Git failure, real reads under both CWDs
   const other = outside(repo, 'outside', 'elsewhere', 'feat/elsewhere');
   writeTask(reg, 'registered-witness', '# Registered');
   writeTask(other, 'outside-witness', '# Outside');
-  const g = e.mod.libModule('worktree-git.js'), realRun = g.runArgvAsync;
-  const vlib = e.mod.libModule('odd-view.js'), realView = vlib.createOddView;
+  const g = e.mod.libModule('worktree/worktree-git.ts'), realRun = g.runArgvAsync;
+  const vlib = e.mod.libModule('odd/odd-view.ts'), realView = vlib.createOddView;
   const local = new AsyncLocalStorage();
   const stats = { runs: 0, releases: 0, gitErrors: 0, retries: 0 };
   const faults = [];
@@ -1339,7 +1339,7 @@ test('E1: every release order and latest Git failure, real reads under both CWDs
       return result;
     });
   };
-  const docs = e.mod.libModule('odd-docs.js'), realDocs = docs.listOddDocsAsync;
+  const docs = e.mod.libModule('odd/odd-docs.ts'), realDocs = docs.listOddDocsAsync;
   docs.listOddDocsAsync = async (root, opts) => {
     const h = local.getStore() ?? hooks?.rank;
     const result = await realDocs(root, {
@@ -1439,7 +1439,7 @@ test('E2/S13: overlay startup during a real list failure (separate from legacy s
   const e = await load();
   const repo = makeRepo(), linked = addWorktree(repo, 'unregistered-overlay');
   writeTask(linked, 'witness-private', '# Distinct private body');
-  const g = e.mod.libModule('worktree-git.js'), run = g.runArgvAsync;
+  const g = e.mod.libModule('worktree/worktree-git.ts'), run = g.runArgvAsync;
   let rc;
   g.runArgvAsync = async (bin, args, opts) => {
     const r = await run(bin, isList(args) ? ['worktree', 'list', '--strictly-invalid-t6'] : args, opts);
@@ -1472,7 +1472,7 @@ test('E2/S13: no model and no main documents opens the empty panel, never this c
   // registered, so its private document is the only one on disk.
   fs.rmSync(path.join(repo, 'odd'), { recursive: true, force: true });
   writeTask(linked, 'linked-private', '# Private body');
-  const g = e.mod.libModule('worktree-git.js'), run = g.runArgvAsync;
+  const g = e.mod.libModule('worktree/worktree-git.ts'), run = g.runArgvAsync;
   g.runArgvAsync = (bin, args, opts) => run(bin, isList(args) ? ['worktree', 'list', '--strictly-invalid-t6'] : args, opts);
   const h = mountHost();
   const pending = doOdd(e, '', ctxFor(linked, h, []));
@@ -1522,7 +1522,7 @@ test('F2: a failed listing in a linked checkout of a separate git dir offers no 
   const repo = separateMetadataRepo('linked');
   const linked = addWorktree(repo.root, 'metadata-linked');
   const priv = writeTask(linked, 'witness-private', '# Distinct private body');
-  const g = e.mod.libModule('worktree-git.js'), run = g.runArgvAsync;
+  const g = e.mod.libModule('worktree/worktree-git.ts'), run = g.runArgvAsync;
   let rc;
   g.runArgvAsync = async (bin, args, opts) => {
     const answer = await run(bin, isList(args) ? ['worktree', 'list', '--strictly-invalid-t7'] : args, opts);
@@ -1558,7 +1558,7 @@ test('F2 preserve: a standard repository still offers MAIN\u2019s documents when
   const e = await load();
   const repo = makeRepo(), linked = addWorktree(repo, 'std-linked');
   writeTask(linked, 'std-private', '# Linked private');
-  const g = e.mod.libModule('worktree-git.js'), run = g.runArgvAsync;
+  const g = e.mod.libModule('worktree/worktree-git.ts'), run = g.runArgvAsync;
   g.runArgvAsync = (bin, args, opts) => run(bin, isList(args) ? ['worktree', 'list', '--strictly-invalid-t7'] : args, opts);
   const h = mountHost(), menus = [];
   delete h.ui.custom;
@@ -1577,7 +1577,7 @@ test('F2 preserve: a standard repository still offers MAIN\u2019s documents when
 // T17/F3 (L11) → odd-dedupe T4 (S6): the panel draws the LISTING's labels, and each
 // row names the checkout that holds its copy at the right edge. Two registered
 // checkouts that share a basename drew the same label twice before L11; the label is
-// still derived once, in lib/odd-listing.js, and the copy's own checkout is derived
+// still derived once, in lib/odd/odd-listing.ts, and the copy's own checkout is derived
 // there too, so the two rows can be told apart by BOTH their names and their
 // right-hand checkout cell, and keyboard selection still resolves each row to its own
 // absolute path.
@@ -1747,7 +1747,7 @@ test('F4 preserve: a path that resolves outside odd/tasks is still refused verba
 test('E2 proof: a failed listing does not let the overlay open a private target (baseline refuses)', async (t) => {
   const repo = makeRepo(), linked = addWorktree(repo, 'not-in-scope');
   const target = writeTask(linked, 'private-direct', '# Excluded private preview');
-  const e = await load(), g = e.mod.libModule('worktree-git.js'), run = g.runArgvAsync;
+  const e = await load(), g = e.mod.libModule('worktree/worktree-git.ts'), run = g.runArgvAsync;
   const healthy = mountHost();
   await doOdd(e, target, ctxFor(linked, healthy, []));
   assert.equal(healthy.mounts.length, 0);
@@ -1816,15 +1816,15 @@ test('B4: the degraded menu is `listing.menu`, in that order, reporting that ent
   writeTask(b, 'collision', '# Second copy');
   // The model the command reads for this session, and the ONE listing value the
   // panel and the menu must both draw from. L11/T16: main's group carries
-  // lib/odd-docs.js's rank (commit recency, then display name) and the listing
+  // lib/odd/odd-docs.ts's rank (commit recency, then display name) and the listing
   // PRESERVES it, so the model this test lists from is main's group in that ranked
   // order — both fixture documents come from ONE commit, so the rank is by name.
-  const groups = await e.mod.libModule('odd-group.js').groupOddDocs({ repoRoot: repo, roots: [a, b] });
-  const rankedMain = (await e.mod.libModule('odd-docs.js').listOddDocsAsync(repo)).docs;
+  const groups = await e.mod.libModule('odd/odd-group.ts').groupOddDocs({ repoRoot: repo, roots: [a, b] });
+  const rankedMain = (await e.mod.libModule('odd/odd-docs.ts').listOddDocsAsync(repo)).docs;
   const rankedGroups = groups.map((group) => (group && group.isMain === true
     ? { ...group, docs: rankedMain.map((doc, order) => ({ ...doc, order })) }
     : group));
-  const listing = e.mod.libModule('odd-listing.js').buildListing({ groups: rankedGroups });
+  const listing = e.mod.libModule('odd/odd-listing.ts').buildListing({ groups: rankedGroups });
   assert.equal(listing.menu[0].name, 'main-one',
     'the fixture really ranks main-one before main-two (one commit, so by name)');
   assert.equal(new Set(listing.menu.map((row) => row.label)).size, listing.menu.length,
@@ -1849,7 +1849,7 @@ test('B4: the degraded menu is `listing.menu`, in that order, reporting that ent
 });
 
 // L11/T16 (regression): 53ae2b2's degraded menu listed a main checkout's documents
-// in the order lib/odd-docs.js ranks them — commit recency, then display name — and
+// in the order lib/odd/odd-docs.ts ranks them — commit recency, then display name — and
 // this fixture's two documents come from the SAME commit while their mtimes differ
 // (`makeRepo` stamps main-two LATER). A menu that orders them by mtime reads
 // main-two first, so picking its first entry opens a different file than the
@@ -1906,7 +1906,7 @@ test('separated git dir named .git does not admit documents outside a checkout',
   git(root, ['init', '--separate-git-dir', path.join(parent, '.git')]);
   const linked = addWorktree(root, 'private-linked'), e = await load();
   const unrelated = writeTask(parent, 'not-in-main', '# Not a checkout document');
-  const g = e.mod.libModule('worktree-git.js'), real = g.runArgvAsync;
+  const g = e.mod.libModule('worktree/worktree-git.ts'), real = g.runArgvAsync;
   const exits = [];
   g.runArgvAsync = async (bin, args, opts) => {
     if (!isList(args)) return real(bin, args, opts);

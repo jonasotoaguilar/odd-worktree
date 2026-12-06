@@ -1,6 +1,6 @@
 'use strict';
-// T1 (prs-panel S1-S3): tests for lib/gh-prs.js, the `gh` client of the `/prs`
-// panel. It is the pull request sibling of lib/gh-issues.js, so it keeps the
+// T1 (prs-panel S1-S3): tests for lib/issues/gh-prs.ts, the `gh` client of the `/prs`
+// panel. It is the pull request sibling of lib/issues/gh-issues.ts, so it keeps the
 // same contract: fixed argv (never a shell string), `--json`/GraphQL data
 // parsed and normalized, repository identity pinned and validated, and every
 // call answering `{ok:true, ...}` or `{ok:false, error}` without ever throwing.
@@ -18,8 +18,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const ghIssues = require('../../lib/gh-issues.js');
-const ghPrsModule = require('../../lib/gh-prs.js');
+const ghIssues = require('../../lib/issues/gh-issues.ts');
+const ghPrsModule = require('../../lib/issues/gh-prs.ts');
 // The client is built with the issue module INJECTED (the extension passes its
 // own `libRequire('gh-issues.js')` instance in T5); no lib module may require it.
 const ghPrs = ghPrsModule.bindIssuesClient(ghIssues);
@@ -1414,7 +1414,7 @@ describe('repository identity pinning', () => {
   });
 
   test('the module never builds a shell string for gh', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'gh-prs.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'issues', 'gh-prs.ts'), 'utf8');
     assert.ok(!/exec\s*\(\s*['"`]/.test(src), 'no child_process.exec with a shell string');
     assert.ok(!/\bexecSync\s*\(/.test(src), 'no child_process.execSync');
     assert.ok(!/shell\s*:\s*true/.test(src), 'no shell:true spawn option');

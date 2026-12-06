@@ -9,7 +9,7 @@
 //     running bash or read, not only this package's tools);
 //   - the agent-task counters, published in Gentle Shell's presence store (one
 //     header per live session, validated and bounded by
-//     lib/worktree-session-guard.js), which the tests write for their own id;
+//     lib/worktree/worktree-session-guard.ts), which the tests write for their own id;
 //   - the `job_list` host tool, reached through `ctx.tools` + `ctx.executeTool`
 //     (the same seam `session_worktree_register` uses), whose text is one line
 //     per job: `job-1 · running · Probe · 3s · /tmp/…/job-1.log`.
@@ -35,7 +35,7 @@ const { LIB_DIR, stubbedSource, installDefaultShellApi } = require('../fixtures/
 // The queue the extension itself loaded: one extension load compiles its own lib
 // modules, so every fake and every assertion below addresses THAT instance by the
 // extension's `libModule` seam instead of a separate `require` of the same path.
-let busyLib = require('../../lib/worktree-warp-busy.js');
+let busyLib = require('../../lib/worktree/worktree-warp-busy.ts');
 
 const scratch = [];
 function track(dir) {
@@ -159,7 +159,7 @@ function dirtyAsker(answer) {
 // The destination the create really writes, from the create's own rule
 // (<repo-parent>/<repo-name>-worktrees/<odd>) instead of a remembered spelling.
 function portedDestination(repo, odd) {
-  return require('../../lib/worktree-create.js').worktreeDestinationPath(fs.realpathSync(repo), odd);
+  return require('../../lib/worktree/worktree-create.ts').worktreeDestinationPath(fs.realpathSync(repo), odd);
 }
 
 // S8/S9: the queued warp's persistent line reaches the human through
@@ -350,7 +350,7 @@ before(async () => {
   tools = loaded.tools;
   hooks = loaded.hooks;
   mod = loaded.mod;
-  busyLib = mod.libModule('worktree-warp-busy.js');
+  busyLib = mod.libModule('worktree/worktree-warp-busy.ts');
   appendedEntries = loaded.entries;
   entryRenderers = loaded.entryRenderers;
 });
@@ -2119,7 +2119,7 @@ describe('warp-queue-order: the copy source is the session’s own checkout', ()
 // ---------------------------------------------------------------------------
 // warp-queue-boundary T8 (S11): the copy question can never be answered by a
 // keystroke the human did not mean for it. The question is driven through the
-// REAL picker (`ctx.ui.custom` mounts `lib/warp-create-picker.js`), so what the
+// REAL picker (`ctx.ui.custom` mounts `lib/worktree/warp-create-picker.ts`), so what the
 // host does with a single buffered Enter is observed end to end.
 // ---------------------------------------------------------------------------
 describe('S11 (T8): the copy question is never answered by one immediate Enter', () => {

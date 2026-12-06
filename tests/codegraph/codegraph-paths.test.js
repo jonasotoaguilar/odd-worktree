@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { canonicalRoot, codegraphSpawn, foldRoot, PROJECT_ENV, serveCommand } = require('../../lib/codegraph-paths.js');
+const { canonicalRoot, codegraphSpawn, foldRoot, PROJECT_ENV, serveCommand } = require('../../lib/codegraph/codegraph-paths.ts');
 
 const B = '\\';
 const temp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cg-paths-')));

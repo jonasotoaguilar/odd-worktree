@@ -2,11 +2,11 @@
 // T13 independent probes: public GH runner, pane keys and rail seams. No real writes.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPrsClient, setGhRunner } = require('../../lib/gh-prs');
-const { createPrsView } = require('../../lib/prs-view');
-const { createIssuesView } = require('../../lib/issues-view');
-const { createIssuesSection } = require('../../lib/issues-section');
-const { createPrsRailStore } = require('../../lib/prs-rail-store');
+const { createPrsClient, setGhRunner } = require('../../lib/issues/gh-prs.ts');
+const { createPrsView } = require('../../lib/issues/prs-view.ts');
+const { createIssuesView } = require('../../lib/issues/issues-view.ts');
+const { createIssuesSection } = require('../../lib/issues/issues-section.ts');
+const { createPrsRailStore } = require('../../lib/issues/prs-rail-store.ts');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -330,7 +330,7 @@ test('D10/S5: registered /prs refuses moved repo; session_start does not await i
     const api=await import(pathToFileURL(file).href);
     api.default({registerCommand:(n,s)=>commands.set(n,s),registerTool:()=>{},on:(n,h)=>hooks.push([n,h])});return api;
   });
-  const issues=mod.libModule('gh-issues.js');const git=mod.libModule('worktree-git.js');
+  const issues=mod.libModule('issues/gh-issues.ts');const git=mod.libModule('worktree/worktree-git.ts');
   const restore={repoIdentity:git.repoIdentityAsync,status:issues.cachedGhStatus,runner:issues.runGh};
   t.after(()=>{git.repoIdentityAsync=restore.repoIdentity;issues.cachedGhStatus=restore.status;issues.runGh=restore.runner;});
   git.repoIdentityAsync=async()=>({root:tmp});

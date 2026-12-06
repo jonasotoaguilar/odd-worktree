@@ -2,15 +2,15 @@
 // S5/S7/S8 (opencode-usage-alert): the `Alert` page of `/gentle:customize`. It carries one
 // Off/On pair PER provider the peak registry declares, in the registry's declaration order,
 // under each provider's own setting label (`Deepseek peak`, then `Claude peak`). Each line
-// reads and writes the boolean `lib/alert-mode.js` owns for that provider id, and a
+// reads and writes the boolean `lib/shared/alert-mode.ts` owns for that provider id, and a
 // successful change applies to the RUNNING session at once — no `/reload`, so nothing says
 // "restart". Pure over the injected shell API and callbacks; nothing here loads the extension.
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const alertMode = require('../../lib/alert-mode.js');
-const alertRows = require('../../lib/alert-rows.js');
-const { PROVIDERS } = require('../../lib/peak-providers.js');
+const alertMode = require('../../lib/shared/alert-mode.ts');
+const alertRows = require('../../lib/shared/alert-rows.ts');
+const { PROVIDERS } = require('../../lib/shared/peak-providers.ts');
 
 // A shell API whose `createStore` keeps one in-memory file per plugin id, like the real one.
 function fakeShellApi(initial = {}) {

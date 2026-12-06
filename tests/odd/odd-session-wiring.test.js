@@ -1,5 +1,5 @@
 'use strict';
-// T8 (odd-rail-section S8, S9): the extension's wiring of lib/odd-session.js.
+// T8 (odd-rail-section S8, S9): the extension's wiring of lib/odd/odd-session.ts.
 //
 // What the host registers, through the fake host only (the events the host really
 // sends, the entries it really receives):

@@ -7,7 +7,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { fileReference, formatFileInsertion, formatFileNotes } = require('../../lib/files-insert.js');
+const { fileReference, formatFileInsertion, formatFileNotes } = require('../../lib/files/files-insert.ts');
 
 const MAIN = { root: '/repo', kind: 'main', cwd: '/repo' };
 const WORKTREE = { root: '/home/dev/odd-worktrees/feature', kind: 'worktree', cwd: '/repo' };

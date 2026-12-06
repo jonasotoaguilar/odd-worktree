@@ -22,7 +22,7 @@ const {
   realSyncLease,
   syncLease,
   tryAcquireInitLock,
-} = require('../../lib/codegraph-lock.js');
+} = require('../../lib/codegraph/codegraph-lock.ts');
 
 const WORKER = path.join(__dirname, '..', 'fixtures', 'codegraph-lock-worker.js');
 const scratchDirs = [];

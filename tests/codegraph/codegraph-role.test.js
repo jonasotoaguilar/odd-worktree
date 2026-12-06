@@ -2,7 +2,7 @@
 // The index role of a session: which roles may start an index write at all.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { indexRole, sessionIndexRole, requestedTools, mayInitiateIndexWrite } = require('../../lib/codegraph-role.js');
+const { indexRole, sessionIndexRole, requestedTools, mayInitiateIndexWrite } = require('../../lib/codegraph/codegraph-role.ts');
 
 // T2/S6: the four native names; `explore_code` is what marks a list as an explorer.
 const EXPLORE = 'explore_code';

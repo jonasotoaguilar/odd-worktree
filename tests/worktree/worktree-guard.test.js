@@ -25,7 +25,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { decideBashGuard } = require('../../lib/worktree-guard.js');
+const { decideBashGuard } = require('../../lib/worktree/worktree-guard.ts');
 const { loadExtension } = require('../fixtures/load-extension.js');
 
 // The two refusals of S10, written out: a reworded sentence fails here.

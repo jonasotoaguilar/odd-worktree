@@ -6,8 +6,8 @@
 // editor save gated) live in the panel.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPrsClient, setGhRunner } = require('../../lib/gh-prs');
-const { createPrsView } = require('../../lib/prs-view');
+const { createPrsClient, setGhRunner } = require('../../lib/issues/gh-prs.ts');
+const { createPrsView } = require('../../lib/issues/prs-view.ts');
 
 const tick = () => new Promise(setImmediate);
 function deferred() {

@@ -17,7 +17,7 @@
 // reaches the network or touches a file.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { isDestructiveCommand, isDestructiveSegment, isSqlClientSegment } = require('../../lib/bash-destructive.js');
+const { isDestructiveCommand, isDestructiveSegment, isSqlClientSegment } = require('../../lib/bash/bash-destructive.ts');
 
 // A statement a client is asked to run is data loss when it drops, truncates, or
 // deletes everything: a `DELETE` with a clause that picks rows, and a read, prove

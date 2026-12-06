@@ -6,7 +6,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { reachByUnit, parseJsonStream } = require('../../lib/test-unit-graph.js');
+const { reachByUnit, parseJsonStream } = require('../../lib/testrunner/test-unit-graph.ts');
 
 const M = 'example.com/m';
 /** One `go list -e -json -test ./...` answer, as the tool prints it: concatenated JSON objects, not an array. */

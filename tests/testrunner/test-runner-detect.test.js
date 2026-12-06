@@ -4,7 +4,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { detectRunner, isTestFile, fileArgs, caseArgs, casesArgs, batchArgs, MANIFESTS } = require('../../lib/test-runner-detect.js');
+const { detectRunner, isTestFile, fileArgs, caseArgs, casesArgs, batchArgs, MANIFESTS } = require('../../lib/testrunner/test-runner-detect.ts');
 
 /** A tree as two seams: the files it has, read by their repository-relative name. */
 function tree(files, testFiles = []) {

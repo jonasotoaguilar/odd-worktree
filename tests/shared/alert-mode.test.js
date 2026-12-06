@@ -8,7 +8,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const alertMode = require('../../lib/alert-mode.js');
+const alertMode = require('../../lib/shared/alert-mode.ts');
 
 // The two providers the registry declares today; this module is keyed by plain ids and
 // does not import the registry itself.

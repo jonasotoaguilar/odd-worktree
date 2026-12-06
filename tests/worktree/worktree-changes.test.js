@@ -1,5 +1,5 @@
 'use strict';
-// S61/T47 tests: lib/worktree-changes.js — the shared pending-changes
+// S61/T47 tests: lib/worktree/worktree-changes.ts — the shared pending-changes
 // helper (dirty summary + safe copy). Real isolated git repos; the helper
 // shells out to git only. Every assertion goes through the public functions,
 // never internals.
@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const changes = require('../../lib/worktree-changes.js');
+const changes = require('../../lib/worktree/worktree-changes.ts');
 
 const roots = [];
 after(() => {

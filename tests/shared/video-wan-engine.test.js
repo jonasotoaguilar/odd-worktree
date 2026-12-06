@@ -25,7 +25,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { afterEach, describe, test } = require('node:test');
 
-const { bindingPrefix } = require('../../lib/sd-binding.js');
+const { bindingPrefix } = require('../../lib/shared/sd-binding.ts');
 const { totalBytesOf, componentsOf, entryOf } = require('../../lib/video-generation/wan/catalog.js');
 const { detectBinding, detectVulkan, fitOf } = require('../../lib/video-generation/wan/engine.js');
 

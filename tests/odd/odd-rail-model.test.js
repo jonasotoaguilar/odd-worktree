@@ -1,5 +1,5 @@
 'use strict';
-// T4 (odd-rail-section S9, S12, S13 and S5's tie rule): lib/odd-rail-model.js, the
+// T4 (odd-rail-section S9, S12, S13 and S5's tie rule): lib/odd/odd-rail-model.ts, the
 // pure row model the rail's section draws from.
 //
 // What is asserted here, through the module's ONE public function:
@@ -22,7 +22,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { railRows } = require('../../lib/odd-rail-model.js');
+const { railRows } = require('../../lib/odd/odd-rail-model.ts');
 
 const MAIN = 'main';
 const DOC_DIR = path.resolve('/odd-rail-model/checkout/odd/tasks');
@@ -181,11 +181,11 @@ describe('malformed input is skipped, never thrown on', () => {
   });
 
   test('it is pure: the module loads nothing but the model it exports', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'odd-rail-model.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'lib', 'odd', 'odd-rail-model.ts'), 'utf8');
     for (const forbidden of ['node:fs', 'node:child_process', 'node:os', 'Date.now', 'localeCompare(']) {
-      assert.equal(source.includes(forbidden), false, `lib/odd-rail-model.js must not use ${forbidden}`);
+      assert.equal(source.includes(forbidden), false, `lib/odd/odd-rail-model.ts must not use ${forbidden}`);
     }
-    assert.deepEqual(Object.keys(require('../../lib/odd-rail-model.js')), ['railRows']);
+    assert.deepEqual(Object.keys(require('../../lib/odd/odd-rail-model.ts')), ['railRows']);
   });
 });
 

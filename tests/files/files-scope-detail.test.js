@@ -1,5 +1,5 @@
 'use strict';
-// T3 (files-picker S9): `lib/files-scope-detail.js` — the scope step's data.
+// T3 (files-picker S9): `lib/files/files-scope-detail.ts` — the scope step's data.
 //
 // Contract under test, as observable output only: `main` first and then the
 // other checkouts by recency (stable ties, input untouched); one
@@ -22,7 +22,7 @@ const {
   orderScopes,
   parseAheadBehind,
   scopeDetailLine,
-} = require('../../lib/files-scope-detail.js');
+} = require('../../lib/files/files-scope-detail.ts');
 
 const NOW = 1_700_000_000_000;
 const MINUTE = 60_000;

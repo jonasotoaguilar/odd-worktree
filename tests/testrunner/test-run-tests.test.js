@@ -5,8 +5,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const nodePath = require('node:path');
-const { runTests, renderRun } = require('../../lib/test-run-tests.js');
-const { MANIFESTS } = require('../../lib/test-runner-detect.js');
+const { runTests, renderRun } = require('../../lib/testrunner/test-run-tests.ts');
+const { MANIFESTS } = require('../../lib/testrunner/test-runner-detect.ts');
 /** Every manifest name the table reads: a stub tree answers null for one of these unless its own case says otherwise. */
 const KNOWN = new Set(MANIFESTS);
 
@@ -38,7 +38,7 @@ function stubs(plan = {}) {
     }
     return { ok: false };
   };
-  const manifests = new Set(require('../../lib/test-runner-detect.js').MANIFESTS);
+  const manifests = new Set(require('../../lib/testrunner/test-runner-detect.ts').MANIFESTS);
   const readFile = async (file) => {
     if (file === 'Cargo.toml') return plan.cargo === undefined ? null : plan.cargo;
     if (file === 'go.mod') return plan.go === undefined ? null : plan.go;

@@ -28,7 +28,7 @@ const {
   foldsFor,
   everyGroupFolded,
   toggleEveryFold,
-} = require('../../lib/files-orders.js');
+} = require('../../lib/files/files-orders.ts');
 
 function entry(path, state, mtimeMs) {
   const value = { path, state };

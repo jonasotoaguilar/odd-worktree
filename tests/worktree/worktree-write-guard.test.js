@@ -29,7 +29,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { decideWriteGuard } = require('../../lib/worktree-guard.js');
+const { decideWriteGuard } = require('../../lib/worktree/worktree-guard.ts');
 const { loadExtension } = require('../fixtures/load-extension.js');
 
 const WORKTREE_ADD_REFUSAL = '`git worktree add` did not run: create the ODD\'s checkout with `worktree_create`.';
@@ -167,7 +167,7 @@ describe('the refusal is one sentence (S4)', () => {
   test('both writing tools are guarded, and a `write` of a new file is judged by its directory', { skip: NEEDS_NON_TEMP }, () => {
     // A nested path whose own directory exists and whose file does not: nothing is
     // created, and the directory is still what places it.
-    const nested = path.join(PRINCIPAL, 'lib', 'worktree-prompt', 'child-probe.md');
+    const nested = path.join(PRINCIPAL, 'assets', 'prompts', 'worktree', 'child-probe.md');
     for (const toolName of ['edit', 'write']) {
       const { run } = harness();
       assert.deepEqual(run([nested], { toolName }), { block: true, reason: refusal(nested) }, toolName);
@@ -410,7 +410,7 @@ describe('the tool_call handler the extension registers (S4)', () => {
     loaded = await loadExtension({});
     // The lib instance the extension itself calls: its git answers are the seams the
     // guard reads, so the fake world below reaches the real handler.
-    git = require('../../lib/worktree-git.js');
+    git = require('../../lib/worktree/worktree-git.ts');
     linked = scratch('wiring-linked');
     fs.writeFileSync(path.join(linked, 'note.md'), '# note\n');
     principalBranch = 'main';
@@ -508,7 +508,7 @@ describe('the tool_call handler the extension registers (S4)', () => {
 // answers are faked, so these cases run from any checkout location (a temp one included).
 async function virtualPrimary(t) {
   const { hooks } = await loadExtension({});
-  const git = require('../../lib/worktree-git.js');
+  const git = require('../../lib/worktree/worktree-git.ts');
   const root = path.join(path.parse(process.cwd()).root, '__odd_virtual_primary__');
   const dir = path.join(root, 'nested');
   const file = path.join(dir, 'note.md');

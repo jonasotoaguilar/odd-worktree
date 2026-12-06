@@ -474,7 +474,7 @@ describe('the wider list is read on demand (S1, S2)', () => {
     // The seam the extension documents for observing a lib module: the git runner
     // itself, so this test can tell WHICH checkout a read touched and how many reads
     // the wider list cost.
-    const gitLib = mod.libModule('worktree-git.js');
+    const gitLib = mod.libModule('worktree/worktree-git.ts');
     const calls = [];
     const original = gitLib.runArgvAsync;
     gitLib.runArgvAsync = (bin, args, options) => {

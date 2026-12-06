@@ -9,10 +9,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const prompt = require('../../lib/comments-prompt.js');
+const prompt = require('../../lib/shared/comments-prompt.ts');
 const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
 
-const PROMPT_DIR = path.resolve(__dirname, '..', '..', 'lib', 'comments-prompt');
+const PROMPT_DIR = path.resolve(__dirname, '..', '..', 'assets', 'prompts', 'comments');
 const SECTION_FILE = path.join(PROMPT_DIR, 'code-comments.md');
 
 // S1, byte for byte.

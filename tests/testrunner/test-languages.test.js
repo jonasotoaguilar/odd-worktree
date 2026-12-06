@@ -4,8 +4,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { languageOf, LANGUAGES } = require('../../lib/test-languages.js');
-const { RUNNERS } = require('../../lib/test-runner-detect.js');
+const { languageOf, LANGUAGES } = require('../../lib/testrunner/test-languages.ts');
+const { RUNNERS } = require('../../lib/testrunner/test-runner-detect.ts');
 
 test('S11: a language with a runner row is supported and names its runners', () => {
   assert.deepEqual({ ...languageOf('src/a.rs') }, { name: 'Rust', supported: true, runners: ['cargo'] });

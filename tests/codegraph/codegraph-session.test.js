@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
-const { registerCodegraph, onCodegraphSwitch } = require('../../lib/codegraph-session.js');
+const { registerCodegraph, onCodegraphSwitch } = require('../../lib/codegraph/codegraph-session.ts');
 
 function fakePi() {
   const handlers = new Map();
@@ -595,7 +595,7 @@ test('a kept Codegraph+ switch takes the MCP entry out and wires the agents; any
     const env = { PI_CODING_AGENT_DIR: agentDir, GENTLE_PI_CONFIG_HOME: configHome };
     assert.equal(await onCodegraphSwitch('worktrees', true, { env }), undefined);
     assert.deepEqual([fs.readdirSync(agentDir), fs.readdirSync(configHome)], [[], []], 'another switch writes nothing');
-    const { CODEGRAPH_SERVER } = require('../../lib/codegraph-mcp-config.js');
+    const { CODEGRAPH_SERVER } = require('../../lib/codegraph/codegraph-mcp-config.ts');
     fs.writeFileSync(path.join(agentDir, 'mcp.json'), JSON.stringify({ mcpServers: { codegraph: CODEGRAPH_SERVER } }));
     const on = await onCodegraphSwitch('codegraph', true, { env });
     assert.equal(on.mcp.status, 'removed');

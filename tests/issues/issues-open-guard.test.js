@@ -21,7 +21,7 @@
 //   proof; a cached pin that cannot be read falls back to the fresh one once;
 // - the identity pin and the TUI helper load start together.
 //
-// Every child process is injected: `gh` through lib/gh-issues.js `setGhRunner`,
+// Every child process is injected: `gh` through lib/issues/gh-issues.ts `setGhRunner`,
 // the identity read's `git` through its `setGitRunner`, and the checkouts live
 // under os.tmpdir() and are removed in `after()`. The shell API slot is
 // process-wide, so it is always deleted again.
@@ -375,7 +375,7 @@ async function harness({
   const loaded = await loadExtension({
     sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
   });
-  ghIssues = loaded.mod.libModule('gh-issues.js');
+  ghIssues = loaded.mod.libModule('issues/gh-issues.ts');
   const gh = fakeGithub({ assigned, gate });
   ghIssues.setGhRunner(gh.runner);
   const identity = identityGit(identityOptions);
@@ -415,7 +415,7 @@ function numberOf(label) {
 // THIS extension load uses is patched, never a separate `require`.
 function captureIssuesView(mod) {
   const holder = { options: null };
-  const lib = mod.libModule('issues-view.js');
+  const lib = mod.libModule('issues/issues-view.ts');
   const original = lib.createIssuesView;
   lib.createIssuesView = (options) => {
     holder.options = options;
@@ -835,7 +835,7 @@ function rowFor(h, number) {
 // (`h.identity`) never sees those. Counting them is what keeps "no identity probe"
 // from quietly meaning "no probe we happened to instrument".
 function countGitChildren(mod) {
-  const lib = mod.libModule('worktree-git.js');
+  const lib = mod.libModule('worktree/worktree-git.ts');
   const original = lib.runArgvAsync;
   const calls = [];
   lib.runArgvAsync = (bin, argv, opts) => {
@@ -1092,7 +1092,7 @@ test('S2 (correction): the browser opener normalizes the identity it hands to -R
   const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-issues-guard-open-')));
   const loaded = await loadExtension({});
   // gh is stubbed, never spawned: the fixed argv is what this test reads.
-  const git = loaded.mod.libModule('worktree-git.js');
+  const git = loaded.mod.libModule('worktree/worktree-git.ts');
   const original = git.runArgvAsync;
   const spawned = [];
   git.runArgvAsync = async (bin, argv) => {

@@ -11,7 +11,7 @@
     "types": ["node"]
   },
   "include": [
-    "lib/**/*.ts",
+    "lib/shell-api/**/*.ts",
     "extensions/**/*.ts"
   ]
 }

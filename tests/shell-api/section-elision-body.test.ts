@@ -20,7 +20,7 @@
  * body rows, and the renderer records no failure. It deliberately does NOT assert the row's internal
  * shape — a future inert row that omits the key another way must keep passing.
  *
- * What is REAL here: this package's own `createOddRailSection` (`lib/odd-rail-section.js`), the shell
+ * What is REAL here: this package's own `createOddRailSection` (`lib/odd/odd-rail-section.ts`), the shell
  * API's `registerSection`, and the section renderer the host calls every frame
  * (`buildSectionContribution`). Only the theme and the seam's data are modelled.
  */
@@ -40,7 +40,7 @@ import {
 } from "../../lib/shell-api/sidebar-render.ts";
 import { RAIL_PARTS } from "../../lib/shell-api/types.ts";
 import type { SectionContext } from "../../lib/shell-api/types.ts";
-import { createOddRailSection } from "../../lib/odd-rail-section.js";
+import { createOddRailSection } from "../../lib/odd/odd-rail-section.ts";
 
 /** The width the host hands the rail, and the part the `ODD` section is placed after (S1). */
 const RAIL_WIDTH = 50;

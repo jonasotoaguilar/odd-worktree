@@ -11,7 +11,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { stripAnsi } = require('../../lib/odd-markdown.js');
+const { stripAnsi } = require('../../lib/odd/odd-markdown.ts');
 const picker = require('../../lib/image-generation/picker-view.js');
 
 const { createImagePickerView } = picker;

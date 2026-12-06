@@ -1,5 +1,5 @@
 'use strict';
-// T4 (S4, S5): lib/prs-rail-store.js — the DISK half of the rail's pull-request
+// T4 (S4, S5): lib/issues/prs-rail-store.ts — the DISK half of the rail's pull-request
 // read.
 //
 // Contract under test, through the public surface only (`load`, `save`,
@@ -31,7 +31,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createPrsRailStore } = require('../../lib/prs-rail-store.js');
+const { createPrsRailStore } = require('../../lib/issues/prs-rail-store.ts');
 
 const FILE = 'prs-rail.json';
 const IDENTITY = 'github.com/myfork/project';

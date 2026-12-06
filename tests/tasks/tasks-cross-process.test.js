@@ -10,7 +10,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
-const store = require('../../lib/tasks-board-store.js');
+const store = require('../../lib/tasks/tasks-board-store.ts');
 
 test('S1/T8: 16 pre-append snapshots cannot lose acknowledged creates', { timeout: 20_000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-process-'));
@@ -22,8 +22,8 @@ test('S1/T8: 16 pre-append snapshots cannot lose acknowledged creates', { timeou
   });
   const worker = `
     const fs = require('node:fs');
-    const store = require('./lib/tasks-board-store.js');
-    const board = require('./lib/tasks-board.js');
+    const store = require('./lib/tasks/tasks-board-store.ts');
+    const board = require('./lib/tasks/tasks-board.ts');
     const [file, title] = process.argv.slice(1);
     const append = fs.appendFileSync;
     let first = true;

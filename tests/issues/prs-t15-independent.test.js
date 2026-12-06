@@ -1,11 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {createPrsClient} = require('../../lib/gh-prs');
-const issuesClient = require('../../lib/gh-issues');
-const {createPrsView} = require('../../lib/prs-view');
-const {createIssuesView} = require('../../lib/issues-view');
-const {createIssuesSection} = require('../../lib/issues-section');
+const {createPrsClient} = require('../../lib/issues/gh-prs.ts');
+const issuesClient = require('../../lib/issues/gh-issues.ts');
+const {createPrsView} = require('../../lib/issues/prs-view.ts');
+const {createIssuesView} = require('../../lib/issues/issues-view.ts');
+const {createIssuesSection} = require('../../lib/issues/issues-section.ts');
 const tick = () => new Promise(setImmediate);
 const hold = () => { let resolve; return {promise: new Promise(r => { resolve = r; }), release: value => resolve(value)}; };
 const ok = data => ({status: 0, stdout: JSON.stringify(data)});

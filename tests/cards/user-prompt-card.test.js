@@ -1,6 +1,6 @@
 'use strict';
 // The user's own prompt, drawn as a card on this package's substrate: while this package's
-// `Card message` switch is On (`lib/card-message.js`), `UserMessageComponent.render` answers the
+// `Card message` switch is On (`lib/cards/card-message.ts`), `UserMessageComponent.render` answers the
 // card instead of Pi's plain block; with it Off, and for every shell API it cannot read, the
 // host's own rows come back byte for byte. `Card tool` no longer decides this card.
 //
@@ -15,8 +15,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const { installUserPromptCard, paintPrompt, uninstallUserPromptCard } = require('../../lib/user-prompt-card.js');
-const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/card-style.js');
+const { installUserPromptCard, paintPrompt, uninstallUserPromptCard } = require('../../lib/cards/user-prompt-card.ts');
+const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
 // The extension itself, loaded the way `tools/fixtures/load-extension.js` loads it: the deferred
 // install's guard lives there, so the test has to reach the module's own seam.
 const fixture = require('../fixtures/load-extension.js');
@@ -52,7 +52,7 @@ function roleTheme() {
 
 const plainTheme = { fg: (_role, value) => value };
 // The float style paints its band through the theme's own `bg`; a theme without one keeps the
-// neon outline (`lib/shell-card.js`), so the two style claims below need a band-capable theme.
+// neon outline (`lib/cards/shell-card.ts`), so the two style claims below need a band-capable theme.
 const bandTheme = { fg: (_role, value) => value, bg: (_role, value) => `\x1b[48;5;240m${value}\x1b[49m` };
 const taggedTheme = { fg: (role, value) => `<${role}>${value}</${role}>` };
 
@@ -232,7 +232,7 @@ function promptComponent(text = PROMPT) {
 
 /**
  * The published shell API plus the store its readers use: `card-message` is the switch the card asks
- * (`lib/card-message.js`) and `identity` the name its heading wears — one in-memory document map
+ * (`lib/cards/card-message.ts`) and `identity` the name its heading wears — one in-memory document map
  * behind `createStore('odd-worktree')`, merged per key exactly like the shell API's own store, so a
  * write here is what the next paint has to see.
  */
@@ -395,7 +395,7 @@ test('a width too small to draw a frame hands the rows straight back', () => {
 // ---- identity-command: the heading is the person's name, read on every paint ----
 
 /**
- * The published shell API plus the store `lib/user-identity.js` reads: one in-memory document map
+ * The published shell API plus the store `lib/shared/user-identity.ts` reads: one in-memory document map
  * behind `createStore('odd-worktree')`, merged per key exactly like the shell API's own store. No
  * invalidation call exists: a name is written here and the next paint has to see it.
  */
@@ -682,8 +682,8 @@ test('the card carries Pi\'s prompt-zone markers on its own first and last row, 
 // ---- the rows the terminal pays for ----
 
 test('the card pays for the frame only: the clone adds no vertical padding row', () => {
-  // The FRAME is the spacing. `lib/file-card-markdown.js` builds its document body with
-  // `new Renderer(source, 0, 0, …)` and `lib/message-card.js` hands the substrate plain rows, so
+  // The FRAME is the spacing. `lib/files/file-card-markdown.ts` builds its document body with
+  // `new Renderer(source, 0, 0, …)` and `lib/cards/message-card.ts` hands the substrate plain rows, so
   // no card body carries Markdown's own vertical padding: a prompt of N lines is N body rows,
   // and a blank row the clone put there is a row the terminal pays for with nothing in it.
   publishShellApi(ACTIVITY_ANSWER);

@@ -10,10 +10,10 @@ const {
   carryOverLineSelection,
   registerBashDesign,
   toolsActivityDesign,
-} = require('../../lib/bash-design.js');
+} = require('../../lib/bash/bash-design.ts');
 // The second line this package registers. Its own suite owns its drawing; the release rule below is
 // here because one `VERSION` decides both lines at once.
-const { registerDiffDesign } = require('../../lib/diff-design.js');
+const { registerDiffDesign } = require('../../lib/shared/diff-design.ts');
 // modular-tools S11: the CodeGraph card is a DESIGN of the `Card tool` line, and `not-covered` would
 // be a card nobody could switch on — so the line declares the `codegraph` tool AND the native tools
 // the card paints (T7: the MCP spellings it used to declare are gone).
@@ -54,7 +54,7 @@ describe('the heading', () => {
 
   test('the other families get their own mark and word', () => {
     // `implementing` wears the pencil the host's own edit card heads with (`✎ edit`,
-    // `lib/diff-design.js`): a narrow single-cell glyph, so the heading's own one space is
+    // `lib/shared/diff-design.ts`): a narrow single-cell glyph, so the heading's own one space is
     // the whole gap and the row reads `✎ implementing`.
     const cases = [['node --test tools/*.test.js', '✓ checking'], ['rm -rf build', '⚠ destructive'], ['git commit -m wip', '⎇ versioning'], ['pnpm install', '✎ implementing']];
     for (const [command, heading] of cases) {
@@ -735,7 +735,7 @@ describe('the read-only tools', () => {
 
   test('S6: a read is the file card\'s row or the host\'s, for both parts, byte for byte', () => {
     // The design paints nothing for a read — it declares it for coverage alone — so every read row
-    // is the host's own, or the file card's for a skill or an ODD artifact (lib/skill-odd-card.js):
+    // is the host's own, or the file card's for a skill or an ODD artifact (lib/cards/skill-odd-card.ts):
     // it draws the heading, the frame and the body, so no status line of this design lands over or
     // under it, whichever resolver the host runs first.
     const call = [readNeon('read', 'lib/skills/one/SKILL.md:1-40')];
@@ -1234,7 +1234,7 @@ describe('the `Card tools` -> `Card activity` -> `Card tool` carry-over', () => 
 });
 
 // S3/S6: the grouped `tags` line claims `write` and `edit` only for the paths the file card itself
-// claims — `lib/skill-odd-card.js`'s own rule, reused and never copied — so a skill or an ODD
+// claims — `lib/cards/skill-odd-card.ts`'s own rule, reused and never copied — so a skill or an ODD
 // artifact keeps the file card it has today while every other write is another line's call. The
 // scope is a 0.9.0 member, so the shape is decided before anything is registered: an older shell API
 // takes today's unscoped list, which is exactly the registration it has always accepted.

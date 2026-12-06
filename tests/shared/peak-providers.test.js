@@ -7,7 +7,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { PROVIDERS, providerById, providerIds } = require('../../lib/peak-providers.js');
+const { PROVIDERS, providerById, providerIds } = require('../../lib/shared/peak-providers.ts');
 
 describe('the peak registry', () => {
   test('the registry declares DeepSeek, then Claude, in that order', () => {

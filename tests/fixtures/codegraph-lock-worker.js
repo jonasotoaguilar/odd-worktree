@@ -1,6 +1,6 @@
 'use strict';
 // One "session" for the coordination tests (S3): a process that speaks the public surface of
-// `lib/codegraph-lock.js` on its own, so a test can watch what two real processes do to one lock or one lease.
+// `lib/codegraph/codegraph-lock.ts` on its own, so a test can watch what two real processes do to one lock or one lease.
 //
 //   argv: <lockDir> <project> <startAt> <holdMs|stdin> <mode>
 //
@@ -19,7 +19,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { syncLease, tryAcquireInitLock } = require('../../lib/codegraph-lock.js');
+const { syncLease, tryAcquireInitLock } = require('../../lib/codegraph/codegraph-lock.ts');
 
 const [, , lockDir, project, startAt, holdMs, mode] = process.argv;
 const INIT_PROCESS = path.join(__dirname, 'codegraph-init-process.js');

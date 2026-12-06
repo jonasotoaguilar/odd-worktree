@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board D22 (T10, verification round 13): `lib/tasks-claim-tag.js` — the one tag a
+// tasks-board D22 (T10, verification round 13): `lib/tasks/tasks-claim-tag.ts` — the one tag a
 // board prompt carries, and the verdict taken when that text is CONSUMED.
 //
 // Contract under test: the tag is ONE ASCII first line naming the claim, followed by a
@@ -15,7 +15,7 @@
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const claims = require('../../lib/tasks-claim-tag.js');
+const claims = require('../../lib/tasks/tasks-claim-tag.ts');
 
 const T0 = 1_700_000_000_000;
 const OWNER = 'abcdef12-3456-7890-abcd-ef1234567890';
@@ -36,11 +36,11 @@ beforeEach(() => claims.resetClaims());
 // lib subtree from the require cache on every load, so `/reload` hands the hook a NEW set
 // of module objects.
 function freshModule() {
-  const file = require.resolve('../../lib/tasks-claim-tag.js');
+  const file = require.resolve('../../lib/tasks/tasks-claim-tag.ts');
   const cached = require.cache[file];
   delete require.cache[file];
   try {
-    return require('../../lib/tasks-claim-tag.js');
+    return require('../../lib/tasks/tasks-claim-tag.ts');
   } finally {
     if (cached !== undefined) require.cache[file] = cached;
   }

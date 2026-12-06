@@ -17,7 +17,7 @@ const {
   previewRows,
   FRAGMENT_MARK_ROLE,
   ADDED_LINE_ROLE,
-} = require('../../lib/files-preview.js');
+} = require('../../lib/files/files-preview.ts');
 
 // S1/S11: the mark a fragment earns, in the columns of this suite.
 const MARK = '\u258f'; // ▏
@@ -1311,7 +1311,7 @@ describe('every row keeps the pane width and the painted cell shape (S1, S8, S10
   });
 
   test('the pane requires nothing, so it reads no file and spawns no process', () => {
-    const source = readFileSync(join(__dirname, '..', '..', 'lib', 'files-preview.js'), 'utf8');
+    const source = readFileSync(join(__dirname, '..', '..', 'lib', 'files', 'files-preview.ts'), 'utf8');
     assert.equal(/require\s*\(/.test(source), false, 'the pane composes from what it is handed');
   });
 });

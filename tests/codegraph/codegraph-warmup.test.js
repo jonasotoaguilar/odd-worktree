@@ -9,11 +9,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { exploreOnce, warmUpDaemon, WARMUP_BACKGROUND_LIVE_MS, WARMUP_QUERY } = require('../../lib/codegraph-warmup.js');
+const { exploreOnce, warmUpDaemon, WARMUP_BACKGROUND_LIVE_MS, WARMUP_QUERY } = require('../../lib/codegraph/codegraph-warmup.ts');
 
 const FAKE_SERVER = path.join(__dirname, '..', 'fixtures', 'daemon-mcp-server.js');
 const WARMUP_WORKER = path.join(__dirname, '..', 'fixtures', 'daemon-warmup-worker.js');
-const WARMUP_MODULE = require.resolve('../../lib/codegraph-warmup.js');
+const WARMUP_MODULE = require.resolve('../../lib/codegraph/codegraph-warmup.ts');
 
 const tempDirs = [];
 function scratch(prefix) {

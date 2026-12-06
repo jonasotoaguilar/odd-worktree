@@ -13,7 +13,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const agentTools = require('../../lib/codegraph-agent-tools.js');
+const agentTools = require('../../lib/codegraph/codegraph-agent-tools.ts');
 
 const AGENTS = ['gentle-ai-explore', 'gentle-ai-verify', 'gentle-ai-worker', 'jd-fix-agent', 'jd-judge-a', 'jd-judge-b'];
 // The server and the `ls` an earlier version wrote here; the native tools replace both.

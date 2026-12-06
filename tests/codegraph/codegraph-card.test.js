@@ -1,6 +1,6 @@
 'use strict';
 // S10: the CodeGraph card, drawn on this package's own card substrate
-// (lib/shell-card.js) through the host's `registerToolRenderer` resolver.
+// (lib/cards/shell-card.ts) through the host's `registerToolRenderer` resolver.
 //
 // Every case goes through the module's public surface: the pure row builders
 // (`codegraphCallRows`, `codegraphResultRows`, `codegraphShape`) and the resolver
@@ -31,8 +31,8 @@ const {
   codegraphShape,
   createCodegraphCardResolver,
   isCodeGraphCardTool,
-} = require('../../lib/codegraph-card.js');
-const { CARD_STYLE } = require('../../lib/card-style.js');
+} = require('../../lib/codegraph/codegraph-card.ts');
+const { CARD_STYLE } = require('../../lib/cards/card-style.ts');
 const {
   EXPLORE,
   INIT_EXISTING,
@@ -641,7 +641,7 @@ test('S1: a bash call keeps the heading it had, and draws no parenthetical', () 
 });
 
 test('S8: the four native tools are the card\'s, and no MCP spelling is any more', () => {
-  // The package registers four native tools (lib/codegraph-native-tools.js); the card draws each
+  // The package registers four native tools (lib/codegraph/codegraph-native-tools.ts); the card draws each
   // under the short name it is painted as, so the tool reads as what it does and never as the program it wraps.
   for (const [toolName, short] of [['explore_code', 'explore'], ['symbol_search', 'search'], ['callers_of', 'callers'], ['impact_of', 'impact']]) {
     assert.equal(isCodeGraphCardTool(toolName), true, toolName);
@@ -1342,19 +1342,19 @@ test('S11: with no reader at all the chain\'s rows are drawn, and a host without
   delete globalThis[SHELL_API_SLOT];
   assert.deepEqual(silent(cardFor()(CODEGRAPH_TOOL, () => HOST_BASH)), [], 'no shell API, no switch, so the host still draws its own rows');
   publishShellApi(ACTIVITY_ON);
-  const { registerCodegraphCard } = require('../../lib/codegraph-card.js');
+  const { registerCodegraphCard } = require('../../lib/codegraph/codegraph-card.ts');
   assert.deepEqual(registerCodegraphCard({}, {}), { registered: false, resolver: undefined }, 'no host hook, no registration');
 });
 
 // ---- purity ----
 
 test('the modules carry no colour, no escape and no host package', () => {
-  for (const file of ['codegraph-card.js', 'codegraph-card-preview.js']) {
-    const source = readFileSync(join(__dirname, '..', '..', 'lib', file), 'utf8');
+  for (const file of ['codegraph-card.ts', 'codegraph-card-preview.ts']) {
+    const source = readFileSync(join(__dirname, '..', '..', 'lib', 'codegraph', file), 'utf8');
     assert.doesNotMatch(source, /@earendil-works/, `${file} requires no host package`);
     assert.doesNotMatch(source, /\\u001b|\\x1b|String\.fromCharCode\(27\)/, `${file} writes no escape sequence down`);
     assert.doesNotMatch(source, /#[0-9a-fA-F]{6}\b/, `${file} writes no hexadecimal colour`);
-    assert.doesNotMatch(source, /require\(['"](?!\.\/|node:)/, `${file} imports only its own modules and Node builtins`);
+    assert.doesNotMatch(source, /require\(['"](?!\.{1,2}\/|node:)/, `${file} imports only its own modules and Node builtins`);
     // S1: no model-facing tool is registered, executed or shadowed — the card only draws. The
     // one host seam it touches is the renderer hook, through `registerCodegraphCard`.
     assert.doesNotMatch(source, /registerTool\(|\.execute\b|registerCommand\(/, `${file} registers and runs nothing`);
@@ -1469,7 +1469,7 @@ test('the extension registers the CodeGraph card through the host hook', () => {
 });
 
 test('a bash call that runs no CodeGraph is drawn exactly as the host draws it', () => {
-  // The activity heading is applied by the shell API's design (lib/bash-design.js), never by a
+  // The activity heading is applied by the shell API's design (lib/bash/bash-design.ts), never by a
   // resolver of this package: the chain hands this row to the host's own renderers.
   const drawn = drawThrough(composed.resolvers, 'pnpm test', 'Tests 12 passed');
   const host = drawThrough([], 'pnpm test', 'Tests 12 passed');

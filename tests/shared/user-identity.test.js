@@ -3,7 +3,7 @@
 // store, the user prompt card heads with it instead of `You`, and one line about it is appended
 // to the orchestrator's prompt; `/identity clear` takes it away again.
 //
-// Everything below observes the public seam: `lib/user-identity.js`'s own answers, the document a
+// Everything below observes the public seam: `lib/shared/user-identity.ts`'s own answers, the document a
 // fake store received, the exact string the prompt append produced, and the command the extension
 // registered on a fake host. No internal state is read.
 const { test, describe } = require('node:test');
@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const identity = require('../../lib/user-identity.js');
+const identity = require('../../lib/shared/user-identity.ts');
 const fixture = require('../fixtures/load-extension.js');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
@@ -342,7 +342,7 @@ describe('the Card message gate', () => {
 // ---- S4: the section is prose on disk, next to the other two rule files ----
 
 describe('the section is prose on disk', () => {
-  const SECTION_FILE = path.resolve(__dirname, '..', '..', 'lib', 'identity-prompt', 'user-identity.md');
+  const SECTION_FILE = path.resolve(__dirname, '..', '..', 'assets', 'prompts', 'identity', 'user-identity.md');
 
   test('the section lives in its own Markdown file, and the rendered block is that file', () => {
     assert.ok(fs.existsSync(SECTION_FILE), 'the section file exists');

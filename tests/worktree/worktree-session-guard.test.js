@@ -1,5 +1,5 @@
 'use strict';
-// S7/S8/S9: lib/worktree-session-guard.js — the ONE active-session guard the
+// S7/S8/S9: lib/worktree/worktree-session-guard.ts — the ONE active-session guard the
 // `worktree_delete` tool and the warp panel's Ctrl+D both run.
 //
 // Gentle Shell publishes its session presence store under
@@ -33,7 +33,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const guard = require('../../lib/worktree-session-guard.js');
+const guard = require('../../lib/worktree/worktree-session-guard.ts');
 
 const NOW = 1_700_000_000_000;
 const roots = [];

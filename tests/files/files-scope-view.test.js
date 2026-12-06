@@ -1,6 +1,6 @@
 'use strict';
 // T3 (files-picker S9) and T10 (S20), T1 (files-open-latency S1/S2):
-// `lib/files-scope-view.js` — the worktree scope step.
+// `lib/files/files-scope-view.ts` — the worktree scope step.
 //
 // Contract under test, as observable output only: the card frame at the
 // requested width, the `main`-first rows with each scope's `±n files` count at
@@ -14,7 +14,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createFilesScopeView } = require('../../lib/files-scope-view.js');
+const { createFilesScopeView } = require('../../lib/files/files-scope-view.ts');
 
 const NOW = 1_700_000_000_000;
 const WIDTH = 80;

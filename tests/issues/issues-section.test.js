@@ -69,7 +69,7 @@
 //   fires) and what keeps an idle session free of calls;
 // - `session_shutdown` drops the snapshot and forgets the session context.
 //
-// Every child process is injected: `gh` goes through lib/gh-issues.js
+// Every child process is injected: `gh` goes through lib/issues/gh-issues.ts
 // `setGhRunner`, git through its `setGitRunner`, and the checkouts live under
 // os.tmpdir() and are removed in `after()`. The shell API slot is process-wide, so
 // it is always deleted again.
@@ -83,7 +83,7 @@ const { execFileSync } = require('node:child_process');
 
 const { LIB_DIR, loadExtension, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.js');
 const { pathToFileURL } = require('node:url');
-const { createIssuesSection } = require('../../lib/issues-section.js');
+const { createIssuesSection } = require('../../lib/issues/issues-section.ts');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 // The old "one warning per process" slot. Nothing sets it any more (T2 removed the hint),
@@ -183,7 +183,7 @@ function readyLoad(issues, truncated = false) {
 }
 
 // ---------------------------------------------------------------------------
-// T1/T8: lib/issues-section.js, the pure module.
+// T1/T8: lib/issues/issues-section.ts, the pure module.
 // ---------------------------------------------------------------------------
 
 test('S1/S4: the assigned issues sort by updatedAt, read #<number> <title> and cap at seven', async () => {
@@ -1781,7 +1781,7 @@ test("S6/S7 (T8): session_start reads the checkout's mine AND assigned issues, m
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [
       { number: 11, title: 'Assigned older', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' },
@@ -1828,7 +1828,7 @@ test('S7 (T8): a truncated mine bucket alone still writes the overflow count wit
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [
       { number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' },
@@ -1861,7 +1861,7 @@ test('S4: nine assigned issues paint seven rows plus an overflow row that dispat
   const loaded = await loadExtension({
     sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
   });
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: issueList(9).map((item, index) => ({
       number: 100 + index,
@@ -1899,7 +1899,7 @@ test("S6: a failed scope resolution is one error row and reads no gh", async () 
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub();
   ghIssues.setGhRunner(gh.runner);
   // The checkout's own repository cannot be proven: the client fails closed.
@@ -1939,7 +1939,7 @@ test('S12 (T11): a session outside a repository paints one short dim line, and t
   const { registered } = installShellApi();
   const notices = [];
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub();
   ghIssues.setGhRunner(gh.runner);
 
@@ -1983,7 +1983,7 @@ for (const [stderr, label, tone] of [
     const checkout = makeCheckout([]);
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     ghIssues.setGhRunner(async (bin, argv) => {
       calls.push({ bin, argv: argv.slice() });
@@ -2016,7 +2016,7 @@ test('S13 (T11): without the gh CLI the GITHUB section is never added to the rai
   // The decision is the real probe over PATH — no seam, because registration reads
   // it before any module instance a test could patch exists.
   const loaded = await loadExtension({}, { gh: false });
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub();
   ghIssues.setGhRunner(gh.runner);
 
@@ -2047,7 +2047,7 @@ test("S6: a session starting in another checkout drops the previous checkout's a
   ]);
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
 
   // Every combined read is HELD, so the test decides when each one answers; the
   // second checkout's gate probe (`gh api user`) is held too.
@@ -2150,7 +2150,7 @@ test('S8 (T9): the ONE combined read supplies both the rows and the pull-request
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const calls = [];
   ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
     const env = runOpts.env || {};
@@ -2224,7 +2224,7 @@ test('S4 (T9): a row without a cross-referenced pull request carries no marker a
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [
       { number: 11, title: 'Has a PR', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z', hasPullRequest: true, pullRequestNumber: 69 },
@@ -2267,7 +2267,7 @@ async function shellApiWarnHarness({ events } = {}) {
   // S18 (T14/T2): the shared fixture publishes a default shell API, and this harness is
   // about the ABSENT one, so it opts out: the slot is exactly what the test left.
   const loaded = await loadExtension(events ? { events } : {}, { shellApi: false });
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
   });
@@ -2373,13 +2373,13 @@ test('S4 (T4/T12): a single-remote checkout lists its issues, and a row click op
   const loaded = await loadExtension({
     sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
   });
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     repoView: 'myfork/project',
     issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
   });
   ghIssues.setGhRunner(gh.runner);
-  const worktreeGit = require(path.join(LIB_DIR, 'worktree-git.js'));
+  const worktreeGit = require(path.join(LIB_DIR, 'worktree/worktree-git.ts'));
   const opened = [];
   const original = worktreeGit.runArgvAsync;
   worktreeGit.runArgvAsync = async (bin, argv, opts) => {
@@ -2418,12 +2418,12 @@ test('S9 (T10): a host that cannot dispatch leaves a visible transcript entry, n
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
   });
   ghIssues.setGhRunner(gh.runner);
-  const worktreeGit = require(path.join(LIB_DIR, 'worktree-git.js'));
+  const worktreeGit = require(path.join(LIB_DIR, 'worktree/worktree-git.ts'));
   const opened = [];
   const original = worktreeGit.runArgvAsync;
   worktreeGit.runArgvAsync = async (bin, argv, opts) => {
@@ -2459,7 +2459,7 @@ test('S1/S6: a single-remote checkout reads only the assigned issues with the id
   const checkout = makeCheckout([['origin', 'git@github.com:myfork/project.git']]);
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     repoView: 'myfork/project',
     issues: [
@@ -2498,7 +2498,7 @@ test("S3: the activity after a reload reads the session's own checkout", async (
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [
       { number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' },
@@ -2538,7 +2538,7 @@ test('S3: session_shutdown drops the ended rows and clears the session context',
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   // Two different answers, so what a frame paints tells the test WHICH context
   // its read used: the ended checkout's identity, or the one of whatever cwd
   // the host process happens to have once the session context is gone.
@@ -2675,7 +2675,7 @@ test('S9 (T10): a retained row dispatches its number, and the panel proves its o
   const loaded = await loadExtension({
     sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
   });
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   ghIssues.setGhRunner((_bin, argv, runOpts = {}) => {
     const env = runOpts.env || {};
     if (argv[0] === 'api' && argv[1] === 'user') return Promise.resolve(okJson('{"login":"me"}'));
@@ -2694,7 +2694,7 @@ test('S9 (T10): a retained row dispatches its number, and the panel proves its o
     return Promise.resolve(okJson(''));
   });
 
-  const worktreeGit = require(path.join(LIB_DIR, 'worktree-git.js'));
+  const worktreeGit = require(path.join(LIB_DIR, 'worktree/worktree-git.ts'));
   const opened = [];
   const original = worktreeGit.runArgvAsync;
   worktreeGit.runArgvAsync = async (bin, argv, opts) => {
@@ -2775,9 +2775,9 @@ test('S9 (T10): a click dispatches `/issues <n>` synchronously, with no awaited 
   const sent = [];
   const dispatch = { sendUserMessage: (text, opts) => { sent.push({ text, opts }); } };
   const { mod, hooks } = await loadSeam(dispatch);
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   ghIssues.setGhRunner(sectionGithub({}).runner);
-  const worktreeGit = require(path.join(LIB_DIR, 'worktree-git.js'));
+  const worktreeGit = require(path.join(LIB_DIR, 'worktree/worktree-git.ts'));
   const reads = [];
   const original = worktreeGit.runArgvAsync;
   worktreeGit.runArgvAsync = async (bin, argv, opts) => {
@@ -2820,7 +2820,7 @@ test('S9 (T10): with no entry seam, the refusal reaches the host notice seam', a
   const notices = [];
   const host = { appendEntry: undefined };
   const { mod, hooks } = await loadSeam(host);
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   ghIssues.setGhRunner(sectionGithub({}).runner);
   const checkout = makeCheckout();
   await fireSessionStart(hooks, {
@@ -2837,7 +2837,7 @@ test('S6: a read in flight at session_shutdown never repaints the rail', async (
   const checkout = makeCheckout();
   const { registered, repaints } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
 
   // The combined read is HELD, so the test decides when it settles.
   const lists = [];
@@ -3151,7 +3151,7 @@ test('S3 (T13): a hidden section makes no gh call, and the drawn window gates th
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3211,7 +3211,7 @@ test('S3 (T13): a session that shut down reads nothing on a later activity', asy
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
   });
@@ -3277,7 +3277,7 @@ test('S10 (T8): a drawn section reads on the extension\'s own 20 s timer, and ac
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3347,7 +3347,7 @@ test('S11 (T18): a re-mount tears the replaced section down, so it reads nothing
     const checkout = makeCheckout();
     const firstShellApi = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3401,7 +3401,7 @@ test('S11 (T18): a shut-down session leaves no floor timer behind', async () => 
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3491,7 +3491,7 @@ test('S10 (T8): one floor window is ONE read, however many frames, activity even
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3551,7 +3551,7 @@ test('S10 (T9): a mutating bash result forces one read, capped to one per 5 s', 
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3613,7 +3613,7 @@ test('S10 (T9): a mutating bash named under `tool`/`args` forces the same read',
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3641,7 +3641,7 @@ test('S11 (T9): a hidden section forces no read, and a mutating result after shu
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' }],
     });
@@ -3688,7 +3688,7 @@ test('S9 (T14): the first refresh reads 100 per bucket, the next reads 20 and me
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     const answers = [
       relatedAnswer({
@@ -3779,7 +3779,7 @@ test('S10 (T8): the dispatched session gate never inflates the rail read\'s chil
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
       calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
@@ -3838,7 +3838,7 @@ test('S9 (T14): an issue that left the assigned set makes the next refresh a ful
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     const answers = [
       relatedAnswer({
@@ -3909,7 +3909,7 @@ test('S9 (T14): a failed read keeps the cache and the section stale, so the next
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     const answers = [
       relatedAnswer({
@@ -3984,7 +3984,7 @@ test('S4 (T3): the cache survives a session_shutdown/start pair, so the next rea
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const calls = [];
   const answers = [
     relatedAnswer({
@@ -4043,7 +4043,7 @@ test('S3 (T15): a failed refresh starts the activity floor, so the same instant 
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     let fail = false;
     ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
@@ -4096,7 +4096,7 @@ test('S3 (T15): after a failed refresh the frame TTL is measured from the attemp
     const checkout = makeCheckout();
     const { registered } = installShellApi();
     const loaded = await loadExtension({});
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     let fail = false;
     ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
@@ -4172,7 +4172,7 @@ test('S3 (T15): a refresh queued before session_shutdown reads nothing and repai
   const checkout = makeCheckout();
   const { registered, repaints } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub({
     issues: [{ number: 11, title: 'Eleven', state: 'OPEN', updatedAt: '2024-01-01T00:00:00Z' }],
   });
@@ -4196,7 +4196,7 @@ test('S9 (T15): a read in flight at session_shutdown never repopulates the cache
   const checkout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
 
   // Every combined read is HELD, so the test decides when each one answers.
   const lists = [];
@@ -4262,7 +4262,7 @@ test('S6/S9 (T16): a checkout switch cuts the previous read out of the cache', a
   const secondCheckout = makeCheckout();
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
 
   const lists = [];
   ghIssues.setGhRunner((_bin, argv, runOpts = {}) => {
@@ -4328,11 +4328,11 @@ test('S9 (T10): the click path holds no proof a session move could outlive', asy
   const sent = [];
   const dispatch = { sendUserMessage: (text, opts) => { sent.push({ text, opts }); } };
   const { mod, hooks } = await loadSeam(dispatch);
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   ghIssues.setGhRunner(sectionGithub({ repoView: 'myfork/project' }).runner);
   await fireSessionStart(hooks, { cwd: checkoutA, ui: { notify: () => {} } });
 
-  const worktreeGit = require(path.join(LIB_DIR, 'worktree-git.js'));
+  const worktreeGit = require(path.join(LIB_DIR, 'worktree/worktree-git.ts'));
   const original = worktreeGit.runArgvAsync;
   const held = [];
   worktreeGit.runArgvAsync = async (bin, argv, opts) => {
@@ -4372,7 +4372,7 @@ test('S3 (T2): a session outside a repository paints the dim row and spawns no g
   const outside = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-issues-outside-')));
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
-  ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+  ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const gh = sectionGithub();
   ghIssues.setGhRunner(gh.runner);
 
@@ -4405,7 +4405,7 @@ test('S4 (T3): a warm identity survives a process restart, so its first read is 
     const runProcess = async () => {
       const { registered } = installShellApi();
       const loaded = await loadExtension({});
-      ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+      ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
       const gh = sectionGithub({ issues: [row] });
       ghIssues.setGhRunner(gh.runner);
       const ctx = { cwd: checkout, ui: { notify: () => {} } };
@@ -4445,7 +4445,7 @@ test('S4 (T3): a stored entry past its full TTL, or inconsistent, is still read 
   try {
     const checkout = makeCheckout();
     const row = { number: 11, title: 'Assigned one', state: 'OPEN', updatedAt: '2024-05-01T00:00:00Z' };
-    const { createIssuesCacheStore } = require('../../lib/issues-cache-store.js');
+    const { createIssuesCacheStore } = require('../../lib/issues/issues-cache-store.ts');
 
     // Each read gets its OWN cache directory. The read fires its disk write and never awaits it — that is the contract
     // the two tests below hold — so two reads sharing a directory race: the first read's late write lands after the
@@ -4467,7 +4467,7 @@ test('S4 (T3): a stored entry past its full TTL, or inconsistent, is still read 
       });
       const { registered } = installShellApi();
       const loaded = await loadExtension({});
-      ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+      ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
       const gh = sectionGithub({ issues: [row] });
       ghIssues.setGhRunner(gh.runner);
       const ctx = { cwd: checkout, ui: { notify: () => {} } };
@@ -4503,7 +4503,7 @@ test('S4 (T3): a held save defers no read, and the newest entry waits behind it 
   // The extension's OWN disk half, held: nothing is written until the test says so.
   // The module instance is required AFTER the load (the load purges the lib cache
   // once), so this is the very object the extension's `libRequire` gets.
-  const store = require(path.join(LIB_DIR, 'issues-cache-store.js'));
+  const store = require(path.join(LIB_DIR, 'issues/issues-cache-store.ts'));
   const originalFactory = store.createIssuesCacheStore;
   const saves = [];
   const held = [];
@@ -4516,7 +4516,7 @@ test('S4 (T3): a held save defers no read, and the newest entry waits behind it 
     },
   });
   try {
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [
         { number: 11, title: 'Eleven', state: 'OPEN', updatedAt: '2024-01-01T00:00:00Z' },
@@ -4573,7 +4573,7 @@ test('S4 (T3): a save that REJECTS never escapes as an unhandled rejection and n
   const { registered } = installShellApi();
   const loaded = await loadExtension({});
   // The extension's OWN disk half, refusing every write.
-  const store = require(path.join(LIB_DIR, 'issues-cache-store.js'));
+  const store = require(path.join(LIB_DIR, 'issues/issues-cache-store.ts'));
   const originalFactory = store.createIssuesCacheStore;
   store.createIssuesCacheStore = () => ({
     load: async () => null,
@@ -4584,7 +4584,7 @@ test('S4 (T3): a save that REJECTS never escapes as an unhandled rejection and n
   const onUnhandled = (reason) => { unhandled.push(reason); };
   process.on('unhandledRejection', onUnhandled);
   try {
-    ghIssues = require(path.join(LIB_DIR, 'gh-issues.js'));
+    ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const gh = sectionGithub({
       issues: [{ number: 11, title: 'Eleven', state: 'OPEN', updatedAt: '2024-01-01T00:00:00Z' }],
     });

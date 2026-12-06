@@ -1,5 +1,5 @@
 'use strict';
-// T7 (odd-rail-section S10) tests: lib/odd-group.js — the grouped model the ODD
+// T7 (odd-rail-section S10) tests: lib/odd/odd-group.ts — the grouped model the ODD
 // panel draws, one group per checkout.
 //
 // Contract under test: an Array of groups, the MAIN checkout first (named `main`,
@@ -40,7 +40,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { groupOddDocs } = require('../../lib/odd-group.js');
+const { groupOddDocs } = require('../../lib/odd/odd-group.ts');
 
 const MAIN_HEAD = 'a'.repeat(40);
 const MERGE_BASE = 'b'.repeat(40);
@@ -306,7 +306,7 @@ describe('S10: a worktree carries only its delta against main', () => {
     const groups = await groupOddDocs({ repoRoot: box.mainRoot, runAsync: git.runAsync });
 
     assert.deepEqual(contract(groups[1]).docs, [{ name: 'spec', status: 'modified' }]);
-    // The base is resolved the way lib/worktree-changes.js resolves it: main's
+    // The base is resolved the way lib/worktree/worktree-changes.ts resolves it: main's
     // HEAD first, then the merge base of the two, INSIDE the worktree.
     assert.deepEqual(
       git.verbs().filter((call) => call.verb === 'rev-parse').map((call) => call),

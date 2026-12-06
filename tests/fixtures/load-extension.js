@@ -43,7 +43,7 @@ const NATIVE_TOOL_NAMES = Object.freeze(['explore_code', 'symbol_search', 'calle
 
 function expectedAgentTools(base) {
   const names = Array.isArray(base) ? [...base] : [];
-  const hasCli = require('../../lib/which-command.js').whichCommand('codegraph', { env: process.env }) !== null;
+  const hasCli = require('../../lib/shared/which-command.ts').whichCommand('codegraph', { env: process.env }) !== null;
   if (hasCli) names.push(...NATIVE_TOOL_NAMES);
   return names.sort();
 }
@@ -174,7 +174,7 @@ function installDefaultShellApi() {
 // registered ONLY when the local presence probe finds `gh`, so a suite that asserts
 // on a surface which exists must not depend on the machine it runs on. That probe
 // is the real one — a directory walk over `process.env.PATH`, no child — and the
-// extension compiles its own `lib/gh-issues.js` instance per load (it purges the
+// extension compiles its own `lib/issues/gh-issues.ts` instance per load (it purges the
 // lib require cache), so a `setGhWhich` seam set here could never reach it: PATH is
 // the lever, exactly as it is in production.
 //
@@ -230,14 +230,14 @@ async function loadExtension(pi, options = {}) {
 function settleInstall() {
   const mcp = path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json');
   const tools = path.join(process.env.GENTLE_PI_CONFIG_HOME, 'tools.json');
-  if (require('../../lib/which-command.js').whichCommand('codegraph', { env: process.env }) === null) {
+  if (require('../../lib/shared/which-command.ts').whichCommand('codegraph', { env: process.env }) === null) {
     fs.rmSync(mcp, { force: true });
     fs.writeFileSync(tools, '{}');
     return;
   }
   // T4: the settled state is what the package writes — no `codegraph` entry in `mcp.json`, because the native tools
   // replace it, and per agent only the native names its role uses, read from the one table the package itself uses.
-  const { AGENT_NATIVE_TOOLS, CODEGRAPH_AGENTS } = require('../../lib/codegraph-agent-tools.js');
+  const { AGENT_NATIVE_TOOLS, CODEGRAPH_AGENTS } = require('../../lib/codegraph/codegraph-agent-tools.ts');
   fs.writeFileSync(mcp, JSON.stringify({ mcpServers: {} }));
   fs.writeFileSync(tools, JSON.stringify(Object.fromEntries(CODEGRAPH_AGENTS.map((name) => [name, { add: [...AGENT_NATIVE_TOOLS[name]] }]))));
 }

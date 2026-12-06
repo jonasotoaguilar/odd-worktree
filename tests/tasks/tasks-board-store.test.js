@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T7/T8 (S1): `lib/tasks-board-store.js` — the shared journal on disk.
+// tasks-board T7/T8 (S1): `lib/tasks/tasks-board-store.ts` — the shared journal on disk.
 //
 // Contract under test: one file per clone, one JSON record per line, every change
 // appended and never rewritten. The fold — not the writer — allocates ids and decides
@@ -13,8 +13,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const board = require('../../lib/tasks-board.js');
-const store = require('../../lib/tasks-board-store.js');
+const board = require('../../lib/tasks/tasks-board.ts');
+const store = require('../../lib/tasks/tasks-board-store.ts');
 
 const T0 = 1_700_000_000_000;
 

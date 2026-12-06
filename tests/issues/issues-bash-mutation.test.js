@@ -24,7 +24,7 @@ const {
   bashEndsWithIssueCreate,
   bashEndsWithPullRequestCreate,
   repositoryName,
-} = require('../../lib/issues-bash-mutation.js');
+} = require('../../lib/issues/issues-bash-mutation.ts');
 
 const MUTATES = [
   ['gh issue create --title "Broken login" --body "..."', 'gh issue create'],

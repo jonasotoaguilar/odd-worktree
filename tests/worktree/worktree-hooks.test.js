@@ -32,7 +32,7 @@ const {
 	worktreeHookRecords,
 	worktreeHooksFilePath,
 	worktreeHooksSummary,
-} = require('../../lib/worktree-hooks.js');
+} = require('../../lib/worktree/worktree-hooks.ts');
 
 const ENV_MARKER = 'FIXTURE_ENV_VALUE\n';
 

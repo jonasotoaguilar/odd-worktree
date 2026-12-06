@@ -1,0 +1,169 @@
+'use strict';
+// S1/S3: `run_tests` — the tests a change reaches, executed with the project's own runner. Every seam is injected: no
+// case here spawns a process, reads a real manifest or writes a real record.
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { runTests, renderRun } = require('../lib/test-run-tests.js');
+
+const PACKAGE = JSON.stringify({ scripts: { test: 'node --test tools/*.test.js' } });
+const TWO_FILES = 'tools/a.test.js\ntools/b.test.js\n';
+const SOURCE = "const { test } = require('node:test');\nconst { rate } = require('../lib/money.js');\ntest('rate case', () => { rate(); });\n";
+
+/** The seams: git, the index CLI, the tree, the processes and the record. */
+function stubs(plan = {}) {
+  const execs = [];
+  const manifestReads = [];
+  const records = new Map();
+  const runGit = async (args) => {
+    const joined = args.join(' ');
+    if (joined === 'rev-parse --git-common-dir') return { ok: true, stdout: '/clone/.git\n' };
+    if (joined.startsWith('diff --name-only')) return { ok: true, stdout: (plan.changed || ['lib/money.js']).join('\0') };
+    if (joined === 'ls-files -z --others --exclude-standard') return { ok: true, stdout: '' };
+    if (args.includes('-U0')) return { ok: true, stdout: (plan.hunks || {})[args[args.length - 1]] || '@@ -2 +2 @@' };
+    return { ok: true, stdout: '' };
+  };
+  const run = async (args) => {
+    if (args[0] === 'affected') return { ok: true, stdout: plan.affected === undefined ? TWO_FILES : plan.affected };
+    if (args[0] === 'node') return { ok: true, stdout: (plan.symbols || {})[args[2]] || '**lib/money.js**\n\n**Symbols**\n- `rate` (function) () — :2\n' };
+    if (args[0] === 'impact') return { ok: true, stdout: JSON.stringify({ definitions: [{ affected: [{ name: 'rate', kind: 'function' }, { name: 'rateCase', kind: 'function' }] }] }) };
+    return { ok: false };
+  };
+  const readFile = async (file) => {
+    if (file === 'Cargo.toml') return plan.cargo === undefined ? null : plan.cargo;
+    if (file === 'go.mod') return plan.go === undefined ? null : plan.go;
+    if (file === 'package.json') { manifestReads.push(file); return plan.package === undefined ? PACKAGE : plan.package; }
+    if (['pyproject.toml', 'pytest.ini', 'tox.ini', 'setup.cfg'].includes(file)) return null;
+    if (file === 'tools/money.test.js') return plan.source === undefined ? SOURCE : plan.source;
+    return plan.sources === undefined ? SOURCE : (plan.sources[file] === undefined ? SOURCE : plan.sources[file]);
+  };
+  const exec = async (argv, project, timeoutMs) => {
+    execs.push({ argv, project, timeoutMs });
+    const answer = plan.exec === undefined ? { code: 0, stdout: 'ok', stderr: '' } : plan.exec(argv, execs.length);
+    return answer;
+  };
+  const cache = {
+    file: '/clone/.git/gentle-ai/test-runner.json',
+    read: async () => (plan.record === undefined ? null : plan.record),
+    write: async (file, record) => { records.set(file, record); return true; },
+  };
+  return { runGit, run, readFile, exec, cache, execs, manifestReads, records };
+}
+
+test('S1: it asks changed_tests once and runs one process per test file', async () => {
+  const seam = stubs();
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.runner, 'node-test');
+  assert.deepEqual(answer.files.map((entry) => entry.path), ['tools/a.test.js', 'tools/b.test.js']);
+  assert.deepEqual(seam.execs.map((entry) => entry.argv), [
+    ['node', '--test', 'tools/a.test.js'],
+    ['node', '--test', 'tools/b.test.js'],
+  ]);
+  assert.equal(seam.execs[0].project, '/repo');
+});
+
+test('S3: mode cases hands the runner one exact title, escaped for a regex filter', async () => {
+  const source = "const { rate } = require('../lib/money.js');\ntest('rate (case)', () => { rate(); });\ntest('other', () => {});\n";
+  const seam = stubs({ affected: 'tools/money.test.js\n', source });
+  const answer = await runTests({ mode: 'cases', project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(seam.execs[0].argv, ['node', '--test', '--test-name-pattern', 'rate \\(case\\)', 'tools/money.test.js']);
+});
+
+test('S3: cargo runs the test target named by the file, because Rust has no title to filter by', async () => {
+  const seam = stubs({ package: '[package]\nname = "x"\n', affected: 'crates/core/tests/catalog.rs\n' });
+  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\nname = "x"\n' : ['go.mod', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  const answer = await runTests({ mode: 'cases', project: '/repo', ...seam });
+  assert.equal(answer.runner, 'cargo');
+  assert.deepEqual(seam.execs[0].argv, ['cargo', 'test', '--test', 'catalog']);
+});
+
+test('S3: go runs the package of the test file', async () => {
+  const seam = stubs({ affected: 'pkg/foo/foo_test.go\n' });
+  seam.readFile = async (file) => (file === 'go.mod' ? 'module x\n' : ['Cargo.toml', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.runner, 'go-test');
+  assert.deepEqual(seam.execs[0].argv, ['go', 'test', './pkg/foo']);
+});
+
+test('S3: a failing test is reported as a failure and never re-detects the runner', async () => {
+  const seam = stubs({ exec: () => ({ code: 1, stdout: '✖ rate case', stderr: '' }) });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.equal(answer.files[0].status, 'fail');
+  assert.equal(answer.summary.fail, 2);
+  assert.deepEqual(seam.manifestReads, ['package.json'], 'the runner was read once and kept');
+});
+
+test('S2: a broken runner is detected again once, and the run retries with the new command', async () => {
+  let detections = 0;
+  const seam = stubs({ exec: (argv, count) => (count <= 2 ? { code: 127, stdout: '', stderr: 'node: not found' } : { code: 0, stdout: 'ok', stderr: '' }) });
+  const readFile = seam.readFile;
+  seam.readFile = async (file) => { if (file === 'package.json') detections++; return readFile(file); };
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.equal(detections, 2, 'detected once, then once more after the broken run');
+  assert.equal(answer.files.filter((entry) => entry.status === 'pass').length, 2);
+});
+
+test('S2: the record one call writes is reused by the next, which writes nothing', async () => {
+  let stored = null;
+  let writes = 0;
+  const seam = stubs();
+  seam.cache = { file: '/clone/.git/gentle-ai/test-runner.json', read: async () => stored, write: async (file, record) => { stored = record; writes++; return true; } };
+  await runTests({ project: '/repo', ...seam });
+  assert.equal(writes, 1, 'the first detection is written back');
+  assert.equal(stored.runner, 'node-test');
+  await runTests({ project: '/repo', ...seam });
+  assert.equal(writes, 1, 'a record the project still matches is not written again');
+});
+
+test('S2: refresh ignores the record and detects again', async () => {
+  const seam = stubs({ record: { status: 'identified', runner: 'cargo', fingerprint: 'x', command: ['cargo', 'test'] } });
+  const answer = await runTests({ refresh: true, project: '/repo', ...seam });
+  assert.equal(answer.runner, 'node-test', 'the record said cargo, the tree says node');
+});
+
+test('S2: a tree that declares no runner answers one reason instead of running anything', async () => {
+  const seam = stubs();
+  seam.readFile = async () => null;
+  assert.deepEqual(await runTests({ project: '/repo', ...seam }), { ok: false, reason: 'unidentified' });
+  assert.deepEqual(seam.execs, []);
+});
+
+test('S1: a change no test reaches runs nothing and says so', async () => {
+  const seam = stubs({ affected: '' });
+  assert.deepEqual(await runTests({ project: '/repo', ...seam }), { ok: false, reason: 'nothing-to-run' });
+  assert.deepEqual(seam.execs, []);
+});
+
+test('S1: a failure of the test map is passed on as its own reason', async () => {
+  const seam = stubs();
+  seam.run = async () => ({ ok: false });
+  assert.deepEqual(await runTests({ project: '/repo', ...seam }), { ok: false, reason: 'run' });
+});
+
+test('S3: the report reads as the runner, the files and one summary line', async () => {
+  const seam = stubs({ exec: () => ({ code: 0, stdout: 'ok', stderr: '' }) });
+  const answer = await runTests({ project: '/repo', ...seam });
+  const text = renderRun(answer);
+  assert.match(text, /runner: node-test/);
+  assert.match(text, /PASS tools\/a\.test\.js/);
+  assert.match(text, /2 archivos|2 files/);
+});
+
+test('S3: concurrency never runs more processes at once than it was told', async () => {
+  let inFlight = 0;
+  let peak = 0;
+  const seam = stubs({ affected: ['a.test.js', 'b.test.js', 'c.test.js', 'd.test.js'].map((name) => `tools/${name}`).join('\n') + '\n' });
+  seam.exec = async () => {
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    inFlight--;
+    return { code: 0, stdout: 'ok', stderr: '' };
+  };
+  await runTests({ concurrency: 2, project: '/repo', ...seam });
+  assert.ok(peak <= 2, `peak was ${peak}`);
+});

@@ -87,6 +87,14 @@ test('S3: go runs the package of the test file', async () => {
   assert.deepEqual(seam.execs[0].argv, ['go', 'test', './pkg/foo']);
 });
 
+test('S3: a source file whose name mentions tests is never executed', async () => {
+  const seam = stubs({ affected: 'lib/changed-tests.js\ntools/a.test.js\n' });
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(answer.files.map((entry) => entry.path), ['tools/a.test.js']);
+  assert.equal(seam.execs.length, 1, 'one process, for the one test file');
+});
+
 test('S3: a failing test is reported as a failure and never re-detects the runner', async () => {
   const seam = stubs({ exec: () => ({ code: 1, stdout: '✖ rate case', stderr: '' }) });
   const answer = await runTests({ project: '/repo', ...seam });

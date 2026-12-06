@@ -792,7 +792,7 @@ describe('the focused line and the range wear the focus band (S2, S3)', () => {
 // body sits inside a rounded box, indented to the code column where the comment row
 // has always sat, so the pane's window and its scroll math are unchanged; the whole
 // frame wears the fragment role (S4), the body wraps inside the box, takes at most
-// four rows and elides the rest with `…`, and the whole body is italic prose. A pane
+// ten rows and elides the rest with `…`, and the whole body is italic prose. A pane
 // with no room for the corners and one body column brackets the same rows with `|`
 // instead of drawing a second kind of block.
 const BOX_BORDER_ROLE = FRAGMENT_MARK_ROLE;
@@ -890,31 +890,20 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
     ], 'the block sits where the comment row always sat, and a fragment with no comment earns nothing');
   });
 
-  test('the body wraps inside the box, and four rows is all a long comment takes', () => {
+  test('the body wraps inside the box, and ten rows is all a long comment takes', () => {
     const out = render({ kind: 'text', lines: ['a'] }, {
       width: 24,
-      height: 12,
-      fragments: [{ start: 1, end: 1, comment: 'the quick brown fox jumps over the lazy dog and keeps running far away' }],
+      height: 20,
+      fragments: [{ start: 1, end: 1, comment: 'a'.repeat(200) }],
     });
 
     const block = 18;
-    const bodyOf = (row) => row.slice(7, 7 + 14).trimEnd();
-    assert.deepEqual(plainRows(out).slice(2, 8), [
-      blockRow(boxTop(block)),
-      blockRow(boxBody('the quick brow', block)),
-      blockRow(boxBody('n fox jumps ov', block)),
-      blockRow(boxBody('er the lazy do', block)),
-      blockRow(boxBody('g and keeps r…', block)),
-      blockRow(boxBottom(block)),
-    ], 'four painted body rows, the fourth elided');
-    assert.deepEqual(plainRows(out).slice(3, 7).map(bodyOf), [
-      'the quick brow',
-      'n fox jumps ov',
-      'er the lazy do',
-      'g and keeps r…',
-    ], 'every row is exactly the body width, and the overflow is one ellipsis');
-    assert.equal(plainRows(out).join('\n').includes('far away'), false, 'what does not fit is not painted');
-    assert.equal(out.maxScroll, 0, 'one line and a five-row block still fit this pane');
+    const expected = [blockRow(boxTop(block))];
+    for (let row = 0; row < 9; row += 1) expected.push(blockRow(boxBody('a'.repeat(14), block)));
+    expected.push(blockRow(boxBody(`${'a'.repeat(13)}\u2026`, block)));
+    expected.push(blockRow(boxBottom(block)));
+    assert.deepEqual(plainRows(out).slice(2, 14), expected, 'ten painted body rows, the tenth elided');
+    assert.equal(out.maxScroll, 0, 'one line and a twelve-row block still fit this pane');
   });
 
   test('a pane with no room for the box brackets the same rows with |', () => {
@@ -942,15 +931,17 @@ describe('a fragment comment paints as its own block (S12, S13)', () => {
     );
   });
 
-  test('the | frame caps and elides at four rows exactly as the box does', () => {
+  test('the | frame caps and elides at ten rows exactly as the box does', () => {
     const out = render({ kind: 'text', lines: ['a', 'b'] }, {
       width: 10,
-      height: 7,
-      fragments: [{ start: 1, end: 1, comment: 'abcdefghij' }],
+      height: 16,
+      fragments: [{ start: 1, end: 1, comment: 'abcdefghijklmnopqrstu' }],
     });
 
     const rows = plainRows(out).map((row) => row.slice(5, 9)).filter((cell) => cell.startsWith('|'));
-    assert.deepEqual(rows, ['|ab|', '|cd|', '|ef|', '|g…|'], 'ten characters at two a row is four rows and an ellipsis');
+    assert.deepEqual(rows, [
+      '|ab|', '|cd|', '|ef|', '|gh|', '|ij|', '|kl|', '|mn|', '|op|', '|qr|', '|s…|',
+    ], 'twenty-one characters at two a row is ten rows and an ellipsis');
   });
 
   test('the comment being typed paints the same block in the text role, its caret inside it', () => {

@@ -1450,6 +1450,10 @@ test('18d. the default runner spawns npm with one fixed argv and no shell, npm.c
       'error',
       '--ignore-scripts',
     ], `${platform}: the fixed argv, and no command string anywhere`);
+    // The command a person is told to copy carries the flag the run carries: a strict policy that
+    // refuses lifecycle scripts must not refuse the manual command either.
+    assert.ok(calls[0].args.includes('--ignore-scripts'), `${platform}: no lifecycle script of the package runs`);
+    assert.ok(runtimeInstall.manualCommand(prefix).endsWith(' --ignore-scripts'), `${platform}: the manual command agrees`);
     assert.equal(calls[0].options.shell, false, 'never a shell: nothing parses this');
     assert.equal(calls[0].options.timeout, 120000, 'bounded');
     assert.equal(calls[0].options.stdio[0], 'ignore', 'the child is given no stdin');

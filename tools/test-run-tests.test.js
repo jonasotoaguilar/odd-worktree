@@ -24,9 +24,13 @@ function stubs(plan = {}) {
     return { ok: true, stdout: '' };
   };
   const run = async (args) => {
-    if (args[0] === 'affected') return { ok: true, stdout: plan.affected === undefined ? TWO_FILES : plan.affected };
     if (args[0] === 'node') return { ok: true, stdout: (plan.symbols || {})[args[2]] || '**lib/money.js**\n\n**Symbols**\n- `rate` (function) () — :2\n' };
-    if (args[0] === 'impact') return { ok: true, stdout: JSON.stringify({ definitions: [{ affected: [{ name: 'rate', kind: 'function' }, { name: 'rateCase', kind: 'function' }] }] }) };
+    if (args[0] === 'impact') {
+      // The map reads the reached files off the nodes themselves, so the fixture states them as the index states them.
+      const reached = (plan.affected === undefined ? TWO_FILES : plan.affected).split('\n').filter((file) => file.length > 0);
+      const nodes = [{ name: 'rate', kind: 'function', filePath: 'lib/money.js' }, ...reached.map((file) => ({ name: 'rateCase', kind: 'function', filePath: file })), { name: 'rateCase', kind: 'function' }];
+      return { ok: true, stdout: JSON.stringify({ definitions: [{ affected: nodes }] }) };
+    }
     return { ok: false };
   };
   const manifests = new Set(require('../lib/test-runner-detect.js').MANIFESTS);
@@ -202,4 +206,37 @@ test('S3: concurrency never runs more processes at once than it was told', async
   };
   await runTests({ concurrency: 2, project: '/repo', ...seam });
   assert.ok(peak <= 2, `peak was ${peak}`);
+});
+
+test('S5: refresh detects again instead of reading the record', async () => {
+  let reads = 0;
+  const seam = stubs();
+  seam.cache = { file: '/clone/.git/gentle-ai/test-runner.json', read: async () => { reads++; return null; }, write: async () => true };
+  const answer = await runTests({ refresh: true, project: '/repo', ...seam });
+  assert.equal(answer.ok, true);
+  assert.equal(reads, 0, 'the cached record was never read');
+});
+
+test('S4: the summary names the command each target really ran', async () => {
+  const seam = stubs();
+  const text = renderRun(await runTests({ project: '/repo', ...seam }));
+  assert.match(text, /PASS tools\/a\.test\.js · node --test tools\/a\.test\.js/);
+  assert.match(text, /PASS tools\/b\.test\.js · node --test tools\/b\.test\.js/);
+});
+
+test('S4: a long case list and its command stay one readable line', () => {
+  const many = Array.from({ length: 31 }, (_, at) => ({ line: at + 1, title: `a fairly long case title number ${at}`, suites: [] }));
+  const text = renderRun({
+    ok: true,
+    runner: 'node-test',
+    detectedFrom: 'package.json#scripts.test',
+    command: ['node', '--test'],
+    changed: ['lib/x.js'],
+    files: [{ path: 'tools/x.test.js', targets: null, title: many.map((one) => one.title).join(' | '), command: ['node', '--test'].concat(many.flatMap((one) => ['--test-name-pattern', one.title]), ['tools/x.test.js']), status: 'pass', code: 0, broken: false, output: '' }],
+    summary: { files: 1, pass: 1, fail: 0 },
+  });
+  for (const line of text.split('\n')) assert.ok(line.length <= 160, `bounded: ${line.length} chars`);
+  assert.match(text, /tools\/x\.test\.js/);
+  assert.match(text, /node --test/);
+  assert.match(text, /\+30 more|\u2026/, 'what was elided is stated');
 });

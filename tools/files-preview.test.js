@@ -493,38 +493,45 @@ describe('preview text is painted as terminal-safe plain text (S11)', () => {
   });
 });
 
-// S10/S6: an added line colours ONLY the reserved cell left of its number and the
-// number itself — in the `edit` card's addition role — and no cell of the pane
-// carries a background for the diff, so the band a focus wears can never be read as
-// one. A continuation row of an added line, and a line outside the change, keep the
-// dim number they always had.
-describe('an added line colours its plus cell and its number (S10, S6)', () => {
+// S1/S2/S10: a line the comparison added wears the one addition role — the role the
+// `edit` card paints an addition with — across the WHOLE row: the reserved cell left
+// of its number, the number and the line's own code, on every wrapped row that line
+// paints. It carries no syntax colour of its own, so its PLAIN text is what the role
+// paints. The mark column and the blank gutter of a continuation row keep their roles,
+// no cell of the pane carries a background for the diff, and no row changes width.
+describe('an added line wears the addition role across the whole row (S1, S2, S10)', () => {
   const preview = { kind: 'text', lines: ['alpha', 'beta'] };
 
-  test('the plus cell and the number wear the addition role, out to the pane width', () => {
+  test('the plus cell, the number and the code wear the addition role, out to the pane width', () => {
     const out = render(preview, { width: 16, height: 5, addedRanges: [{ start: 1, count: 1 }] });
 
     assert.deepEqual(out.rows[1].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
       { text: '+1', role: ADDED_LINE_ROLE },
-      { text: ' alpha'.padEnd(11), role: 'text' },
+      { text: ' alpha'.padEnd(11), role: ADDED_LINE_ROLE },
       { text: '│', role: 'border' },
     ]);
     assert.equal(ADDED_LINE_ROLE, 'toolDiffAdded', 'the role the edit card paints an addition with');
     // The role costs no width, and no cell is banded for the diff.
     assert.equal(plainOf(out.rows[1]).length, 16, 'the added role never changes the row width');
     assert.equal(out.rows.some((row) => row.cells.some((cell) => cell.bg !== undefined)), false);
+    // The code cell is painted whole — the gap and the line's own text in one run out
+    // to the border — never split, and never left in the neutral text role.
+    assert.deepEqual(out.rows[1].cells[3], { text: ' alpha'.padEnd(11), role: ADDED_LINE_ROLE });
+    for (const [index, row] of out.rows.entries()) {
+      assert.equal(plainOf(row).length, 16, `row ${index} is still the pane's width`);
+    }
     assert.deepEqual(out.rows[2].cells, [
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
       { text: ' 2', role: 'dim' },
       { text: ' beta'.padEnd(11), role: 'text' },
       { text: '│', role: 'border' },
-    ], 'a line outside the change keeps a blank reserved cell and its dim number');
+    ], 'a line outside the change keeps a blank reserved cell, its dim number and its text role');
   });
 
-  test('a wrapped continuation row of an added line keeps its dim blank gutter', () => {
+  test('a wrapped continuation row of an added line paints its code over the dim blank gutter', () => {
     const out = render({ kind: 'text', lines: ['abcdefghij', 'second'] }, {
       width: 12,
       height: 5,
@@ -542,11 +549,38 @@ describe('an added line colours its plus cell and its number (S10, S6)', () => {
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
       { text: '  ', role: 'dim' },
-      { text: ' ghij  ', role: 'text' },
+      { text: ' ghij  ', role: ADDED_LINE_ROLE },
       { text: '│', role: 'border' },
-    ], 'the continuation of an added line has no number to colour');
-    assert.equal(out.rows[1].cells[2].role, ADDED_LINE_ROLE, 'the numbered row is the one that changes');
+    ], 'the continuation has no number to colour, so its blank gutter stays dim while its code wears the role');
+    assert.equal(out.rows[1].cells[2].role, ADDED_LINE_ROLE, 'the numbered row carries the + cell and the number');
+    assert.equal(out.rows[1].cells[3].role, ADDED_LINE_ROLE, 'the first row of the line paints its code too');
+    assert.equal(out.rows[3].cells[3].role, 'text', 'the line outside the change keeps its neutral code cell');
     assert.equal(out.rows[3].cells.some((cell) => cell.bg !== undefined), false, 'the next line is not banded');
+  });
+
+  test('the added row drops the highlighter and paints its plain text (S2)', () => {
+    const out = render({ kind: 'text', lines: ['const a = 1;', 'const b = 2;'] }, {
+      width: 24,
+      height: 5,
+      addedRanges: [{ start: 1, count: 1 }],
+      highlight: (code) => code.split('\n').map((line) => `\x1b[36m${line}\x1b[0m`),
+      languageForPath: () => 'js',
+      path: 'a.js',
+    });
+
+    assert.equal(textOf(out.rows[1]).includes('\x1b'), false, 'the added line carries no syntax colour of its own');
+    assert.deepEqual(
+      out.rows[1].cells.map((cell) => cell.role),
+      ['border', 'text', ADDED_LINE_ROLE, ADDED_LINE_ROLE, 'border'],
+      'the whole added row is the addition role, the mark column aside',
+    );
+    assert.equal(plainOf(out.rows[1]).includes('const a = 1;'), true, 'its plain source text is what is painted');
+    assert.equal(out.rows[2].cells[3].role, 'text', 'a highlighted line keeps the neutral text role');
+    assert.equal(
+      out.rows[2].cells[3].text.includes('\x1b'),
+      true,
+      'a line outside the change keeps its highlighter paint',
+    );
   });
 
   test('no ranges paints every line exactly as today', () => {
@@ -652,8 +686,8 @@ describe('the pane grows a mark column for the fragment marks (S1, S11)', () => 
   });
 });
 
-describe('an added line colours its number and never a background (S10)', () => {
-  test('an added line that is also a fragment carries the number role and the mark', () => {
+describe('an added line wears the added role and never a background (S1, S10)', () => {
+  test('an added line that is also a fragment carries the whole-row role and the mark', () => {
     const out = render({ kind: 'text', lines: ['alpha', 'beta'] }, {
       width: 16,
       height: 5,
@@ -665,9 +699,9 @@ describe('an added line colours its number and never a background (S10)', () => 
       { text: '│', role: 'border' },
       { text: MARK, role: FRAGMENT_MARK_ROLE },
       { text: '+2', role: ADDED_LINE_ROLE },
-      { text: ' beta'.padEnd(11), role: 'text' },
+      { text: ' beta'.padEnd(11), role: ADDED_LINE_ROLE },
       { text: '│', role: 'border' },
-    ]);
+    ], 'the mark keeps the fragment role, the + cell, the number and the code are the addition');
   });
 });
 
@@ -1460,7 +1494,7 @@ describe('a stored fragment marks its row and paints no band (S4)', () => {
   });
 });
 
-describe('an added line wears a + cell left of its number (S6)', () => {
+describe('an added line wears a + cell left of its number (S1, S6)', () => {
   const PREVIEW = { kind: 'text', lines: ['alpha', 'beta'] };
 
   test('the + sits immediately left of the number, in the added role with it', () => {
@@ -1470,9 +1504,9 @@ describe('an added line wears a + cell left of its number (S6)', () => {
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
       { text: '+1', role: ADDED_LINE_ROLE },
-      { text: ' alpha'.padEnd(11), role: 'text' },
+      { text: ' alpha'.padEnd(11), role: ADDED_LINE_ROLE },
       { text: '│', role: 'border' },
-    ], 'the icon is glued to the number, in the role the number wears');
+    ], 'the icon is glued to the number, in the role the number wears, and the code follows in it');
     assert.equal(ADDED_LINE_ROLE, 'toolDiffAdded', 'the role the edit card paints an addition with');
   });
 
@@ -1495,7 +1529,7 @@ describe('an added line wears a + cell left of its number (S6)', () => {
     assert.deepEqual(plain.rows[2].cells, added.rows[2].cells, 'a line outside the change paints the same either way');
   });
 
-  test('PRESERVE: a marked added line paints the mark, then the + and the number', () => {
+  test('PRESERVE: a marked added line paints the mark, then the +, the number and the code', () => {
     const out = render(PREVIEW, {
       width: 16,
       height: 5,
@@ -1507,9 +1541,9 @@ describe('an added line wears a + cell left of its number (S6)', () => {
       { text: '│', role: 'border' },
       { text: MARK, role: FRAGMENT_MARK_ROLE },
       { text: '+2', role: ADDED_LINE_ROLE },
-      { text: ' beta'.padEnd(11), role: 'text' },
+      { text: ' beta'.padEnd(11), role: ADDED_LINE_ROLE },
       { text: '│', role: 'border' },
-    ], 'the selection mark, the addition icon and the number stand in different cells, over no band');
+    ], 'the selection mark, the addition icon, the number and the code stand in different cells, over no band');
   });
 
   test('PRESERVE: a continuation row reserves the cell blank too', () => {
@@ -1523,8 +1557,8 @@ describe('an added line wears a + cell left of its number (S6)', () => {
       { text: '│', role: 'border' },
       { text: ' ', role: 'text' },
       { text: '  ', role: 'dim' },
-      { text: ' ghij  ', role: 'text' },
+      { text: ' ghij  ', role: ADDED_LINE_ROLE },
       { text: '│', role: 'border' },
-    ], 'the continuation has no number, so its reserved cell is blank with the gutter');
+    ], 'the continuation has no number, so its reserved cell is blank with the gutter, and its code wears the role');
   });
 });

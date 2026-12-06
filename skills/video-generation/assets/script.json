@@ -1,0 +1,23 @@
+{
+  "title": "Square teaser",
+  "scenes": [
+    {
+      "id": "shot-1",
+      "text": "Most people never finish the first draft.",
+      "delivery": {
+        "rate": 0.5,
+        "intensity": 0.5,
+        "lead_in_seconds": 0.2,
+        "tail_seconds": 0.4
+      }
+    },
+    {
+      "id": "shot-2",
+      "text": "This one is four words longer.",
+      "delivery": {
+        "stress_words": ["four"],
+        "tail_seconds": 0.3
+      }
+    }
+  ]
+}

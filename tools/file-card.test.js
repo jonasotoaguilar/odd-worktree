@@ -32,6 +32,10 @@ const { createFileCardResolver, registerFileCard } = require('../lib/file-card-r
 const { applyBashActivityHeading, toolsActivityDesign } = require('../lib/bash-design.js');
 // The classifier itself, so the two-line fake below resolves exactly as the shell API does.
 const { fileCardIdentity } = require('../lib/skill-odd-card.js');
+// The substrate a `renderShell: "self"` chain renderer draws its own card on. This package's
+// `lib/shell-card.js` is the port of Gentle Shell's, which is what draws a `read` today, so a case
+// that composes the card with the chain's own card uses the real rows.
+const { CARD_TONE, cardBottom, cardLine, cardTopRows, floatRows } = require('../lib/shell-card.js');
 const { CARD_CONTENT_SLOT } = require('../lib/card-content.js');
 const { CARD_STYLE, CARD_STYLE_SLOT } = require('../lib/card-style.js');
 
@@ -1657,6 +1661,326 @@ test('S3/S6: the read body is the write pane\'s — the `N │` gutter, the host
   } finally {
     delete globalThis[CARD_CONTENT_SLOT];
   }
+});
+
+// ---- S1/S3: the read pane is placed inside the chain's own frame, never beside it ----
+//
+// Gentle Shell's quiet `read` card declares `renderShell: "self"` and draws ONE card across the two
+// halves: the call is its top rule, the result the body between its sides plus the closing rule, all
+// in the card's own state role. `Card file` replaces the BODY of that card with the read pane and
+// nothing else, and it places it exactly as the design places a `write`'s: inside the host's own
+// frame cells, its leading band row and its closing rule byte for byte, so one card is painted in
+// one colour and no band, rail or rule of ours lands beside the frame the call already wears.
+
+/**
+ * A theme that paints every role as a REAL, zero-width escape, codes each role on first use and
+ * records every `(role, text)` it was asked for. Unlike a tag-painting theme it leaves the row's
+ * visible cells exactly as the host's, so the frame a host drew can still be read off its bytes.
+ */
+function roleCodedTheme() {
+  const asked = [];
+  const codes = new Map();
+  const codeOf = (role) => {
+    if (!codes.has(role)) codes.set(role, codes.size + 1);
+    return codes.get(role);
+  };
+  return {
+    asked,
+    fg(role, value) {
+      asked.push([role, value]);
+      return value === '' ? '' : `\u001b[38;5;${codeOf(role)}m${value}\u001b[39m`;
+    },
+    bg(role, value) {
+      asked.push([`bg:${role}`, value]);
+      return `\u001b[48;5;240m${value}\u001b[49m`;
+    },
+  };
+}
+
+/**
+ * The chain's own `read` renderer when it frames itself (Gentle Shell's quiet tool card): one card
+ * — a top rule for the call, and the body between its sides plus the closing rule for the result,
+ * every cell in its state role (`success` once the call settled).
+ */
+function chainReadCard(theme, tone = CARD_TONE.SUCCESS) {
+  const card = { title: '≡ read', subtitle: 'src/app.js:1-3', tone, glyph: '≡' };
+  return {
+    renderShell: 'self',
+    renderCall: () => ({
+      render(width) {
+        return floatRows(tone, theme, width, (inner) => ({ head: cardTopRows(card, theme, inner, undefined, metrics) }));
+      },
+      invalidate() {},
+    }),
+    renderResult: () => ({
+      render(width) {
+        return floatRows(tone, theme, width, (inner) => ({
+          body: [cardLine('const a = 1;', tone, theme, inner, metrics)],
+          bottom: cardBottom(tone, theme, inner, undefined, metrics),
+          afterHeading: true,
+        }));
+      },
+      invalidate() {},
+    }),
+  };
+}
+
+/**
+ * A chain renderer whose result is ALREADY only its closing rule — the shape Gentle Shell draws when
+ * its own card hides the body (an empty read, the `minimal` level). No body row exists for a pane to
+ * take, and the closing rule is still the one frame the card wears.
+ */
+function closingOnlyChain(theme, tone = CARD_TONE.SUCCESS) {
+  return {
+    renderShell: 'self',
+    renderCall: () => ({ render: () => [], invalidate() {} }),
+    renderResult: () => ({
+      render(width) {
+        return floatRows(tone, theme, width, (inner) => ({
+          bottom: cardBottom(tone, theme, inner, undefined, metrics),
+          afterHeading: true,
+        }));
+      },
+      invalidate() {},
+    }),
+  };
+}
+
+/** A chain renderer in the DEFAULT shell: it frames nothing itself, Pi's box wraps its row. */
+function boxedReadChain(row) {
+  return {
+    renderShell: 'default',
+    renderCall: () => ({ render: () => ['host read call'], invalidate() {} }),
+    renderResult: () => ({ render: () => [row], invalidate() {} }),
+  };
+}
+
+/**
+ * The bytes of a row's first and last `columns` visible cells: the host's own frame, read off the row
+ * the host drew, so a case never re-derives it from this package's internals.
+ */
+function frameBytes(row, columns) {
+  const cells = [];
+  let index = 0;
+  while (index < row.length) {
+    ANSI.lastIndex = index;
+    const escape = ANSI.exec(row);
+    if (escape !== null && escape.index === index) {
+      index += escape[0].length;
+      continue;
+    }
+    const char = String.fromCodePoint(row.codePointAt(index));
+    cells.push({ start: index, end: index + char.length });
+    index += char.length;
+  }
+  return { prefix: row.slice(0, cells[columns - 1].end), tail: row.slice(cells[cells.length - columns].start) };
+}
+
+/** A read result of five lines: the pane previews three of them collapsed and all five expanded. */
+const READ_SOURCE = ['const a = 1;', 'const b = 2;', 'const c = 3;', 'const d = 4;', 'const e = 5;'].join('\n');
+
+/** The rows one plain `read` result draws, with the `Card file` line answering `color`. */
+function readResultRows(theme, chain, width = 60, options = { isPartial: false }, args = READ_ARGS, text = READ_SOURCE) {
+  publishLines(fileDesignOn());
+  return fileResolver({ agent: agentSeam().agent })('read', () => chain)
+    .renderResult(textResult(text), options, theme, { args, ...options })
+    .render(width);
+}
+
+test('S1: a plain read\'s pane is placed inside the chain\'s own frame, never beside it', () => {
+  const WIDTH = 60;
+  const MARKER = 'const a = 1;';
+  for (const style of [CARD_STYLE.NEON, CARD_STYLE.FLOAT]) {
+    try {
+      globalThis[CARD_STYLE_SLOT] = style;
+      const theme = roleCodedTheme();
+      const chain = chainReadCard(theme);
+      const hostRows = chain.renderResult(textResult(MARKER), { isPartial: false }, theme, { args: READ_ARGS }).render(WIDTH);
+      const rows = readResultRows(theme, chain);
+
+      // The chain's own chrome comes back byte for byte: float's leading band row, and the closing
+      // rule the chain card drew in both styles. `lead` is the row it drew above the body, if any.
+      const lead = style === CARD_STYLE.FLOAT ? 1 : 0;
+      if (lead === 1) assert.deepEqual(rows[0], hostRows[0], `${style}: the chain card's own band row, byte for byte`);
+      assert.deepEqual(rows.at(-1), hostRows.at(-1), `${style}: the chain card's own closing rule, byte for byte`);
+
+      // The pane lives INSIDE that frame: the chain's own frame cells open and close every pane row,
+      // so no cell of the frame is repainted, re-armed or doubled by this card. Two columns of chrome
+      // in `neon` (`│ `…` │`), three in `float` (` ▎ `…` `), exactly as the substrate draws them.
+      const columns = style === CARD_STYLE.FLOAT ? 3 : 2;
+      const { prefix, tail } = frameBytes(hostRows[hostRows.length - 2], columns);
+      const body = rows.slice(lead, -1);
+      assert.equal(body.length, PREVIEW_ROWS, `${style}: the pane is not shrunk — one preview row per line read`);
+      for (const row of body) {
+        assert.equal(row.startsWith(prefix), true, `${style}: every pane row opens with the chain card's own frame cells`);
+        assert.equal(row.endsWith(tail), true, `${style}: and closes with them, byte for byte`);
+        assert.equal(metrics.visibleWidth(row), WIDTH, `${style}: the row fills the width the host asked for`);
+      }
+      // It is still the IDE pane: the gutter, the highlighted code, the chain's own band.
+      assert.match(unpaint(body[0]), /\d+ │ const a = 1;/u, `${style}: the pane's gutter and code are what is drawn`);
+      assert.equal(body[0].includes('\u001b[36mconst a = 1;\u001b[39m'), true, `${style}: the host's highlight is placed, not repainted`);
+      for (const row of rows) {
+        // Exactly the chain card's own band, once: a second band, or one re-armed after a reset
+        // inside the pane's paint, would show up as another opener on the same row.
+        assert.equal((row.match(/\u001b\[48;5;240m/gu) ?? []).length, style === CARD_STYLE.FLOAT ? 1 : 0, `${style}: the chain card's own band and no other`);
+      }
+
+      // ...and NO frame of this card's own: the identity role paints nothing of a plain read's card.
+      const asked = theme.asked.map(([role]) => role);
+      assert.equal(asked.includes('mdHeading'), false, `${style}: no frame of the card's own is painted over the chain's card`);
+      assert.equal(asked.includes('muted'), true, `${style}: the pane's line numbers keep their role`);
+      assert.equal(asked.includes('dim'), true, `${style}: and the pane's divider keeps its`);
+
+      // Expanded, every line the call read is drawn inside the same frame.
+      const wideTheme = roleCodedTheme();
+      const wideChain = chainReadCard(wideTheme);
+      const wide = readResultRows(wideTheme, wideChain, WIDTH, { isPartial: false, expanded: true });
+      assert.equal(wide.slice(lead, -1).length, 5, `${style}: expanded draws every line the call read`);
+      for (const row of wide.slice(lead, -1)) assert.equal(row.startsWith(prefix), true, `${style}: still inside the chain's cells`);
+
+      // `minimal` draws no pane of this card's, so the chain's own rows come back byte for byte —
+      // its body row included (L5): the card removes nothing it did not draw.
+      globalThis[CARD_CONTENT_SLOT] = 'minimal';
+      try {
+        const minimalTheme = roleCodedTheme();
+        const minimalChain = chainReadCard(minimalTheme);
+        const minimalHost = minimalChain.renderResult(textResult(READ_SOURCE), { isPartial: false }, minimalTheme, { args: READ_ARGS }).render(WIDTH);
+        assert.deepEqual(readResultRows(minimalTheme, minimalChain), minimalHost, `${style}: the chain's own rows, its body included`);
+      } finally {
+        delete globalThis[CARD_CONTENT_SLOT];
+      }
+    } finally {
+      globalThis[CARD_STYLE_SLOT] = CARD_STYLE.NEON;
+    }
+  }
+
+  // PRESERVE: an identity read is a card of its own on both halves, so it keeps drawing its own
+  // frame — with the role both identity headings wear.
+  const identityTheme = roleCodedTheme();
+  const identityRows = readResultRows(identityTheme, chainReadCard(identityTheme), 60, { isPartial: false }, { path: ODD });
+  assert.equal(identityTheme.asked.some(([role]) => role === 'mdHeading'), true, 'a skill or an ODD read keeps its own identity frame');
+  assert.equal(identityRows.length > 1, true);
+
+  // PRESERVE: a chain that draws NO frame inside its renderer (Pi's own boxed `read` row) keeps the
+  // card's own card exactly as before — there is no frame of the host's to continue there.
+  const boxedTheme = roleCodedTheme();
+  const boxed = readResultRows(boxedTheme, HOST);
+  assert.equal(boxedTheme.asked.some(([role]) => role === 'mdHeading'), true, 'an unframed host keeps the card\'s own frame');
+  assert.match(unpaint(boxed.slice(0, -1).join('\n')), /\d+ │ const a = 1;/u, 'and still draws the pane');
+
+  // PRESERVE: the forwarded half is untouched — with the design off the rows ARE the chain's own.
+  publishLines({ activity: 'odd-worktree.bash-activity', file: 'native' });
+  const offTheme = roleCodedTheme();
+  const offChain = chainReadCard(offTheme);
+  const chainRows = offChain.renderResult(textResult('const a = 1;'), { isPartial: false }, offTheme, { args: READ_ARGS }).render(60);
+  const forwarded = fileResolver({ agent: agentSeam().agent })('read', () => offChain)
+    .renderResult(textResult('const a = 1;'), { isPartial: false }, offTheme, { args: READ_ARGS, isPartial: false })
+    .render(60);
+  assert.deepEqual(forwarded, chainRows, 'with the design off the chain\'s own rows come back byte for byte');
+});
+
+test('S1: collapsed minimal preserves the chain\'s own body when it supplies one', () => {
+  // L5: the card owns only the rows it draws. At the collapsed `minimal` level it draws no pane, so a
+  // chain that frames itself gets its own rows back byte for byte — a body row it supplied survives,
+  // and the card neither adds a pane of its own nor removes one of the chain's.
+  try {
+    for (const style of [CARD_STYLE.NEON, CARD_STYLE.FLOAT]) {
+      try {
+        globalThis[CARD_STYLE_SLOT] = style;
+        globalThis[CARD_CONTENT_SLOT] = 'minimal';
+        const theme = roleCodedTheme();
+        const chain = chainReadCard(theme); // this self renderer supplies its own body
+        const options = { isPartial: false, expanded: false };
+        const native = chain.renderResult(textResult(READ_SOURCE), options, theme, { args: READ_ARGS, ...options }).render(60);
+        assert.deepEqual(readResultRows(theme, chain, 60, options), native, style);
+      } finally {
+        globalThis[CARD_STYLE_SLOT] = CARD_STYLE.NEON;
+      }
+    }
+  } finally {
+    delete globalThis[CARD_CONTENT_SLOT];
+  }
+});
+
+test('S1: a read the pane cannot be drawn for still wears the chain\'s one frame', () => {
+  // L4 (b): the frame comes from the chain's declared render shape, so a body this card cannot draw
+  // — a width too narrow for the gutter, no content at all — never falls back to a SECOND frame.
+  for (const style of [CARD_STYLE.NEON, CARD_STYLE.FLOAT]) {
+    try {
+      globalThis[CARD_STYLE_SLOT] = style;
+      const NARROW = 10;
+      const narrowTheme = roleCodedTheme();
+      const narrowChain = chainReadCard(narrowTheme);
+      const narrowHost = narrowChain.renderResult(textResult(READ_SOURCE), { isPartial: false }, narrowTheme, { args: READ_ARGS }).render(NARROW);
+      const narrow = readResultRows(narrowTheme, narrowChain, NARROW);
+      assert.deepEqual(narrow.at(-1), narrowHost.at(-1), `${style}: a 10-column read keeps the chain's own closing rule, byte for byte`);
+      for (const row of narrow) {
+        const asked = narrowTheme.asked.map(([role]) => role);
+        assert.equal(asked.includes('mdHeading'), false, `${style}: no frame of this card's own is drawn beside the chain's`);
+        assert.equal(row.length > 0, true, `${style}: the chain's own rows are drawn`);
+      }
+
+      const emptyTheme = roleCodedTheme();
+      const emptyChain = chainReadCard(emptyTheme);
+      const emptyHost = emptyChain.renderResult(textResult(''), { isPartial: false }, emptyTheme, { args: READ_ARGS }).render(60);
+      const empty = readResultRows(emptyTheme, emptyChain, 60, { isPartial: false }, READ_ARGS, '');
+      assert.deepEqual(empty, emptyHost, `${style}: an empty read is the chain's own card, byte for byte`);
+      const emptyAsked = emptyTheme.asked.map(([role]) => role);
+      assert.equal(emptyAsked.includes('mdHeading'), false, `${style}: and invents no frame of its own`);
+
+      // `minimal` draws no pane whatever this paint could draw, and the chain's own rows come back
+      // as they came — its body included (L5). Here no highlighter seam exists at all.
+      globalThis[CARD_CONTENT_SLOT] = 'minimal';
+      try {
+        const withheldTheme = roleCodedTheme();
+        const withheldChain = chainReadCard(withheldTheme);
+        const withheldHost = withheldChain.renderResult(textResult(READ_SOURCE), { isPartial: false }, withheldTheme, { args: READ_ARGS }).render(60);
+        publishLines(fileDesignOn());
+        const withheld = fileResolver({ agent: {} })('read', () => withheldChain)
+          .renderResult(textResult(READ_SOURCE), { isPartial: false }, withheldTheme, { args: READ_ARGS, isPartial: false })
+          .render(60);
+        assert.deepEqual(withheld, withheldHost, `${style}: minimal keeps the chain's own body even when no highlighter can draw a pane`);
+      } finally {
+        delete globalThis[CARD_CONTENT_SLOT];
+      }
+    } finally {
+      globalThis[CARD_STYLE_SLOT] = CARD_STYLE.NEON;
+    }
+  }
+});
+
+test('S1: a chain frame that is only its closing rule is not repainted', () => {
+  // L4 (b): at `minimal`, and for any read whose body the chain already withholds, the chain's
+  // result can be the closing rule alone. There is no body row to read a frame off, and the card
+  // must still answer with that one row instead of dropping into a frame of its own.
+  const WIDTH = 60;
+  const theme = roleCodedTheme();
+  const chain = closingOnlyChain(theme);
+  const hostRows = chain.renderResult(textResult(READ_SOURCE), { isPartial: false }, theme, { args: READ_ARGS }).render(WIDTH);
+  assert.equal(hostRows.length, 1, 'the case is a closing-rule-only chain frame');
+  assert.deepEqual(readResultRows(theme, chain, WIDTH), hostRows, 'a read with no chain body row is the chain\'s own closing row');
+
+  globalThis[CARD_CONTENT_SLOT] = 'minimal';
+  try {
+    const minimalTheme = roleCodedTheme();
+    const minimalChain = closingOnlyChain(minimalTheme);
+    const minimalHost = minimalChain.renderResult(textResult(READ_SOURCE), { isPartial: false }, minimalTheme, { args: READ_ARGS }).render(WIDTH);
+    assert.deepEqual(readResultRows(minimalTheme, minimalChain, WIDTH), minimalHost, 'and `minimal` keeps that same row');
+  } finally {
+    delete globalThis[CARD_CONTENT_SLOT];
+  }
+});
+
+test('S2: a default-shell read whose own text starts with a rail is not read as host chrome', () => {
+  // L4 (a): Pi's boxed `read` is framed OUTSIDE the renderer, so a row of its body that starts with
+  // `▎` is literal output. Reading a frame off those padded cells placed the pane in a frame that
+  // does not exist; the declared shape (`renderShell: 'default'`) is the only frame signal there is.
+  const WIDTH = 60;
+  const railTheme = roleCodedTheme();
+  const rail = readResultRows(railTheme, boxedReadChain('▎ literal output'), WIDTH);
+  const plainTheme = roleCodedTheme();
+  const plain = readResultRows(plainTheme, boxedReadChain('literal output'), WIDTH);
+  assert.deepEqual(rail, plain, 'the row\'s own first cell changes nothing about the card that draws it');
 });
 
 test('S3: outside skills and ODD a Markdown file is just a language, never a document', () => {

@@ -230,11 +230,26 @@ test('S31a: the provider header names the scope that supplies it, and a resolved
   const local = makeView({ selectedProvider: 'local:sd-turbo', selectedScope: 'project' });
   open(local.view, 'local');
   assert.equal(screen(local.view).rows[1], 'provider: local · project', 'a local selection keeps its scope too');
-  assert.equal(screen(local.view).rows[2], 'model: SD-Turbo');
+  assert.equal(screen(local.view).rows[2], 'model: SD-Turbo · project', 'and its model names that same document');
 
   const nothing = makeView({ selectedProvider: '', selectedScope: 'none' });
   assert.equal(screen(nothing.view).rows[1], 'provider: none');
   assert.equal(screen(nothing.view).rows[2], 'model: none');
+});
+
+test('S7: a stored local model names its own scope on the model half too', () => {
+  // A local selection has ONE document for both halves, so both halves name the same scope.
+  for (const scope of ['global', 'project']) {
+    const { view } = makeView({ selectedProvider: 'local:sd-turbo', selectedScope: scope });
+    open(view, 'local');
+    const { rows } = screen(view);
+    assert.equal(rows[1], `provider: local · ${scope}`);
+    assert.equal(rows[2], `model: SD-Turbo · ${scope}`, 'the model half names the document it was chosen for');
+  }
+
+  const resolved = makeView({ selectedProvider: 'local:sd-turbo' });
+  open(resolved.view, 'local');
+  assert.equal(screen(resolved.view).rows[2], 'model: SD-Turbo', 'a scope nothing reports adds no suffix');
 });
 
 test('S18: ↑/↓ and j/k move the focus and clamp at both ends, and only one row is marked', () => {
@@ -671,8 +686,9 @@ test('S7/S4: the model header names its own scope and its thinking level, like t
   const unstored = makeView({ selectedProvider: 'codex', externals: [codexRow({ model: 'gpt-6-astra', effort: '', modelScope: '' })] });
   assert.equal(screen(unstored.view).rows[2], 'model: gpt-6-astra', 'the default model of a provider belongs to no document');
 
+  // S7: a local selection has one document for both halves, so the model half names it too.
   const local = makeView({ selectedProvider: 'local:sd-turbo', selectedScope: 'project' });
-  assert.equal(screen(local.view).rows[2], 'model: SD-Turbo', 'a local selection is its own model, as before');
+  assert.equal(screen(local.view).rows[2], 'model: SD-Turbo · project', 'a local selection is its own model, in its own document');
 });
 
 test('S1: enter on a model that is not installed shows its confirmation as a page of this panel', () => {

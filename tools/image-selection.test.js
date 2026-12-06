@@ -317,12 +317,13 @@ test('choosing one provider\'s model never changes the selected provider or anot
 
 test('S4: a level is in effect only while the routed model reports it', () => {
   // The list is what Pi says about the model a provider routes to; `null` is a host that reports
-  // nothing about it, and then the stored level is the only evidence there is.
+  // nothing about it, and a host that reports nothing substantiates nothing.
   assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', ['low', 'medium', 'high']), 'medium');
   assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', ['low', 'high']), '',
     'a level the model does not report is not the level anything ran at');
   assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', []), '', 'a model that reports none has no level');
-  assert.equal(settings.effortInEffect({ codexEffort: 'medium' }, 'codex', null), 'medium', 'a host with no metadata contradicts nothing');
+  assert.equal(settings.effortInEffect({ codexEffort: 'high' }, 'codex', null), '',
+    'a host that reports nothing about the model does not confirm the stored level');
   assert.equal(settings.effortInEffect({}, 'codex', ['medium']), '', 'and no stored level is ever invented');
 });
 

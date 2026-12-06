@@ -587,12 +587,19 @@ describe('a selected model is dispatched through the roster', () => {
   });
 
   // S4 (image-ux-fixes): the thinking level chosen with the model is part of what produced the
-  // image, so the tool's own result line states it, right after the model.
+  // image, so the tool's own result line states it, right after the model — while the model itself
+  // reports it, which is the only thing that makes a stored level the level in effect.
   test('S4: the thinking level of the stored model rides with it in the result line', async () => {
     const agentRoot = scratchRoot();
     writeImageSettings(agentRoot, { provider: 'codex', codexModel: 'gpt-6-astra', codexEffort: 'medium' });
     const { tool, seen } = makeTool({ agentRoot });
-    const modelRegistry = readyRegistry({ statuses: { 'openai-codex': { configured: true, source: 'stored' } } });
+    const modelRegistry = {
+      getProviderAuthStatus: (provider) => (provider === 'openai-codex' ? { configured: true, source: 'stored' } : {}),
+      isUsingOAuth: usesOAuth(),
+      getModels: (provider) => (provider === 'openai-codex'
+        ? [{ id: 'gpt-6-astra', type: 'chat', reasoning: true, thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high', xhigh: null } }]
+        : []),
+    };
     const result = await run(tool, { prompt: 'a red fox' }, { ctx: { ...sessionCtx(), modelRegistry } });
     assert.notEqual(result.isError, true, textOf(result));
     assert.equal(seen.request, 1, 'the subscription transport ran');
@@ -1184,6 +1191,93 @@ describe("the default destination is Pi's generated-images directory, scoped by 
       assert.equal(path.dirname(result.details.path), path.join(generatedRoot(agentRoot), 'no-session'), name);
       assert.ok(textOf(result).includes(SHARED_SCOPE_SAVED_LINE), `${name}: the answer names the fallback:`);
     }
+  });
+
+  // S5 (image-ux-fixes): this tool is one of the components that saves into `art/staging`, so a call
+  // that saves there ensures the repository ignores it — only for that exact directory, in any of the
+  // convention's three spellings, byte-safely, and never at the cost of the save itself.
+  test('S5: a save into the repository\'s own art/staging ensures .gitignore ignores it', async () => {
+    const repo = scratchRoot();
+    fs.mkdirSync(path.join(repo, '.git'));
+    const { tool } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(path.dirname(result.details.path), path.join(repo, 'art', 'staging'));
+    assert.ok(fs.existsSync(result.details.path), 'the image is saved');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/\n', 'the entry the convention spells is appended');
+    assert.ok(textOf(result).includes(CALL_DIR_SAVED_LINE), 'and no notice was added to the answer');
+
+    // The three spellings the convention accepts are all protection, so no byte is added to them.
+    for (const existing of ['art/staging/', 'art/staging', 'art/staging/**']) {
+      const protectedRepo = scratchRoot();
+      fs.mkdirSync(path.join(protectedRepo, '.git'));
+      const content = `node_modules/\n${existing}\n`;
+      fs.writeFileSync(path.join(protectedRepo, '.gitignore'), content);
+      const protectedTool = makeTool();
+      const kept = await run(protectedTool.tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, protectedRepo) });
+      assert.equal(kept.isError === true, false, existing);
+      assert.equal(fs.readFileSync(path.join(protectedRepo, '.gitignore'), 'utf8'), content, `${existing}: the bytes are unchanged`);
+    }
+
+    // A file that does not end with a newline gets one before the entry, and every existing byte stays.
+    const noNewline = scratchRoot();
+    fs.mkdirSync(path.join(noNewline, '.git'));
+    fs.writeFileSync(path.join(noNewline, '.gitignore'), 'node_modules/');
+    const appended = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, noNewline) });
+    assert.equal(appended.isError === true, false);
+    assert.equal(fs.readFileSync(path.join(noNewline, '.gitignore'), 'utf8'), 'node_modules/\nart/staging/\n',
+      'the entry follows a newline and every existing byte survives');
+
+    // Only that exact directory inside a repository: another directory, or no repository at all,
+    // leaves the file alone.
+    const otherRepo = scratchRoot();
+    fs.mkdirSync(path.join(otherRepo, '.git'));
+    for (const saveDir of ['assets', 'art/staging/drafts']) {
+      const other = await run(makeTool().tool, { prompt: 'a red fox', saveDir }, { ctx: sessionCtx(SESSION_ID, otherRepo) });
+      assert.equal(other.isError === true, false, saveDir);
+    }
+    assert.equal(fs.existsSync(path.join(otherRepo, '.gitignore')), false, 'nothing is written for another directory');
+
+    const loose = scratchRoot();
+    const outside = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, loose) });
+    assert.equal(outside.isError === true, false);
+    assert.equal(fs.existsSync(path.join(loose, '.gitignore')), false, 'no repository, no entry');
+
+    // A `.gitignore` that cannot be read is silence: the image is saved and answered as always.
+    const unreadable = scratchRoot();
+    fs.mkdirSync(path.join(unreadable, '.git'));
+    fs.mkdirSync(path.join(unreadable, '.gitignore'));
+    const silence = await run(makeTool().tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, unreadable) });
+    assert.equal(silence.isError === true, false, 'the save is not failed by an unreadable file');
+    assert.ok(fs.existsSync(silence.details.path), 'the image is saved');
+    assert.ok(textOf(silence).includes(CALL_DIR_SAVED_LINE), 'and the answer says exactly where it lives');
+  });
+
+  // S5: a rule naming one file inside the directory is a different rule, so it protects the directory
+  // nothing and the convention's own entry is appended.
+  test('S5: a single-file rule is not protection of the directory', async () => {
+    const repo = scratchRoot();
+    fs.mkdirSync(path.join(repo, '.git'));
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'art/staging/draft.png\n');
+    const { tool } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/draft.png\nart/staging/\n',
+      'one file ignored is not the directory ignored');
+  });
+
+  // S5: git reads a `.gitignore` top to bottom and the last matching rule wins, so an entry a later
+  // `!` negation cancels protects nothing — and appending is what wins, because it comes last.
+  test('S5: a later negation means the directory is unprotected, so the entry is appended', async () => {
+    const repo = scratchRoot();
+    fs.mkdirSync(path.join(repo, '.git'));
+    const content = 'art/staging/\n!art/staging/\n';
+    fs.writeFileSync(path.join(repo, '.gitignore'), content);
+    const { tool } = makeTool();
+    const result = await run(tool, { prompt: 'a red fox', saveDir: 'art/staging' }, { ctx: sessionCtx(SESSION_ID, repo) });
+    assert.equal(result.isError === true, false, 'the save is not failed by it');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content + 'art/staging/\n',
+      'the rule that wins last is the one appended');
   });
 
   test('a per-call saveDir wins over the default and is never ignored', async () => {

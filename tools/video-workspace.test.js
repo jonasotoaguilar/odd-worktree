@@ -108,14 +108,16 @@ function validArtifact(name) {
       return { segments: [{ start: 0, end: 4 }], width: 1920, height: 1080, fps: 30 };
     case 'render':
       return { engine: 'ffmpeg', output: 'renders/production.mp4', duration: 12.5 };
+    case 'publish':
+      return { targets: ['generic'], title: 'A tiny production', description: 'What the piece is.' };
     default:
       throw new Error(`no fixture for ${name}`);
   }
 }
 
 describe('the workspace layout', () => {
-  test('the six artifacts are the six phases, in order', () => {
-    assert.deepEqual(ARTIFACT_NAMES, ['plan', 'script', 'scene_plan', 'assets', 'timeline', 'render']);
+  test('the seven artifacts are the seven phases, in order', () => {
+    assert.deepEqual(ARTIFACT_NAMES, ['plan', 'script', 'scene_plan', 'assets', 'timeline', 'render', 'publish']);
     assert.equal(ARTIFACT_NAMES.length, ARTIFACTS.length);
     for (const artifact of ARTIFACTS) {
       assert.equal(artifact.file, `${artifact.name}.json`);
@@ -138,7 +140,7 @@ describe('the workspace layout', () => {
     assert.equal(fs.existsSync(path.join(project, '.pi')), false, 'no storage location is hardcoded');
   });
 
-  test('a written workspace holds the six artifacts beside assets/ and renders/', () => {
+  test('a written workspace holds the seven artifacts beside assets/ and renders/', () => {
     const { project } = projectFixture();
     const workspace = workspaceAt(project);
 
@@ -150,6 +152,7 @@ describe('the workspace layout', () => {
       'assets',
       'assets.json',
       'plan.json',
+      'publish.json',
       'render.json',
       'renders',
       'scene_plan.json',
@@ -415,6 +418,20 @@ describe('resuming a production', () => {
     });
   });
 
+  test('a publish document written before its phase is not progress', () => {
+    const { project } = projectFixture();
+    const workspace = workspaceAt(project);
+    workspace.write('publish', validArtifact('publish'));
+
+    assert.deepEqual(workspace.resume(), {
+      present: ['publish'],
+      lastValid: 'publish',
+      next: 'plan',
+      invalid: [],
+      complete: false,
+    });
+  });
+
   test('an invalid artifact is reported and owed again, in phase order', () => {
     const { project } = projectFixture();
     const workspace = workspaceAt(project);
@@ -439,8 +456,8 @@ describe('resuming a production', () => {
     for (const name of ARTIFACT_NAMES) workspace.write(name, validArtifact(name));
 
     assert.deepEqual(workspaceAt(project).resume(), {
-      present: ['plan', 'script', 'scene_plan', 'assets', 'timeline', 'render'],
-      lastValid: 'render',
+      present: ['plan', 'script', 'scene_plan', 'assets', 'timeline', 'render', 'publish'],
+      lastValid: 'publish',
       next: null,
       invalid: [],
       complete: true,

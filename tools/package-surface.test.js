@@ -289,7 +289,7 @@ describe('manifest', () => {
     // and store, the `/image-generation` command and the pure panel view it mounts (T27), and the
     // header alpha read of the saved bytes (T32). A new module is a new row here, not a quiet addition.
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
-      ['alpha.js', 'auth.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
+      ['alpha.js', 'auth.js', 'card-resolver.js', 'card.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
       'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command, its pure panel view and the alpha header read');
     for (const gone of ['card-files-mode.js', 'cards-customize.js']) {
       assert.equal(shipped.includes(gone), false, `lib/${gone} is gone (S1)`);

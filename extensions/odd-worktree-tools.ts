@@ -13126,6 +13126,17 @@ function registerOddWorktreeSurfaceEntries(pi) {
   } catch {
     // The card is cosmetic.
   }
+  // The image card, through the same host hook and OUTSIDE every module switch: `image_generate` is
+  // the ONE image tool (`lib/image-generation/tool.js`) and ships no renderer of its own, so Pi draws
+  // its plain box and the shell's card style never reaches it. While the shell API's `Card tool` line
+  // answers `activity` for it, the call and its answer are drawn on the card substrate — the tool's
+  // name and the model with its thinking level, the prompt, and the saved path with the image size
+  // (S3, S4). Any other answer leaves Pi's own rows exactly as it drew them.
+  try {
+    libRequire("image-generation/card-resolver.js").registerImageCard(pi, { metrics: () => resolveWorktreeToolCardMetrics() });
+  } catch {
+    // The card is cosmetic.
+  }
   // The two ODD advisory MESSAGES, on the shell API's message-design surface: `gentle-pi.exploration-budget`
   // and `gentle-pi.verifier-settle-reminder` are custom messages no extension renders, so Pi draws its
   // default box. Each design FOLLOWS the `Card tool` line above, so the `activity` value that already

@@ -2156,19 +2156,40 @@ design answers a read unchanged, this line never paints one, and the call half i
 `ctrl+o to expand` hint, byte for byte. The card invents no `✿ read` heading and states no range of
 its own for a call outside skills and ODD; the line range still appears on an identity read's
 heading, and on the pane's first numbered row for this one.
+* **Placed inside the host's own frame, exactly as a `write` is.** A renderer's declared render shape
+— `renderShell`, the same signal that decides whether Pi wraps it in a box — is what says whether
+the chain drew a frame; a row's own text never is. Gentle Shell's quiet tool card declares
+`renderShell: 'self'` and frames itself (the call is its top rule, the result its sides plus closing
+rule), so this card draws only the BODY — the pane — and hands it to the one placement both pane
+cards use (`inHostFrame`, `lib/diff-design.js`): the host's leading band row and its closing rule
+come back byte for byte, and every pane row reuses the host's own frame cells, so the host's tone
+paint, its background reset and its elapsed time stay exactly where it put them and no frame, band or
+rule of ours is painted beside or over its card. One card is painted in one colour. A
+`renderShell: 'default'` renderer frames nothing inside itself (Pi draws its box AROUND it), so its
+padded body rows are literal output — a body row starting with `▎` is text, not chrome — and the card
+draws its own frame exactly as before. When the chain frames itself but this card places no pane — a
+width too narrow for the gutter, an empty read, a failure, the collapsed `minimal` level — the
+chain's own rows are kept byte for byte, so the card never grows a second frame or a second tone. The
+card owns only the rows it DRAWS: at the collapsed `minimal` level it withholds its OWN pane and
+nothing else, so whatever body the chain drew comes back as it came — a chain that supplies no body
+row answers the same bytes it always did, and one that supplies a body row keeps it. A width too
+narrow for the chain's frame to hold the pane therefore falls back to the chain's own body, never to
+this card's frame.
 * **The body** is source code, numbered from `offset` (the first line the call asked for — the same
 reading the heading states as `:10-13` for `offset: 10, limit: 4`), or from line 1 when the call
 asked for no offset. Collapsed it is the first THREE rows — the card's own read budget, not the write
-pane's ten — and `ctrl+o` draws the whole file; `minimal` withholds the body exactly as it does for
-every other read. The columns are measured and clipped as plain text and painted afterwards
-(invariant 17), so an ellipsis never cuts through an escape.
+pane's ten — and `ctrl+o` draws the whole file; `minimal` withholds this card's own body exactly as
+it does for every other read, while the rows the chain itself drew are forwarded untouched. The
+columns are measured and clipped as plain text and painted afterwards (invariant 17), so an ellipsis
+never cuts through an escape.
 * **The language is the path's, never a document.** `agent.getLanguageFromPath(path)` decides and
 `agent.highlightCode(code, language)` paints; that is the same `/files` seam, handed to the card at
 registration. A `.md` file outside `skills/` and `odd/` is therefore just a language like any
 other — no Markdown renderer is opened for it, and no Markdown element is drawn. With no seam, or
 one that throws, or a paint that does not hand back the very text it was given, the same pane is
 drawn in the theme's `text` role: plain, never absent. A width too narrow to hold the gutter
-falls back to the card's wrapped plain body instead of a broken layout.
+falls back to the card's wrapped plain body instead of a broken layout — or, inside a chain frame
+that is already drawn, to that frame's own rows, byte for byte.
 
 The line needs shell API `0.9.0`, the release that introduced the per-`(line, tool)`
 claim: on an older shell API, or one whose release string cannot be read, NOTHING is registered

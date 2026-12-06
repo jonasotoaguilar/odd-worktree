@@ -20,6 +20,10 @@ const board = require('../lib/tasks-board.js');
 const controller = require('../lib/tasks-controller.js');
 const { createTasksView, createdAge } = require('../lib/tasks-view.js');
 
+// files-tasks-prompts S10: the language the brief is written in lives behind the published shell
+// API, so a mount decides what the panel can read and persist.
+const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
+
 const T0 = 1_700_000_000_000;
 // The clock every board paints against, so the creation ages are exact: a task created
 // at `T0 + n` reads `2h`.
@@ -84,7 +88,27 @@ const sessions = (id) => {
 // The session the card belongs to in these tests: the owner of #3 and #5.
 const OWNER = 'sess-named-0001';
 
+// S10: a shell API whose `createStore` keeps ONE in-memory document per plugin id, with the same
+// `get`/`set` shape the published store has — so a test reads exactly what the panel persisted.
+function languageStore(initial = {}) {
+  const documents = new Map(Object.entries(initial));
+  const writes = [];
+  const api = {
+    schema: 'odd-worktree/shell-api',
+    version: 1,
+    createStore: () => ({
+      get: (key, fallback) => (documents.has(key) ? documents.get(key) : fallback),
+      set: (key, value) => { documents.set(key, value); writes.push([key, value]); },
+    }),
+  };
+  return { api, documents, writes };
+}
+
 function mount(options = {}) {
+  // S10: the language document, published the way the shell API publishes it. A mount that names
+  // none is a session with no shell API at all: the panel reads `es` and persists nothing.
+  if (options.shellApi === undefined) delete globalThis[SHELL_SLOT];
+  else globalThis[SHELL_SLOT] = options.shellApi;
   const actions = [];
   let closed = 0;
   let renders = 0;
@@ -464,6 +488,29 @@ describe('navigation and detail', () => {
     plain.press('i');
     assert.deepEqual(plain.actions, []);
     assert.match(plain.text(), /Write docs/, 'and i does not close the detail');
+  });
+  test('the detail says which issue the task relates, or that it creates its own (S5)', () => {
+    const linked = mount({ board: issuedBoard(15) });
+    linked.press('enter');
+    const rows = linked.screen().map(bare);
+    assert.ok(rows.some((row) => /^Issue\s+#15$/.test(row)), `the issue row: ${rows.join(' | ')}`);
+    assert.ok(!rows.some((row) => /creates the issue/.test(row)), 'a related issue is not a mark');
+    assert.match(footerOf(linked.screen(170)), /i open issue/);
+
+    // The mark a card carries is THE thing this row exists for: the detail says so when no issue
+    // can, and the card's number shape is not invented for it.
+    const marked = mount({ board: board.createTask(board.emptyBoard(), {
+      title: 'Write docs', description: 'Document the board in the README.\nSecond line.', createIssue: true,
+    }, T0).board });
+    marked.press('enter');
+    const markedRows = marked.screen().map(bare);
+    assert.ok(markedRows.some((row) => /^Issue\s+creates the issue$/.test(row)), `the mark row: ${markedRows.join(' | ')}`);
+    assert.doesNotMatch(footerOf(marked.screen(170)), /i open issue/, 'a mark is no issue to open');
+
+    // Neither: no Issue row at all, exactly as the card paints no cell.
+    const plain = mount();
+    plain.press('enter');
+    assert.ok(!plain.screen().map(bare).some((row) => /^Issue\b/.test(row)), 'no issue and no mark says nothing');
   });
 });
 
@@ -1641,22 +1688,126 @@ describe('the margin under the frame title (S9)', () => {
   });
 });
 
-describe('the frame title names the project (S13)', () => {
+describe('the frame title names the project and the language (S13, S10)', () => {
   // A theme that marks the role it is asked to paint, so the gray half is observable
   // without depending on a colour.
   const marking = { ...plainTheme, fg: (role, text) => (role === 'muted' ? `«${text}»` : String(text)) };
 
-  test('it reads `Tasks · <project>`, the project half in the gray role', () => {
+  test('it reads `Tasks · <project> · <language>`, every half in the gray role', () => {
     const top = mount({ project: 'odd-worktree', theme: marking }).screen()[0];
-    assert.match(top, /Tasks «·» «odd-worktree»/);
+    assert.match(top, /Tasks «·» «odd-worktree»« · »«es»/);
   });
 
-  test('an unknown project leaves the title as Tasks alone, never a made-up name', () => {
+  test('an unknown project leaves no made-up name, and the language still follows the title', () => {
     for (const project of [undefined, '', '   ']) {
-      const top = mount({ project }).screen()[0];
-      assert.match(top, /Tasks/);
-      assert.doesNotMatch(top, /·/, `project ${JSON.stringify(project)}`);
+      const top = mount({ project, theme: marking }).screen()[0];
+      assert.match(top, /Tasks «·» «es»/, `project ${JSON.stringify(project)}`);
     }
+  });
+});
+
+// files-tasks-prompts S10: the language the brief is written in — visible in the header, swapped
+// with `alt+l`, persisted, and never touched while a task's text is being edited.
+describe('the language the brief is written in (S10)', () => {
+  test('the header states it as a third segment of the ONE title line', () => {
+    const m = mount({ project: 'odd-worktree' });
+    assert.match(m.screen()[0], /✿ Tasks · odd-worktree · es/);
+  });
+
+  test('a stored English choice is the language the header shows', () => {
+    const store = languageStore({ language: { schema: 1, language: 'en' } });
+    const m = mount({ project: 'odd-worktree', shellApi: store.api });
+    assert.match(m.screen()[0], /Tasks · odd-worktree · en/);
+  });
+
+  test('`alt+l` flips it, persists the choice and repaints the header', () => {
+    const store = languageStore();
+    const m = mount({ project: 'odd-worktree', shellApi: store.api });
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/);
+    assert.deepEqual(store.writes, [], 'nothing is written until the key is pressed');
+    const before = m.renders();
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · en/, 'the header states the new language at once');
+    assert.equal(m.renders(), before + 1, 'the panel repaints under it');
+    assert.deepEqual(store.documents.get('language'), { schema: 1, language: 'en' }, 'the choice is persisted');
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/);
+    assert.deepEqual(store.documents.get('language'), { schema: 1, language: 'es' });
+  });
+
+  test('the language is stated once — on the title line, never in the body and never as a row', () => {
+    const lines = mount({ project: 'odd-worktree' }).screen(140);
+    assert.equal(lines.filter((line) => /· es\b/.test(line)).length, 1, lines.join('\n'));
+  });
+
+  test('the footer offers `alt+l lang` on the board, where the key can persist it', () => {
+    const store = languageStore();
+    const m = mount({ project: 'odd-worktree', shellApi: store.api });
+    assert.match(footerOf(m.screen(170)), /alt\+l lang/);
+  });
+
+  // S5/S10: the entry exists only while the key would act. A session with no published shell API
+  // store reads `es` and can write nothing, so the board advertises neither the entry nor the effect,
+  // and the key itself is refused instead of leaving the same `es` behind.
+  test('with no published store the key is offered nowhere and does nothing (S10)', () => {
+    const m = mount({ project: 'odd-worktree' });
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/, 'the header still states the default');
+    assert.doesNotMatch(footerOf(m.screen(170)), /alt\+l/, 'a key that cannot persist is not advertised');
+    const before = m.renders();
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/, 'and pressing it changes nothing');
+    assert.equal(m.renders(), before, 'not even a repaint for a key it does not offer');
+    // A store published after the first paint is offered at once: the question is asked on every
+    // paint, never cached at mount.
+    const store = languageStore();
+    globalThis[SHELL_SLOT] = store.api;
+    assert.match(footerOf(m.screen(170)), /alt\+l lang/);
+  });
+
+  // S10: a native store can answer "a document can be set" and then refuse the write itself — the
+  // verifier's `EISDIR`. That is only discoverable at the first write, so the key is offered until
+  // then and the person may press it: the language stays where it was, the failure is remembered,
+  // and the next paint stops advertising a key that cannot act.
+  test('a store whose write fails keeps the language and its entry disappears on the next paint (S10)', () => {
+    const api = {
+      schema: 'odd-worktree/shell-api',
+      version: 1,
+      createStore: () => ({
+        get: (_key, fallback) => fallback,
+        set: () => { throw Object.assign(new Error('EISDIR: illegal operation on a directory'), { code: 'EISDIR' }); },
+      }),
+    };
+    const m = mount({ project: 'odd-worktree', shellApi: api });
+    assert.match(footerOf(m.screen(170)), /alt\+l lang/, 'nothing has failed yet, so the key is offered');
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/, 'the language stays where it was');
+    assert.doesNotMatch(footerOf(m.screen(170)), /alt\+l/, 'and the paint after it offers no key that cannot act');
+    const before = m.renders();
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/);
+    assert.equal(m.renders(), before, 'the key it no longer offers does nothing and repaints nothing');
+  });
+
+  test('no other view offers it, and the chord writes nothing there', () => {
+    const store = languageStore();
+    const m = mount({ project: 'odd-worktree', shellApi: store.api });
+    m.press('enter');
+    assert.match(m.text(), /Description/, 'the detail is up');
+    assert.doesNotMatch(footerOf(m.screen(170)), /alt\+l lang/);
+    m.press('alt+l');
+    assert.deepEqual(store.writes, [], 'a key the view does not offer does nothing');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/);
+  });
+
+  test('`alt+l` changes nothing while a task text is being edited in a field', () => {
+    const store = languageStore();
+    const m = mount({ project: 'odd-worktree', shellApi: store.api });
+    m.press('e');
+    assert.match(m.text(), /Edit task #1/);
+    m.press('alt+l');
+    assert.deepEqual(store.writes, [], 'the fields own the keys while they are up');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/);
+    assert.match(m.text(), /Edit task #1/, 'and the form stays exactly where it was');
   });
 });
 
@@ -2787,15 +2938,26 @@ describe('a titleless save is refused, in the board\'s own words (S2)', () => {
   });
 });
 
-// S3: the issue view's `alt+c create` names the task as one that must CREATE its issue. The mark
-// lives in the form, the create heading wears it, and any issue the form held is cleared: a task
-// relates an existing issue or creates its own, never both.
+// S3/S5: the issue view's `alt+c create` names the task as one that must CREATE its issue. The mark
+// lives in the form, a marked NEW task's heading wears it, and any issue the form held is cleared: a
+// task relates an existing issue or creates its own, never both. S5: the same key, in the edit view
+// of a backlog card, SETS or TAKES the mark of the card the form opened, so the mark a card carries
+// is never one the panel cannot take away again.
 describe('the create flow marks a task that creates its issue (S3)', () => {
   const ISSUES = [{ number: 12, title: 'Broken pane' }, { number: 7, title: 'Slow board' }];
   const ready = { loading: false, rows: ISSUES, error: null };
   const OPEN = 'alt+i';
   const CREATE = 'alt+c';
+  const CLEAR = 'alt+u';
   const heading = (m) => m.screen()[1];
+  // S5: the backlog card that must create its own issue — the one an edit can unassign.
+  const markedBoard = () => board.createTask(board.emptyBoard(), {
+    title: 'Write docs', description: 'Document the board in the README.\nSecond line.', createIssue: true,
+  }, T0).board;
+  // S7: the backlog card related to an issue, which the edit view can clear and mark instead.
+  const withIssue = (issue = 7) => board.editTask(sample(), 1, {
+    title: 'Write docs', description: 'Document the board in the README.\nSecond line.', issue,
+  }).board;
 
   test('alt+c create marks the form, clears the issue and returns to the tagged create view', () => {
     const m = mount({ issues: ready });
@@ -2859,6 +3021,45 @@ describe('the create flow marks a task that creates its issue (S3)', () => {
     assert.match(heading(m), /^│ New task +│$/);
   });
 
+  // S5: the mark has to come off again with the key that put it there, and not with `ctrl+c` —
+  // which closes the panel. `alt+c` is a TOGGLE, and the entry names the action it would take.
+  test('alt+c is a toggle: the key that made the mark takes it away again (S5)', () => {
+    const m = mount({ issues: ready });
+    m.press('n', 'B', OPEN, CREATE);
+    assert.match(heading(m), /New task \(creates the issue\)/);
+    m.press(OPEN);
+    assert.match(boxFooter(m.screen()), /alt\+c unmark/, 'the entry names what the key would do now');
+    assert.doesNotMatch(boxFooter(m.screen()), /alt\+c create/);
+    m.press(CREATE);
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the toggle closes back into the form');
+    assert.match(heading(m), /^│ New task +│$/);
+    // The same key puts it back, so the pair of states is one key away in either direction.
+    m.press(OPEN);
+    assert.match(boxFooter(m.screen()), /alt\+c create/);
+    m.press(CREATE);
+    assert.match(heading(m), /New task \(creates the issue\)/);
+    m.press('ctrl+s', 'enter');
+    assert.equal(m.actions.at(-1).createIssue, true);
+    assert.equal(m.actions.at(-1).issue, null, 'the mark and an issue are never handed over together');
+  });
+
+  test('nothing of the mark answers to ctrl+c, which closes the panel (S5)', () => {
+    const m = mount({ issues: ready });
+    m.press('n', 'B', OPEN, CREATE);
+    m.press(OPEN);
+    m.press('ctrl+c');
+    assert.equal(m.closed(), 0, 'the issue view owns every key while it is up');
+    assert.match(m.text(), /Pick an issue/, 'ctrl+c changed nothing and stays in the view');
+    m.press('escape');
+    m.press('ctrl+c');
+    assert.equal(m.closed(), 0, 'the form owns them too');
+    assert.doesNotMatch(m.text(), /Issue\s+creates/, 'and the mark is untouched');
+    // What the panel prints are the chords: `alt+c` toggles, `alt+u` unassigns.
+    assert.match(boxFooter(m.screen()), /alt\+u unassign/);
+    assert.match(boxFooter(m.screen()), /alt\+c clear/);
+    assert.doesNotMatch(boxFooter(m.screen()), /ctrl\+c/);
+  });
+
   test('assigning an issue clears the mark, with enter and with c copy', () => {
     const assigned = mount({ issues: ready });
     assigned.press('n', 'B', OPEN, CREATE);
@@ -2879,18 +3080,49 @@ describe('the create flow marks a task that creates its issue (S3)', () => {
     assert.equal(copied.actions.at(-1).createIssue, false);
   });
 
-  test('an edit form never offers the key, never carries the tag and never hands the mark over', () => {
-    const m = mount({ issues: ready });
+  // S5/S7: the edit view of a MARKED card carries the mark, so the footer offers the key that
+  // takes it away and a save that leaves it alone writes the mark exactly as it found it. The
+  // human asked for that in their own words: «edit deberia dejar sacarla si ya no la quiero,
+  // unasignar».
+  test('the edit view carries the card\'s mark, offers the unassign and saves it back (S5)', () => {
+    const m = mount({ board: markedBoard(), issues: ready });
+    m.press('e');
+    assert.match(heading(m), /^│ Edit task #1 \(creates the issue\) +│$/, 'the edit heading wears the mark it shows');
+    assert.match(boxFooter(m.screen()), /alt\+u unassign/, 'a mark is something to unassign');
+    m.press('ctrl+s', 'enter');
+    const kept = m.actions.at(-1);
+    assert.equal(kept.type, 'save');
+    assert.equal(kept.id, 1);
+    assert.equal(kept.createIssue, true, 'the form hands back the mark it opened with');
+
+    // And the key it offered is what takes the mark away: the same save then says so.
+    const cleared = mount({ board: markedBoard(), issues: ready });
+    cleared.press('e', CLEAR);
+    assert.match(cleared.text(), /Edit task #1/, 'the key stays in the edit view');
+    assert.match(heading(cleared), /^│ Edit task #1 +│$/, 'and the heading drops the mark with it');
+    assert.doesNotMatch(cleared.text(), /creates the issue/);
+    assert.doesNotMatch(cleared.text(), /issue: #/, 'a mark is no issue to paint');
+    assert.doesNotMatch(boxFooter(cleared.screen()), /alt\+u unassign/, 'nothing left to unassign, so no key');
+    cleared.press('ctrl+s', 'enter');
+    assert.equal(cleared.actions.at(-1).createIssue, false, 'the save clears the mark');
+  });
+
+  // S7: the pair is ONE decision, so its other direction is written by an edit as well — a card
+  // that holds an issue is edited to clear it and create its own, and the two never go out
+  // together.
+  test('editing an assigned card clears the issue and sets the mark, and the pair decides (S7)', () => {
+    const m = mount({ board: withIssue(7), issues: ready });
     m.press('e', OPEN);
-    assert.doesNotMatch(boxFooter(m.screen()), /alt\+c create/);
+    assert.match(boxFooter(m.screen()), /alt\+c create/, 'the mark is on offer where it can act');
     m.press(CREATE);
-    assert.match(m.text(), /Pick an issue for #1/, 'the key is not offered, and it does nothing');
-    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
-    m.press('escape');
-    assert.match(heading(m), /^│ Edit task #1 +│$/, 'the edit heading is unchanged');
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the toggle closes back into the form');
+    assert.doesNotMatch(m.text(), /issue: #7/, 'the issue it held is cleared: it creates its own');
+    assert.match(heading(m), /^│ Edit task #1 \(creates the issue\) +│$/, 'and the form says so in its heading');
     m.press('ctrl+s', 'enter');
     const save = m.actions.at(-1);
+    assert.equal(save.type, 'save');
     assert.equal(save.id, 1);
-    assert.equal(save.createIssue, false, 'the mark is create-only');
+    assert.equal(save.issue, null);
+    assert.equal(save.createIssue, true);
   });
 });

@@ -8475,8 +8475,24 @@ function registerTasksCommand(pi) {
   const handler = async (args, ctx) => {
     const notify = ctx && ctx.ui && typeof ctx.ui.notify === 'function' ? ctx.ui.notify : undefined;
     const raw = String(args ?? '').trim();
+    // S9/L4: TWO forms. `/tasks <text>` dispatches that text plus the brief and NOTHING of the
+    // board — no task, no claim tag, no number, no issue mark, no journal write — because the
+    // person asked for a plain optimized prompt ("texto plano optimizado en ese caso, directo").
+    // The transport is the panel's own seam (`envFor`'s `send` is this same call), so the host
+    // treats a command dispatch exactly like a panel one; only the bookkeeping is skipped. The
+    // brief reads the stored language at this instant, so it speaks what the header shows.
     if (raw !== '') {
-      if (typeof notify === 'function') notify(`Unknown option "${raw}". Use /tasks with no argument.`, 'error');
+      try {
+        pi.sendUserMessage(libRequire('tasks-brief.js').textPrompt(raw));
+      } catch (err) {
+        if (typeof notify !== 'function') return;
+        const message = String((err && err.message) || err).split('\n')[0];
+        try {
+          notify(`tasks: the text could not be sent: ${message}`, 'error');
+        } catch {
+          // A dead UI never turns a failed dispatch into a throw.
+        }
+      }
       return;
     }
     try {
@@ -8491,7 +8507,7 @@ function registerTasksCommand(pi) {
     }
   };
   pi.registerCommand('tasks', {
-    description: 'Open the tasks board: backlog, in progress and done, shared by every session of this project; x sends a task to the agent',
+    description: 'Open the tasks board: backlog, in progress and done, shared by every session of this project; x sends a task to the agent. With text, dispatch that text and the brief without creating a task',
     handler,
   });
   tasksCommandHandler = handler;
@@ -8579,8 +8595,11 @@ async function guardTasksClaimedInput(event, ctx) {
 
 // L23/L24: the guidance line for a capture that could not locate or confirm its board.
 const tasksBoardUnreadableLine = (number) => `PR #${number} opened, but this session could not read the tasks board: open /tasks and press p on the right one`;
+// S8: the issue capture's own line. Nothing is completed by a created issue, so it names no key.
+const tasksIssueBoardUnreadableLine = (number) => `Issue #${number} created, but this session could not read the tasks board`;
 
-// S5/L23: the PR capture's snapshot, taken the instant a `bash` result arrives.
+// S5/L23: the captures' snapshot, taken the instant a `bash` result arrives. Both the
+// pull-request and the issue capture decide from it, so there is one reading of the board.
 //
 // The repository lookup below is asynchronous, so between the result and the board write the
 // exact owner can return its card and take another. Reading the clock was not enough: a card
@@ -8605,6 +8624,25 @@ function tasksArrivalSnapshot(ctx, sessionIds) {
   }
 }
 
+// S8 verification: the repository THIS session's checkout belongs to, as the origin reference
+// git prints — host included, because two hosts may both carry `owner/local`. The captures refuse
+// a create that names another repository, and neither of them may run git itself, so the
+// extension resolves it here — `git remote get-url origin`, through the same async runner the
+// identity check awaits — and hands over the reference the ONE reader both captures compare
+// through. A checkout with no origin answers null: there is nothing to compare, so the captures
+// keep the reading they had before the repository was known instead of inventing a match. Best
+// effort, like the rest of this bookkeeping: a read that fails names nothing.
+async function tasksCheckoutRepository(run, cwd) {
+  try {
+    const read = await run('git', ['remote', 'get-url', 'origin'], cwd);
+    if (!read || read.status !== 0) return null;
+    const reference = String(read.stdout || '').trim();
+    return reference === '' ? null : reference;
+  } catch {
+    return null;
+  }
+}
+
 // S5: a finished `bash` call that ran `gh pr create` and printed the new pull
 // request closes the one task this session has in progress. Text only, behind a
 // cheap check, and fire-and-forget like the rest of the board's bookkeeping.
@@ -8617,11 +8655,12 @@ function observeTasksPullRequest(event, ctx) {
     const args = oddArgsOf(event);
     const command = args && typeof args === 'object' ? args.command : undefined;
     if (typeof command !== 'string' || !command.includes('pr')) return;
+    // The pure gate the capture itself reads: the call ENDED with `gh pr create`. Nothing else
+    // can close a card, so nothing else reads the board or runs git.
+    if (libRequire('issues-bash-mutation.js').bashEndsWithPullRequestCreate(command) !== true) return;
     const text = Array.isArray(event.content)
       ? event.content.map((part) => (part && typeof part.text === 'string' ? part.text : '')).join('\n')
       : '';
-    const number = libRequire('tasks-pr-capture.js').pullRequestNumberFromResult({ command, text, isError: event.isError === true });
-    if (number === null) return;
     const sessionManager = ctx && ctx.sessionManager ? ctx.sessionManager : null;
     const header = sessionManager && typeof sessionManager.getHeader === 'function' ? sessionManager.getHeader() : null;
     // D5: a session forked by `/warp` is the same work as the one it forked from.
@@ -8629,13 +8668,9 @@ function observeTasksPullRequest(event, ctx) {
     // L23: the board as it stood AT ARRIVAL, before any await. A board this session cannot read
     // is never guessed: the capture is skipped and the person is told once.
     const arrival = tasksArrivalSnapshot(ctx, sessionIds);
-    if (arrival.ok !== true) {
-      tasksClaimNotice(ctx, tasksBoardUnreadableLine(number), 'info');
-      return;
-    }
     // L24(d): nothing was in progress at arrival, so there is nothing to decide and nothing to
     // say — not even when the directory is one git rejects.
-    if (arrival.cards.length === 0) return;
+    if (arrival.ok === true && arrival.cards.length === 0) return;
     void (async () => {
       try {
         // L24: the snapshot only decides WHAT the target is; the repository itself must still be
@@ -8645,11 +8680,29 @@ function observeTasksPullRequest(event, ctx) {
         // to a DIFFERENT directory is not this session's board: nothing closes, nothing is
         // written, and the person is told once. There is no fallback to the snapshot's path.
         const git = libRequire('worktree-git.js');
-        let known = null;
-        try {
-          known = await git.repoIdentityAsync(toolCwd(ctx), { runAsync: libRunner(git) });
-        } catch {
-          known = null;
+        const run = libRunner(git);
+        const cwd = toolCwd(ctx);
+        // The identity that confirms the checkout and the repository this session works in are
+        // read together, so a create of another repository costs no extra round trip.
+        const [known, repository] = await Promise.all([
+          (async () => {
+            try {
+              return await git.repoIdentityAsync(cwd, { runAsync: run });
+            } catch {
+              return null;
+            }
+          })(),
+          tasksCheckoutRepository(run, cwd),
+        ]);
+        const number = libRequire('tasks-pr-capture.js').pullRequestNumberFromResult({
+          command, text, isError: event.isError === true, repository,
+        });
+        // A create that names another repository (`-R owner/other`) or printed another
+        // repository's URL is not this checkout's pull request: no board write and no notice.
+        if (number === null) return;
+        if (arrival.ok !== true) {
+          tasksClaimNotice(ctx, tasksBoardUnreadableLine(number), 'info');
+          return;
         }
         const confirmed = known !== null && git.sameCommonDir(known.commonDir, arrival.commonDir) === true;
         if (confirmed !== true) {
@@ -8662,6 +8715,79 @@ function observeTasksPullRequest(event, ctx) {
           now: () => Date.now(),
           notify: (message, level) => ctx.ui.notify(message, level),
         }, { cards: arrival.cards, observedAt });
+      } catch {
+        // Bookkeeping: a failure here never touches the result it rides on.
+      }
+    })();
+  } catch {
+    // Same: the call's result is untouched.
+  }
+}
+
+// S8: a finished `bash` call that ran `gh issue create` and printed the new issue associates it
+// with the ONE task this session has in progress, on the pull-request capture's own terms: text
+// only behind a cheap check, the arrival snapshot read synchronously before any await, the
+// checkout confirmed by git before anything is written, and fire-and-forget bookkeeping that
+// never touches the result it rides on.
+function observeTasksIssue(event, ctx) {
+  try {
+    if (oddToolNameOf(event) !== 'bash') return;
+    const args = oddArgsOf(event);
+    const command = args && typeof args === 'object' ? args.command : undefined;
+    if (typeof command !== 'string' || !command.includes('issue')) return;
+    // The pure gate the capture itself reads: the call ENDED with `gh issue create`.
+    if (libRequire('issues-bash-mutation.js').bashEndsWithIssueCreate(command) !== true) return;
+    const text = Array.isArray(event.content)
+      ? event.content.map((part) => (part && typeof part.text === 'string' ? part.text : '')).join('\n')
+      : '';
+    const sessionManager = ctx && ctx.sessionManager ? ctx.sessionManager : null;
+    const header = sessionManager && typeof sessionManager.getHeader === 'function' ? sessionManager.getHeader() : null;
+    // D5: a session forked by `/warp` is the same work as the one it forked from.
+    const sessionIds = libRequire('tasks-sessions.js').sessionLineage(tasksSessionId(ctx), header && header.parentSession);
+    // L23: the board as it stood AT ARRIVAL, before any await. A board this session cannot read
+    // is never guessed: the capture is skipped and the person is told once.
+    const arrival = tasksArrivalSnapshot(ctx, sessionIds);
+    // L24(d): nothing was in progress at arrival, so there is nothing to associate.
+    if (arrival.ok === true && arrival.cards.length === 0) return;
+    void (async () => {
+      try {
+        // L24: the snapshot only decides WHAT the target is; the repository itself must still be
+        // CONFIRMED by git before anything is written, exactly as the pull-request capture does.
+        // The repository this session works in is read beside it, so a create of ANOTHER
+        // repository is refused before anything is written or said.
+        const git = libRequire('worktree-git.js');
+        const run = libRunner(git);
+        const cwd = toolCwd(ctx);
+        const [known, repository] = await Promise.all([
+          (async () => {
+            try {
+              return await git.repoIdentityAsync(cwd, { runAsync: run });
+            } catch {
+              return null;
+            }
+          })(),
+          tasksCheckoutRepository(run, cwd),
+        ]);
+        const number = libRequire('tasks-issue-capture.js').issueNumberFromResult({
+          command, text, isError: event.isError === true, repository,
+        });
+        // A create that names another repository (`-R owner/other`) or printed another
+        // repository's URL is not this checkout's issue: no board write and no notice.
+        if (number === null) return;
+        if (arrival.ok !== true) {
+          tasksClaimNotice(ctx, tasksIssueBoardUnreadableLine(number), 'info');
+          return;
+        }
+        const confirmed = known !== null && git.sameCommonDir(known.commonDir, arrival.commonDir) === true;
+        if (confirmed !== true) {
+          tasksClaimNotice(ctx, tasksIssueBoardUnreadableLine(number), 'info');
+          return;
+        }
+        await libRequire('tasks-controller.js').onIssueCreated(number, {
+          file: arrival.file,
+          sessionIds,
+          notify: (message, level) => ctx.ui.notify(message, level),
+        }, { cards: arrival.cards });
       } catch {
         // Bookkeeping: a failure here never touches the result it rides on.
       }
@@ -13022,6 +13148,9 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // answer different questions about the same event.
   pi.on("tool_result", (event, ctx) => forceIssuesSidebarRefreshForBash(event, ctx));
   pi.on("tool_result", (event, ctx) => observeTasksPullRequest(event, ctx));
+  // S8: the same observation for a created issue: the finished `bash` call that ran
+  // `gh issue create` associates the new issue with the card this session claimed.
+  pi.on("tool_result", (event, ctx) => observeTasksIssue(event, ctx));
   // tasks-board (D19/D22): every prompt the idle board dispatches carries its claim tag,
   // and the claim is verified HERE, when the text is about to be consumed. This is the one
   // decider: a card that was deleted, returned, moved on or re-owned while the sender was

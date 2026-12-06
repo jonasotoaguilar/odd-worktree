@@ -9,10 +9,16 @@
 // command: a `#` that starts a word is a comment and a heredoc or a second line
 // is not that command, so a create the shell never ran never closes a card (L25).
 
-const { test, describe } = require('node:test');
+const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
+const board = require('../lib/tasks-board.js');
+const store = require('../lib/tasks-board-store.js');
+const { loadExtension } = require('./fixtures/load-extension.js');
 const { bashCreatesPullRequest } = require('../lib/issues-bash-mutation.js');
 const { pullRequestNumberFromResult } = require('../lib/tasks-pr-capture.js');
 
@@ -127,5 +133,222 @@ describe('pullRequestNumberFromResult refuses a command it cannot read as one li
       'git push && gh pr create --fill',
       'cd x && gh pr create --title t --body b',
     ]) assert.equal(created(command), 12, command);
+  });
+});
+
+// S8 verification round: the same seam and the same wrong-number risk as the issue capture, so
+// the pull-request capture refuses a result that does not name the checkout's own repository.
+// The bug is in the shared cause, not in a behaviour the request named.
+describe('pullRequestNumberFromResult refuses a pull request of another repository', () => {
+  const repository = 'o/local';
+
+  test('a create in another repository is refused', () => {
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R o/other --fill',
+      text: 'https://github.com/o/other/pull/71\n', isError: false, repository,
+    }), null, 'a command that targets another repository');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create --repo=o/other --fill',
+      text: 'https://github.com/o/other/pull/71\n', isError: false, repository,
+    }), null, 'the long spelling of the same flag');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create --fill',
+      text: 'https://github.com/o/other/pull/71\n', isError: false, repository,
+    }), null, 'the created URL alone names another repository');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R o/other --fill',
+      text: 'https://github.com/o/local/pull/71\n', isError: false, repository,
+    }), null, 'the flag wins over a URL the same call printed');
+  });
+
+  test('a pull request of the checkout\'s own repository is kept', () => {
+    for (const text of [
+      'https://github.com/o/local/pull/71',
+      'https://github.com/O/Local/pull/71',
+      'https://github.com/o/local/pull/71/',
+    ]) assert.equal(pullRequestNumberFromResult({ command: 'gh pr create --fill', text, isError: false, repository }), 71, text);
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R o/local --fill',
+      text: 'https://github.com/o/local/pull/71', isError: false, repository,
+    }), 71);
+  });
+
+  test('a checkout that names no repository keeps today\'s behaviour', () => {
+    for (const value of [undefined, null, '']) {
+      assert.equal(pullRequestNumberFromResult({
+        command: 'gh pr create --fill',
+        text: 'https://github.com/o/other/pull/71',
+        isError: false,
+        repository: value,
+      }), 71, String(value));
+    }
+  });
+
+  // L13(b): with a local origin, `gh pr create --title '--repo=owner/other' --body details`
+  // created a LOCAL pull request and the capture refused it, so a real PR was never recorded
+  // and the card stayed in progress. The override is read from the ARGUMENTS: a `--repo=`
+  // inside a quoted title is the title's text, and only a whole token is a flag.
+  test('a `--repo=` inside a quoted title is not a repository override', () => {
+    const text = 'https://github.com/o/local/pull/71\n';
+    for (const command of [
+      "gh pr create --title '--repo=o/other' --body details",
+      'gh pr create --title "--repo=o/other" --body details',
+      "gh pr create --title '--repo o/other' --body details",
+      "gh pr create --body '--repo=o/other' --fill",
+    ]) assert.equal(pullRequestNumberFromResult({ command, text, isError: false, repository }), 71, command);
+    // The same title beside a real override still names the other repository.
+    assert.equal(pullRequestNumberFromResult({
+      command: "gh pr create --title '--repo=o/local' -R o/other --fill", text, isError: false, repository,
+    }), null, 'a real override beside the text is still read');
+  });
+
+  // L13(a): the host is part of the repository. With origin `github.com/owner/local`, a create
+  // naming `github.example/owner/local` is another repository, even though the owner and name
+  // read the same. A bare `owner/repo` carries no host, so it matches on owner and name alone.
+  test('the same owner and name on another host is not local', () => {
+    const command = 'gh pr create --fill';
+    assert.equal(pullRequestNumberFromResult({
+      command, text: 'https://github.example/o/local/pull/71\n', isError: false, repository: 'github.com/o/local',
+    }), null, 'the created URL names another host');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R github.example/o/local --fill',
+      text: 'https://github.example/o/local/pull/71\n', isError: false, repository: 'github.com/o/local',
+    }), null, 'the flag names another host');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R o/local --fill',
+      text: 'https://github.example/o/local/pull/71\n', isError: false, repository: 'https://github.com/o/local',
+    }), null, 'a bare flag matches the name, the created URL still names another host');
+    assert.equal(pullRequestNumberFromResult({
+      command, text: 'https://github.com/o/local/pull/71\n', isError: false, repository: 'o/local',
+    }), 71, 'a checkout that names no host matches on owner and name');
+    assert.equal(pullRequestNumberFromResult({
+      command: 'gh pr create -R github.com/o/local --fill',
+      text: 'https://github.com/o/local/pull/71\n', isError: false, repository: 'git@github.com:o/local.git',
+    }), 71, 'the same host, spelled differently');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The extension's `tool_result` observation, through the real extension load: a pull request
+// opened in ANOTHER repository is no capture here, exactly like the issue capture.
+// ---------------------------------------------------------------------------
+const scratch = [];
+after(() => {
+  for (const entry of scratch) fs.rmSync(entry, { recursive: true, force: true });
+});
+
+function scratchDir(prefix) {
+  const entry = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  scratch.push(entry);
+  return entry;
+}
+
+function gitCheckout(origin) {
+  const entry = scratchDir('tasks-pr-repo-');
+  execFileSync('git', ['init', '-q'], { cwd: entry });
+  if (origin !== undefined) execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: entry });
+  return entry;
+}
+
+const boardFileOf = (entry) => path.join(entry, '.git', store.BOARD_FILE_NAME);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('the extension observation refuses another repository\'s pull request', () => {
+  let capture = null;
+
+  before(async () => {
+    const loaded = await loadExtension({});
+    capture = loaded.hooks.find(([name, handler]) => name === 'tool_result'
+      && handler.toString().includes('observeTasksPullRequest'))?.[1] ?? null;
+    assert.equal(typeof capture, 'function', 'the extension registers the pull-request capture on tool_result');
+  });
+
+  const claimedCard = async (file, owner) => {
+    const made = await store.updateBoard(file, (current) => board.createTask(current, { title: 'Work in flight' }, 100));
+    assert.equal(made.ok, true);
+    const moved = await store.updateBoard(file, (current) => board.moveTask(current, made.task.id, 'in_progress', { sessionId: owner, now: 101 }));
+    assert.equal(moved.ok, true);
+    return made.task.id;
+  };
+
+  const result = (command, text) => ({
+    type: 'tool_result', toolName: 'bash', input: { command },
+    content: [{ type: 'text', text }], isError: false,
+  });
+
+  const ctxOf = (cwd, owner, notices) => ({
+    cwd,
+    sessionManager: { getSessionId: () => owner },
+    ui: { notify: (text, level) => notices.push([level, text]) },
+  });
+
+  const taskOf = (file, id) => store.readBoard(file).board.tasks.find((entry) => entry.id === id);
+
+  test('a pull request opened in another repository closes nothing and says nothing', async () => {
+    const dir = gitCheckout('https://github.com/owner/local');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-pr');
+    const before = fs.readFileSync(file);
+    const notices = [];
+    capture(result('gh pr create -R owner/other --fill', 'https://github.com/owner/other/pull/71'), ctxOf(dir, 'sess-pr', notices));
+    await sleep(250);
+    assert.deepEqual(notices, [], 'a pull request of another repository is never announced');
+    assert.deepEqual(fs.readFileSync(file), before, 'the local journal is byte-identical');
+    const task = taskOf(file, id);
+    assert.deepEqual([task.status, task.prNumber], ['in_progress', null], 'the card keeps working');
+  });
+
+  test('a pull request URL naming another repository is refused though the command names none', async () => {
+    const dir = gitCheckout('git@github.com:owner/local.git');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-pr');
+    const before = fs.readFileSync(file);
+    const notices = [];
+    capture(result('gh pr create --fill', 'https://github.com/owner/other/pull/71'), ctxOf(dir, 'sess-pr', notices));
+    await sleep(250);
+    assert.deepEqual(notices, []);
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.deepEqual([taskOf(file, id).status, taskOf(file, id).prNumber], ['in_progress', null]);
+  });
+
+  test('a pull request of the checkout\'s own repository still closes the card', async () => {
+    const dir = gitCheckout('https://github.com/owner/local');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-pr');
+    const notices = [];
+    capture(result('gh pr create -R owner/local --fill', 'https://github.com/owner/local/pull/71'), ctxOf(dir, 'sess-pr', notices));
+    await sleep(250);
+    const task = taskOf(file, id);
+    assert.deepEqual([task.status, task.prNumber], ['done', 71]);
+    assert.deepEqual(notices, [['info', 'Task "Work in flight" is done: PR #71']]);
+  });
+
+  test('a checkout with no origin still closes the card its create printed', async () => {
+    const dir = gitCheckout();
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-pr');
+    const notices = [];
+    capture(result('gh pr create -R owner/other --fill', 'https://github.com/owner/other/pull/71'), ctxOf(dir, 'sess-pr', notices));
+    await sleep(250);
+    const task = taskOf(file, id);
+    assert.deepEqual([task.status, task.prNumber], ['done', 71]);
+    assert.deepEqual(notices, [['info', 'Task "Work in flight" is done: PR #71']]);
+  });
+
+  // L13(a), end to end: the origin's HOST must reach the capture, so a create naming the same
+  // owner and name on another host is not this checkout's. Before the fix the origin was folded
+  // to `owner/local`, so `github.example/owner/local` looked local and closed the card.
+  test('the same owner and name on another host closes nothing', async () => {
+    const dir = gitCheckout('https://github.com/owner/local');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-pr');
+    const before = fs.readFileSync(file);
+    const notices = [];
+    capture(result('gh pr create -R github.example/owner/local --fill', 'https://github.example/owner/local/pull/71'), ctxOf(dir, 'sess-pr', notices));
+    await sleep(250);
+    assert.deepEqual(notices, [], 'another host\'s pull request is never announced');
+    assert.deepEqual(fs.readFileSync(file), before, 'the local journal is byte-identical');
+    const task = taskOf(file, id);
+    assert.deepEqual([task.status, task.prNumber], ['in_progress', null], 'the card keeps working');
   });
 });

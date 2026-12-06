@@ -707,7 +707,7 @@ describe('the list rows (S6, S15)', () => {
     const { view } = await open();
     const rows = rowsOf(view);
     assert.match(listCell(rows, 'brand-new.ts'), /^▸\s+brand-new\.ts +U 5s$/);
-    assert.match(listCell(rows, 'cursor.ts'), /^\s+cursor\.ts  src +M 2h$/);
+    assert.match(listCell(rows, 'cursor.ts'), /^\s+src\/cursor\.ts +M 2h$/);
     assert.match(listCell(rows, 'README.md'), /^\s+README\.md *$/, 'a clean row has no badge and no age');
     assert.ok(!bodyText(rows).includes('new '), 'the word badge is never painted');
   });
@@ -742,15 +742,100 @@ describe('the list rows (S6, S15)', () => {
     assert.match(listCell(rowsOf(view), 'edited.ts'), /M 3h$/, 'ages are computed once and never refreshed live');
   });
 
-  test('a name paints in the row role and its trailing directory in dim, never at the root', async () => {
+  test('S2: a row reads directory/file, the directory and its slash in dim and the name in text', async () => {
     const theme = recordingTheme();
     const { view } = await open({ theme });
     const rows = rowsOf(view);
     view.render(WIDTH);
+    assert.match(listCell(rows, 'cursor.ts'), /^\s+src\/cursor\.ts +M 2h$/, 'the label leads with the directory and its slash');
+    assert.ok(bodyText(rows).includes('src/lib/util.ts'), 'a nested path reads as one label');
+    assert.ok(theme.calls.some((call) => call.role === 'dim' && call.text === 'src/'), 'the directory and its slash are dim');
+    assert.ok(theme.calls.some((call) => call.role === 'dim' && call.text === 'src/lib/'), 'the whole directory is dim');
     assert.ok(theme.calls.some((call) => call.role === 'text' && call.text === 'util.ts'), 'the name is the plain text role');
-    assert.ok(theme.calls.some((call) => call.role === 'dim' && call.text === 'src/lib'), 'the directory is dim');
     assert.ok(!theme.calls.some((call) => call.role === 'dim' && call.text.includes('README')), 'a root file has no directory');
     assert.equal(listCell(rows, 'README.md').trim(), 'README.md', 'a root file paints its name alone');
+  });
+
+  test('S2: the ext order paints the same directory/file label', async () => {
+    const { view } = await open();
+    view.handleInput('ctrl+o');
+    view.handleInput('ctrl+o'); // ext, the .ts group holding the highlighted file is open
+    const rows = rowsOf(view);
+    assert.match(listCell(rows, 'cursor.ts'), /^\s+src\/cursor\.ts +M 2h$/);
+    assert.match(listCell(rows, 'util.ts'), /^\s+src\/lib\/util\.ts *$/);
+  });
+
+  test('S3: the characters the matcher hit wear the accent key role in the label', async () => {
+    const theme = recordingTheme();
+    const entries = [
+      { path: 'src/lib/util.ts', state: 'clean' },
+      { path: 'src/util-extra.ts', state: 'clean' },
+    ];
+    const { view } = await open({ theme, entries });
+    for (const character of 'util') view.handleInput(character);
+    view.handleInput('down'); // the focused row keeps its band; the other row shows the roles
+    theme.calls.length = 0;
+    const rows = rowsOf(view);
+    assert.equal(listCell(rows, 'util.ts').trim(), 'src/lib/util.ts', 'the plain label is the whole path');
+    assert.ok(theme.calls.some((call) => call.role === 'accent' && call.text === 'util'),
+      'the matched characters are painted in the accent role');
+    assert.ok(theme.calls.some((call) => call.role === 'dim' && call.text === 'src/lib/'), 'the directory stays dim');
+    assert.ok(theme.calls.some((call) => call.role === 'text' && call.text === '.ts'), 'the rest of the name keeps its role');
+  });
+
+  test('S3: the focused row paints the same roles inside its focus band', async () => {
+    const theme = recordingTheme();
+    const entries = [
+      { path: 'src/lib/util.ts', state: 'clean' },
+      { path: 'src/other.ts', state: 'clean' },
+    ];
+    const { view } = await open({ theme, entries });
+    for (const character of 'util') view.handleInput(character);
+    theme.calls.length = 0;
+    const rows = rowsOf(view);
+    assert.equal(bodyText(rows).includes('src/lib/util.ts'), true, 'the query narrows the list to one row');
+    assert.ok(
+      theme.calls.some((call) => call.role === 'bg:selectedBg' && call.text.includes('util')),
+      'the one row left is the cursor row, and it keeps its focus band',
+    );
+    assert.ok(theme.calls.some((call) => call.role === 'accent' && call.text === 'util'),
+      'the matched characters wear the accent role inside the band');
+    assert.ok(theme.calls.some((call) => call.role === 'dim' && call.text === 'src/lib/'),
+      'the directory wears the dim role inside the band');
+    assert.ok(theme.calls.some((call) => call.role === 'text' && call.text === '.ts'),
+      'the rest of the name keeps the text role inside the band');
+  });
+
+  test('S3: the accent lands on the character the label paints, past a growing lowercase', async () => {
+    const theme = recordingTheme();
+    // `İ`.toLowerCase() is two code points, so a folded copy reads one cell wider.
+    const entries = [
+      { path: 'src/İx.ts', state: 'clean' },
+      { path: 'src/ax.ts', state: 'clean' },
+    ];
+    const { view } = await open({ theme, entries });
+    view.handleInput('x');
+    const rows = rowsOf(view);
+    const line = view.render(WIDTH)[rowOf(rows, 'İx.ts')];
+    assert.equal(sgrAt(line, 'x'), `\x1b[${ROLE_SGR.accent}m`, 'the x is the character in the accent role');
+    assert.equal(strip(line).includes('src/İx.ts'), true, 'and the label still reads its whole path');
+  });
+
+  test('S3: an astral character keeps the offset the label is sliced at', async () => {
+    const theme = recordingTheme();
+    // The emoji is two code units wide, so the x after it sits at 6 — the cell the
+    // label is sliced at, not the fourth code point.
+    const entries = [
+      { path: 'src/😀/x.ts', state: 'clean' },
+      { path: 'src/😀x.ts', state: 'clean' },
+    ];
+    const { view } = await open({ theme, entries });
+    view.handleInput('x');
+    const rows = rowsOf(view);
+    const line = view.render(WIDTH)[rowOf(rows, 'src/😀x.ts')];
+    assert.equal(strip(line).includes('src/😀x.ts'), true, 'the label paints its whole path');
+    assert.equal(sgrAt(line, 'x'), `\x1b[${ROLE_SGR.accent}m`,
+      'the x the matcher named is the character painted in the accent role');
   });
 
   test('the tree order paints no trailing directory, because the tree already places it', async () => {
@@ -1634,7 +1719,7 @@ describe('only the focused file path opens on an order change (S30)', () => {
     const { view } = await open({ entries: NESTED });
     view.handleInput('down');
     view.handleInput('down'); // src/web/test.ts
-    assert.equal(selectedName(rowsOf(view)), 'test.ts');
+    assert.equal(selectedName(rowsOf(view)), 'src/web/test.ts', 'S2: the files row reads directory/file');
     view.handleInput('ctrl+o'); // tree
     const rows = rowsOf(view);
     assert.deepEqual(groupCells(rows), [' ▾ src', ' ▾   web', ' ▸ web'],
@@ -1654,7 +1739,7 @@ describe('only the focused file path opens on an order change (S30)', () => {
     assert.deepEqual(groupCells(rows), [' ▸ .md', ' ▾ .ts'], 'only the `ts` group is open');
     assert.ok(bodyText(rows).includes('app.ts'), 'every ts file paints inside it');
     assert.ok(!bodyText(rows).includes('README.md'), 'the md group stays collapsed');
-    assert.equal(selectedName(rows), 'test.ts');
+    assert.equal(selectedName(rows), 'src/web/test.ts', 'S2: the ext row reads directory/file');
   });
 
   test('a repository-root file opens no folder in tree', async () => {
@@ -1825,7 +1910,7 @@ describe('shift+space is one toggle over every group (S39)', () => {
     view.handleInput('down'); // src/web/test.ts
     view.handleInput('ctrl+o'); // tree
     view.handleInput('ctrl+o'); // ext: only .ts open
-    assert.equal(selectedName(rowsOf(view)), 'test.ts');
+    assert.equal(selectedName(rowsOf(view)), 'src/web/test.ts', 'S2: the ext row reads directory/file');
     view.handleInput('shift+space');
     let rows = rowsOf(view);
     assert.ok(!bodyText(rows).includes('test.ts'), 'the focused extension group collapses too');
@@ -2580,8 +2665,8 @@ describe('a stored fragment is deselected, edited and never nested (S3, S4, S5, 
 // S12/S13: a comment never reads as one more line of code. Its body paints inside a
 // rounded box whose whole frame wears the FRAGMENT role — the one the `▏` mark wears,
 // never the pane's light `border` and never the accent — the
-// whole body italic in the comment's own role, wrapped and capped at four rows with an
-// ellipsis. The draft refuses the character past the 240 a stored comment can hold, and
+// whole body italic in the comment's own role, wrapped and capped at ten rows with an
+// ellipsis. The draft refuses the character past the 600 a stored comment can hold, and
 // a theme that cannot do italic degrades to the role's plain text over a whole row.
 describe('a comment paints as a block of prose (S12, S13)', () => {
   const LINES = ['alpha', 'beta', 'gamma', 'delta'];
@@ -2653,12 +2738,12 @@ describe('a comment paints as a block of prose (S12, S13)', () => {
     for (const row of rows) assert.equal(strip(row).length, WIDTH, 'and every row keeps its exact width');
   });
 
-  test('S12: the draft refuses characters past 240, which is what a comment can hold', async () => {
+  test('S12: the draft refuses characters past 600, which is what a comment can hold', async () => {
     const { view, calls } = await open({ loadPreview: async () => preview(LINES) });
     view.handleInput('right');
     view.handleInput('tab');
     view.handleInput('tab');
-    for (let at = 0; at < 240; at += 1) view.handleInput('a');
+    for (let at = 0; at < 600; at += 1) view.handleInput('a');
     view.handleInput('Z'); // one past the cap: refused, so it never reaches the pane or the note
     const painted = previewBody(rowsOf(view)).join('\n');
     assert.ok(!painted.includes('Z'), `the refused character never reaches the draft: ${painted}`);
@@ -2667,21 +2752,24 @@ describe('a comment paints as a block of prose (S12, S13)', () => {
     view.handleInput('enter');
     assert.deepEqual(calls.insert, [{
       paths: ['brand-new.ts'],
-      notes: [{ path: 'brand-new.ts', start: 1, end: 1, comment: 'a'.repeat(240) }],
-    }], 'the stored comment holds exactly the 240 the draft accepts');
+      notes: [{ path: 'brand-new.ts', start: 1, end: 1, comment: 'a'.repeat(600) }],
+    }], 'the stored comment holds exactly the 600 the draft accepts');
   });
 
-  test('S12: a long comment takes at most four painted rows and elides the rest', async () => {
-    const { view } = await withComment('a'.repeat(240));
+  test('S12: a 600-character comment paints past the old four rows and elides only at the cap', async () => {
+    const { view } = await withComment('a'.repeat(600));
     const lines = previewBody(rowsOf(view));
     const top = lines.findIndex((line) => line === commentTop(total));
 
     assert.ok(top > 0, `the block paints: ${lines.join('\n')}`);
-    const bodies = lines.slice(top + 1, top + 5);
-    assert.equal(bodies.length, 4, 'four body rows');
-    for (const body of bodies) assert.equal(body.length, paneWidths().preview, 'each exactly the pane width');
-    assert.ok(bodies[3].includes('\u2026'), `the fourth is elided with an ellipsis: ${bodies[3]}`);
-    assert.equal(lines[top + 5], commentBottom(total), 'and the box closes under it');
+    // The card's pane has room for seven body rows here; the point is that the
+    // old four-row cap no longer elides them.
+    const bodies = lines.slice(top + 1).filter((line) => line.includes('\u2502 aaa'));
+    assert.ok(bodies.length > 4, `more than four body rows paint: ${lines.join('\n')}`);
+    for (const body of bodies) {
+      assert.equal(body.length, paneWidths().preview, 'each exactly the pane width');
+      assert.ok(!body.includes('\u2026'), `no row is elided before the pane runs out: ${body}`);
+    }
   });
 
   test('S12: the extra rows keep the pane scroll limit and the last full page', async () => {

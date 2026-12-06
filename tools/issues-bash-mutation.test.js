@@ -17,9 +17,14 @@
 // - it is a pure decision over text: no child process, no shell, and it never
 //   throws — a non-string, an empty string or a command the scanner cannot read
 //   is simply `false`.
-const { test } = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { bashMutatesIssuesOrPullRequests } = require('../lib/issues-bash-mutation.js');
+const {
+  bashMutatesIssuesOrPullRequests,
+  bashEndsWithIssueCreate,
+  bashEndsWithPullRequestCreate,
+  repositoryName,
+} = require('../lib/issues-bash-mutation.js');
 
 const MUTATES = [
   ['gh issue create --title "Broken login" --body "..."', 'gh issue create'],
@@ -98,4 +103,101 @@ test('S10 (T9): a value that is not a command is false, never a throw', () => {
   for (const value of [null, undefined, 42, {}, [], true, { command: 'gh issue close 12' }]) {
     assert.equal(bashMutatesIssuesOrPullRequests(value), false, `answered true for ${JSON.stringify(value)}`);
   }
+});
+
+// S8 verification: a create that names a repository EXPLICITLY (`-R`/`--repo`) and names
+// another one than the checkout's is not this session's creation. The two task captures read
+// this decision here, once, so neither of them can drift from it.
+describe('the repository a create command targets', () => {
+  test('a create that names no repository is the checkout\'s own', () => {
+    assert.equal(bashEndsWithIssueCreate('gh issue create --title t', 'o/local'), true);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create --fill', 'o/local'), true);
+    assert.equal(bashEndsWithIssueCreate('gh issue create --fill 2>&1', 'o/local'), true);
+  });
+
+  test('a create aimed at another repository is refused', () => {
+    for (const command of [
+      'gh issue create -R o/other --title t',
+      'gh issue create --repo o/other --title t',
+      'gh issue create --repo=o/other --title t',
+      'gh issue create -R=o/other --title t',
+      'git push && gh issue create -R o/other --title t',
+    ]) assert.equal(bashEndsWithIssueCreate(command, 'o/local'), false, command);
+    for (const command of [
+      'gh pr create -R o/other --fill',
+      'gh pr create --repo o/other --fill',
+      'gh pr create --repo=o/other --fill',
+    ]) assert.equal(bashEndsWithPullRequestCreate(command, 'o/local'), false, command);
+  });
+
+  test('a create aimed at the checkout\'s own repository is accepted, whatever it spells', () => {
+    for (const command of [
+      'gh issue create -R o/local --title t',
+      'gh issue create --repo O/Local --title t',
+      'gh issue create --repo=o/local --title t',
+      'gh issue create -R github.com/o/local --title t',
+    ]) assert.equal(bashEndsWithIssueCreate(command, 'o/local'), true, command);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create -R o/local --fill', 'o/local'), true);
+  });
+
+  test('a checkout that names no repository compares to nothing and is never invented', () => {
+    for (const repository of [null, undefined, '']) {
+      assert.equal(bashEndsWithIssueCreate('gh issue create -R o/other', repository), true, String(repository));
+      assert.equal(bashEndsWithPullRequestCreate('gh pr create -R o/other --fill', repository), true, String(repository));
+    }
+  });
+
+  // The host is part of the repository: two hosts may both carry `owner/local`, and a create
+  // naming the other one is not this checkout's. A bare `owner/repo` spells no host — gh
+  // resolves it against its own default host — so it still matches on owner and name.
+  test('the same owner and name on another host is another repository', () => {
+    const origin = 'https://github.com/o/local';
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R github.example/o/local --title t', origin), false);
+    assert.equal(bashEndsWithIssueCreate('gh issue create --repo github.example/o/local --title t', origin), false);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create -R github.example/o/local --fill', origin), false);
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R github.com/o/local --title t', origin), true);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create -R github.com/o/local --fill', origin), true);
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R o/local --title t', origin), true, 'a bare value carries no host');
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R o/local --title t', 'git@github.example:o/local.git'), true);
+    assert.equal(bashEndsWithIssueCreate('gh issue create -R github.com/o/local --title t', 'git@github.example:o/local.git'), false);
+  });
+
+  // The repository a create targets is read from its ARGUMENTS, not from its text: a `--repo=`
+  // inside a quoted title is the title's own words, and gh never reads it as an option.
+  test('a `--repo=` inside a quoted argument is text, not a flag', () => {
+    assert.equal(bashEndsWithPullRequestCreate("gh pr create --title '--repo=o/other' --body details", 'o/local'), true);
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create --title "--repo=o/other" --body details', 'o/local'), true);
+    assert.equal(bashEndsWithIssueCreate("gh issue create --title '--repo=o/other'", 'o/local'), true);
+    assert.equal(bashEndsWithIssueCreate("gh issue create --title '--repo o/other'", 'o/local'), true, 'the split spelling is text too');
+    assert.equal(bashEndsWithPullRequestCreate("gh pr create --title 'x' -R o/other --fill", 'o/local'), false, 'a real override still counts');
+    assert.equal(bashEndsWithPullRequestCreate('gh pr create --repo=o/other --fill', 'o/local'), false, 'an unquoted whole token is still a flag');
+  });
+});
+
+// The one reader for "which repository does this text name": the checkout's origin, the
+// `-R` value and the created URL are all compared through it.
+describe('repositoryName', () => {
+  test('reads owner/repo from every spelling a reference uses', () => {
+    for (const [reference, expected] of [
+      ['o/r', 'o/r'],
+      ['O/R', 'o/r'],
+      ['github.com/o/r', 'o/r'],
+      ['https://github.com/o/r', 'o/r'],
+      ['https://github.com/o/r.git', 'o/r'],
+      ['https://github.com/o/r/', 'o/r'],
+      ['https://github.com/o/r/issues/12', 'o/r'],
+      ['https://github.com/o/r/pull/31', 'o/r'],
+      ['git@github.com:o/r.git', 'o/r'],
+      ['ssh://git@github.com/o/r.git', 'o/r'],
+      ['  https://github.com/o/r  ', 'o/r'],
+    ]) assert.equal(repositoryName(reference), expected, JSON.stringify(reference));
+  });
+
+  test('names nothing for text that carries no repository', () => {
+    // An absolute path is a local remote, never a GitHub repository: it names nothing, so the
+    // capture keeps today's behaviour instead of comparing a pair of directory names.
+    for (const value of [null, undefined, 42, '', '   ', 'r', 'https://github.com/o', '/home/me/x']) {
+      assert.equal(repositoryName(value), null, JSON.stringify(value));
+    }
+  });
 });

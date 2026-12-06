@@ -356,9 +356,21 @@ describe('fold state is per order (S10)', () => {
 });
 
 describe('the query filters files and forces groups open (S10)', () => {
-  test('the query matches the path case-insensitively', () => {
-    assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'ReAdMe' })), ['README.md']);
-    assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'REFERENCE' })), ['docs/reference.md']);
+  test('a lowercase term is case-insensitive, a term with an uppercase character is case-sensitive', () => {
+    assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'readme' })), ['README.md']);
+    assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'README' })), ['README.md']);
+    assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'ReAdMe' })), [],
+      'smart case: an uppercase character makes the whole term case-sensitive');
+    assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'reference' })), ['docs/reference.md']);
+    assert.deepEqual(paths(buildRows(ENTRIES, { order: 'files', query: 'REFERENCE' })), []);
+  });
+
+  test('smart case follows any script, not only ASCII', () => {
+    const ACCENTS = [entry('Éclair.md', 'clean'), entry('éclair.txt', 'clean')];
+    assert.deepEqual(paths(buildRows(ACCENTS, { order: 'files', query: 'É' })), ['Éclair.md'],
+      'É is an uppercase character, so the term matches case-sensitively and skips éclair');
+    assert.deepEqual(paths(buildRows(ACCENTS, { order: 'files', query: 'é' })), ['Éclair.md', 'éclair.txt'],
+      'a lowercase term stays case-insensitive, so it finds both');
   });
 
   test('it filters on the whole path, not the file name', () => {
@@ -401,6 +413,86 @@ describe('the query filters files and forces groups open (S10)', () => {
   });
 });
 
+describe('the query matches like fzf (S1)', () => {
+  const FUZZ = [
+    entry('tools/odd-worktrees-prompt.test.js', 'clean'),
+    entry('README.md', 'clean'),
+    entry('src/lib/util.ts', 'clean'),
+    entry('abc.js', 'clean'),
+    entry('worktrees', 'clean'),
+  ];
+
+  test('each term is a subsequence of the whole path, in order and with gaps allowed', () => {
+    assert.deepEqual(paths(buildRows(FUZZ, { order: 'files', query: 'odd worktrres' })),
+      ['tools/odd-worktrees-prompt.test.js'], 'the second term completes by spanning into the rest of the path');
+    assert.deepEqual(paths(buildRows(FUZZ, { order: 'files', query: 'slu' })), ['src/lib/util.ts'],
+      'characters in order, gaps allowed');
+  });
+
+  test('there is no typo tolerance: acb never matches abc, and worktrres never matches worktrees', () => {
+    assert.deepEqual(paths(buildRows(FUZZ, { order: 'files', query: 'acb' })), []);
+    assert.deepEqual(paths(buildRows([entry('worktrees.js', 'clean')], { order: 'files', query: 'worktrres' })), [],
+      'the term needs a second r after the t');
+  });
+
+  test('every term is ANDed and matched independently of the others', () => {
+    assert.deepEqual(paths(buildRows(FUZZ, { order: 'files', query: 'odd src' })), [],
+      'one matching term is not enough');
+    assert.deepEqual(paths(buildRows(FUZZ, { order: 'files', query: 'odd prompt' })),
+      ['tools/odd-worktrees-prompt.test.js']);
+  });
+
+  test('S3: the row carries the matched indices of the whole path, the union of every term', () => {
+    const rows = buildRows([entry('src/lib/util.ts', 'clean')], { order: 'files', query: 'src util' });
+    assert.deepEqual(rows[0].matchIndices, [0, 1, 2, 8, 9, 10, 11]);
+
+    const tree = buildRows([entry('src/lib/util.ts', 'clean')], { order: 'tree', query: 'util' });
+    const file = tree.find((row) => row.kind === 'file');
+    assert.deepEqual(file.matchIndices, [8, 9, 10, 11], 'the indices address the whole path, not the tree label');
+
+    assert.deepEqual(buildRows([entry('src/lib/util.ts', 'clean')], { order: 'files', query: '' })[0].matchIndices, [],
+      'a blank query paints nothing');
+  });
+
+  test('S3: an index is a position in the ORIGINAL path, never in a folded copy', () => {
+    // `İ`.toLowerCase() is two code points, so a folded haystack puts every later
+    // character one cell further right than the label paints it.
+    const grown = buildRows([entry('src/İx.ts', 'clean')], { order: 'files', query: 'x' });
+    assert.deepEqual(grown[0].matchIndices, [5], 'x sits at 5 in src/İx.ts, not at 6 in its lowercase');
+
+    // The term itself is walked one character at a time too, so a term that folds to
+    // one character never consumes the two a `İ` folds to.
+    const folded = buildRows([entry('src/İx.ts', 'clean')], { order: 'files', query: 'İ' });
+    assert.deepEqual(folded[0].matchIndices, [4], 'İ sits at 4, and the scan kept its own offset');
+  });
+
+  test('S3: an astral character is one match at the offset of its whole code point', () => {
+    const rows = buildRows([entry('src/😀/x.ts', 'clean')], { order: 'files', query: '😀 x' });
+    assert.deepEqual(rows[0].matchIndices, [4, 7],
+      'the emoji starts at 4 (it is two code units wide) and x follows the slash at 7');
+    assert.deepEqual(
+      buildRows([entry('src/😀/x.ts', 'clean')], { order: 'files', query: '' })[0].matchIndices,
+      [],
+      'a blank query still paints nothing',
+    );
+  });
+
+  test('a higher score ranks first, and equal scores keep the listing order', () => {
+    const ranked = buildRows([
+      entry('aaa/use.ts', 'clean'),
+      entry('use-aaa.ts', 'clean'),
+    ], { order: 'files', query: 'use' });
+    assert.deepEqual(paths(ranked), ['use-aaa.ts', 'aaa/use.ts'],
+      'a match at the start of the path outranks one after a boundary');
+
+    const tied = buildRows([
+      entry('b/x.ts', 'clean'),
+      entry('a/x.ts', 'clean'),
+    ], { order: 'files', query: 'x' });
+    assert.deepEqual(paths(tied), ['a/x.ts', 'b/x.ts'], 'equal scores keep the listing order');
+  });
+});
+
 describe('the row builder is pure (S10)', () => {
   test('it never mutates the entries, the options or the fold set', () => {
     const frozenEntries = Object.freeze(ENTRIES.map((value) => Object.freeze({ ...value })));
@@ -426,7 +518,7 @@ describe('the row builder is pure (S10)', () => {
       for (const row of buildRows(ENTRIES, { order })) {
         const keys = Object.keys(row).sort();
         if (row.kind === 'group') assert.deepEqual(keys, ['depth', 'folded', 'key', 'kind', 'label']);
-        else assert.deepEqual(keys, ['depth', 'entry', 'kind', 'showDirectory']);
+        else assert.deepEqual(keys, ['depth', 'entry', 'kind', 'matchIndices', 'showDirectory']);
       }
       assert.equal(JSON.stringify(buildRows(ENTRIES, { order })).includes('\u001b'), false);
     }

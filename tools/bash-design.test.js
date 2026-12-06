@@ -24,6 +24,7 @@ const CODEGRAPH_TOOLS = [
   'callers_of',
   'impact_of',
   'affected_tests',
+  'changed_tests',
 ];
 
 const CALL = { tool: 'bash', part: 'call', width: 90 };

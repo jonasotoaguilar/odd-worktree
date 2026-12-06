@@ -17,9 +17,10 @@ const file = (variant) => fs.readFileSync(path.join(DIR, `${variant}.md`), 'utf8
 // T2/S6: the four native names the user fixed; `explore_code` is the gate of every text.
 const EXPLORE = 'explore_code';
 const ALL_TOOLS = ['explore_code', 'symbol_search', 'callers_of', 'impact_of'];
-/** S1: the set a session holds when nothing is missing — the four and `affected_tests` — and no step is dropped. */
+/** S1: the set a session holds when nothing is missing — the four and the two test answers — and no step is dropped. */
 const AFFECTED_TOOL = 'affected_tests';
-const FULL_TOOLS = [...ALL_TOOLS, AFFECTED_TOOL];
+const CHANGED_TOOL = 'changed_tests';
+const FULL_TOOLS = [...ALL_TOOLS, AFFECTED_TOOL, CHANGED_TOOL];
 // S17: the native `ls` rides the same overlay, so a text that names it needs the session to hold it too.
 const LS = 'ls';
 // T5: the spellings an earlier version used; a session holding only these gets no section any more.
@@ -337,7 +338,7 @@ describe('the tools each role names', () => {
 
   test('the native tools the overlay declares are the ones the texts name', () => {
     const { NATIVE_TOOL_NAMES } = require('../lib/codegraph-native-tools.js');
-    assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'affected_tests'], 'S1: the fifth tool reaches the roles that run tests');
+    assert.deepEqual([...NATIVE_TOOL_NAMES], [...ALL, 'affected_tests', 'changed_tests'], 'S1: the two test answers reach the roles that run tests');
   });
 
   test('every role stays within a token budget', () => {
@@ -665,7 +666,7 @@ describe('the text follows the tools the session holds', () => {
     for (const [agent, variant] of Object.entries(AGENTS)) {
       const { env, argv } = child(agent, [EXPLORE]);
       const text = run({ selectedTools: [] }, env, argv);
-      assert.doesNotMatch(text, /`(?:symbol_search|callers_of|impact_of|affected_tests)`/, variant);
+      assert.doesNotMatch(text, /`(?:symbol_search|callers_of|impact_of|affected_tests|changed_tests)`/, variant);
       assert.match(text, /`explore_code`/, `${variant} still names the gate`);
       // S13 and S16a: the `grep`/`find` step and the `read` step name no native tool, so they survive an
       // explore-only session.
@@ -892,9 +893,9 @@ test('a child with an explicit selection does not get a section for a requested-
 test('role prompts use the graph for decisions, not routine checks', () => {
   const role = (name) => rules.sectionText(name);
   assert.match(role('orchestrator'), /on shared symbols the change touches/);
-  assert.match(role('orchestrator'), /When the focused checks for a change are unclear: `affected_tests`/);
-  assert.match(role('worker'), /If the change exposes an interaction the planned checks miss: `affected_tests`.*report the gap/);
-  assert.match(role('verify'), /If a spec-derived probe needs examples of an affected interaction: `affected_tests`.*tests to read/);
+  assert.match(role('orchestrator'), /When the focused checks for a change are unclear: `changed_tests`.*or `affected_tests`/);
+  assert.match(role('worker'), /If the change exposes an interaction the planned checks miss: `changed_tests`.*report the gap/);
+  assert.match(role('verify'), /If a spec-derived probe needs examples of an affected interaction: `changed_tests`.*tests to read/);
   assert.match(role('explore'), /If the handoff needs to explain what a proposed change reaches: `impact_of`/);
   assert.doesNotMatch(role('explore'), /ask again whenever/);
   assert.match(role('fix'), /When a fix changes what callers rely on: `callers_of`/);

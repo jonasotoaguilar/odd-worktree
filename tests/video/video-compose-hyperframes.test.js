@@ -40,13 +40,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
 const {
   HYPERFRAMES_VERSION,
   doctor,
   materializeWorkspace,
   renderHyperframes,
-} = require('../../lib/video-generation/compose/hyperframes.js');
+} = require('../../lib/video-generation/compose/hyperframes.ts');
 
 // The sentences this module refuses by, stated verbatim: one per code.
 const HTML_INVALID = 'The composition HTML must be a non-empty string.';

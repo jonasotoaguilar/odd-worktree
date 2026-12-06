@@ -28,12 +28,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const TOOL = require('../../lib/video-generation/compose-tool.js');
-const { MESSAGES } = require('../../lib/video-generation/errors.js');
-const { openWorkspace } = require('../../lib/video-generation/workspace.js');
-const resolveModule = require('../../lib/video-generation/resolve.js');
-const composeVideo = require('../../lib/video-generation/compose/video.js');
-const composeAudio = require('../../lib/video-generation/compose/audio.js');
+const TOOL = require('../../lib/video-generation/compose-tool.ts');
+const { MESSAGES } = require('../../lib/video-generation/errors.ts');
+const { openWorkspace } = require('../../lib/video-generation/workspace.ts');
+const resolveModule = require('../../lib/video-generation/resolve.ts');
+const composeVideo = require('../../lib/video-generation/compose/video.ts');
+const composeAudio = require('../../lib/video-generation/compose/audio.ts');
 
 const scratch = [];
 
@@ -565,10 +565,10 @@ describe('render: the ffmpeg pipeline', () => {
     const ffmpeg = calls.run.filter((child) => child.bin === 'ffmpeg').map((child) => child.argv);
     assert.equal(ffmpeg.length, 3, 'one silent cut, one mix and one mux');
     assert.match(ffmpeg[0].at(-1), /\.silent-[0-9a-f]+\.mp4$/, 'the cut is written under a scratch name');
-    assert.deepEqual(ffmpeg[0].slice(-3, -1), ['-f', 'mp4'], 'the cut is encoded with the argv of compose/video.js');
+    assert.deepEqual(ffmpeg[0].slice(-3, -1), ['-f', 'mp4'], 'the cut is encoded with the argv of compose/video.ts');
     assert.equal(ffmpeg[0].includes('-an'), true, 'the cut carries no audio');
     assert.match(ffmpeg[1].at(-1), /\.track-[0-9a-f]+\.wav$/, 'the mix is the WAV the mux reads');
-    assert.equal(ffmpeg[1].includes('pcm_s24le'), true, 'the argv of compose/audio.js accepted the mix spec');
+    assert.equal(ffmpeg[1].includes('pcm_s24le'), true, 'the argv of compose/audio.ts accepted the mix spec');
     assert.equal(ffmpeg[2].at(-1), finalPath(workspaceRoot), 'the mux writes the final render');
     assert.equal(ffmpeg[2].includes('-c:v'), true, 'the mux copies the picture');
     assert.deepEqual(renderArtifact(workspaceRoot), { engine: 'ffmpeg', output: finalPath(workspaceRoot), duration: 2 });

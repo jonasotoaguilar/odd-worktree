@@ -2,7 +2,7 @@
 // T5 (S9, S10 — video-providers-local): where the local Wan models live.
 //
 // Contract under test:
-// - `lib/video-generation/wan/store.js` owns ONE injected install root (the video install root the
+// - `lib/video-generation/wan/store.ts` owns ONE injected install root (the video install root the
 //   piper store already resolves, `<agentDir>/video/models`) and places every component file once,
 //   at `<root>/wan/<file>`, beside a marker that records the sha256 verified at install time. A file
 //   shared by two entries (the text encoder, the VAE) is stored ONCE.
@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { POOL, componentsOf, downloadBytesOf, entryOf } = require('../../lib/video-generation/wan/catalog.js');
+const { POOL, componentsOf, downloadBytesOf, entryOf } = require('../../lib/video-generation/wan/catalog.ts');
 const {
   DIGEST_SUFFIX,
   PART_SUFFIX,
@@ -38,7 +38,7 @@ const {
   modelsDir,
   remove,
   status,
-} = require('../../lib/video-generation/wan/store.js');
+} = require('../../lib/video-generation/wan/store.ts');
 
 const scratch = [];
 

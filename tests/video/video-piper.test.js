@@ -2,7 +2,7 @@
 // T13 (S12 — video-generation): the local piper installer.
 //
 // Contract under test:
-// - `lib/video-generation/piper/catalog.js` is DATA plus pure checks: one row per platform the
+// - `lib/video-generation/piper/catalog.ts` is DATA plus pure checks: one row per platform the
 //   piper build can actually run on and one row per voice naming both of its files, every entry
 //   stating its exact byte size, its SHA-256, the licence it ships under and its source URL, beside
 //   the exact redirect hosts that row pins. A digest is either PUBLISHED by the publisher or
@@ -11,15 +11,15 @@
 //   A row states a member SET under `piper/`, its archive format, and the exclusions the install
 //   drops. `darwin-x64` and `darwin-arm64` are known keys with NO row — the publisher's macOS
 //   archives ship no library to load — and refuse in their own sentence.
-// - `download.js` makes ONE `https:` attempt against the host the row's own source names, resumes
+// - `download.ts` makes ONE `https:` attempt against the host the row's own source names, resumes
 //   by appending to the caller's `.partial`, is bounded by the catalog size plus the 2% window,
 //   and follows no redirect EXCEPT the bounded hops the row pins by EXACT hostname (at most two).
-// - `store.js` owns one injected INSTALL ROOT (`<agentDir>/video/models`): every path is built
+// - `store.ts` owns one injected INSTALL ROOT (`<agentDir>/video/models`): every path is built
 //   inside it through one check, an installed file's byte count is the one on disk, the digest of a
 //   download decides whether it is kept, an install is only complete while every member its record
 //   declares is still there, and the executable is made runnable explicitly (0755, or by name on
 //   Windows).
-// - `install.js` checks the C library of a linux host before any download, verifies the archive
+// - `install.ts` checks the C library of a linux host before any download, verifies the archive
 //   digest BEFORE reading the archive, applies the member rules to a gzip tar or to a zip read with
 //   Node builtins only, drops the declared exclusions, records the digests and the member set,
 //   states the asset, its exact byte count, its licence and whether the digest is published or was
@@ -37,7 +37,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
 const {
   CATALOG,
   EXCLUSIONS,
@@ -50,15 +50,15 @@ const {
   platformOf,
   validateCatalog,
   voiceEntryOf,
-} = require('../../lib/video-generation/piper/catalog.js');
-const { createDownloadTransport, downloadToFile } = require('../../lib/video-generation/piper/download.js');
+} = require('../../lib/video-generation/piper/catalog.ts');
+const { createDownloadTransport, downloadToFile } = require('../../lib/video-generation/piper/download.ts');
 const {
   isInstalled,
   listInstalled,
   prepareExtract,
   promoteTree,
   resolveRoot,
-} = require('../../lib/video-generation/piper/store.js');
+} = require('../../lib/video-generation/piper/store.ts');
 const {
   cLibraryState,
   confirmationLine,
@@ -68,7 +68,7 @@ const {
   installVoice,
   isReady,
   voiceInstalled,
-} = require('../../lib/video-generation/piper/install.js');
+} = require('../../lib/video-generation/piper/install.ts');
 
 // Every scratch directory this suite opens lives outside the worktree and is removed here.
 const scratch = [];

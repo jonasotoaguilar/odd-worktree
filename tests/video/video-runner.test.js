@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('node:test');
 
-const { createRunner } = require('../../lib/video-generation/runner.js');
+const { createRunner } = require('../../lib/video-generation/runner.ts');
 
 const run = createRunner();
 const node = process.execPath;

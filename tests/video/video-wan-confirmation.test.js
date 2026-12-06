@@ -2,10 +2,10 @@
 // T5 (S20 — video-providers-local): the short confirmation for one pool entry.
 //
 // Contract under test:
-// - `lib/video-generation/wan/confirmation.js` builds the lines a person reads before a model
+// - `lib/video-generation/wan/confirmation.ts` builds the lines a person reads before a model
 //   install: ONE line per file with only its name and its exact byte count, ONE total line, ONE
 //   licence line for the whole entry, ONE digest line, and ONE line stating the free disk needed and
-//   the destination. T12 moved that shape into `lib/video-generation/install-confirmation.js`, so
+//   the destination. T12 moved that shape into `lib/video-generation/install-confirmation.ts`, so
 //   this file pins the Wan facts the shared formatter is given and prints.
 // - The dialog owns its own title: the formatter never prints one.
 // - Files already installed are listed in ONE `Already installed:` line and are not downloaded.
@@ -19,8 +19,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { componentsOf, downloadBytesOf, entryOf, formatGib, requiredFreeBytes } = require('../../lib/video-generation/wan/catalog.js');
-const { wanConfirmationLines } = require('../../lib/video-generation/wan/confirmation.js');
+const { componentsOf, downloadBytesOf, entryOf, formatGib, requiredFreeBytes } = require('../../lib/video-generation/wan/catalog.ts');
+const { wanConfirmationLines } = require('../../lib/video-generation/wan/confirmation.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DESTINATION = '/home/someone/.pi/agent/video/models/wan';
@@ -98,9 +98,9 @@ describe('the wan install confirmation', () => {
   });
 
   test('prints no title of its own and stays a formatter the shared one can serve (S20)', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'lib', 'video-generation', 'wan', 'confirmation.js'), 'utf8');
+    const source = fs.readFileSync(path.join(ROOT, 'lib', 'video-generation', 'wan', 'confirmation.ts'), 'utf8');
     assert.ok(!/require\([^)]*piper/.test(source), 'the formatter imports nothing from the piper install');
-    assert.ok(/install-confirmation\.js/.test(source), 'it speaks through the ONE shared formatter');
+    assert.ok(/install-confirmation\.ts/.test(source), 'it speaks through the ONE shared formatter');
     const lines = wanConfirmationLines(SMALL, { installed: [], destination: DESTINATION });
     assert.ok(!lines.some((line) => /^(Install|Wan)/.test(line)), 'the panel owns the title');
     assert.equal(lines.filter((line) => line.trim() === '').length, 0, 'no blank line');

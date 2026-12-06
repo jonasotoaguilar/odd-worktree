@@ -9,7 +9,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const auth = require('../../lib/image-generation/auth.js');
+const auth = require('../../lib/image-generation/auth.ts');
 
 const token = (accountId) => `h.${Buffer.from(JSON.stringify({
   [auth.ACCOUNT_CLAIM]: { chatgpt_account_id: accountId },

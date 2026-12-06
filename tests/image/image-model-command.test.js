@@ -15,10 +15,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const command = require('../../lib/image-generation/command.js');
-const settings = require('../../lib/image-generation/settings.js');
-const catalog = require('../../lib/image-generation/local/catalog.js');
-const store = require('../../lib/image-generation/local/store.js');
+const command = require('../../lib/image-generation/command.ts');
+const settings = require('../../lib/image-generation/settings.ts');
+const catalog = require('../../lib/image-generation/local/catalog.ts');
+const store = require('../../lib/image-generation/local/store.ts');
 
 // The routing ids measured on this machine for `openai-codex` (S13). They are supplied by the
 // test as Pi's catalog; the command itself never hardcodes one except the astra default.
@@ -1303,7 +1303,7 @@ test('17f. a draft the person typed meanwhile is never submitted', async () => {
 });
 
 test('17g. the shipped submit sends exactly one Enter, and only on a terminal holding the command', async () => {
-  const { submitEditorText } = require('../../lib/image-generation/command.js');
+  const { submitEditorText } = require('../../lib/image-generation/command.ts');
   const emitted = [];
   const fake = { isTTY: true, emit: (event, chunk) => { emitted.push([event, chunk]); } };
   const descriptor = Object.getOwnPropertyDescriptor(process, 'stdin');
@@ -1343,7 +1343,7 @@ const RUNTIME_LINE = 'Runtime: missing · installs with the model';
 const RUNTIME_COMMAND = (prefix) => `npm install --prefix ${prefix} stable-diffusion-cpp-node-api@0.15.0 --ignore-scripts`;
 const RUNTIME_FAILED = (prefix) => `The local image runtime could not be installed, so no model was downloaded: run \`${RUNTIME_COMMAND(prefix)}\` and try again.`;
 
-// The installed prefix: the agent directory `settings.js` resolves, plus one name.
+// The installed prefix: the agent directory `settings.ts` resolves, plus one name.
 const prefixOf = (f) => path.join(f.agent, 'npm');
 const readyBinding = () => ({ StableDiffusionContext: class { static create() {} } });
 
@@ -1426,7 +1426,7 @@ test('18c. no npm, a failed install and a binding that still does not resolve ea
 });
 
 test('18d. the default runner spawns npm with one fixed argv and no shell, npm.cmd included on win32', async () => {
-  const runtimeInstall = require('../../lib/image-generation/local/runtime-install.js');
+  const runtimeInstall = require('../../lib/image-generation/local/runtime-install.ts');
   const prefix = prefixOf(fixture());
 
   for (const [platform, command] of [['linux', 'npm'], ['darwin', 'npm'], ['win32', 'npm.cmd']]) {
@@ -1471,10 +1471,10 @@ test('18d. the default runner spawns npm with one fixed argv and no shell, npm.c
 });
 
 test('18e. ensureRuntime answers exactly the three reasons, and success only when the binding resolves', async () => {
-  const runtimeInstall = require('../../lib/image-generation/local/runtime-install.js');
+  const runtimeInstall = require('../../lib/image-generation/local/runtime-install.ts');
   const env = { PI_CODING_AGENT_DIR: fixture().agent };
   const prefix = runtimeInstall.installPrefix(env);
-  assert.equal(prefix, path.join(env.PI_CODING_AGENT_DIR, 'npm'), 'the agent directory settings.js resolves, plus one name');
+  assert.equal(prefix, path.join(env.PI_CODING_AGENT_DIR, 'npm'), 'the agent directory settings.ts resolves, plus one name');
 
   const created = [];
   const fsSeam = { mkdirSync: (target, options) => created.push([target, options]) };

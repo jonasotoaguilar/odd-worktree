@@ -63,7 +63,7 @@ const {
   resolveImageAuth,
   setAuthFetch,
   setCallbackListener,
-} = require('../../lib/image-generation/auth.js');
+} = require('../../lib/image-generation/auth.ts');
 
 const { assertSanitized, hasNoSecret, shape } = require('../_support/redaction.js');
 

@@ -43,9 +43,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const { createCache } = require('../../lib/video-generation/cache.js');
-const { MESSAGES, PROVIDERS, narrate, speedForRate } = require('../../lib/video-generation/narration.js');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const { createCache } = require('../../lib/video-generation/cache.ts');
+const { MESSAGES, PROVIDERS, narrate, speedForRate } = require('../../lib/video-generation/narration.ts');
 
 // Every scratch directory this suite opens lives outside the worktree and is removed here.
 const scratch = [];

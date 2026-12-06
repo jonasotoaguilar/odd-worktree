@@ -2,7 +2,7 @@
 // T5 (S9, S10 — video-providers-local): the closed pool of local Wan video models.
 //
 // Contract under test:
-// - `lib/video-generation/wan/catalog.js` is DATA plus pure helpers: four entries, each naming its
+// - `lib/video-generation/wan/catalog.ts` is DATA plus pure helpers: four entries, each naming its
 //   three components (diffusion model, umt5 text encoder, VAE), each component stating its exact
 //   byte size, its SHA-256, the licence it ships under, its source URL built from its repository and
 //   path, and the exact redirect hostnames its transfer may reach.
@@ -31,8 +31,8 @@ const {
   formatGib,
   requiredFreeBytes,
   sharedWith,
-} = require('../../lib/video-generation/wan/catalog.js');
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
+} = require('../../lib/video-generation/wan/catalog.ts');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
 
 // S9's measured table, in bytes, entry by entry.
 const TOTALS = Object.freeze({

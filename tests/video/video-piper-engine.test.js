@@ -25,7 +25,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const store = require('../../lib/video-generation/piper/store.js');
+const store = require('../../lib/video-generation/piper/store.ts');
 const {
   ENGINE_SENTENCES,
   detectInstaller,
@@ -34,7 +34,7 @@ const {
   missingInstallerSentence,
   narrationCommandOf,
   resolveEngine,
-} = require('../../lib/video-generation/piper/engine.js');
+} = require('../../lib/video-generation/piper/engine.ts');
 
 const scratch = [];
 
@@ -73,7 +73,7 @@ function runAnswering(answers = {}) {
 }
 
 /**
- * This package's own install, written the way `store.js` records one: the executable on disk and a
+ * This package's own install, written the way `store.ts` records one: the executable on disk and a
  * `binary.json` beside it whose recorded byte count is the file's real size.
  */
 function packageInstall(root, platform, binary) {

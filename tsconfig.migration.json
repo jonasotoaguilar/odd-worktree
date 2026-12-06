@@ -16,6 +16,7 @@
     "lib/cards/**/*.ts",
     "lib/codegraph/**/*.ts",
     "lib/files/**/*.ts",
+    "lib/image-generation/**/*.ts",
     "lib/issues/**/*.ts",
     "lib/odd/**/*.ts",
     "lib/shared/**/*.ts",
@@ -23,6 +24,7 @@
     "lib/tasks/**/*.ts",
     "lib/testrunner/**/*.ts",
     "lib/usage/**/*.ts",
+    "lib/video-generation/**/*.ts",
     "lib/worktree/**/*.ts"
   ]
 }

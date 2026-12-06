@@ -38,7 +38,7 @@ const {
   registerVideoAuth,
   serviceKey,
   serviceStatus,
-} = require('../../lib/video-generation/auth.js');
+} = require('../../lib/video-generation/auth.ts');
 
 const KEY = 'synthetic-video-service-key-not-a-real-credential';
 const AZURE_PROMPT = 'Region and key as <region>:<key>, for example westeurope:xxxxxxxx';

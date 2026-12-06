@@ -21,11 +21,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 
-const { sharedConfirmationLines } = require('../../lib/video-generation/install-confirmation.js');
-const { createInstaller } = require('../../lib/video-generation/command.js');
-const piperCatalog = require('../../lib/video-generation/piper/catalog.js');
-const { entryOf, componentsOf, downloadBytesOf, formatGib, requiredFreeBytes } = require('../../lib/video-generation/wan/catalog.js');
-const { wanConfirmationLines } = require('../../lib/video-generation/wan/confirmation.js');
+const { sharedConfirmationLines } = require('../../lib/video-generation/install-confirmation.ts');
+const { createInstaller } = require('../../lib/video-generation/command.ts');
+const piperCatalog = require('../../lib/video-generation/piper/catalog.ts');
+const { entryOf, componentsOf, downloadBytesOf, formatGib, requiredFreeBytes } = require('../../lib/video-generation/wan/catalog.ts');
+const { wanConfirmationLines } = require('../../lib/video-generation/wan/confirmation.ts');
 
 const INSTALL_ROOT = path.join(os.tmpdir(), 'odd-video-install-confirmation', 'video', 'models');
 const DESTINATION = '/home/someone/.pi/agent/video/models/wan';

@@ -30,7 +30,7 @@ const {
   SubscriptionImageError,
   SUBSCRIPTION_ENDPOINT,
   DEFAULT_LIMITS,
-} = require('../../lib/image-generation/subscription.js');
+} = require('../../lib/image-generation/subscription.ts');
 
 const TOKEN = 'synthetic-token-not-a-real-credential';
 const ACCOUNT = 'synthetic-account';

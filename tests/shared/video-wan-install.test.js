@@ -27,10 +27,10 @@ const path = require('node:path');
 const { afterEach, describe, test } = require('node:test');
 
 const { describeGpu } = require('../../lib/shared/gpu-detect.ts');
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const { entryOf } = require('../../lib/video-generation/wan/catalog.js');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const { entryOf } = require('../../lib/video-generation/wan/catalog.ts');
 const { BINDING_SPEC, manualCommand, npmArgv } = require('../../lib/shared/sd-binding.ts');
-const { ENGINE_PHASE, createWanInstaller } = require('../../lib/video-generation/wan/install.js');
+const { ENGINE_PHASE, createWanInstaller } = require('../../lib/video-generation/wan/install.ts');
 
 const scratch = [];
 
@@ -457,7 +457,7 @@ describe('a cancel', () => {
 
   test('during the model download keeps the downloader\'s own cancelled refusal', async () => {
     const controller = new AbortController();
-    const { DownloadError } = require('../../lib/video-generation/piper/download.js');
+    const { DownloadError } = require('../../lib/video-generation/piper/download.ts');
     const { installer, records } = makeInstaller({
       binding: PRESENT,
       installModels: async () => {

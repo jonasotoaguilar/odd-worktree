@@ -17,7 +17,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
-const alpha = require('../../lib/image-generation/alpha.js');
+const alpha = require('../../lib/image-generation/alpha.ts');
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 

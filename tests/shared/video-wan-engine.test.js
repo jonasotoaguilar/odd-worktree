@@ -2,7 +2,7 @@
 // T6 (S8, S9 — video-providers-local): the engine layer of the local Wan option.
 //
 // Contract under test:
-// - `lib/video-generation/wan/engine.js` `detectBinding({ fs, agentDir })` reads plain files and
+// - `lib/video-generation/wan/engine.ts` `detectBinding({ fs, agentDir })` reads plain files and
 //   answers `{ present, version, prefix }` plus `manifest`/`manifestName` for the prefix's OWN
 //   `package.json` (S24): presence plus the PINNED version, never a native load, so a panel probe
 //   stays cheap. A different version is `present: false` with `found` naming it, and a throwing file
@@ -26,8 +26,8 @@ const path = require('node:path');
 const { afterEach, describe, test } = require('node:test');
 
 const { bindingPrefix } = require('../../lib/shared/sd-binding.ts');
-const { totalBytesOf, componentsOf, entryOf } = require('../../lib/video-generation/wan/catalog.js');
-const { detectBinding, detectVulkan, fitOf } = require('../../lib/video-generation/wan/engine.js');
+const { totalBytesOf, componentsOf, entryOf } = require('../../lib/video-generation/wan/catalog.ts');
+const { detectBinding, detectVulkan, fitOf } = require('../../lib/video-generation/wan/engine.ts');
 
 const AGENT = path.join(path.sep, 'home', 'someone', '.pi', 'agent');
 const PREFIX = bindingPrefix({ agentDir: AGENT });

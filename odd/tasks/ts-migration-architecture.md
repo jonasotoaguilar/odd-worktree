@@ -33,6 +33,8 @@ Baseline before any change: `npm test` 6416 tests / 6410 pass / 0 fail / 5 skip 
 | T10 | Split the single extension into grouped extensions, `pi.extensions` as a directory | S4, S5 | writers | 10 |
 | T11 | Host decoupling: capability detection, load report, own customize panel, float/neon switch | S5, S6, S7 | writers | 11 |
 | T12 | Rewrite the docs for the new structure | S2, S4 | writers | 12 |
+| T13 | Migrate `lib/image-generation/` (18 files) to `.ts` and type it to zero | S1 | worker | 4 |
+| T14 | Migrate `lib/video-generation/` (41 files) to `.ts` and type it to zero | S1 | worker | 4 |
 
 ## Log
 

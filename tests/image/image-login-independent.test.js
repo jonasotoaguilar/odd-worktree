@@ -37,7 +37,7 @@ const {
   createImageAuthProvider,
   createLoopbackListener,
   resolveImageAuth,
-} = require('../../lib/image-generation/auth.js');
+} = require('../../lib/image-generation/auth.ts');
 
 const { assertSanitized, hasNoSecret } = require('../_support/redaction.js');
 

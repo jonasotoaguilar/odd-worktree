@@ -33,8 +33,8 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
-const TOOL = require('../../lib/video-generation/assets-tool.js');
-const { createCache } = require('../../lib/video-generation/cache.js');
+const TOOL = require('../../lib/video-generation/assets-tool.ts');
+const { createCache } = require('../../lib/video-generation/cache.ts');
 
 // The bound ONE import enforces: the same 64 MiB a stock download is bounded by.
 const CAP_BYTES = 64 * 1024 * 1024;

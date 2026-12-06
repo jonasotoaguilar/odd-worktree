@@ -6,7 +6,7 @@
 // `ui.select`. Every dependency is injected — the settings reader and writer, the readiness probe,
 // the installer and the service names — so no test reads the person's settings, reaches the
 // network, runs a binary, or holds a key. The one deliberate exception is the untrusted-project
-// refusal: that sentence belongs to `settings.js`, so the test drives the REAL writer and a fake
+// refusal: that sentence belongs to `settings.ts`, so the test drives the REAL writer and a fake
 // could not prove it.
 //
 // What the tests pin:
@@ -15,7 +15,7 @@
 // - `d` writes `{document:'global'}` and `s` `{document:'project'}`, with exactly the section key
 //   and the option id, and neither key does anything on the section screen;
 // - an option that is not ready is refused with the one fixed sentence naming it and its state;
-// - a project write is refused while the project is untrusted, with the sentence of settings.js,
+// - a project write is refused while the project is untrusted, with the sentence of settings.ts,
 //   and nothing lands on disk;
 // - `enter` on a not-installed local option asks for the confirmation that states size and licence
 //   and installs only when it is accepted; `enter` on a local option with no pinned catalog entry
@@ -48,21 +48,21 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const auth = require('../../lib/video-generation/auth.js');
-const { sharedConfirmationLines } = require('../../lib/video-generation/install-confirmation.js');
-const piperEngine = require('../../lib/video-generation/piper/engine.js');
-const piperInstall = require('../../lib/video-generation/piper/install.js');
-const piperCatalog = require('../../lib/video-generation/piper/catalog.js');
-const { createInstaller, createVideoCommandDeps } = require('../../lib/video-generation/command.js');
-const wanCatalog = require('../../lib/video-generation/wan/catalog.js');
-const wanInstall = require('../../lib/video-generation/wan/install.js');
+const auth = require('../../lib/video-generation/auth.ts');
+const { sharedConfirmationLines } = require('../../lib/video-generation/install-confirmation.ts');
+const piperEngine = require('../../lib/video-generation/piper/engine.ts');
+const piperInstall = require('../../lib/video-generation/piper/install.ts');
+const piperCatalog = require('../../lib/video-generation/piper/catalog.ts');
+const { createInstaller, createVideoCommandDeps } = require('../../lib/video-generation/command.ts');
+const wanCatalog = require('../../lib/video-generation/wan/catalog.ts');
+const wanInstall = require('../../lib/video-generation/wan/install.ts');
 const {
   MESSAGES,
   progressLines,
   registerVideoGenerationCommand,
   runVideoGenerationCommand,
-} = require('../../lib/video-generation/command.js');
-const settings = require('../../lib/video-generation/settings.js');
+} = require('../../lib/video-generation/command.ts');
+const settings = require('../../lib/video-generation/settings.ts');
 
 const UP = '\u001b[A';
 const DOWN = '\u001b[B';
@@ -465,7 +465,7 @@ describe('the two default keys', () => {
     await pending;
   });
 
-  test('a project default is refused while the project is untrusted, with the sentence of settings.js', async () => {
+  test('a project default is refused while the project is untrusted, with the sentence of settings.ts', async () => {
     const projectDir = scratchDir('odd-video-command-untrusted-');
     const env = { PI_CODING_AGENT_DIR: scratchDir('odd-video-command-agent-') };
     const host = createHost({
@@ -901,7 +901,7 @@ describe('the confirmation and the refusals the installer hands back', () => {
       states: { ...ALL_READY, piper: 'not installed' },
       confirmation: { lines: ['Download: 26 MB', 'Licence: MIT'] },
       install: async () => {
-        const { WorkspaceError } = require('../../lib/video-generation/errors.js');
+        const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
         throw new WorkspaceError('c_library_unsupported', 'The piper binary needs a glibc system; this one uses musl, so nothing was installed.');
       },
     });
@@ -1313,8 +1313,8 @@ describe('a cancel that the installer does not observe', () => {
 // it authorizes. Each one is a test here, because a sentence that promises less than the code does is
 // a consent the person never gave.
 describe('the confirmation covers every download it authorizes', () => {
-  const piperCatalog = require('../../lib/video-generation/piper/catalog.js');
-  const piperInstall = require('../../lib/video-generation/piper/install.js');
+  const piperCatalog = require('../../lib/video-generation/piper/catalog.ts');
+  const piperInstall = require('../../lib/video-generation/piper/install.ts');
 
   const voiceFileNames = () => piperCatalog.CATALOG.voices.flatMap(({ files }) => files.map(({ name }) => name));
 

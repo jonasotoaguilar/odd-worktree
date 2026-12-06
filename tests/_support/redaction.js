@@ -9,7 +9,7 @@
 // `CREDENTIAL_MARKERS` is also what the diagnostic census scans for: the census forces each
 // assertion in a suite to fail and reports every rendered value that still carries one of these.
 
-const { ImageAuthError } = require('../../lib/image-generation/auth.js');
+const { ImageAuthError } = require('../../lib/image-generation/auth.ts');
 
 /**
  * What a rendered VALUE must never carry:

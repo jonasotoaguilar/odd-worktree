@@ -2,14 +2,14 @@
 // T13 (S9, S12 — image-generation) and T29 (S25, S33): the local model catalog and its on-disk store.
 //
 // Contract under test:
-// - `lib/image-generation/local/catalog.js` is DATA plus pure helpers: the curated list of local
+// - `lib/image-generation/local/catalog.ts` is DATA plus pure helpers: the curated list of local
 //   models S9 offers beside the external providers. Every entry states a stable `id`, a human label,
 //   a family, a focus, the license the weights ship under, the components it is made of, the minimum
 //   memory, whether CPU generation is practical (`null` = unknown, never a guess), its generation
 //   defaults and which other entries it requires. Ids are unique, sizes are positive and a
 //   non-commercial license says `NON-COMMERCIAL` in its own field. It hands a command layer what a
 //   confirmation needs as data, and it validates its own data at load.
-// - `lib/image-generation/local/store.js` owns the disk under ONE injected root: it lists what is
+// - `lib/image-generation/local/store.ts` owns the disk under ONE injected root: it lists what is
 //   installed with the REAL byte size on disk, installs one catalog entry's missing components
 //   through an INJECTED transport (nothing here downloads anything itself), verifies each one against
 //   the catalog and fails closed, and removes an installed entry.
@@ -46,8 +46,8 @@ const {
   localModel,
   pendingOf,
   validateCatalog,
-} = require('../../lib/image-generation/local/catalog.js');
-const store = require('../../lib/image-generation/local/store.js');
+} = require('../../lib/image-generation/local/catalog.ts');
+const store = require('../../lib/image-generation/local/store.ts');
 
 // Every scratch directory this suite opens lives outside the worktree and is removed here.
 const scratch = [];

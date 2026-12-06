@@ -4,7 +4,7 @@
 // Contract under test:
 // - `lib/shared/sd-binding.ts` states the package, the version, the prefix, the automation's fixed argv and
 //   the exact command a person runs by hand, ONCE, outside both slices.
-// - `lib/image-generation/local/runtime-install.js` re-exports the SAME names from it, so every text
+// - `lib/image-generation/local/runtime-install.ts` re-exports the SAME names from it, so every text
 //   and every existing image test stays identical.
 // - The argv and the manual command both carry `--ignore-scripts` (S23).
 // - Neither slice is required by the shared module, and the video modules this task adds never
@@ -18,8 +18,8 @@ const path = require('node:path');
 const { describe, test } = require('node:test');
 
 const binding = require('../../lib/shared/sd-binding.ts');
-const imageInstall = require('../../lib/image-generation/local/runtime-install.js');
-const imageRuntime = require('../../lib/image-generation/local/runtime.js');
+const imageInstall = require('../../lib/image-generation/local/runtime-install.ts');
+const imageRuntime = require('../../lib/image-generation/local/runtime.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 
@@ -42,7 +42,7 @@ describe('the shared binding module', () => {
       'manualCommand',
       'npmArgv',
     ]) {
-      assert.equal(imageInstall[name], binding[name], `runtime-install.js exports the shared ${name}`);
+      assert.equal(imageInstall[name], binding[name], `runtime-install.ts exports the shared ${name}`);
     }
     const prefix = binding.bindingPrefix({ agentDir: '/home/someone/.pi/agent' });
     assert.equal(imageInstall.manualCommand(prefix), binding.manualCommand(prefix), 'one manual command text');
@@ -85,11 +85,11 @@ describe('the shared binding module', () => {
     }
     for (const relative of [
       path.join('lib', 'shared', 'sd-binding.ts'),
-      path.join('lib', 'video-generation', 'wan', 'engine.js'),
-      path.join('lib', 'video-generation', 'wan', 'install.js'),
-      path.join('lib', 'video-generation', 'readiness.js'),
-      path.join('lib', 'video-generation', 'sections.js'),
-      path.join('lib', 'video-generation', 'command.js'),
+      path.join('lib', 'video-generation', 'wan', 'engine.ts'),
+      path.join('lib', 'video-generation', 'wan', 'install.ts'),
+      path.join('lib', 'video-generation', 'readiness.ts'),
+      path.join('lib', 'video-generation', 'sections.ts'),
+      path.join('lib', 'video-generation', 'command.ts'),
     ]) {
       const source = fs.readFileSync(path.join(ROOT, relative), 'utf8');
       for (const target of requiresOf(source)) {

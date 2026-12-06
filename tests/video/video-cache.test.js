@@ -31,9 +31,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { MESSAGES, createCache } = require('../../lib/video-generation/cache.js');
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const { sha256File } = require('../../lib/video-generation/digest.js');
+const { MESSAGES, createCache } = require('../../lib/video-generation/cache.ts');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const { sha256File } = require('../../lib/video-generation/digest.ts');
 
 // Every scratch directory this suite opens lives outside the worktree and is removed here.
 const scratch = [];
@@ -244,7 +244,7 @@ describe('put stores the content under its digest', () => {
     assert.deepEqual(tempsIn(fixture.root), []);
   });
 
-  test('stores the bytes of a file, hashed through digest.js', () => {
+  test('stores the bytes of a file, hashed through digest.ts', () => {
     const fixture = cacheFixture();
     const file = path.join(fixture.base, 'local.mp4');
     fs.writeFileSync(file, BODY);

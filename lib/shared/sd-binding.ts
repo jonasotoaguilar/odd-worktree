@@ -9,7 +9,7 @@
 // Therefore the name, the version, the prefix, the automation's fixed argv and the exact command a
 // person runs by hand live HERE, outside both slices (like `lib/gpu-detect.js`): this module requires
 // neither slice, so the two cannot depend on each other through it, and `--ignore-scripts` (S23) is
-// spelled once for both. `lib/image-generation/local/runtime-install.js` re-exports these names
+// spelled once for both. `lib/image-generation/local/runtime-install.ts` re-exports these names
 // unchanged, so every existing text and test of that slice stays identical; the video slice reads
 // them directly.
 //

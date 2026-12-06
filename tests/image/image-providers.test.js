@@ -11,8 +11,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const settings = require('../../lib/image-generation/settings.js');
-const providers = require('../../lib/image-generation/providers/index.js');
+const settings = require('../../lib/image-generation/settings.ts');
+const providers = require('../../lib/image-generation/providers/index.ts');
 
 const SYNTHETIC_KEY = 'synthetic-key-value-that-must-never-be-printed';
 const OAUTH_TOKEN = 'synthetic-oauth-token-that-must-never-be-printed';

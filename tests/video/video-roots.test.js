@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 
-const { videoRoots, MESSAGES } = require('../../lib/video-generation/roots.js');
+const { videoRoots, MESSAGES } = require('../../lib/video-generation/roots.ts');
 
 describe('the roots of a video production', () => {
   test('the project holds the workspace and the agent dir holds the cache and the models', () => {

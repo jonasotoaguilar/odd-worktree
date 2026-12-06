@@ -12,11 +12,11 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const TOOL = require('../../lib/image-generation/tool.js');
-const TOOL_FILE = require.resolve('../../lib/image-generation/tool.js');
-const AUTH = require('../../lib/image-generation/auth.js');
-const PROVIDERS = require('../../lib/image-generation/providers/index.js');
-const SELECTION = require('../../lib/image-generation/selection.js');
+const TOOL = require('../../lib/image-generation/tool.ts');
+const TOOL_FILE = require.resolve('../../lib/image-generation/tool.ts');
+const AUTH = require('../../lib/image-generation/auth.ts');
+const PROVIDERS = require('../../lib/image-generation/providers/index.ts');
+const SELECTION = require('../../lib/image-generation/selection.ts');
 const { loadExtension, defaultShellApi, expectedAgentTools, SHELL_SLOT } = require('../fixtures/load-extension.js');
 const { assertSameText, assertTextMatches, assertTextOmits } = require('../_support/redaction.js');
 
@@ -731,7 +731,7 @@ describe('a selected model is dispatched through the roster', () => {
         return typeof next === 'function' ? next([...options]) : next;
       },
     };
-    await require('../../lib/image-generation/command.js').runImageModelCommand({
+    await require('../../lib/image-generation/command.ts').runImageModelCommand({
       ctx: { cwd: process.cwd() },
       env,
       modelsRoot: path.join(agentRoot, 'image-models'),
@@ -1838,7 +1838,7 @@ describe('one deadline covers the whole operation, and an abort is safe', () => 
 });
 
 // The independent verifier's public-boundary regression: the REAL credential resolver
-// (`lib/image-generation/auth.js`) and the REAL transport (`lib/image-generation/subscription.js`)
+// (`lib/image-generation/auth.ts`) and the REAL transport (`lib/image-generation/subscription.ts`)
 // behind the tool, with Pi's provider registry and `fetch` as the only fakes. Nothing below injects
 // `resolveAuth` or `requestImage`, so what these cases observe is the shipped wiring: which provider
 // is asked, how often, whether anything leaves the process at all, and the exact sentence the person
@@ -2208,7 +2208,7 @@ describe('the extension registers it inside the shell API gate, outside the swit
     // WHO DOES WHAT, asserted precisely. Pi owns the MENU: the entry reaches it through the host's own
     // `registerProvider` recorder above, and Pi lists it by this `id`/`name`. THIS PACKAGE owns the OAuth
     // exchange, including the loopback callback: the registered provider carries this package's own
-    // entry points (named functions from lib/image-generation/auth.js — the fixture loads a fresh module
+    // entry points (named functions from lib/image-generation/auth.ts — the fixture loads a fresh module
     // instance per load, so the names and the shape are the identity that survives) and its authorize URL
     // sends the browser to the loopback redirect this package serves, not to a Pi callback.
     assert.deepEqual(Object.keys(codex[0].auth.oauth).sort(), ['isSubscription', 'login', 'loginLabel', 'name', 'refresh', 'toAuth'],
@@ -2308,7 +2308,7 @@ describe('the extension registers it inside the shell API gate, outside the swit
 
 // T32 (S30): `background` and `outputFormat` are per-call options over the settings block, they are
 // dispatched only where the route's wire really carries them, and the answer says honestly what the
-// SAVED header proves about alpha. The route capabilities live in `providers/index.js`, so a route
+// SAVED header proves about alpha. The route capabilities live in `providers/index.ts`, so a route
 // that cannot do it is refused BEFORE anything is sent or written.
 describe('T32 (S30): the two output options, and the header the answer is read from', () => {
   const TRANSPARENT_UNSUPPORTED = 'image_generate cannot make a transparent background on this provider: generate on a flat key colour (default #FF00FF) with `background` omitted and run scripts/key_to_alpha.py from the image-generation skill. Nothing was sent.';

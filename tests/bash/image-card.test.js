@@ -27,8 +27,8 @@ const {
   IMAGE_TITLE_ROLE,
   IMAGE_TOOL,
   imageAnswer,
-} = require('../../lib/image-generation/card.js');
-const { createImageCardResolver, registerImageCard } = require('../../lib/image-generation/card-resolver.js');
+} = require('../../lib/image-generation/card.ts');
+const { createImageCardResolver, registerImageCard } = require('../../lib/image-generation/card-resolver.ts');
 const { applyBashActivityHeading, toolsActivityDesign } = require('../../lib/bash/bash-design.ts');
 const { CARD_CONTENT, CARD_CONTENT_SLOT } = require('../../lib/cards/card-content.ts');
 const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
@@ -586,7 +586,7 @@ test('S3: a hostile theme, call or result draws nothing instead of breaking the 
 });
 
 test('S3: the modules carry no colour, no escape and no host package', () => {
-  for (const file of ['card.js', 'card-resolver.js']) {
+  for (const file of ['card.ts', 'card-resolver.ts']) {
     const source = readFileSync(join(__dirname, '..', '..', 'lib', 'image-generation', file), 'utf8');
     assert.doesNotMatch(source, /@earendil-works/, `${file} requires no host package`);
     assert.doesNotMatch(source, /\\u001b|\\x1b|String\.fromCharCode\(27\)/, `${file} writes no escape sequence down`);
@@ -596,8 +596,8 @@ test('S3: the modules carry no colour, no escape and no host package', () => {
     assert.doesNotMatch(source, /registerTool\(|\.execute\b|registerCommand\(/, `${file} registers and runs nothing`);
   }
   // The card never reads a settings document or a file: it draws what the call and its answer state.
-  for (const file of ['card.js', 'card-resolver.js']) {
+  for (const file of ['card.ts', 'card-resolver.ts']) {
     const source = readFileSync(join(__dirname, '..', '..', 'lib', 'image-generation', file), 'utf8');
-    assert.doesNotMatch(source, /node:fs|node:path|node:os|settings\.js/, `${file} reads nothing of the user's`);
+    assert.doesNotMatch(source, /node:fs|node:path|node:os|settings\.(?:js|ts)/, `${file} reads nothing of the user's`);
   }
 });

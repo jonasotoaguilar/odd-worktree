@@ -17,7 +17,7 @@
 //   A single sentence past the limit is refused, never cut;
 // - 400, 401, 403, 429, 5xx, any other status, a body that is not JSON and a body with no audio each
 //   answer ONE fixed sentence, and the body is never echoed;
-// - a key that a recorded voice string carried is redacted by `redact.js` (the positive control
+// - a key that a recorded voice string carried is redacted by `redact.ts` (the positive control
 //   below fails when that redaction is removed);
 // - every dependency is INJECTED: no test here opens a socket, reads a credential or writes outside
 //   a scratch OS temp directory, which is removed here.
@@ -32,13 +32,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const { createCache } = require('../../lib/video-generation/cache.js');
-const { createReadiness } = require('../../lib/video-generation/readiness.js');
-const { MESSAGES, narrate } = require('../../lib/video-generation/narration.js');
-const google = require('../../lib/video-generation/google-tts.js');
-const sections = require('../../lib/video-generation/sections.js');
-const auth = require('../../lib/video-generation/auth.js');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const { createCache } = require('../../lib/video-generation/cache.ts');
+const { createReadiness } = require('../../lib/video-generation/readiness.ts');
+const { MESSAGES, narrate } = require('../../lib/video-generation/narration.ts');
+const google = require('../../lib/video-generation/google-tts.ts');
+const sections = require('../../lib/video-generation/sections.ts');
+const auth = require('../../lib/video-generation/auth.ts');
 
 const scratch = [];
 

@@ -1,7 +1,7 @@
 'use strict';
 // T7 (S11, S12 — video-providers-local): the twelfth operation of `video_assets`, `video_generate`,
 // exercised through the boundary a caller sees — the tool the host receives, its declared schema,
-// `execute` and the result it answers — plus the pure frame/size rules of `generate.js`.
+// `execute` and the result it answers — plus the pure frame/size rules of `generate.ts`.
 //
 // Contract under test:
 // - The operation exists as the twelfth one, takes `prompt`, `seed`, `seconds`, `size`, `from_asset`
@@ -44,9 +44,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const TOOL = require('../../lib/video-generation/assets-tool.js');
-const generate = require('../../lib/video-generation/generate.js');
-const { createCache } = require('../../lib/video-generation/cache.js');
+const TOOL = require('../../lib/video-generation/assets-tool.ts');
+const generate = require('../../lib/video-generation/generate.ts');
+const { createCache } = require('../../lib/video-generation/cache.ts');
 
 const ENTRY = 'wan22-ti2v-5b-q4';
 const TEXT_ONLY = 'wan21-t2v-1.3b-q4';

@@ -26,8 +26,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const auth = require('../../lib/image-generation/auth.js');
-const tool = require('../../lib/image-generation/tool.js');
+const auth = require('../../lib/image-generation/auth.ts');
+const tool = require('../../lib/image-generation/tool.ts');
 const { loadExtension } = require('../fixtures/load-extension.js');
 const { assertSameText, assertTextOmits } = require('../_support/redaction.js');
 

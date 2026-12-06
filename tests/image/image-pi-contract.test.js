@@ -2,7 +2,7 @@
 // S32 (T33 — image-generation): the guard that stops this package's readiness tests from drifting
 // away from the host again.
 //
-// The bug this pins: `providers/index.js` classified `oauth`/`oauth2`/`oidc` as login sources and
+// The bug this pins: `providers/index.ts` classified `oauth`/`oauth2`/`oidc` as login sources and
 // `env`/`command`/`api-key`/… as key sources, but Pi 1.8 never sends any of those from
 // `getProviderAuthStatus`. It sends exactly the six literals its own `AuthStatus` declares, and the
 // login/key question is a second read. So this test reads Pi's OWN declaration out of the installed
@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const providers = require('../../lib/image-generation/providers/index.js');
+const providers = require('../../lib/image-generation/providers/index.ts');
 
 const PACKAGE = '@earendil-works/pi-coding-agent';
 const DECLARATION = path.join('dist', 'core', 'provider-composer.d.ts');

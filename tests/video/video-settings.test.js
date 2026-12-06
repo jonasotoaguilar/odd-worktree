@@ -33,10 +33,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const sections = require('../../lib/video-generation/sections.js');
-const settings = require('../../lib/video-generation/settings.js');
-const resolve = require('../../lib/video-generation/resolve.js');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const sections = require('../../lib/video-generation/sections.ts');
+const settings = require('../../lib/video-generation/settings.ts');
+const resolve = require('../../lib/video-generation/resolve.ts');
 
 const scratch = [];
 

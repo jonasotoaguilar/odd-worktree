@@ -35,9 +35,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createCache } = require('../../lib/video-generation/cache.js');
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const { stockFetch, stockSearch } = require('../../lib/video-generation/stock.js');
+const { createCache } = require('../../lib/video-generation/cache.ts');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const { stockFetch, stockSearch } = require('../../lib/video-generation/stock.ts');
 
 const KEY = 'synthetic-pexels-key-not-a-real-credential';
 const PIXABAY_KEY = 'synthetic-pixabay-key-not-a-real-credential';

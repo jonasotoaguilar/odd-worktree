@@ -26,8 +26,8 @@
 //   the animatable allowlist, the CLI surface and the project file the CLI writes;
 // - the design file carries real design decisions (four named palettes with hex values, a type scale
 //   per frame shape, the contrast floor) rather than adjectives;
-// - the ffmpeg file states the numbers OUR engine really uses, compared against `profiles.js`,
-//   `compose/video.js` and `compose/audio.js` themselves instead of being trusted as text;
+// - the ffmpeg file states the numbers OUR engine really uses, compared against `profiles.ts`,
+//   `compose/video.ts` and `compose/audio.ts` themselves instead of being trusted as text;
 // - the workflows cover only what these tools produce: a talking-head, avatar, lip-sync or faceswap
 //   piece is not something this slice can make, so the word for it may not appear;
 // - the preflight hard stop of S13 is machine-checkable: the FIRST execution step names `video_assets`
@@ -56,26 +56,26 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { createVideoAssetsTool } = require('../../lib/video-generation/assets-tool.js');
-const fileImport = require('../../lib/video-generation/file-import.js');
-const { createVideoComposeTool } = require('../../lib/video-generation/compose-tool.js');
-const { ARTIFACTS, validateArtifact } = require('../../lib/video-generation/artifacts.js');
+const { createVideoAssetsTool } = require('../../lib/video-generation/assets-tool.ts');
+const fileImport = require('../../lib/video-generation/file-import.ts');
+const { createVideoComposeTool } = require('../../lib/video-generation/compose-tool.ts');
+const { ARTIFACTS, validateArtifact } = require('../../lib/video-generation/artifacts.ts');
 const {
   DEFAULT_MOTION_STRENGTH,
   MOTION_TYPES,
   SEGMENT_KINDS,
   TRANSITION_TYPES,
   validateTimeline,
-} = require('../../lib/video-generation/compose/timeline.js');
-const { PROFILE_ASPECTS, PROFILES, profileForSize } = require('../../lib/video-generation/compose/profiles.js');
-const { buildMixArgv, muxAudio } = require('../../lib/video-generation/compose/audio.js');
-const { buildArgv } = require('../../lib/video-generation/compose/video.js');
-const hyperframes = require('../../lib/video-generation/compose/hyperframes.js');
-const { CATALOG } = require('../../lib/video-generation/piper/catalog.js');
-const { POOL } = require('../../lib/video-generation/wan/catalog.js');
-const generate = require('../../lib/video-generation/generate.js');
-const PUBLISH = require('../../lib/video-generation/publish.js');
-const { sectionIds, optionsOf } = require('../../lib/video-generation/sections.js');
+} = require('../../lib/video-generation/compose/timeline.ts');
+const { PROFILE_ASPECTS, PROFILES, profileForSize } = require('../../lib/video-generation/compose/profiles.ts');
+const { buildMixArgv, muxAudio } = require('../../lib/video-generation/compose/audio.ts');
+const { buildArgv } = require('../../lib/video-generation/compose/video.ts');
+const hyperframes = require('../../lib/video-generation/compose/hyperframes.ts');
+const { CATALOG } = require('../../lib/video-generation/piper/catalog.ts');
+const { POOL } = require('../../lib/video-generation/wan/catalog.ts');
+const generate = require('../../lib/video-generation/generate.ts');
+const PUBLISH = require('../../lib/video-generation/publish.ts');
+const { sectionIds, optionsOf } = require('../../lib/video-generation/sections.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SKILL_DIR = path.join(ROOT, 'skills', 'video-generation');
@@ -398,14 +398,14 @@ const REQUIRED_OPERATIONS = [...createVideoAssetsTool({}).parameters.properties.
 
 // Every document the skill may quote a key of, so the quoted-key check can tell a promised
 // parameter from a field the artifacts and the timeline really declare. The artifact fields are
-// read from `artifacts.js` itself; the rest is the shape `compose-tool.js` and `compose/timeline.js`
+// read from `artifacts.ts` itself; the rest is the shape `compose-tool.ts` and `compose/timeline.ts`
 // validate, restated here as the closed vocabulary a template may use.
 function artifactFieldNames() {
   return ARTIFACTS.flatMap((entry) => entry.fields.map((declared) => declared.key));
 }
 
 const DOCUMENT_FIELDS = [
-  // `compose/timeline.js`: a segment, its motion, its transition and its caption.
+  // `compose/timeline.ts`: a segment, its motion, its transition and its caption.
   'segments',
   'width',
   'height',
@@ -423,7 +423,7 @@ const DOCUMENT_FIELDS = [
   'text',
   'start',
   'end',
-  // `compose-tool.js`: the optional audio block.
+  // `compose-tool.ts`: the optional audio block.
   'audio',
   'narration',
   'music',
@@ -436,7 +436,7 @@ const DOCUMENT_FIELDS = [
   'attack_ms',
   'release_ms',
   'loudnorm_target',
-  // `narration.js`: one script section and its delivery cues.
+  // `narration.ts`: one script section and its delivery cues.
   'delivery',
   'rate',
   'intensity',
@@ -444,7 +444,7 @@ const DOCUMENT_FIELDS = [
   'lead_in_seconds',
   'tail_seconds',
   'markup_text',
-  // `narration.js` / `music.js` answers and the manifest.
+  // `narration.ts` / `music.ts` answers and the manifest.
   'voice',
   'digest',
   'licence',
@@ -458,18 +458,18 @@ const DOCUMENT_FIELDS = [
   'engine',
   'output',
   'candidates',
-  // `music.js`: what a synthesized bed and a searched track record.
+  // `music.ts`: what a synthesized bed and a searched track record.
   'cuts',
   'mood',
   'tempo',
   'seed',
   'attribution',
-  // `compose/hyperframes.js` and `resolve.js`: the result a refused step answers with.
+  // `compose/hyperframes.ts` and `resolve.ts`: the result a refused step answers with.
   'ok',
   'step',
   'sentence',
   'tail',
-  // `stock.js` / `music.js`: what one candidate and one recorded entry carry.
+  // `stock.ts` / `music.ts`: what one candidate and one recorded entry carry.
   'provider',
   'pageUrl',
   'downloadUrl',
@@ -479,7 +479,7 @@ const DOCUMENT_FIELDS = [
 
 // The proper nouns the skill is allowed to write: the two stock providers, the two music sources (one
 // of them a service), the three voices, Pi and the optional engine. They are the closed catalog of
-// `sections.js` plus the host, not a free list.
+// `sections.ts` plus the host, not a free list.
 const PROPER_NOUNS = [
   'Pexels',
   'Pixabay',
@@ -1551,7 +1551,7 @@ describe('the generated clip reference', () => {
   });
 
   test('quotes the per-shot length the module itself allows, and no figure it does not', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'lib', 'video-generation', 'generate.js'), 'utf8');
+    const source = fs.readFileSync(path.join(ROOT, 'lib', 'video-generation', 'generate.ts'), 'utf8');
     const caps = new Map(
       [...source.matchAll(/'([a-z0-9.-]+)': Object\.freeze\(\{ presets: [^}]*maxFrames: (\d+) \}\)/g)]
         .map((match) => [match[1], Number(match[2])]),

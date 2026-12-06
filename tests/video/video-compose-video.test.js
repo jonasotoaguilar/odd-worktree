@@ -2,18 +2,18 @@
 // T5 (S5, S6 — video-generation): the deterministic ffmpeg core of a composed video.
 //
 // Contract under test:
-// - `compose/profiles.js` declares the four platform shapes (16:9, 9:16, 1:1, 21:9) with the pixel
+// - `compose/profiles.ts` declares the four platform shapes (16:9, 9:16, 1:1, 21:9) with the pixel
 //   size, frame rate, encoder, crf and the duration cap each one carries, frozen, and refuses a
 //   shape or a size it does not declare with one fixed sentence.
-// - `compose/timeline.js` owns the SEGMENT contract — id, kind, one-file-name `file`, duration,
+// - `compose/timeline.ts` owns the SEGMENT contract — id, kind, one-file-name `file`, duration,
 //   `in_seconds`, `motion`, `transition_in` and segment-local `caption` — and answers the FIRST
 //   failing field as one fixed sentence. It also owns the cut arithmetic every later phase reads:
 //   `segmentLayout` (where each segment starts and ends once a crossfade is accounted for),
 //   `timelineDuration` and `timelineCaptions` (the local caption times on the timeline's clock).
-// - `compose/subtitles.js` is pure: the same captions, style and size answer the same ASS bytes on
+// - `compose/subtitles.ts` is pure: the same captions, style and size answer the same ASS bytes on
 //   every run, escaped so no caption can become markup, ordered by start then end then as given.
 //   The SRT writer is the same document in SubRip.
-// - `compose/video.js` answers the exact ffmpeg argv of one cut — still motion through `zoompan`,
+// - `compose/video.ts` answers the exact ffmpeg argv of one cut — still motion through `zoompan`,
 //   scale and pad to the target frame, `xfade` for a crossfade and `concat` for a cut, the ASS
 //   burn-in through the `ass` filter — carrying the determinism flags the spec makes mandatory
 //   (`-threads 1`, `-fflags +bitexact`, `-flags:v +bitexact`, `-map_metadata -1`, one fixed
@@ -36,11 +36,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const profiles = require('../../lib/video-generation/compose/profiles.js');
-const timelineModule = require('../../lib/video-generation/compose/timeline.js');
-const subtitles = require('../../lib/video-generation/compose/subtitles.js');
-const video = require('../../lib/video-generation/compose/video.js');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const profiles = require('../../lib/video-generation/compose/profiles.ts');
+const timelineModule = require('../../lib/video-generation/compose/timeline.ts');
+const subtitles = require('../../lib/video-generation/compose/subtitles.ts');
+const video = require('../../lib/video-generation/compose/video.ts');
 
 const scratch = [];
 
@@ -673,7 +673,7 @@ describe('rendering one cut', () => {
     };
   }
 
-  /** The compose bundle's duration reader: seconds, the shape `audio.js` reads a duration in. */
+  /** The compose bundle's duration reader: seconds, the shape `audio.ts` reads a duration in. */
   const probeOf = (seconds) => async () => seconds;
 
   test('the injected runner is called once, with the binary, the fixed argv and the bound', async () => {

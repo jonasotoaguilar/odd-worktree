@@ -1,8 +1,8 @@
 'use strict';
 // image-generation T26 (S15, S16, S18): ONE selected image provider, and the resolution that keeps it.
 //
-// Everything here is read at the public boundary the two callers use: `lib/image-generation/selection.js`
-// for the rule itself and `settings.js` for the stored shape and its migration. The readiness values
+// Everything here is read at the public boundary the two callers use: `lib/image-generation/selection.ts`
+// for the rule itself and `settings.ts` for the stored shape and its migration. The readiness values
 // are synthetic and the Pi registry is faked at the one boundary the resolver may read
 // (`getProviderAuthStatus`), so nothing here reaches a credential file, a provider or the network.
 
@@ -12,10 +12,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const selection = require('../../lib/image-generation/selection.js');
-const settings = require('../../lib/image-generation/settings.js');
-const providers = require('../../lib/image-generation/providers/index.js');
-const catalog = require('../../lib/image-generation/local/catalog.js');
+const selection = require('../../lib/image-generation/selection.ts');
+const settings = require('../../lib/image-generation/settings.ts');
+const providers = require('../../lib/image-generation/providers/index.ts');
+const catalog = require('../../lib/image-generation/local/catalog.ts');
 
 const scratch = [];
 function scratchDir() {

@@ -2,7 +2,7 @@
 // T1 (S1, S6 — video-generation): the on-disk workspace and the artifact contract.
 //
 // Contract under test:
-// - WHERE a workspace lives is the caller's decision, not this module's. `workspace.js` takes the
+// - WHERE a workspace lives is the caller's decision, not this module's. `workspace.ts` takes the
 //   workspace ROOT as an injected parameter and owns only the layout relative to it:
 //   `<root>/<slug>/plan.json`, `script.json`, `scene_plan.json`, `assets.json`, `timeline.json`
 //   and `render.json`, beside the `assets/` directory retrieved media lands in and the `renders/`
@@ -33,10 +33,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { MESSAGES, WorkspaceError } = require('../../lib/video-generation/errors.js');
-const { ARTIFACTS, ARTIFACT_NAMES, artifactFile, validateArtifact } = require('../../lib/video-generation/artifacts.js');
-const { sha256File, recordAsset, verifyAsset } = require('../../lib/video-generation/digest.js');
-const { openWorkspace, validateSlug, workspacePaths } = require('../../lib/video-generation/workspace.js');
+const { MESSAGES, WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const { ARTIFACTS, ARTIFACT_NAMES, artifactFile, validateArtifact } = require('../../lib/video-generation/artifacts.ts');
+const { sha256File, recordAsset, verifyAsset } = require('../../lib/video-generation/digest.ts');
+const { openWorkspace, validateSlug, workspacePaths } = require('../../lib/video-generation/workspace.ts');
 
 // Every scratch directory this suite opens lives outside the worktree and is removed here.
 const scratch = [];
@@ -371,13 +371,13 @@ describe('validating one artifact', () => {
     const sources = (directory) => fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
       const full = path.join(directory, entry.name);
       if (entry.isDirectory()) return sources(full);
-      return entry.name.endsWith('.js') ? [full] : [];
+      return entry.name.endsWith('.ts') ? [full] : [];
     });
     const files = sources(dir);
     assert.ok(files.length > 0, 'the module directory holds source files');
-    // The one allowed exception: auth.js loads the host's own `@earendil-works/pi-ai/compat`, a peer
+    // The one allowed exception: auth.ts loads the host's own `@earendil-works/pi-ai/compat`, a peer
     // dependency declared in package.json, lazily and only to build a login provider.
-    const HOST_PEER = new Map([['auth.js', new Set(['@earendil-works/pi-ai/compat'])]]);
+    const HOST_PEER = new Map([['auth.ts', new Set(['@earendil-works/pi-ai/compat'])]]);
     for (const full of files) {
       const file = path.relative(dir, full);
       const source = fs.readFileSync(full, 'utf8');

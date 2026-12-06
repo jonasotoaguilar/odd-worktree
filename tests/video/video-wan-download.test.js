@@ -2,7 +2,7 @@
 // T5 (S9, S10 — video-providers-local): installing one pool entry.
 //
 // Contract under test:
-// - `lib/video-generation/wan/download.js` checks the free disk FIRST, before any request, and
+// - `lib/video-generation/wan/download.ts` checks the free disk FIRST, before any request, and
 //   refuses with one fixed sentence naming the needed and the available amounts in GiB.
 // - It downloads only the components that are not already installed, one at a time, through the
 //   piper transport (bounded by the row's own size and host), verifies the exact byte count and the
@@ -24,10 +24,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { formatGib, requiredFreeBytes } = require('../../lib/video-generation/wan/catalog.js');
-const { WorkspaceError } = require('../../lib/video-generation/errors.js');
-const { installEntry } = require('../../lib/video-generation/wan/download.js');
-const { acceptComponent, componentPath, modelsDir, PART_SUFFIX, DIGEST_SUFFIX, status } = require('../../lib/video-generation/wan/store.js');
+const { formatGib, requiredFreeBytes } = require('../../lib/video-generation/wan/catalog.ts');
+const { WorkspaceError } = require('../../lib/video-generation/errors.ts');
+const { installEntry } = require('../../lib/video-generation/wan/download.ts');
+const { acceptComponent, componentPath, modelsDir, PART_SUFFIX, DIGEST_SUFFIX, status } = require('../../lib/video-generation/wan/store.ts');
 
 const scratch = [];
 
@@ -418,8 +418,8 @@ describe('cancelling an install', () => {
 
 describe('the transport sentences a Wan install prints never say "piper"', () => {
   test('every transport sentence that names the piper slice is restated here', () => {
-    const piper = require('../../lib/video-generation/piper/download.js');
-    const { TRANSPORT_SENTENCES } = require('../../lib/video-generation/wan/download.js');
+    const piper = require('../../lib/video-generation/piper/download.ts');
+    const { TRANSPORT_SENTENCES } = require('../../lib/video-generation/wan/download.ts');
 
     for (const [code, sentence] of Object.entries(TRANSPORT_SENTENCES)) {
       assert.equal(typeof piper.MESSAGES[code], 'string', `${code} is a code the transport really raises`);

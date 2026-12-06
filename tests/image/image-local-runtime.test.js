@@ -2,7 +2,7 @@
 // image-generation T14 (S12): the in-process local runtime and the tool's local route.
 //
 // Contract under test:
-// - `lib/image-generation/local/runtime.js` owns ONE generation through an INJECTED binding shaped
+// - `lib/image-generation/local/runtime.ts` owns ONE generation through an INJECTED binding shaped
 //   like the package it is aligned to, `stable-diffusion-cpp-node-api` 0.15.0, whose surface was READ
 //   from the registry: `StableDiffusionContext.create({ modelPath })` resolving a context,
 //   `context.generateImage({ prompt, negativePrompt, width, height, sampleParams: { sampleSteps },
@@ -31,8 +31,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const runtime = require('../../lib/image-generation/local/runtime.js');
-const TOOL = require('../../lib/image-generation/tool.js');
+const runtime = require('../../lib/image-generation/local/runtime.ts');
+const TOOL = require('../../lib/image-generation/tool.ts');
 
 // Every scratch tree this suite opens lives outside the worktree and is removed here.
 const scratch = [];
@@ -162,7 +162,7 @@ function installModel(agentRoot, id) {
 }
 
 function catalogEntry(id) {
-  return require('../../lib/image-generation/local/catalog.js').localModel(id);
+  return require('../../lib/image-generation/local/catalog.ts').localModel(id);
 }
 
 const SESSION_ID = 'session-1';

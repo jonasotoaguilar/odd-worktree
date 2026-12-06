@@ -28,7 +28,7 @@ const { LIB_DIR, installDefaultShellApi, stubbedSource } = require('../fixtures/
 
 const COMMAND = 'video-generation';
 const VIDEO_TOOLS = ['video_assets', 'video_compose'];
-// `lib/video-generation/auth.js` `SERVICE_ORDER`: the catalog order the registration walks.
+// `lib/video-generation/auth.ts` `SERVICE_ORDER`: the catalog order the registration walks.
 const VIDEO_PROVIDERS = ['video-pexels', 'video-pixabay', 'video-freesound', 'video-azure', 'video-elevenlabs', 'video-google'];
 // The image login, assembled the way this package's own suites assemble it, so no shipped test ever
 // carries the retired name it must not contain.

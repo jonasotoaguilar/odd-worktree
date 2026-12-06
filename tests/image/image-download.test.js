@@ -2,7 +2,7 @@
 // T18 (S9 — image-generation): the HTTPS download transport the local install path needs.
 //
 // Contract under test:
-// - `lib/image-generation/local/download.js` owns ONE outbound download. It resumes into the
+// - `lib/image-generation/local/download.ts` owns ONE outbound download. It resumes into the
 //   caller's `.partial` target from the bytes already on disk, never writes past the size the
 //   catalog states, follows no redirect EXCEPT the one bounded publisher hop a digest-pinned
 //   Hugging Face catalog entry needs (at most two, to an exact operator host, never retried),
@@ -27,14 +27,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const command = require('../../lib/image-generation/command.js');
-const store = require('../../lib/image-generation/local/store.js');
+const command = require('../../lib/image-generation/command.ts');
+const store = require('../../lib/image-generation/local/store.ts');
 const {
   DownloadError,
   MESSAGES,
   createDownloadTransport,
   downloadToFile,
-} = require('../../lib/image-generation/local/download.js');
+} = require('../../lib/image-generation/local/download.ts');
 
 // Every scratch directory this suite opens lives outside the worktree and is removed here.
 const scratch = [];

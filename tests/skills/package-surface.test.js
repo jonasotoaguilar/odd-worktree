@@ -261,7 +261,7 @@ describe('manifest', () => {
       path.join('skills', 'image-generation', 'SKILL.md'),
       path.join('docs', 'reference.md'),
       path.join('docs', 'codebase', 'invariants.md'),
-      path.join('lib', 'image-generation', 'auth.js'),
+      path.join('lib', 'image-generation', 'auth.ts'),
       path.join('extensions', 'odd-worktree-tools.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
       // credential suite that once carried the deleted login name.
@@ -287,7 +287,7 @@ describe('manifest', () => {
   // and both remedies are pinned here, in the files that ship them.
   test('the image login Pi lists, and the account login it falls back to, are shipped', () => {
     const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
-    const auth = read('lib', 'image-generation', 'auth.js');
+    const auth = read('lib', 'image-generation', 'auth.ts');
     assert.ok(auth.includes(`'${IMAGE_LOGIN}'`), 'auth.js registers the provider id Pi lists');
     assert.ok(auth.includes(`'${IMAGE_LOGIN_NAME}'`), 'with the display name the person reads in /login');
     assert.ok(auth.includes(`'${ACCOUNT_LOGIN}'`), 'and names the account login it falls back to');
@@ -351,7 +351,7 @@ describe('manifest', () => {
     // and store, the `/image-generation` command and the pure panel view it mounts (T27), and the
     // header alpha read of the saved bytes (T32). A new module is a new row here, not a quiet addition.
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'lib', 'image-generation')).sort(),
-      ['alpha.js', 'auth.js', 'card-resolver.js', 'card.js', 'command.js', 'local', 'picker-view.js', 'providers', 'selection.js', 'settings.js', 'subscription.js', 'tool.js'],
+      ['alpha.ts', 'auth.ts', 'card-resolver.ts', 'card.ts', 'command.ts', 'local', 'picker-view.ts', 'providers', 'selection.ts', 'settings.ts', 'subscription.ts', 'tool.ts'],
       'the image slice is the auth adapter, the transport, the one tool, the settings block, the provider roster, the selection resolver, the local catalog, the picker command, its pure panel view and the alpha header read');
     for (const gone of ['card-files-mode', 'cards-customize']) {
       assert.equal(shippedStems.includes(gone), false, `lib/${gone} is gone (S1)`);

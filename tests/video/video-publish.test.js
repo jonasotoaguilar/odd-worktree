@@ -27,9 +27,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const PUBLISH = require('../../lib/video-generation/publish.js');
-const { PROFILES } = require('../../lib/video-generation/compose/profiles.js');
-const { openWorkspace } = require('../../lib/video-generation/workspace.js');
+const PUBLISH = require('../../lib/video-generation/publish.ts');
+const { PROFILES } = require('../../lib/video-generation/compose/profiles.ts');
+const { openWorkspace } = require('../../lib/video-generation/workspace.ts');
 
 const SLUG = 'demo';
 const VIDEO_BYTES = Buffer.from('synthetic rendered picture standing in for a real clip', 'utf8');

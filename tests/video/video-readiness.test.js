@@ -4,11 +4,11 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('node:test');
 
-const { createReadiness } = require('../../lib/video-generation/readiness.js');
-const wanCatalog = require('../../lib/video-generation/wan/catalog.js');
-const wanEngine = require('../../lib/video-generation/wan/engine.js');
-const piperInstall = require('../../lib/video-generation/piper/install.js');
-const { optionsOf, sectionIds } = require('../../lib/video-generation/sections.js');
+const { createReadiness } = require('../../lib/video-generation/readiness.ts');
+const wanCatalog = require('../../lib/video-generation/wan/catalog.ts');
+const wanEngine = require('../../lib/video-generation/wan/engine.ts');
+const piperInstall = require('../../lib/video-generation/piper/install.ts');
+const { optionsOf, sectionIds } = require('../../lib/video-generation/sections.ts');
 
 const ok = { status: 0, stdout: '', stderr: '', error: null };
 const registryWith = (configuredServices) => ({

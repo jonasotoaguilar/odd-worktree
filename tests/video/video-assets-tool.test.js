@@ -38,10 +38,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const TOOL = require('../../lib/video-generation/assets-tool.js');
-const MUSIC = require('../../lib/video-generation/music.js');
-const { createCache } = require('../../lib/video-generation/cache.js');
-const { validateArtifact } = require('../../lib/video-generation/artifacts.js');
+const TOOL = require('../../lib/video-generation/assets-tool.ts');
+const MUSIC = require('../../lib/video-generation/music.ts');
+const { createCache } = require('../../lib/video-generation/cache.ts');
+const { validateArtifact } = require('../../lib/video-generation/artifacts.ts');
 
 const KEY = 'synthetic-pexels-key-not-a-real-credential';
 const FREESOUND_KEY = 'synthetic-freesound-key-not-a-real-credential';
@@ -854,8 +854,8 @@ describe('no credential reaches a result', () => {
 
 describe('the narration cue vocabulary the schema announces', () => {
   test('the sections description names exactly the cue keys narrate() accepts, and none of the retired ones', () => {
-    const { createVideoAssetsTool } = require('../../lib/video-generation/assets-tool.js');
-    const narration = require('../../lib/video-generation/narration.js');
+    const { createVideoAssetsTool } = require('../../lib/video-generation/assets-tool.ts');
+    const narration = require('../../lib/video-generation/narration.ts');
     const tool = createVideoAssetsTool({ ctx: { cwd: '/tmp', modelRegistry: {} }, env: { PI_CODING_AGENT_DIR: '/tmp/agent-x' } });
     const text = tool.parameters.properties.sections.description;
     for (const key of ['rate', 'intensity', 'stress_words', 'lead_in_seconds', 'tail_seconds', 'markup_text']) {
@@ -871,7 +871,7 @@ describe('the narration cue vocabulary the schema announces', () => {
 // --- narration follows the engine that answered ----------------------------------------------
 
 // The tool that narrates through its OWN runner, so what narration would receive is observable: the
-// injected `narrate` calls `options.run` exactly as `narration.js` does, with the literal bin `piper`
+// injected `narrate` calls `options.run` exactly as `narration.ts` does, with the literal bin `piper`
 // and narration's fixed argv, and the test asserts what the wiring turned that into.
 function narratingTool(engine) {
   const root = scratchDir();

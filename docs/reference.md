@@ -96,6 +96,14 @@ and `GENTLE_PI_ISSUES_KEY` override them when they hold a non-empty value, and
 no host shortcut either: it is reached by typing the command, or by a rail click
 that dispatches it.
 
+**Where a panel is drawn.** `/warp` (the selector, its create panel and the
+pending-changes question) and `/image-generation` take the INPUT SLOT: one
+`ctx.ui.custom` call with no options object, the slot Pi's own dialogs use. The
+input line is replaced while the panel is open and the panel's rows are laid out
+in the screen, so its frame is opaque and the terminal's background shows behind
+it. An overlay instead composites its cells over the transcript, which reads as a
+box painted on top of the input.
+
 `/warp` selector — the footer legend is the key reference. Its top rule carries
 the heading `Warp · n worktrees`, `n` being the checkouts its listing holds; the
 extended list reads `Warp · all n worktrees`, that same count plus the checkouts
@@ -3094,7 +3102,7 @@ shell API gate and outside every module switch, beside the login and the tool.
 
 **The panel is the one `/warp` draws (T27).** `lib/image-generation/picker-view.js` is a pure
 component — `state + key -> new state/effect`, `render(width) -> lines` — mounted through
-`ctx.ui.custom` as a bottom-anchored, full-width overlay: a rounded frame whose bold title is the
+`ctx.ui.custom` in the INPUT SLOT, with no options object: a rounded frame whose bold title is the
 panel's name alone on the entry screen (`Image generation`) and counts only what its own list holds
 on each list (`Image generation · 4 providers`, `Image generation · 4 local models`), then TWO dim
 header lines, a blank row, the list with the focused row on the theme's selection band, a blank row,
@@ -3156,14 +3164,18 @@ documents too, and an explicit per-call option still beats both.
 
 **The login hand-off (S31b).** Pi 1.8 handles `/login` in the terminal before any extension can see
 it, exposes no function that starts a login and no function that stores a credential, so this
-package cannot start one. Instead, `enter` on an external provider that is NOT ready closes the
-panel, prefills the editor with `/login <id>` through `ctx.ui.setEditorText` and posts ONE notice —
-`Codex (ChatGPT subscription) is not connected: press Enter to run /login codex-images.` The person
-presses Enter once and lands in Pi's own login for that provider. The ids are the Pi provider ids
+package cannot call one. Instead, `enter` on an external provider that is NOT ready closes the
+panel, prefills the editor with `/login <id>` through `ctx.ui.setEditorText`, SUBMITS it for the
+person and posts ONE notice — `Codex (ChatGPT subscription) is not connected: opening /login
+codex-images.` Pi's own login for that provider opens without a key pressed. The submit is one
+synthetic Enter pushed into the terminal's input on the next tick, after the host restored the
+editor the panel was mounted over, and it is sent only while the editor still holds exactly the
+command written here — a draft typed meanwhile is never submitted — and only on a real terminal: a
+piped or RPC session reads that same stream as protocol lines, so nothing is pushed there. The ids are the Pi provider ids
 the roster already carries: `codex` -> `codex-images` (the image login this package registers),
 `openai` -> `openai`, `google` -> `google`, `openrouter` -> `openrouter`. A host without
-`setEditorText` gets the same notice, which names the command to type. The package never writes a
-credential, never runs the login and never calls a Pi private module.
+`setEditorText` gets a notice that names the command to type, and nothing is submitted. The package
+never writes a credential, never runs the login itself and never calls a Pi private module.
 
 **The external list is the roster.** Every provider Pi knows is listed with its readiness —
 `ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one

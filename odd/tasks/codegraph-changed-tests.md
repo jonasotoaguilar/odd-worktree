@@ -84,3 +84,12 @@ the `.ts` case refinement the user asked for. `lib/codegraph-case-map.js` 11 tes
 
 L8. The cross-language probe (S5) ran on a clone in `/tmp`, never on the user's checkout: the reviewgraph tree was
 left untouched and the clone was removed afterwards.
+
+L9. Manual check against the user's own drawing (function_a modified: function_b, function_c, then function_d, with
+four tests under them and a fifth that shares no edge), plus two control chains. At the default depth the answer was
+`Test 1, Test 2, Test 3, Test 4, Chain 5` — every test that reaches `function_a`, and the unrelated `Test 5` absent.
+The six-level control chain was absent too, so the boundary is five levels; `depth: 8` returned it. Commit 856d202
+makes that boundary a knob, keeping 5 as the default the user asked for.
+
+L10. The fixture used for L9 was committed only to be diffed against and then removed from the branch history; the
+tree is clean and the branch holds the feature and the depth fix alone.

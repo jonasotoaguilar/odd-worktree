@@ -151,8 +151,12 @@ function sharedDocumentPath(repo) {
 function warpCreateUi(panelAnswer) {
   const ui = {
     mounts: 0,
-    custom: async () => {
+    // The options object of every mount, so the suite can assert WHICH slot the
+    // flow paints in (S2).
+    options: [],
+    custom: async (_factory, options) => {
       ui.mounts += 1;
+      ui.options.push(options);
       if (ui.mounts === 1) return { create: true };
       if (ui.mounts === 2) return panelAnswer;
       return undefined;
@@ -257,6 +261,11 @@ describe('the /warp panel create front', () => {
       // The create flow closed back into the selector, so the front reported a
       // create; the click asked for none of these notices.
       assert.ok(ui.mounts >= 3, `the selector was not handed back after the create (${ui.mounts} mounts)`);
+      // S2: every screen of the flow — the selector opened, the create panel and
+      // the selector handed back — takes the INPUT SLOT, which is `ctx.ui.custom`
+      // with no options object. An `overlay: true` mount paints over the input.
+      assert.deepEqual(ui.options, ui.options.map(() => undefined),
+        `every /warp mount takes the input slot (got ${JSON.stringify(ui.options)})`);
       assert.deepEqual(notifications, [], 'a clean create fires no notification it did not ask for');
       // S3/S4: the checkout's directory is the whole record — no list file exists.
       assert.equal(fs.existsSync(sharedDocumentPath(repo)), false, 'no list document is written');
@@ -418,13 +427,14 @@ describe('the /warp panel create front', () => {
 // stale registry row can never become a selectable checkout.
 describe('/warp selector after a removal', () => {
   function mountSelector() {
-    const state = { rows: null };
-    const custom = async (factory) => {
+    const state = { rows: null, options: [] };
+    const custom = async (factory, options) => {
+      state.options.push(options);
       const component = factory({ requestRender: () => {} }, null, null, () => {});
       state.rows = renderedRows(component);
       return undefined;
     };
-    return { custom, rows: () => state.rows };
+    return { custom, rows: () => state.rows, options: () => state.options };
   }
 
   test('a removed checkout is not a row, and a live one still is', async () => {
@@ -457,6 +467,8 @@ describe('/warp selector after a removal', () => {
     const afterText = after.rows().join('\n');
     assert.ok(!afterText.includes('feat-removed'), `a removed checkout is never offered\n${afterText}`);
     assert.match(afterText, /feat-live/);
+    // S2: the selector takes the INPUT SLOT, never an overlay.
+    assert.deepEqual(after.options(), [undefined], 'the selector mounts in the input slot');
     assert.deepEqual(notifications, [], 'nothing is reported as an error');
   });
 });

@@ -100,6 +100,9 @@ function picker(script = {}) {
     setEditorText(text) {
       editor.push(text);
     },
+    getEditorText() {
+      return editor.length > 0 ? editor[editor.length - 1] : '';
+    },
     setStatus(key, text) {
       statuses.push({ key, text });
     },
@@ -1047,6 +1050,10 @@ function panelHost(script, answers) {
     setEditorText(text) {
       editor.push(text);
     },
+    // What the editor holds right now, which is what the login hand-off reads before it submits.
+    getEditorText() {
+      return editor.length > 0 ? editor[editor.length - 1] : '';
+    },
     select(title, options) {
       if (remainingAnswers === null) throw new Error('the select fallback must not run when the panel mounts');
       selectCalls.push({ title, options: [...options] });
@@ -1079,10 +1086,9 @@ test('14. a host with ctx.ui.custom mounts the T27 panel: two entries, d writes 
 
   assert.equal(result.changed, true);
   assert.equal(ui.mounts.length, 2, 'the panel is mounted again after the write, with the fresh header');
-  assert.deepEqual(ui.mounts[0].options, {
-    overlay: true,
-    overlayOptions: { anchor: 'bottom-center', width: '100%', margin: 0, maxHeight: 24 },
-  }, 'the `/warp` panel geometry');
+  // S2 (panel-input): the panel takes the INPUT SLOT — `ctx.ui.custom` with no options object, the
+  // slot Pi's own dialogs use — so it is laid out in the screen instead of composited over the input.
+  assert.equal(ui.mounts[0].options, undefined, 'the panel takes the input slot, not an overlay');
   assert.match(ui.mounts[0].firstFrame, /╭─ Image generation ─/, 'the entry screen is the first frame');
   assert.deepEqual(ui.mounts[0].firstFrame.split('\n').slice(4, 6).map((line) => line.slice(2, -2).trim()),
     ['▸ External providers', 'Local models'], 'two focusable entries, and headers above them');
@@ -1201,17 +1207,30 @@ test('16c. s on an untrusted or unwritable project posts one fixed sentence and 
 
 // --- 17. the login hand-off for a provider that is not ready (S31b) -----------------------
 
-const NOT_CONNECTED = 'OpenAI is not connected: press Enter to run /login openai.';
+const NOT_CONNECTED = 'OpenAI is not connected: opening /login openai.';
+const NO_PREFILL = 'OpenAI is not connected: run /login openai.';
 
-test('17. enter on a not-ready provider closes the panel, prefills /login <id> and writes nothing', async () => {
+// S31b: the submit is a seam, so a test never pushes a keystroke into a terminal. It records the guard
+// the shipped seam reads before it sends the Enter.
+function submitRecorder() {
+  const calls = [];
+  const submitEditor = (holds) => { calls.push({ holds }); };
+  return { calls, submitEditor };
+}
+
+test('17. enter on a not-ready provider closes the panel, prefills AND submits /login <id>, and writes nothing', async () => {
   const f = fixture();
   const ui = panelHost([['\r', '\u001b[B', '\r']]);
+  const submit = submitRecorder();
   const result = await run(f, {
     ui,
+    submitEditor: submit.submitEditor,
     registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }),
   });
 
   assert.deepEqual(ui.editor, ['/login openai'], 'the exact command Pi runs is prefilled');
+  assert.equal(submit.calls.length, 1, 'the login panel is opened for the person, not left on the editor');
+  assert.equal(submit.calls[0].holds(), true, 'the editor holds that command, so the Enter is sent');
   assert.equal(ui.mounts.length, 1, 'the panel closed instead of opening a model list');
   assert.deepEqual(texts({ notifications: ui.notifications }), [NOT_CONNECTED]);
   assert.equal(result.cancelled, true);
@@ -1226,36 +1245,84 @@ test('17b. each provider hands off to the Pi login id the roster already carries
     const f = fixture();
     const keys = ['\r', ...Array(index).fill('\u001b[B'), '\r'];
     const ui = panelHost([keys]);
-    await run(f, { ui, registry: registry() });
+    const submit = submitRecorder();
+    await run(f, { ui, submitEditor: submit.submitEditor, registry: registry() });
     assert.deepEqual(ui.editor, [`/login ${loginId}`], id);
-    assert.equal(texts({ notifications: ui.notifications })[0].endsWith(`press Enter to run /login ${loginId}.`), true, id);
+    assert.equal(submit.calls.length, 1, id);
+    assert.equal(texts({ notifications: ui.notifications })[0].endsWith(`opening /login ${loginId}.`), true, id);
     assert.equal(fs.existsSync(f.settingsFile), false, 'and nothing is written');
   }
 });
 
-test('17c. a host without setEditorText gets the same notice, which names the command to type', async () => {
+test('17c. a host without setEditorText gets the sentence that names the command, and nothing is submitted', async () => {
   const f = fixture();
   const ui = panelHost([['\r', '\u001b[B', '\r']]);
   delete ui.setEditorText;
-  await run(f, { ui, registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }) });
-  assert.deepEqual(texts({ notifications: ui.notifications }), [NOT_CONNECTED]);
+  const submit = submitRecorder();
+  await run(f, {
+    ui,
+    submitEditor: submit.submitEditor,
+    registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }),
+  });
+  assert.deepEqual(texts({ notifications: ui.notifications }), [NO_PREFILL]);
+  assert.deepEqual(submit.calls, [], 'there is no prefilled command to submit');
   assert.equal(fs.existsSync(f.settingsFile), false);
 });
 
 test('17d. the select fallback applies the same hand-off when a not-ready provider row is chosen', async () => {
   const f = fixture();
   const ui = picker({ selects: ['External providers', (options) => options.find((line) => line.startsWith('OpenAI · '))] });
+  const submit = submitRecorder();
   const result = await run(f, {
     ui,
+    submitEditor: submit.submitEditor,
     registry: registry({
       statuses: { 'openai-codex': { configured: true, source: 'stored' }, openai: { configured: false, source: 'stored' } },
     }),
   });
   assert.deepEqual(ui.editor, ['/login openai']);
+  assert.equal(submit.calls.length, 1, 'the select fallback submits the same command');
   assert.deepEqual(texts(ui), [NOT_CONNECTED]);
   assert.equal(ui.selectCalls.length, 2, 'no model list follows the hand-off');
   assert.equal(result.cancelled, true);
   assert.equal(fs.existsSync(f.settingsFile), false);
+});
+
+test('17f. a draft the person typed meanwhile is never submitted', async () => {
+  const f = fixture();
+  const ui = panelHost([['\r', '\u001b[B', '\r']]);
+  const submit = submitRecorder();
+  ui.getEditorText = () => 'a draft the person typed';
+  await run(f, {
+    ui,
+    submitEditor: submit.submitEditor,
+    registry: registry({ statuses: { openai: { configured: false, source: 'stored' } } }),
+  });
+  assert.equal(submit.calls.length, 1, 'the hand-off still runs');
+  assert.equal(submit.calls[0].holds(), false, 'the editor no longer holds the command, so no Enter is sent');
+});
+
+test('17g. the shipped submit sends exactly one Enter, and only on a terminal holding the command', async () => {
+  const { submitEditorText } = require('../lib/image-generation/command.js');
+  const emitted = [];
+  const fake = { isTTY: true, emit: (event, chunk) => { emitted.push([event, chunk]); } };
+  const descriptor = Object.getOwnPropertyDescriptor(process, 'stdin');
+  Object.defineProperty(process, 'stdin', { value: fake, configurable: true });
+  try {
+    const tick = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+    submitEditorText(() => true);
+    await tick();
+    submitEditorText(() => false);
+    await tick();
+    // A piped or RPC session reads this same stream as protocol lines: no keypress there.
+    Object.defineProperty(process, 'stdin', { value: { ...fake, isTTY: false }, configurable: true });
+    submitEditorText(() => true);
+    await tick();
+  } finally {
+    if (descriptor !== undefined) Object.defineProperty(process, 'stdin', descriptor);
+    else delete process.stdin;
+  }
+  assert.deepEqual(emitted, [['data', '\r']], 'the one keystroke Pi\u2019s login expects, and nothing when a draft replaced it or the host is not a terminal');
 });
 
 test('17e. enter on a ready provider still opens its model choice and writes that model', async () => {

@@ -4028,7 +4028,6 @@ async function askWarpDirtyChoice(ctx, summaryLine, opts) {
             },
             done,
           }),
-          WARP_QUESTION_OVERLAY,
         );
       } catch {
         return null;
@@ -5438,39 +5437,29 @@ const WARP_CHANGE_TYPES = [
 // derived name: a brand-new row is born without an association, so the invalid,
 // duplicate, occupied and principal refusals keep their exact shape.
 
-// The warp surface's overlay geometry (T3/S3-S4, L6). The SELECTOR keeps a
-// focusable `ctx.ui.custom()` overlay — gentle-shell's `setWidget()` panel is
-// display-only and cannot take keys — but only its geometry changes: anchored
-// at the bottom, full width, no margin and no minimum width, so it reads as a
-// bottom panel. Its height is the view's own content (S4), never a fixed
-// frame, and `rowsAvailable` is the ceiling it may use. Creation uses the same
-// bottom geometry with its own compact content height; editing is fullscreen.
-const WARP_OVERLAY_MAX_ROWS = 24;
-const WARP_SELECTOR_OVERLAY = Object.freeze({
-  overlay: true,
-  overlayOptions: Object.freeze({ anchor: "bottom-center", width: "100%", margin: 0 }),
-});
-const WARP_PANEL_OVERLAY = Object.freeze({
-  overlay: true,
-  overlayOptions: Object.freeze({ anchor: "bottom-center", width: "100%", margin: 0, maxHeight: WARP_OVERLAY_MAX_ROWS }),
-});
-// The pending-changes question is a step of this flow like the panel is, so it
-// mounts with the same bottom geometry. Mounted bare it painted as a
-// fullscreen component in the middle of the flow, which read as a different
-// surface than the panel that had just asked for it.
-const WARP_QUESTION_OVERLAY = Object.freeze({
-  overlay: true,
-  overlayOptions: Object.freeze({ anchor: "bottom-center", width: "100%", margin: 0 }),
-});
-function warpOverlayRows(hostTui) {
-  let rows = WARP_OVERLAY_MAX_ROWS;
+// Where the warp surface mounts (T3/S3-S4 revised, L6). Every screen of this
+// flow — the selector, the create panel and the pending-changes question —
+// takes the INPUT SLOT: `ctx.ui.custom` with NO options object. That is the
+// slot Pi's own dialogs use, `/gentle:rdd` among them: the editor is replaced
+// while the panel is open, and the panel's rows are laid out IN the screen, so
+// the frame the view draws is the only thing painted and the terminal's own
+// background shows behind it. An `overlay: true` mount composites its cells
+// over the transcript instead, which is why these panels read as painted on top
+// of the input.
+//
+// The height is still the view's own content (S4), never a fixed frame, and
+// `rowsAvailable` is the ceiling it may use; creation and editing are bounded
+// the same way they were.
+const WARP_PANEL_MAX_ROWS = 24;
+function warpPanelRows(hostTui) {
+  let rows = WARP_PANEL_MAX_ROWS;
   try {
     const value = hostTui && hostTui.terminal ? hostTui.terminal.rows : undefined;
     if (Number.isFinite(value) && value > 0) rows = value;
   } catch {
     // A hostile host object never breaks the view.
   }
-  return Math.min(rows, WARP_OVERLAY_MAX_ROWS);
+  return Math.min(rows, WARP_PANEL_MAX_ROWS);
 }
 
 // Map lib/checkout-facts.js's per-fact envelopes to the flat shape
@@ -5721,10 +5710,9 @@ async function warpCreateAndEnter(ctx, git, notify) {
         hostTui,
         theme,
         principalLayout: true,
-        rowsAvailable: () => warpOverlayRows(hostTui),
+        rowsAvailable: () => warpPanelRows(hostTui),
         done,
       }),
-      WARP_PANEL_OVERLAY,
     );
   } catch (err) {
     notify?.(`warp: the create panel failed (${(err && err.message) || err}); nothing was created.`, "error");
@@ -6348,7 +6336,7 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
             helpers,
             theme,
             hostTui,
-            rowsAvailable: () => warpOverlayRows(hostTui),
+            rowsAvailable: () => warpPanelRows(hostTui),
             requestRender: () => {
               try {
                 if (hostTui && typeof hostTui.requestRender === "function") hostTui.requestRender();
@@ -6370,7 +6358,6 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
           }
           return view;
         },
-        WARP_SELECTOR_OVERLAY,
       );
     } catch {
       return "fallback";

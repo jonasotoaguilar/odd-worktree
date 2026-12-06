@@ -33,12 +33,12 @@ through its own description and guideline, not through a new step).
 
 ## Tasks
 
-- T1 (S2) `lib/test-runner-detect.js`: manifests to a runner spec, with its fingerprint. Commit: pending.
-- T2 (S2) `lib/test-runner-cache.js`: the per-project record, read and written once. Commit: pending.
-- T3 (S1, S3) `lib/test-run-tests.js`: changed_tests to argv to a parallel run to one report. Commit: pending.
-- T4 (S1, S5) Registration, the overlay sets, and the suites that enumerate tools. Commit: pending.
-- T5 Docs: `docs/reference.md`, `docs/codebase/{invariants,code-map}.md`. Commit: pending.
-- T6 (S4) Real-project proof: this repository (node:test) and an isolated Rust clone (cargo). Commit: none.
+- T1 (S2) `lib/test-runner-detect.js`: manifests to a runner spec, with its fingerprint (9 tests). Commit: bba8dc8.
+- T2 (S2) `lib/test-runner-cache.js`: the per-project record, read and written once (8 tests). Commit: bba8dc8.
+- T3 (S1, S3) `lib/test-run-tests.js`: changed_tests to argv to a parallel run to one report (16 tests). Commit: 2370960 and 1eac50d.
+- T4 (S1, S5) Registration, the overlay sets, and the suites that enumerate tools. Commit: 0f00b15.
+- T5 Docs: `docs/codebase/{invariants,code-map}.md` (the orchestrator text is at its ceiling, so the tool reaches the model through its own description). Commit: c33f1b9.
+- T6 (S4) Real-project proof: this repository answered `node-test` from `package.json#scripts.test` and ran the one test file a change reached; an isolated clone of reviewgraph answered `cargo` from `Cargo.toml` and ran its 22 test targets. Commit: none.
 - T7 Full suite and the work-unit commits. Commit: pending.
 
 ## Log
@@ -57,3 +57,12 @@ L3. Measured before designing: `package.json#scripts.test` here is `node --test 
 file list to it is impossible, so the runner table builds its own argv and uses the manifest only as the
 signal. `node --test --test-name-pattern=<title>` filters one case, and the pattern is a regex over the
 composed `suite title` name, so a title is escaped before it travels.
+
+L4. Measured on the real Rust clone (S4): 22 `cargo test --test <target>` processes took 95-123 s, because every
+invocation pays cargo's own check again; batching them into one `cargo test --test a --test b ...` took 70 s cold and
+65 s warm, which is the floor of running 22 Rust test binaries. The node side is not affected: this repository's test
+file answered in about a second.
+
+L5. Two defects the real runs found, both fixed with a regression test: `affected` can answer a source file whose name
+merely contains `test` (the index classifies it as a test file), so the run now keeps only the shapes its runner calls a
+test; and `run_tests` never defaulted the git seam used to locate the runner record, so nothing was ever written.

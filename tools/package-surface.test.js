@@ -69,10 +69,13 @@ describe('manifest', () => {
     assert.deepEqual(PKG.files, ['extensions', 'lib', 'skills', 'tools', 'README.md'],
       'files ships extensions, lib, skills, tools and README.md');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
-    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation'], 'exactly one skill directory');
-    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation', 'video-generation'],
+      'exactly two skill directories');
+    // The relative path of every shipped file, from the skill directory named here: both skills pin
+    // their own exact list, so no reference, asset, hook or script can ride along unnoticed.
+    const walk = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
       const full = path.join(dir, entry.name);
-      return entry.isDirectory() ? walk(full) : [path.relative(path.join(ROOT, 'skills', 'image-generation'), full).split(path.sep).join('/')];
+      return entry.isDirectory() ? walk(full, base) : [path.relative(base, full).split(path.sep).join('/')];
     });
     assert.deepEqual(walk(path.join(ROOT, 'skills', 'image-generation')).filter((file) => !file.includes('__pycache__')).sort(), [
       'SKILL.md',
@@ -101,6 +104,38 @@ describe('manifest', () => {
       'scripts/sheet_tool.py',
       'scripts/tile_check.py',
     ], 'one SKILL.md, three kind-neutral references and the six kind references, three assets and the scripts the workflow runs, and nothing else');
+    // video-generation T9 (S9): TWO skills now ship. The image skill runs its own scripts; the video
+    // skill is the one that may carry the attribution notice the user asked for, its references, its
+    // asset templates and its `hooks/triggers.json` (DATA the Skills+ switch reads, never an
+    // executable) — and no `scripts/` (a script run through bash would escape the fixed-argv and
+    // determinism rules of this slice).
+    assert.deepEqual(walk(path.join(ROOT, 'skills', 'video-generation')).sort(), [
+      'NOTICE.md',
+      'SKILL.md',
+      'assets/plan.json',
+      'assets/scene_plan.json',
+      'assets/script.json',
+      'assets/timeline.json',
+      'hooks/triggers.json',
+      'references/compose.md',
+      'references/compose/ffmpeg.md',
+      'references/compose/hyperframes/animation.md',
+      'references/compose/hyperframes/cli.md',
+      'references/compose/hyperframes/composition.md',
+      'references/compose/hyperframes/design.md',
+      'references/compose/hyperframes/index.md',
+      'references/hyperframes.md',
+      'references/music-audio.md',
+      'references/plan.md',
+      'references/prompting.md',
+      'references/qc-review.md',
+      'references/script-voice.md',
+      'references/stock.md',
+      'references/workflows/explainer.md',
+      'references/workflows/product-demo.md',
+      'references/workflows/short-social.md',
+      'references/workflows/silent-broll.md',
+    ], 'one SKILL.md, its NOTICE.md, eighteen references, four asset templates and the hooks manifest, and no scripts directory');
     const skill = fs.readFileSync(path.join(ROOT, 'skills', 'image-generation', 'SKILL.md'), 'utf8');
     const front = skill.match(/^---\n([\s\S]*?)\n---\n/);
     assert.ok(front, 'the skill opens with YAML frontmatter');

@@ -1875,7 +1875,7 @@ never reaches it. This package draws it on the card substrate (`lib/shell-card.j
 
 | Part | What it draws |
 | --- | --- |
-| Call | the tool's mark and name (`▣ image_generate`) and, once the answer exists, the model it sent with the thinking level that model runs at (`▣ image_generate · codex:gpt-6-astra · medium`), over the prompt the call asked for; expanded, the whole prompt |
+| Call | the tool's mark and name (`▣ image_generate`) and, once the answer exists, the model it sent (`▣ image_generate · codex:gpt-6-astra`), over the prompt the call asked for; expanded, the whole prompt |
 | Result | the `saved:` path with the image size (`saved: <absolute path> · 1536000 bytes`), everything else the answer printed once expanded, closing the frame with the call's duration |
 
 - **The switch** is the shell API's `Card tool` line, read through its published reader `resolveToolDesignSelection`. The line
@@ -1888,10 +1888,10 @@ never reaches it. This package draws it on the card substrate (`lib/shell-card.j
   makes flipping `Card tool` repaint an image card already on screen.
 - **The model is known only from the answer.** `/image-generation` chooses the model, never the call, so the heading states the
   tool alone until an answer exists and takes the model from the answer's own summary line
-  (`image_generate · <model>[ · <thinking>] · image/<fmt> · N bytes`, then `saved: <path>`). The result half hands it to the call
+  (`image_generate · <model> · image/<fmt> · N bytes`, then `saved: <path>`). The result half hands it to the call
   half through the one `context.state` cell the host shares between the two slots — the cell `markCardResult` writes — and the
   host builds the result component before it renders the pass, so the heading above carries the model on the same frame the
-  answer first appears. The level is drawn exactly when the model has one, and a model with none states none (S4).
+  answer first appears.
 - **Off, it draws exactly the host's own row.** `image_generate` has no renderer of its own, so `lib/file-card.js` reproduces
   what Pi draws for one: the host's box — `Box(outputPad, 1, bgFn)` in `toolPendingBg` while the call streams, `toolErrorBg`
   once it failed, `toolSuccessBg` otherwise — around the host's own fallback, `formatToolCallWithArgs` for the call and the
@@ -3071,15 +3071,13 @@ on each list (`Image generation · 4 providers`, `Image generation · 4 local mo
 header lines, a blank row, the list with the focused row on the theme's selection band, a blank row,
 and the legend with bold keys and muted labels. Above every screen the two header lines are the
 SELECTED PROVIDER and the SELECTED MODEL: `provider: codex · project` /
-`model: gpt-6-astra · medium · global`, `provider: codex · global`, `provider: local · global` /
+`model: gpt-6-astra · global`, `provider: codex · global`, `provider: local · global` /
 `model: Stable Diffusion 1.5 · global` (the local model's label) or `provider: none` / `model: none`.
 Each suffix names the DOCUMENT that supplies that half's own value (S31a, S7): `· project` for the
 project value, `· global` for the global one, and
 no suffix when the resolver picked the value itself (`resolved`), nothing is selected (`none`) or the
 model is the provider's own default, which no document holds. A local selection is ONE document for
-both halves, so its model half names that same scope. The model half also carries the thinking level
-chosen with that model, and only while the model the provider routes to reports one (S4): a model
-that reports none — and one this host lists no metadata for — shows no level.
+both halves, so its model half names that same scope.
 Both lines are resolved with the same `selection.resolveSelection` call the tool makes, from Pi's
 local readiness reads, the two stored scopes, the installed local models and this build's runtime
 binding, so the header can never disagree with what a call would use. The view truncates with an
@@ -3141,9 +3139,7 @@ credential, never runs the login and never calls a Pi private module.
 **The external list is the roster.** Every provider Pi knows is listed with its readiness —
 `ready`, `no key`, `no login`, `unconfigured` — and the model in effect for it: the stored one
 (`current: <id>`) when it belongs to that provider, otherwise that provider's own default
-(`default: <id>`), with the thinking level chosen with that model beside it when that model reports
-one (`default: gpt-6-astra · medium`, S4) — a model that reports none shows none, and a level is
-never borrowed from another model of the same provider. One reader answers that status for the panel, the header, `canSelect`, the
+(`default: <id>`). One reader answers that status for the panel, the header, `canSelect`, the
 resolver and the tool (S32): a credential EXISTS when Pi's `getProviderAuthStatus(id)` reports
 `configured: true` and a `source` among the six the host's own `AuthStatus` declares — `stored`,
 `runtime`, `environment`, `fallback`, `models_json_key`, `models_json_command` (the older
@@ -3162,17 +3158,10 @@ names none) when Pi lists it, else the newest listed by id version, else the ses
 reason, and `enter` on it is the S31b login hand-off rather than a model list; `d`/`s` on it are
 refused with the `canSelect` sentence.
 
-**Then the effort.** After the model, the command offers that model's effort values when Pi's own
-metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels that map to
-something), and only the single `default` entry when it does not: a model that reports nothing is
-never given an invented level. In the model list the row that is `current` or `default` carries the
-level in effect beside it (`gpt-6-astra · current · medium`) and no other row does. A chosen level is
-stored under that provider's effort key; choosing `default` REMOVES that key (a document that does
-not hold it is left untouched), so the block never keeps a level nothing reports. Whether a stored
-level is in effect is ONE rule, `settings.effortInEffect`, which the panel and the tool both apply: a
-level is in effect only while the model the provider routes to REPORTS it, and a host that lists no
-metadata for that model substantiates nothing, so a level an older model left behind is shown and
-printed nowhere.
+**No effort step (S10).** A model pick is the whole choice: no effort values are offered after it, no
+level is stored, and none is shown in the header, in a provider row, in a model list, in the tool's
+answer line or in the image card. A `<provider>Effort` a document already holds is an unknown key —
+never read, never written and never removed — so a document keeps it exactly as its owner left it.
 
 **The chosen model is written to the document the selected provider lives in, one key at a time, and
 per provider (S2, S7).** A model pick goes through `settings.writeImageSetting` — the byte-preserving
@@ -3181,18 +3170,18 @@ single-key splice — into the `imageGeneration` block of that document: the PRO
 document, `<agent dir>/settings.json` — so a model chosen for the project stays the project's even
 when it names the same id the global selection names. Choosing a model writes THAT
 provider's own key — `codexModel`, `openaiModel`, `googleModel` or `openrouterModel`, the bare model
-id — and its effort beside it (`<provider>Effort`), so choosing a model for one provider never
+id — so choosing a model for one provider never
 touches another provider's model and never changes the selected provider; the notification still
 names the pick provider-qualified (`openai:gpt-image-1-mini`) so a person reads the same spelling the
 tool reports. The SELECTED provider is the one key that has two scopes (S31a): `d` writes it to that
 same global document and `s` to `<cwd>/.pi/settings.json`. Nothing is reserialized:
 neighbouring keys, indentation, escapes and line endings stay byte-identical, and a document this
-command cannot splice is refused instead of rewritten. Both choices are collected BEFORE either
-write, so cancelling at any prompt writes nothing at all.
+command cannot splice is refused instead of rewritten. A pick is one write and collects nothing else,
+so cancelling at the model prompt writes nothing at all.
 
-**The pre-T26 pair still works, and nothing has to be re-picked.** A document holding the older
-single `model` (`<provider>:<model>`, with its `effort`) is read as exactly that provider's model and
-effort (`settings.selectedProvider`, `modelForProvider`, `effortForProvider`), and it keeps
+**The pre-T26 `model` still works, and nothing has to be re-picked.** A document holding the older
+single `model` (`<provider>:<model>`) is read as exactly that provider's model
+(`settings.selectedProvider`, `modelForProvider`), and it keeps
 selecting that provider until a newer key says otherwise. The old key is never rewritten or dropped:
 a read never writes, and the first new pick adds that provider's own key instead of replacing
 anything.
@@ -3363,11 +3352,9 @@ sentences are reused as they are, `The download did not finish, so nothing was i
 
 The one image tool uses what this command selected: the provider it stored in the scope that wins
 (the project document over the global one), and the model stored for that provider — the pick is not
-inert, and the command and the tool agree on one spelling. The thinking level chosen with that model
-rides with it into the tool's own answer, whose first line is
-`image_generate · <model> · <thinking> · <mime> · <bytes>` — by that same `effortInEffect` rule, so the
-level is left out, separator included, unless the model the call routes to reports it, and a level an
-older model left in the document is never printed (S4). A provider
+inert, and the command and the tool agree on one spelling. That model is what the tool's own
+answer names in its first line, `image_generate · <model> · <mime> · <bytes>`: no thinking level is
+printed, because none is stored or sent (S10). A provider
 this build cannot dispatch is never selected, and the tool never swaps it for another one. When a
 stored provider stops being ready the tool falls back to the other scope and then to the resolver,
 and writes the replacement into the document that held the dead value — once, not on every call.
@@ -3640,8 +3627,7 @@ refused here. Anything outside those bounds is `image generation could not confi
 the placeholder is removed, and the MIME is never claimed for bytes that do not carry it.
 
 **The result is the image and its original.** The answer carries the text whose first line is
-`image_generate · <model> · <thinking> · <mime> · <bytes>` — the thinking level chosen with that
-model, printed only while the model the call routes to reports it, and absent otherwise — then the
+`image_generate · <model> · <mime> · <bytes>`, then the
 `saved: <absolute path>` line, then the line
 that says where the file really lives —
 `The original is saved at that path and is never overwritten. It lives in Pi's generated-images

@@ -55,9 +55,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    schema and its description are fixed at
    registration — no per-turn refresh, model listing tool, status command or background probe;
    the picker that chooses a provider and a model is `/image-generation`, its own command, which writes
-   the provider and one model per provider into Pi's own settings document, plus an `<provider>Effort`
-   only while that model reports a thinking level (a pick of a model that reports none removes the key),
-   and
+   the provider and one model per provider into Pi's own settings document and nothing else — no
+   thinking level is stored (S10), so a `<provider>Effort` a document holds is neither read nor
+   written nor removed — and
    `codex` is dispatched through the subscription transport asking for the routing model stored
    for it — and it accepts only an `OAuth`
    credential from `codex-images` or `openai-codex` and never falls back
@@ -80,8 +80,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    the publisher's own file metadata rather than measured here, so a shipped install is decided by
    the digest — whose chosen provider and model are written one key at a time into Pi's own
    settings document through the byte-preserving splice of `lib/image-generation/settings.js`
-   and never by reserializing it, whose `<provider>Effort` is written only for a model that reports
-   that level and removed when the chosen model reports none, and whose local install states size, estimated memory, format,
+   and never by reserializing it, whose one key besides the selected provider is that provider's model
+   — no thinking level is written, read or removed (S10: a `<provider>Effort` is an unknown key) —
+   and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
    downloads in ONE `https:` attempt through `lib/image-generation/local/download.js` — resuming
    from the `.partial` file it appends to and deleting nothing, bounded by the catalog's size plus
@@ -839,7 +840,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     follows and the result's afterwards; the image card is that same case exactly —
     `image_generate` has no renderer of its own, so it reproduces that fallback for
     both halves, and hands BOTH back when the answer's summary line
-    (`image_generate · <model>[ · <thinking>] · <mime> · <bytes>`) and its `saved:`
+    (`image_generate · <model> · <mime> · <bytes>`) and its `saved:`
     line are not the ones it can read; the CodeGraph card hands the row to the
     chain's own renderers, captured by reference when the card was built, and
     reproduces that same fallback for a tool whose definition resolved none (Pi's

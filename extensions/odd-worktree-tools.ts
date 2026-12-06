@@ -13130,8 +13130,8 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // the ONE image tool (`lib/image-generation/tool.js`) and ships no renderer of its own, so Pi draws
   // its plain box and the shell's card style never reaches it. While the shell API's `Card tool` line
   // answers `activity` for it, the call and its answer are drawn on the card substrate — the tool's
-  // name and the model with its thinking level, the prompt, and the saved path with the image size
-  // (S3, S4). Any other answer leaves Pi's own rows exactly as it drew them.
+  // name and the model it sent, the prompt, and the saved path with the image size (S3). Any other
+  // answer leaves Pi's own rows exactly as it drew them.
   try {
     libRequire("image-generation/card-resolver.js").registerImageCard(pi, { metrics: () => resolveWorktreeToolCardMetrics() });
   } catch {

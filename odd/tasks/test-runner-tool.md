@@ -78,3 +78,11 @@ pyproject.toml even though it also carries a package.json, and gentle-shell decl
 (`node scripts/run-test-suite.mjs`), which is now carried in the unidentified answer as its remedy.
 
 L8. Full suite after the table: 5,833 tests, 5,827 pass, 0 fail, 5 skipped, 1 todo, exit 0.
+
+L9. User asked what `mode` means, and judged `runner` and `refresh` unnecessary. `refresh` was removed: the record
+now carries `version: 2`, so a record an older table wrote is never reused, and a changed fingerprint or a broken
+run still re-detects — three automatic routes, no parameter. `runner` stays, because a polyglot checkout (raguard
+answers pytest while its JS side needs vitest) and a project with a script of its own (gentle-shell) have no other
+way in; it is one schema field and no new code. Commit 034e3b3.
+
+L10. Final suite after the parameter change: 5,833 tests, 5,827 pass, 0 fail, 5 skipped, 1 todo, exit 0.

@@ -1418,19 +1418,24 @@ wear the theme's `selectedBg` band on every cell, the same band every focused ro
 of this repo wears, and that band is the pane's ONLY background: a comment row is
 never banded, and nothing else in the pane carries a background.
 
-**The change colours the number, not the row.** A line the focused file ADDED
-against main paints the `+` cell immediately left of its number AND that
-LINE-NUMBER cell in `toolDiffAdded` — the role the `edit` card paints an addition
-with — and nothing else: a marked added line reads `▏+42`, and no cell of the pane
-carries a background for the diff, so a change can never be read as a selected
-fragment. That cell is reserved on every numbered row and blank elsewhere, which
-is why the code column sits one column further right and a comment block's indent
-with it. It is the final state, so a removed line is never painted, and a line
-outside the change keeps the dim number it always had. The ranges come from the
-same comparison the badge and the footer name: the merge base of that branch and
-`HEAD`, read against the working tree, so uncommitted work counts. A file the
-comparison marks as all new colours every number, a `clean` file paints none and is
-not read for one, and a panel with no comparison to read paints none.
+**The change colours the row, not a band.** A line the focused file ADDED against
+main wears the `edit` card's addition role, `toolDiffAdded`, across the WHOLE row:
+the `+` cell immediately left of its number, that LINE-NUMBER cell and the line's
+own code — every wrapped row the line paints — so a marked added line reads
+`▏ +42 const x = 1`. Like a changed row of that card, an added line carries no syntax
+colour of its own: the highlighter's paint is dropped for it and its plain source text
+is what the role colours, while every other line keeps its highlight. The mark column
+keeps its own role and a continuation row's blank gutter stays `dim`. No cell of the
+pane carries a background for the diff, and the role costs no column, so a change can
+never be read as a selected fragment and no row changes width. That reserved cell is
+spent on every numbered row and blank elsewhere, which is why the code column sits one
+column further right and a comment block's indent with it. It is the final state, so a
+removed line is never painted, and a line outside the change keeps the dim number it
+always had. The ranges come from the same comparison the badge and the footer name:
+the merge base of that branch and `HEAD`, read against the working tree, so
+uncommitted work counts. A file the comparison marks as all new colours every number,
+a `clean` file paints none and is not read for one, and a panel with no comparison to
+read paints none.
 
 **Read-only, and one key.** The panel reads and paints: it writes nothing,
 stages nothing and opens no network, and every child is a fixed argv with a
@@ -2151,19 +2156,40 @@ design answers a read unchanged, this line never paints one, and the call half i
 `ctrl+o to expand` hint, byte for byte. The card invents no `✿ read` heading and states no range of
 its own for a call outside skills and ODD; the line range still appears on an identity read's
 heading, and on the pane's first numbered row for this one.
+* **Placed inside the host's own frame, exactly as a `write` is.** A renderer's declared render shape
+— `renderShell`, the same signal that decides whether Pi wraps it in a box — is what says whether
+the chain drew a frame; a row's own text never is. Gentle Shell's quiet tool card declares
+`renderShell: 'self'` and frames itself (the call is its top rule, the result its sides plus closing
+rule), so this card draws only the BODY — the pane — and hands it to the one placement both pane
+cards use (`inHostFrame`, `lib/diff-design.js`): the host's leading band row and its closing rule
+come back byte for byte, and every pane row reuses the host's own frame cells, so the host's tone
+paint, its background reset and its elapsed time stay exactly where it put them and no frame, band or
+rule of ours is painted beside or over its card. One card is painted in one colour. A
+`renderShell: 'default'` renderer frames nothing inside itself (Pi draws its box AROUND it), so its
+padded body rows are literal output — a body row starting with `▎` is text, not chrome — and the card
+draws its own frame exactly as before. When the chain frames itself but this card places no pane — a
+width too narrow for the gutter, an empty read, a failure, the collapsed `minimal` level — the
+chain's own rows are kept byte for byte, so the card never grows a second frame or a second tone. The
+card owns only the rows it DRAWS: at the collapsed `minimal` level it withholds its OWN pane and
+nothing else, so whatever body the chain drew comes back as it came — a chain that supplies no body
+row answers the same bytes it always did, and one that supplies a body row keeps it. A width too
+narrow for the chain's frame to hold the pane therefore falls back to the chain's own body, never to
+this card's frame.
 * **The body** is source code, numbered from `offset` (the first line the call asked for — the same
 reading the heading states as `:10-13` for `offset: 10, limit: 4`), or from line 1 when the call
 asked for no offset. Collapsed it is the first THREE rows — the card's own read budget, not the write
-pane's ten — and `ctrl+o` draws the whole file; `minimal` withholds the body exactly as it does for
-every other read. The columns are measured and clipped as plain text and painted afterwards
-(invariant 17), so an ellipsis never cuts through an escape.
+pane's ten — and `ctrl+o` draws the whole file; `minimal` withholds this card's own body exactly as
+it does for every other read, while the rows the chain itself drew are forwarded untouched. The
+columns are measured and clipped as plain text and painted afterwards (invariant 17), so an ellipsis
+never cuts through an escape.
 * **The language is the path's, never a document.** `agent.getLanguageFromPath(path)` decides and
 `agent.highlightCode(code, language)` paints; that is the same `/files` seam, handed to the card at
 registration. A `.md` file outside `skills/` and `odd/` is therefore just a language like any
 other — no Markdown renderer is opened for it, and no Markdown element is drawn. With no seam, or
 one that throws, or a paint that does not hand back the very text it was given, the same pane is
 drawn in the theme's `text` role: plain, never absent. A width too narrow to hold the gutter
-falls back to the card's wrapped plain body instead of a broken layout.
+falls back to the card's wrapped plain body instead of a broken layout — or, inside a chain frame
+that is already drawn, to that frame's own rows, byte for byte.
 
 The line needs shell API `0.9.0`, the release that introduced the per-`(line, tool)`
 claim: on an older shell API, or one whose release string cannot be read, NOTHING is registered

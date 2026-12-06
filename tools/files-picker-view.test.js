@@ -3177,13 +3177,15 @@ describe('the send payload carries the notes (S7, C-C, D3)', () => {
 
 // S4/S5/S10: the preview marks what the focused file ADDS against the comparison
 // the footer names — the same read the badges are measured from — by painting that
-// line's NUMBER in the addition role, and asks for those ranges beside the preview
-// it caches them with. No cell of the pane wears an addition background.
+// line's WHOLE row in the addition role (S1): its `+` cell, its number and its code,
+// the line painted as plain text — and asks for those ranges beside the preview it
+// caches them with. No cell of the pane wears an addition background.
 describe('the preview paints the added lines by their number (S4, S5, S10)', () => {
   const ADDED = 'toolDiffAdded';
   const addedNumbers = (theme) => theme.calls
     .filter((call) => call.role === ADDED)
     .map((call) => strip(call.text))
+    .filter((text) => text.startsWith('+'))
     .join('');
 
   test('a changed focused file asks for its ranges and paints them as a band', async () => {
@@ -3227,9 +3229,12 @@ describe('the preview paints the added lines by their number (S4, S5, S10)', () 
       '+1',
       'only the line the comparison added paints its `+` and its number',
     );
-    assert.ok(
-      theme.calls.some((call) => call.role === 'text' && strip(call.text).startsWith(' first src/cursor.ts')),
-      'and the body keeps its own paint, only that cell changes role',
+    assert.deepEqual(
+      theme.calls
+        .filter((call) => strip(call.text).startsWith(' first src/cursor.ts'))
+        .map((call) => call.role),
+      [ADDED],
+      'and the line\'s own body wears the addition role too, never its neutral text paint',
     );
   });
 

@@ -1340,7 +1340,7 @@ test('17e. enter on a ready provider still opens its model choice and writes tha
 // The ONE extra confirmation line, and the ONE failure sentence, both pinned verbatim: a person
 // reads them, and the sentence carries the exact manual command with the path filled in.
 const RUNTIME_LINE = 'Runtime: missing · installs with the model';
-const RUNTIME_COMMAND = (prefix) => `npm install --prefix ${prefix} stable-diffusion-cpp-node-api@0.15.0`;
+const RUNTIME_COMMAND = (prefix) => `npm install --prefix ${prefix} stable-diffusion-cpp-node-api@0.15.0 --ignore-scripts`;
 const RUNTIME_FAILED = (prefix) => `The local image runtime could not be installed, so no model was downloaded: run \`${RUNTIME_COMMAND(prefix)}\` and try again.`;
 
 // The installed prefix: the agent directory `settings.js` resolves, plus one name.
@@ -1448,6 +1448,7 @@ test('18d. the default runner spawns npm with one fixed argv and no shell, npm.c
       '--no-fund',
       '--loglevel',
       'error',
+      '--ignore-scripts',
     ], `${platform}: the fixed argv, and no command string anywhere`);
     assert.equal(calls[0].options.shell, false, 'never a shell: nothing parses this');
     assert.equal(calls[0].options.timeout, 120000, 'bounded');

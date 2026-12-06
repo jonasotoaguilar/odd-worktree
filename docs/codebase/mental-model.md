@@ -5,9 +5,10 @@ starts, which rule each change must preserve, and where to begin.
 
 ## What This Codebase Owns
 
-One Pi extension package, `pi-odd-worktree`: three agent tools (`worktree_create`,
-`worktree_list` and `image_generate`), six panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`, `/tasks`), the
-`/identity` command, two
+One Pi extension package, `pi-odd-worktree`: five agent tools (`worktree_create`,
+`worktree_list`, `image_generate`, `video_assets` and `video_compose`), six panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`, `/tasks`), the
+`/identity` command, `/image-generation` and `/video-generation` (the two pickers beside the two
+model-facing slices), two
 optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — and two tool designs on the shell API — the `activity`
 value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
 `ls`, `read`, `write` and `edit`, the last two through a scope limited to
@@ -73,7 +74,7 @@ never added — every other surface keeps working.
    factory calls the shell API's factory first (`lib/shell-api/`, imported as
    `../lib/shell-api/extension.ts`, which published the API slot at module load), so
    the API is published before anything here looks for its object; then, if the slot
-   holds a compatible object, it registers the eight commands this package owns
+   holds a compatible object, it registers the nine commands this package owns
    (`/issues` and `/prs`
    only when the
    local `gh` probe finds the CLI), the two worktree tools, the message renderer, the file
@@ -92,7 +93,12 @@ never added — every other surface keeps working.
    `transparent` only on the subscription and the openai wire, and only with png or webp — and its
    answer reports what the SAVED file's header proves about alpha (`present`, `absent`,
    `unverified`) instead of promising transparency. It adds no hook, probe or per-turn
-   model refresh. An ABSENT or INCOMPATIBLE object on the slot leaves this
+   model refresh. The VIDEO slice is wired in the same two moments and for the same reasons:
+   `/video-generation`, `video_assets` and `video_compose` register there (each on its own, so
+   one refusal leaves the rest), and the five auth-only providers `video-pexels`,
+   `video-pixabay`, `video-freesound`, `video-azure` and `video-elevenlabs` are written from ONE
+   `session_start` handler that hands `ctx.modelRegistry` on, because that registry is how
+   absence is established before any id is written. An ABSENT or INCOMPATIBLE object on the slot leaves this
    package's own surface unregistered, and the package says so once in its own words
    (invariant 32). Nothing else is deferred.
    Its `gh` gate is dispatched startup work under the generation the
@@ -143,12 +149,12 @@ for each is in [`invariants.md`](invariants.md).
 | --- | --- |
 | [1](invariants.md) | One extension entry point: `pi.extensions` is exactly `["./extensions/odd-worktree-tools.ts"]` and `extensions/` holds no other file. |
 | [2](invariants.md) | No customize command, plugin-tools toggle or Herdr panel surface; CodeGraph only as 18 and 19 allow. |
-| [3](invariants.md) | The shipped surface is exactly eight commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/issues`, `/prs` and `/tasks`), three tools (`worktree_create`, `worktree_list` and the transversal `image_generate`), two sidebar sections and two tool designs. |
+| [3](invariants.md) | The shipped surface is exactly nine commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs` and `/tasks`), five tools (`worktree_create`, `worktree_list`, the transversal `image_generate` and the transversal `video_assets` and `video_compose`), two sidebar sections and two tool designs. |
 | [4](invariants.md) | Deletion refuses on a live session and discloses every caveat it could not resolve. |
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
 | [7](invariants.md) | `/issues` capabilities fail closed: anything but a literal `true` means no mutation. |
-| [8](invariants.md) | The package ships `extensions`, `lib`, `skills`, `tools` and `README.md` only. |
+| [8](invariants.md) | The package ships `extensions`, `lib`, `skills`, `tools` and `README.md` only: two skills, `image-generation` (which may carry its own `references/`, `assets/`, `hooks/` and Pillow-only `scripts/`) and `video-generation` (which carries its `NOTICE.md`, `references/`, `assets/` and `hooks/`, and no `scripts/`). |
 | [9](invariants.md) | Fixed argv, never a shell string, with a bounded timeout. |
 | [10](invariants.md) | There is no worktree document: the path is the whole record. |
 | [11](invariants.md) | The listing is read-only and has no state. |
@@ -188,6 +194,7 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | --- | --- |
 | Add or change a command, a tool or a hook | `extensions/odd-worktree-tools.ts`, then the `lib/` module behind it |
 | The image tool, its login, its format acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
+| The video slice: the picker, the two tools, the five logins or the skill | `lib/video-generation/command.js`, `lib/video-generation/assets-tool.js`, `lib/video-generation/compose-tool.js`, `lib/video-generation/auth.js`, `skills/video-generation/SKILL.md` |
 | Which reference an image belongs to — the kind, its gates, its failures and its finishing step | `skills/image-generation/SKILL.md`'s decision table (one row per kind sends to `skills/image-generation/references/<kind>.md`), then that reference |
 | Whether a route can make a transparent background or another output format, or what `details.alpha` says | `lib/image-generation/providers/index.js` (`capabilitiesFor`, the ONE route table), then `lib/image-generation/tool.js` and `lib/image-generation/alpha.js` |
 | The `/image-generation` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines with their scope suffix, `d` global / `s` project / enter, and the block it draws while a local download runs — `update(progress)`, the 24-cell bar, the phase, `esc cancel`), then `lib/image-generation/command.js` |

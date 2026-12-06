@@ -33,9 +33,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `tools/package-surface.test.js` asserts the loaded surface, the one-line
    registration in the extension, the closed list of `lib/codegraph-*` modules and
    what each may do.
-3. **The shipped surface is exactly eight commands, three tools, TWO sidebar
+3. **The shipped surface is exactly nine commands, five tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/image-generation`, `/issues`, `/prs`, `/tasks` — eight, with no diagnostics command among
+   `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs`, `/tasks` — nine, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create` and `worktree_list`, the
    worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
@@ -118,6 +118,25 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `ctrl+d` for removing). That is a rule about this package's surface, not about
    what an agent may run itself — invariant 5 says how a merged checkout is
    removed. Each command and tool keeps its declared name and label.
+
+   **The video slice is three more names, and none of them is a worktree surface
+   either.** The two video tools — `video_assets` (`lib/video-generation/assets-tool.js`)
+   and `video_compose` (`lib/video-generation/compose-tool.js`) — register inside the same
+   shell API gate and outside every module switch, so `Worktrees+`, `Skills+` and
+   `Codegraph+` Off keep them, and the command `/video-generation` registers beside them
+   like `/image-generation`. No video operation takes a provider, an engine or an option: the
+   effective option of a section is the project's stored choice, else the global one, else
+   the first ready one, decided by `lib/video-generation/resolve.js` over the CLOSED
+   catalog of `lib/video-generation/sections.js` (`video`, `tts`, `music`, `engine`), and
+   `/video-generation` is where a person sets it — `d` for the global default, `s` for this
+   project's. Every operation but `preflight`, `status` and `artifact_read` re-checks only
+   its own section first and answers that section's fixed remedy sentence VERBATIM, so a
+   missing option never surfaces in a later phase. The five API keys are Pi's own
+   auth-only providers — `video-pexels`, `video-pixabay`, `video-freesound`,
+   `video-azure` and `video-elevenlabs` — written by ONE `session_start` handler with
+   `ctx.modelRegistry` handed on, and resolved only on invocation: this package stores no
+   key, prints none and runs no login command of its own. The one skill that carries more
+   than its `SKILL.md` is `skills/video-generation/` (invariant 8).
 
    **The `ODD` rail draws only what the session is ASSOCIATED with, and never
    "everything on disk".** Association is by ODD NAME (`odd/tasks/<name>.md`), and
@@ -380,14 +399,22 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    shipped path means changing `files[]` and the package-surface test together.
    `docs/` is repo-only — it is not in the tarball — so a plugin author reads
    `docs/shell-api/` in the repository (the README links those GitHub paths), while
-   the suites ship beside the code they test, under `tools/`. `skills/` ships its ONE skill —
-   `skills/image-generation/`, declared once through `pi.skills` — and that one skill is a workflow,
-   not a single file: `SKILL.md` (the router and the ten gated steps), nine `references/` (the six kind
-   references — game assets, brand, web, icon families, product and marketing, illustration and story —
-   plus the design stage, transparency and formats, and reproducibility), three `assets/` JSON files
-   (the art-bible schema and template, the manifest schema) and the Python `scripts/` its steps run.
-   `tools/package-surface.test.js` pins the exact file list, so nothing else can ride along, and the
-   scripts are skill content, never plugin code: the plugin is TypeScript and JavaScript only.
+   the suites ship beside the code they test, under `tools/`. `skills/` ships TWO skills, declared
+   once through `pi.skills` (`./skills`), because two model-facing contracts are reused across
+   sessions. `skills/image-generation/` is the image workflow, and it is not a single file: `SKILL.md`
+   (the router and the ten gated steps), nine `references/` (the six kind references — game assets,
+   brand, web, icon families, product and marketing, illustration and story — plus the design stage,
+   transparency and formats, and reproducibility), three `assets/` JSON files (the art-bible schema and
+   template, the manifest schema) and the Python `scripts/` its steps run. `skills/video-generation/`
+   is the video slice's: `SKILL.md` (preflight first, then the phase table), the attribution
+   `NOTICE.md`, eighteen `references/` in a deferred tree (eight phase files, four per-kind files under
+   `workflows/`, and the engine level under `compose/`: `ffmpeg.md` plus
+   `hyperframes/{index,composition,animation,cli,design}.md`), four `assets/` artifact templates and
+   `hooks/triggers.json` — DATA the `Skills+` switch parses and never executes. A phase loads its own
+   file and the engine file only when that engine runs, and no `scripts/` ships beside either skill:
+   the style guide has none, and a script run through `bash` would escape invariant 9's fixed argv.
+   `tools/package-surface.test.js` pins the exact file list of both, so nothing else can ride along, and
+   the image scripts are skill content, never plugin code: the plugin is TypeScript and JavaScript only.
 9. **Fixed argv, never a shell string.** Every child (`git`, `gh`, package
    managers) gets a binary plus an argument array with a bounded timeout. Both
    `gh` seams — `lib/gh-issues.js` and `lib/gh-prs.js` — spawn through the same

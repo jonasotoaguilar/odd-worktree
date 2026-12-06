@@ -48,7 +48,11 @@ is confirmed or refuted instead of assumed.
 | T3 | S4, S2 | `run_tests` render names the command per target; `depth` wording follows the unified meaning | `lib/test-run-tests.js`, `lib/codegraph-native-tools.js` |
 | T4 | S5 | schema/handler parity: `refresh` declared, the map's detection reused so one call reads the manifests once | `lib/test-run-tests.js`, `lib/codegraph-native-tools.js` |
 | T5 | S6 | code-map rows: six tools, no hand-written count | `docs/codebase/code-map.md` |
-| T6 | S7 | differential matrix old base vs this branch over the nine real projects | this document, L8 |
+| T6 | S7 | differential matrix old base vs this branch over the nine real projects | L8, L9, L11 |
+| T6b | S7 | every delta judged by one per-file question to the index | L9 |
+
+Commits, in order: `0065e5b` (T1, T2), `8f753a1` (T3, T4), `ac1c134` (T5), `2d4a941` (T6's
+finding: the union, and the reverted weak-shape rule).
 
 ## Log
 
@@ -88,6 +92,12 @@ traversal narrowed every answer (gentle-shell 571 → 312 for one file, sentinel
 is their union now, classified once by the table: after it, the only files the map drops are the
 misclassified source modules the defect was about, and every other project answers what it answered
 before.
+
+L11 (delivery, this session): on the real checkout, `changed_tests({files:['lib/test-runner-detect.js']})`
+answers the five reaching test files with their selected cases, and `run_tests` on the same change runs
+them: 5 files, 5 pass, each line naming the command it ran. The same pair on `lib/codegraph-changed-tests.js`
+went from "the file itself, nothing run" to the five real test files. Full suite on the final HEAD:
+5922 tests, 5916 pass, 0 fail, 5 skipped.
 
 L10 (differential, this session): a second attempt — counting a shape that matches only through a
 parent directory (`tests/`, `test/`) for a runner the project declares — was reverted after it

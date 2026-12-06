@@ -21,7 +21,8 @@ possible (it is): «analizar como en fzf-lua que al buscar pinte de los textos f
 que coinciden, de color, tambien hay que ver si es posible, sino, no aplica.»
 
 S4. The note a file carries grows to about five lines: `COMMENT_MAX_LENGTH` 240 -> 600 characters
-(2.5x) and `COMMENT_MAX_ROWS` 4 -> 10 wrapped rows, so a full note is never elided: «el limite de
+(2.5x) and `COMMENT_MAX_ROWS` 4 -> 10 wrapped rows, which is the pane's display cap and elides
+beyond it at a very narrow width: «el limite de
 comentarios, me deja menos casi 2 lineas, es muy poco, deberian ser como 5 maximo, un 2.5 mas de lo
 acutal en caracteres aprox.»
 
@@ -164,3 +165,7 @@ L8. Slice boundary: 3 commits on `feat/files-tasks-prompts` — d1bfc40 (files: 
 L9. Evidence the parent checked itself, not only through a worker: the S1 matcher run against real repository paths (`odd worktrres` -> both `odd-worktrees` files, `acb` -> nothing, `readme` -> `README.md`, `ReadMe`/`APP` -> nothing); the delegation paragraph of `odd-worktrees.md` read after the edit; `alt+l` handled only in the board branch with its footer entry offered by the board footer alone; `paint(theme, 'accent', ...)` the role the picker's own badge already uses.
 
 L10. Two worker decisions the parent settled: the detail stays read-only and offers no `alt+u`, because a key that would do nothing there is what the panel forbids; and the six stale `# Proposal` assertions plus the seven language/header ones were approved with the rule that a case not about the language asserts the shape, never a Spanish pin.
+
+L11. First independent verification (gentle-ai-verify, commits d1bfc40..057347d) exited green on the suite but reported unmet specs, and the parent triaged them instead of merging: S5/S7 — the edit form of an already-marked card carries no mark, offers no unassign and drops the mark on save, and the reverse transition (clear the issue, set the mark) was silently discarded; S8 — a successful `gh issue create -R owner/other` inside an `owner/local` checkout wrote issue 42 to the local board; S3 — when the query narrows the list to one file that row is the cursor's, and the focused row painted no roles at all; S10 — with no published store the footer still offered `alt+l lang` while the key did nothing; S1 — match indices came from a lowercased copy, so a path whose lowercase grows shifted them (`x` in `İx` reported at 2). S4's own text claimed the note is never elided, which the ten-row cap does not honour at 30 columns, so the spec now states the display cap. S13 lost the default-branch qualifier because `git pull` follows the checked-out branch's upstream; the sentence says `git pull` the default branch again (980 B, inside the 1,000 B cap). S6 — a legacy card holding both fields still sent the create clause.
+
+L12. Correction round: three bounded fixes in parallel (files indices and focused-row roles; tasks edit-form mark, legacy brief clause and the language key's offer; both captures refusing a foreign repository through one shared check) and the prompt wording done inline by the parent.

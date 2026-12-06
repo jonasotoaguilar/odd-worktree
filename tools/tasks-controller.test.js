@@ -995,8 +995,9 @@ describe('the related issue (S10, S11)', () => {
   });
 });
 
-// S3: the mark is CREATE-ONLY, and `saveText` takes it as its own fifth argument beside the text
-// and the related issue: a create stores it, an edit neither writes it nor clears it.
+// S3/S5: `saveText` takes the mark as its own fifth argument beside the text and the related
+// issue. A create stores it, and so does an edit — which is also the one transition that takes it
+// away again, because the card's edit view is where the human unassigns it.
 describe('a task that must create its issue (S3)', () => {
   test('saveText creates a task that carries the mark', async () => {
     const { env } = envOf();
@@ -1023,17 +1024,32 @@ describe('a task that must create its issue (S3)', () => {
     assert.equal('createIssue' in result.board.tasks[0], false, 'the model decides the pair, once');
   });
 
-  test('an edit never sets the mark and never takes it away', async () => {
+  test('an edit sets the mark or takes it away, and one that says nothing leaves it alone (S5)', async () => {
     const { env } = envOf();
     await controller.saveText(null, 'Fix login', env, undefined, true);
+    // S5: the human's ask — editing a marked card takes the mark away ("unasignar").
     await controller.saveText(1, 'Renamed', env, undefined, false);
     assert.equal(taskOf(1).title, 'Renamed');
-    assert.equal(taskOf(1).createIssue, true, 'the mark is create-only');
+    assert.equal('createIssue' in taskOf(1), false, 'the mark is gone, not `false`');
     await controller.saveText(1, 'Renamed again', env, undefined, true);
     assert.equal(taskOf(1).createIssue, true);
-    const plain = await controller.saveText(null, 'Plain', env, undefined, true);
-    const id = plain.board.tasks.at(-1).id;
-    await controller.saveText(id, 'Plain renamed', env, undefined, true);
-    assert.equal(taskOf(id).createIssue, true);
+    // No argument at all speaks about nothing, exactly as the issue argument already did.
+    await controller.saveText(1, 'Renamed twice', env);
+    assert.equal(taskOf(1).createIssue, true, 'an edit that says nothing keeps the mark');
+    assert.equal(taskOf(1).title, 'Renamed twice');
+  });
+
+  // S5/S7: the pair's other direction, and the one the verifier saw refused: a card that holds an
+  // issue is edited to clear it and create its own, and what the journal gives back is a card that
+  // creates its issue. The controller only writes; the board decides the pair.
+  test('an edit clears the issue and sets the mark, so the card creates its issue (S5, S7)', async () => {
+    const { env } = envOf();
+    await controller.saveText(null, 'Fix login', env, 15);
+    assert.equal(taskOf(1).issue, 15);
+    const result = await controller.saveText(1, 'Fix login again', env, null, true);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(taskOf(1).createIssue, true);
+    assert.equal(taskOf(1).issue, null, 'a card that creates its own relates none');
+    assert.equal(taskOf(1).title, 'Fix login again');
   });
 });

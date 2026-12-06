@@ -783,6 +783,61 @@ describe('the list rows (S6, S15)', () => {
     assert.ok(theme.calls.some((call) => call.role === 'text' && call.text === '.ts'), 'the rest of the name keeps its role');
   });
 
+  test('S3: the focused row paints the same roles inside its focus band', async () => {
+    const theme = recordingTheme();
+    const entries = [
+      { path: 'src/lib/util.ts', state: 'clean' },
+      { path: 'src/other.ts', state: 'clean' },
+    ];
+    const { view } = await open({ theme, entries });
+    for (const character of 'util') view.handleInput(character);
+    theme.calls.length = 0;
+    const rows = rowsOf(view);
+    assert.equal(bodyText(rows).includes('src/lib/util.ts'), true, 'the query narrows the list to one row');
+    assert.ok(
+      theme.calls.some((call) => call.role === 'bg:selectedBg' && call.text.includes('util')),
+      'the one row left is the cursor row, and it keeps its focus band',
+    );
+    assert.ok(theme.calls.some((call) => call.role === 'accent' && call.text === 'util'),
+      'the matched characters wear the accent role inside the band');
+    assert.ok(theme.calls.some((call) => call.role === 'dim' && call.text === 'src/lib/'),
+      'the directory wears the dim role inside the band');
+    assert.ok(theme.calls.some((call) => call.role === 'text' && call.text === '.ts'),
+      'the rest of the name keeps the text role inside the band');
+  });
+
+  test('S3: the accent lands on the character the label paints, past a growing lowercase', async () => {
+    const theme = recordingTheme();
+    // `İ`.toLowerCase() is two code points, so a folded copy reads one cell wider.
+    const entries = [
+      { path: 'src/İx.ts', state: 'clean' },
+      { path: 'src/ax.ts', state: 'clean' },
+    ];
+    const { view } = await open({ theme, entries });
+    view.handleInput('x');
+    const rows = rowsOf(view);
+    const line = view.render(WIDTH)[rowOf(rows, 'İx.ts')];
+    assert.equal(sgrAt(line, 'x'), `\x1b[${ROLE_SGR.accent}m`, 'the x is the character in the accent role');
+    assert.equal(strip(line).includes('src/İx.ts'), true, 'and the label still reads its whole path');
+  });
+
+  test('S3: an astral character keeps the offset the label is sliced at', async () => {
+    const theme = recordingTheme();
+    // The emoji is two code units wide, so the x after it sits at 6 — the cell the
+    // label is sliced at, not the fourth code point.
+    const entries = [
+      { path: 'src/😀/x.ts', state: 'clean' },
+      { path: 'src/😀x.ts', state: 'clean' },
+    ];
+    const { view } = await open({ theme, entries });
+    view.handleInput('x');
+    const rows = rowsOf(view);
+    const line = view.render(WIDTH)[rowOf(rows, 'src/😀x.ts')];
+    assert.equal(strip(line).includes('src/😀x.ts'), true, 'the label paints its whole path');
+    assert.equal(sgrAt(line, 'x'), `\x1b[${ROLE_SGR.accent}m`,
+      'the x the matcher named is the character painted in the accent role');
+  });
+
   test('the tree order paints no trailing directory, because the tree already places it', async () => {
     const { view } = await open();
     // S30: focus a file inside the tree first, so the change opens its folders.

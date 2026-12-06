@@ -291,6 +291,17 @@ describe('a task that must create its issue (S4, S5, S10)', () => {
       assert.ok(brief.briefPrompt(task(), code).endsWith(expected.todayParagraph));
     });
 
+    // S6: the number a card relates is stated in the PANEL alone, so it silences the clause the
+    // mark would add. A card holding both never comes from this code's own writes — an edit and a
+    // creation both keep the pair — but a journal an older build left holding both still reads.
+    test(`${code}: a card holding BOTH an issue number and the mark says nothing about the issue (S6)`, () => {
+      const both = brief.briefPrompt(task({ issue: 15, createIssue: true }), code);
+      assert.equal(closingParagraph(both), expected.todayParagraph);
+      assert.ok(!instructionPart(both).includes(expected.issueClause), 'the number wins, so no clause');
+      assert.equal(closingParagraph(brief.briefPrompt(task({ issue: 15 }), code)), expected.todayParagraph,
+        'and an assigned issue on its own never carried a clause either');
+    });
+
     test(`${code}: the prose is its own Markdown file, rendered with its one placeholder`, () => {
       const file = brief.PROMPT_FILES[code];
       assert.ok(fs.existsSync(file), `${code}: the prose lives beside the others in lib/tasks-prompt`);
@@ -441,6 +452,33 @@ describe('the persisted language (S10)', () => {
     }), 'es');
     const hostile = { schema: 'odd-worktree/shell-api', version: 1, createStore: () => { throw new Error('disk'); } };
     assert.equal(withShellApi(hostile, () => language.toggleCurrentTaskLanguage()), 'es');
+  });
+
+  // S10: whether a store is reachable at all, asked BEFORE the key is offered. It is a READ — the
+  // panel asks it on every paint — so it makes no document and writes nothing, and a session whose
+  // shell publishes no store is a session whose toggle cannot persist.
+  test('a store is reachable exactly when the api can make one a document can be set on', () => {
+    for (const api of [undefined, null, {}, { createStore: 'nope' }, { createStore: () => null }, { createStore: () => undefined }]) {
+      assert.equal(language.canWriteTaskLanguage(api), false, JSON.stringify(api));
+    }
+    const api = fakeShellApi().api;
+    assert.equal(language.canWriteTaskLanguage(api), true);
+    // A store without the one write it would need is not a store this module can persist into.
+    assert.equal(language.canWriteTaskLanguage({ createStore: () => ({}) }), false);
+    assert.equal(language.canWriteTaskLanguage({ createStore: () => ({ get: () => undefined }) }), false);
+    assert.equal(language.canWriteTaskLanguage({ createStore: () => ({ get: () => undefined, set: () => {} }) }), true);
+    // A store that cannot even be made never breaks the paint that asks.
+    assert.equal(language.canWriteTaskLanguage({ createStore: () => { throw new Error('disk'); } }), false);
+  });
+
+  test('the published api is what a paint asks when it names none, and no answer ever writes', () => {
+    assert.equal(withShellApi(undefined, () => language.canWriteTaskLanguage()), false, 'no published store');
+    const store = fakeShellApi();
+    assert.equal(withShellApi(store.api, () => language.canWriteTaskLanguage()), true);
+    assert.deepEqual(store.writes, [], 'the question makes no document');
+    assert.equal(store.documents.size, 0);
+    assert.equal(withShellApi(store.api, () => language.canWriteTaskLanguage(undefined)), true);
+    assert.deepEqual(store.writes, [], 'and asking twice still writes nothing');
   });
 
   test('the published store is what a paint reads, so the header and a dispatch never disagree', () => {

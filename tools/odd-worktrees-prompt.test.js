@@ -222,7 +222,7 @@ describe('the section states the worktree policy', () => {
 
   test('after the merge the pull lands in the primary checkout; only the removal waits for a dirty tree or a session standing there', () => {
     const text = prose();
-    assert.match(text, /After the merge, `git pull` in the primary checkout \(usually main\), then remove the worktree \(keep its branch\) unless its tree is dirty or a session is standing in it\./, text);
+    assert.match(text, /After the merge, `git pull` the default branch in the primary checkout \(usually main\), then remove the worktree \(keep its branch\) unless its tree is dirty or a session is standing in it\./, text);
     assert.doesNotMatch(text, /never remove/i);
   });
 

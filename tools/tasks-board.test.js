@@ -864,7 +864,9 @@ describe('a task\'s related issue (S10, S11)', () => {
 
 // S3: a task that must CREATE its issue carries the mark as `createIssue: true`, and a task
 // without the instruction carries no such field at all — one representation, never `false`.
-// The mark is CREATE-ONLY: an edit neither sets it nor takes it away.
+// S5: the mark of a card in backlog can be taken away again by an edit — the human's own
+// «edit deberia dejar sacarla si ya no la quiero, unasignar» — and setting it is the same key's
+// other direction, so an edit reads the mark the form hands it.
 describe('a task that must create its issue (S3)', () => {
   const base = {
     id: 1, title: 'A', status: 'backlog', sessionId: null, prNumber: null,
@@ -896,19 +898,23 @@ describe('a task that must create its issue (S3)', () => {
     }
   });
 
-  test('an edit leaves the mark untouched and never sets one', () => {
+  test('an edit sets the mark or takes it away, and one that says nothing leaves it alone (S5)', () => {
     const marked = board.createTask(board.emptyBoard(), { title: 'A', createIssue: true }, T0).board;
     const renamed = board.editTask(marked, 1, { title: 'A2' });
     assert.equal(renamed.ok, true, renamed.error);
-    assert.equal(renamed.board.tasks[0].createIssue, true);
+    assert.equal(renamed.board.tasks[0].createIssue, true, 'an edit that says nothing keeps the mark');
     assert.equal(renamed.board.tasks[0].title, 'A2');
-    // An input that names the mark is not a way to set it, or to take it away.
-    assert.equal(board.editTask(marked, 1, { title: 'A2', createIssue: false }).board.tasks[0].createIssue, true);
-    assert.equal(board.editTask(marked, 1, { title: 'A2', createIssue: true }).board.tasks[0].createIssue, true);
+    // S5: the mark comes off again with the save that says so, and it comes off completely.
+    const cleared = board.editTask(marked, 1, { title: 'A2', createIssue: false });
+    assert.equal(cleared.ok, true, cleared.error);
+    assert.equal('createIssue' in cleared.board.tasks[0], false, 'the field the task never names is absent');
+    assert.equal(cleared.board.tasks[0].title, 'A2');
+    assert.equal(marked.tasks[0].createIssue, true, 'the board it was given is never mutated');
     const unmarked = board.createTask(board.emptyBoard(), { title: 'A' }, T0).board;
+    assert.equal('createIssue' in unmarked.tasks[0], false);
     const named = board.editTask(unmarked, 1, { title: 'A', createIssue: true });
     assert.equal(named.ok, true, named.error);
-    assert.equal('createIssue' in named.board.tasks[0], false, 'an edit never sets the mark');
+    assert.equal(named.board.tasks[0].createIssue, true, 'and an edit can set it again');
   });
 });
 
@@ -950,10 +956,32 @@ describe('an issue and the create-issue mark never sit on one card (S7)', () => 
     assert.equal(assigned.board.tasks[0].issue, 15);
     assert.equal('createIssue' in assigned.board.tasks[0], false, 'the issue took the mark away');
     assert.equal(marked.tasks[0].createIssue, true, 'the board it was given is never mutated');
-    // Clearing it again leaves an unmarked card, not a marked one: the mark is create-only.
+    // Clearing the issue does not bring the mark back by itself: an edit that says nothing about
+    // the mark leaves the card without one, exactly as the issue's own assignment left it.
     const cleared = board.editTask(assigned.board, 1, { title: 'A', issue: null });
     assert.equal(cleared.board.tasks[0].issue, null);
     assert.equal('createIssue' in cleared.board.tasks[0], false);
+  });
+
+  // S5/S7: the other direction of the pair, which is the one an edit carries now: a card that
+  // holds an issue is edited to clear it and create its own, and the model decides which of the
+  // two the card keeps.
+  test('an edit clears the issue and sets the mark, so the card creates its issue (S5, S7)', () => {
+    const assigned = board.createTask(board.emptyBoard(), { title: 'A', issue: 15 }, T0).board;
+    const flipped = board.editTask(assigned, 1, { title: 'A2', issue: null, createIssue: true });
+    assert.equal(flipped.ok, true, flipped.error);
+    assert.equal(flipped.board.tasks[0].createIssue, true);
+    assert.equal(flipped.board.tasks[0].issue, null, 'a card that creates its own relates none');
+    // What it wrote is a journal the next read accepts, so the transition survives the file.
+    const read = board.parseBoard(JSON.stringify(flipped.board));
+    assert.equal(read.ok, true, read.error);
+    assert.equal(read.board.tasks[0].createIssue, true);
+    assert.equal(read.board.tasks[0].issue, null);
+    // Both named at once is still the one pair, decided here: the issue wins.
+    const both = board.editTask(assigned, 1, { title: 'A', issue: 15, createIssue: true });
+    assert.equal(both.ok, true, both.error);
+    assert.equal(both.board.tasks[0].issue, 15);
+    assert.equal('createIssue' in both.board.tasks[0], false);
   });
 
   test('a card an older journal left holding both is normalized by the next edit', () => {

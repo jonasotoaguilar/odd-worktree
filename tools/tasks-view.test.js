@@ -1740,8 +1740,27 @@ describe('the language the brief is written in (S10)', () => {
     assert.equal(lines.filter((line) => /· es\b/.test(line)).length, 1, lines.join('\n'));
   });
 
-  test('the footer offers `alt+l lang` on the board, where the key works', () => {
+  test('the footer offers `alt+l lang` on the board, where the key can persist it', () => {
+    const store = languageStore();
+    const m = mount({ project: 'odd-worktree', shellApi: store.api });
+    assert.match(footerOf(m.screen(170)), /alt\+l lang/);
+  });
+
+  // S5/S10: the entry exists only while the key would act. A session with no published shell API
+  // store reads `es` and can write nothing, so the board advertises neither the entry nor the effect,
+  // and the key itself is refused instead of leaving the same `es` behind.
+  test('with no published store the key is offered nowhere and does nothing (S10)', () => {
     const m = mount({ project: 'odd-worktree' });
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/, 'the header still states the default');
+    assert.doesNotMatch(footerOf(m.screen(170)), /alt\+l/, 'a key that cannot persist is not advertised');
+    const before = m.renders();
+    m.press('alt+l');
+    assert.match(m.screen()[0], /Tasks · odd-worktree · es/, 'and pressing it changes nothing');
+    assert.equal(m.renders(), before, 'not even a repaint for a key it does not offer');
+    // A store published after the first paint is offered at once: the question is asked on every
+    // paint, never cached at mount.
+    const store = languageStore();
+    globalThis[SHELL_SLOT] = store.api;
     assert.match(footerOf(m.screen(170)), /alt\+l lang/);
   });
 
@@ -2895,15 +2914,26 @@ describe('a titleless save is refused, in the board\'s own words (S2)', () => {
   });
 });
 
-// S3: the issue view's `alt+c create` names the task as one that must CREATE its issue. The mark
-// lives in the form, the create heading wears it, and any issue the form held is cleared: a task
-// relates an existing issue or creates its own, never both.
+// S3/S5: the issue view's `alt+c create` names the task as one that must CREATE its issue. The mark
+// lives in the form, a marked NEW task's heading wears it, and any issue the form held is cleared: a
+// task relates an existing issue or creates its own, never both. S5: the same key, in the edit view
+// of a backlog card, SETS or TAKES the mark of the card the form opened, so the mark a card carries
+// is never one the panel cannot take away again.
 describe('the create flow marks a task that creates its issue (S3)', () => {
   const ISSUES = [{ number: 12, title: 'Broken pane' }, { number: 7, title: 'Slow board' }];
   const ready = { loading: false, rows: ISSUES, error: null };
   const OPEN = 'alt+i';
   const CREATE = 'alt+c';
+  const CLEAR = 'alt+u';
   const heading = (m) => m.screen()[1];
+  // S5: the backlog card that must create its own issue — the one an edit can unassign.
+  const markedBoard = () => board.createTask(board.emptyBoard(), {
+    title: 'Write docs', description: 'Document the board in the README.\nSecond line.', createIssue: true,
+  }, T0).board;
+  // S7: the backlog card related to an issue, which the edit view can clear and mark instead.
+  const withIssue = (issue = 7) => board.editTask(sample(), 1, {
+    title: 'Write docs', description: 'Document the board in the README.\nSecond line.', issue,
+  }).board;
 
   test('alt+c create marks the form, clears the issue and returns to the tagged create view', () => {
     const m = mount({ issues: ready });
@@ -3026,18 +3056,49 @@ describe('the create flow marks a task that creates its issue (S3)', () => {
     assert.equal(copied.actions.at(-1).createIssue, false);
   });
 
-  test('an edit form never offers the key, never carries the tag and never hands the mark over', () => {
-    const m = mount({ issues: ready });
+  // S5/S7: the edit view of a MARKED card carries the mark, so the footer offers the key that
+  // takes it away and a save that leaves it alone writes the mark exactly as it found it. The
+  // human asked for that in their own words: «edit deberia dejar sacarla si ya no la quiero,
+  // unasignar».
+  test('the edit view carries the card\'s mark, offers the unassign and saves it back (S5)', () => {
+    const m = mount({ board: markedBoard(), issues: ready });
+    m.press('e');
+    assert.match(heading(m), /^│ Edit task #1 \(creates the issue\) +│$/, 'the edit heading wears the mark it shows');
+    assert.match(boxFooter(m.screen()), /alt\+u unassign/, 'a mark is something to unassign');
+    m.press('ctrl+s', 'enter');
+    const kept = m.actions.at(-1);
+    assert.equal(kept.type, 'save');
+    assert.equal(kept.id, 1);
+    assert.equal(kept.createIssue, true, 'the form hands back the mark it opened with');
+
+    // And the key it offered is what takes the mark away: the same save then says so.
+    const cleared = mount({ board: markedBoard(), issues: ready });
+    cleared.press('e', CLEAR);
+    assert.match(cleared.text(), /Edit task #1/, 'the key stays in the edit view');
+    assert.match(heading(cleared), /^│ Edit task #1 +│$/, 'and the heading drops the mark with it');
+    assert.doesNotMatch(cleared.text(), /creates the issue/);
+    assert.doesNotMatch(cleared.text(), /issue: #/, 'a mark is no issue to paint');
+    assert.doesNotMatch(boxFooter(cleared.screen()), /alt\+u unassign/, 'nothing left to unassign, so no key');
+    cleared.press('ctrl+s', 'enter');
+    assert.equal(cleared.actions.at(-1).createIssue, false, 'the save clears the mark');
+  });
+
+  // S7: the pair is ONE decision, so its other direction is written by an edit as well — a card
+  // that holds an issue is edited to clear it and create its own, and the two never go out
+  // together.
+  test('editing an assigned card clears the issue and sets the mark, and the pair decides (S7)', () => {
+    const m = mount({ board: withIssue(7), issues: ready });
     m.press('e', OPEN);
-    assert.doesNotMatch(boxFooter(m.screen()), /alt\+c create/);
+    assert.match(boxFooter(m.screen()), /alt\+c create/, 'the mark is on offer where it can act');
     m.press(CREATE);
-    assert.match(m.text(), /Pick an issue for #1/, 'the key is not offered, and it does nothing');
-    assert.deepEqual(m.actions.map((action) => action.type), ['load-issues']);
-    m.press('escape');
-    assert.match(heading(m), /^│ Edit task #1 +│$/, 'the edit heading is unchanged');
+    assert.doesNotMatch(m.text(), /Pick an issue/, 'the toggle closes back into the form');
+    assert.doesNotMatch(m.text(), /issue: #7/, 'the issue it held is cleared: it creates its own');
+    assert.match(heading(m), /^│ Edit task #1 \(creates the issue\) +│$/, 'and the form says so in its heading');
     m.press('ctrl+s', 'enter');
     const save = m.actions.at(-1);
+    assert.equal(save.type, 'save');
     assert.equal(save.id, 1);
-    assert.equal(save.createIssue, false, 'the mark is create-only');
+    assert.equal(save.issue, null);
+    assert.equal(save.createIssue, true);
   });
 });

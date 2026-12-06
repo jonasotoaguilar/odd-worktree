@@ -115,6 +115,56 @@ describe('issueNumberFromResult', () => {
       assert.doesNotThrow(() => issueNumberFromResult(value));
     }
   });
+
+  // S8 verification round: the checkout's origin is `owner/local`, and the verifier's run of a
+  // `gh issue create -R owner/other` inside that checkout linked #31 to the LOCAL card. A
+  // created issue that does not name this checkout's own repository is no number here.
+  test('an issue created in another repository is refused', () => {
+    const repository = 'o/local';
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create -R o/other --title t',
+      text: 'https://github.com/o/other/issues/31\n', isError: false, repository,
+    }), null, 'a command that targets another repository');
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create --repo o/other --title t',
+      text: 'https://github.com/o/other/issues/31\n', isError: false, repository,
+    }), null, 'the long spelling of the same flag');
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create --title t',
+      text: 'https://github.com/o/other/issues/31\n', isError: false, repository,
+    }), null, 'the created URL alone names another repository');
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create -R o/other --title t',
+      text: 'https://github.com/o/local/issues/31\n', isError: false, repository,
+    }), null, 'the flag wins over a URL the same call printed');
+  });
+
+  test('an issue created in the checkout\'s own repository is kept, whatever it spells', () => {
+    for (const text of [
+      'https://github.com/o/local/issues/31',
+      'https://github.com/O/Local/issues/31',
+      'https://github.com/o/local/issues/31/',
+    ]) {
+      assert.equal(issueNumberFromResult({ command: 'gh issue create --title t', text, isError: false, repository: 'o/local' }), 31, text);
+    }
+    assert.equal(issueNumberFromResult({
+      command: 'gh issue create -R o/local --title t',
+      text: 'https://github.com/o/local/issues/31', isError: false, repository: 'o/local',
+    }), 31, 'the flag names the same repository');
+  });
+
+  // A checkout with no origin has nothing to compare, so it never invents a match: it keeps the
+  // behaviour it had before the repository was known (the number is taken as it was).
+  test('a checkout that names no repository keeps today\'s behaviour', () => {
+    for (const repository of [undefined, null, '']) {
+      assert.equal(issueNumberFromResult({
+        command: 'gh issue create --title t',
+        text: 'https://github.com/o/other/issues/31',
+        isError: false,
+        repository,
+      }), 31, String(repository));
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -302,6 +352,13 @@ function gitCheckout() {
   return entry;
 }
 
+// The verifier's checkout: its origin names the repository the session works in.
+function gitCheckoutWithOrigin(origin) {
+  const entry = gitCheckout();
+  execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: entry });
+  return entry;
+}
+
 const boardFileOf = (entry) => path.join(entry, '.git', store.BOARD_FILE_NAME);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -389,5 +446,76 @@ describe('the extension observation (S8)', () => {
     assert.deepEqual(notices, [['info', 'Issue #31 created, but this session could not read the tasks board']]);
     assert.deepEqual(fs.readFileSync(file), before, 'the snapshot\'s journal is untouched');
     assert.equal(tasksOf(file)[0].issue, undefined);
+  });
+
+  // S8 verification round: the defect. Inside a checkout whose origin is `owner/local`, a
+  // successful `gh issue create -R owner/other` created an issue in ANOTHER repository, and the
+  // capture linked that number to the local card and announced it — the panel then opened the
+  // other repository's number here. A create that names another repository is no association
+  // and no line: the journal stays byte-identical while the card keeps working and keeps its mark.
+  test('an issue created in another repository is neither linked nor announced', async () => {
+    const dir = gitCheckoutWithOrigin('https://github.com/owner/local');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-issue');
+    const before = fs.readFileSync(file);
+    const notices = [];
+    capture({
+      type: 'tool_result', toolName: 'bash',
+      input: { command: 'gh issue create -R owner/other --title "Broken pane"' },
+      content: [{ type: 'text', text: 'https://github.com/owner/other/issues/31' }], isError: false,
+    }, ctxOf(dir, 'sess-issue', notices));
+    await sleep(250);
+    assert.deepEqual(notices, [], 'a create in another repository is never announced');
+    assert.deepEqual(fs.readFileSync(file), before, 'the local journal is byte-identical');
+    const task = tasksOf(file).find((entry) => entry.id === id);
+    assert.equal(task.issue, undefined);
+    assert.equal(task.createIssue, true, 'the mark the task carries is kept');
+  });
+
+  test('an issue URL naming another repository is refused even when the command names none', async () => {
+    const dir = gitCheckoutWithOrigin('git@github.com:owner/local.git');
+    const file = boardFileOf(dir);
+    await claimedCard(file, 'sess-issue');
+    const before = fs.readFileSync(file);
+    const notices = [];
+    capture({
+      type: 'tool_result', toolName: 'bash',
+      input: { command: 'gh issue create --title "Broken pane"' },
+      content: [{ type: 'text', text: 'https://github.com/owner/other/issues/31' }], isError: false,
+    }, ctxOf(dir, 'sess-issue', notices));
+    await sleep(250);
+    assert.deepEqual(notices, []);
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.equal(tasksOf(file)[0].issue, undefined);
+  });
+
+  // The other half of the same rule: the checkout's OWN repository is still captured, so the
+  // refusal above is not a capture that stopped working.
+  test('an issue created in the checkout\'s own repository is still linked', async () => {
+    const dir = gitCheckoutWithOrigin('https://github.com/owner/local');
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-issue');
+    const notices = [];
+    capture({
+      type: 'tool_result', toolName: 'bash',
+      input: { command: 'gh issue create -R owner/local --title "Broken pane"' },
+      content: [{ type: 'text', text: 'https://github.com/owner/local/issues/31' }], isError: false,
+    }, ctxOf(dir, 'sess-issue', notices));
+    await sleep(250);
+    assert.equal(tasksOf(file).find((entry) => entry.id === id).issue, 31);
+    assert.deepEqual(notices, [['info', 'Issue #31 linked to task "Work in flight"']]);
+  });
+
+  // A checkout with no origin has nothing to compare: the local case keeps the behaviour it had,
+  // and no match is invented to refuse it.
+  test('a checkout with no origin still links the issue it created', async () => {
+    const dir = gitCheckout();
+    const file = boardFileOf(dir);
+    const id = await claimedCard(file, 'sess-issue');
+    const notices = [];
+    capture(result('gh issue create -R owner/other --title t', 31), ctxOf(dir, 'sess-issue', notices));
+    await sleep(250);
+    assert.equal(tasksOf(file).find((entry) => entry.id === id).issue, 31);
+    assert.deepEqual(notices, [['info', 'Issue #31 linked to task "Work in flight"']]);
   });
 });

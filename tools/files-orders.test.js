@@ -446,6 +446,29 @@ describe('the query matches like fzf (S1)', () => {
       'a blank query paints nothing');
   });
 
+  test('S3: an index is a position in the ORIGINAL path, never in a folded copy', () => {
+    // `İ`.toLowerCase() is two code points, so a folded haystack puts every later
+    // character one cell further right than the label paints it.
+    const grown = buildRows([entry('src/İx.ts', 'clean')], { order: 'files', query: 'x' });
+    assert.deepEqual(grown[0].matchIndices, [5], 'x sits at 5 in src/İx.ts, not at 6 in its lowercase');
+
+    // The term itself is walked one character at a time too, so a term that folds to
+    // one character never consumes the two a `İ` folds to.
+    const folded = buildRows([entry('src/İx.ts', 'clean')], { order: 'files', query: 'İ' });
+    assert.deepEqual(folded[0].matchIndices, [4], 'İ sits at 4, and the scan kept its own offset');
+  });
+
+  test('S3: an astral character is one match at the offset of its whole code point', () => {
+    const rows = buildRows([entry('src/😀/x.ts', 'clean')], { order: 'files', query: '😀 x' });
+    assert.deepEqual(rows[0].matchIndices, [4, 7],
+      'the emoji starts at 4 (it is two code units wide) and x follows the slash at 7');
+    assert.deepEqual(
+      buildRows([entry('src/😀/x.ts', 'clean')], { order: 'files', query: '' })[0].matchIndices,
+      [],
+      'a blank query still paints nothing',
+    );
+  });
+
   test('a higher score ranks first, and equal scores keep the listing order', () => {
     const ranked = buildRows([
       entry('aaa/use.ts', 'clean'),

@@ -1254,9 +1254,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     carrying a control character is never written, in the `Title` and in the `Description` alike, and `↓` on the
     `Title` hands the focus to the `Description`; S2: a confirmed save whose title is empty writes NOTHING, keeps
     the view and paints the board's exported `TITLE_REQUIRED` line under the `Title` until a title is typed; S3/S5: the
-    create flow's issue view offers `alt+c`, which TOGGLES the mark of a task that must create its own issue — the same
-    key takes the mark away and its entry reads `create` or `unmark` for what that key would do now, nothing of it
-    answers to `ctrl+c` which closes the panel — and makes the create heading read `New task (creates the
+    form's issue view offers `alt+c`, which TOGGLES the mark of a task that must create its own issue — the create
+    flow and the edit view of a backlog card both offer it, because both write it — the same key takes the mark away
+    and its entry reads `create` or `unmark` for what that key would do now, nothing of it answers to `ctrl+c` which
+    closes the panel, and the heading reads `New task (creates the issue)` or `Edit task #<id> (creates the
     issue)`. `ctrl+s` is the ONE save key from either field and it ASKS first (S6): the footer then prints
     `enter create` or `enter save #<id>` beside `esc cancel`, the confirmed save hands
     over that same one-format text, and any other key — `esc` included — cancels it, writes nothing and keeps the typed
@@ -1286,9 +1287,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     task (its title and its body copied verbatim into the two fields, then back to the form for a confirm or a discard), so
     no `gh` at all leaves every other surface exactly as it was.
     tasks-issue-flag S3 adds the other half of that choice: `createIssue`, held as `true` and ABSENT otherwise, is the
-    mark of a task that must create the issue it proposes. It is CREATE-ONLY — no edit sets it or takes it away — and
-    `alt+u`, `enter` and `c copy` clear it in the create flow, because a task relates an existing issue or creates its
-    own, never both: the pair is ONE decision that a creation, an edit and the issue capture read (invariant 36).
+    mark of a task that must create the issue it proposes. It rides on BOTH saves — a creation stores it and an edit
+    sets or clears the card's own, because the edit form opens carrying the mark its card holds — and `alt+u`, `enter`
+    and `c copy` clear it, because a task relates an existing issue or creates its own, never both: the pair is ONE
+    decision that a creation, an edit, the brief and the issue capture read (invariant 36).
     **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
     from then on the card belongs to it; the text `agentPrompt` dispatches is the task's TITLE, a blank line and its
     description, or the title alone when there is no description (S6), behind the claim tag and inside the deep brief
@@ -1495,36 +1497,44 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     (`/`, `.`, `-`, `_`, space), one on a camelCase hump and a run of adjacent characters are worth
     more, every skipped character costs — so the `files` order puts the best score first (the listing
     order decides a tie) only while a query asks, and `tree` and `ext` keep their own order. A row
-    carries `matchIndices`: the sorted union of the terms' matches, addressing the WHOLE path, empty
-    for a blank query, and that list is exactly what the view paints in the `accent` role over
-    whatever role the half it falls in wears. `files` and `ext` read `directory/file` — the directory
+    carries `matchIndices`: the sorted union of the terms' matches, each an offset into the ORIGINAL
+    path — every original character is folded and compared on its own, so a character whose lowercase
+    is several code points long never shifts a later index — empty for a blank query, and that list is
+    exactly what the view paints in the `accent` role over whatever role the half it falls in wears,
+    the FOCUSED row included: the cursor's band is painted over the same dim directory, text name and
+    accent match, so a query that narrows the list to one file still reads its label the same way.
+    `files` and `ext` read `directory/file` — the directory
     and its `/` in `dim`, the name in the row's own text role — and `tree` keeps the name alone, and
     every width is measured on the plain text (invariant 17), so painting a match never moves a cell.
     The note the panel stores is never elided before its whole content: a comment holds 600
     characters (the draft refuses the character past that, and a stored comment is clipped to the
     same cap) and its box paints at most ten wrapped rows with `…` for what did not fit, so a full
     note reads whole instead of losing most of itself to that ellipsis. `tools/files-orders.test.js` pins the
-    matcher (subsequence and gaps, no typo tolerance, ANDed terms, the painted indices, score order
-    and ties), `tools/files-picker-view.test.js` pins the `directory/file` label and the painted
-    indices and the 600-character draft, and `tools/files-preview.test.js` pins the ten-row cap.
+    matcher (subsequence and gaps, no typo tolerance, ANDed terms, the painted indices as positions in
+    the original path, score order and ties), `tools/files-picker-view.test.js` pins the `directory/file`
+    label, the painted indices, the same roles inside the cursor's focus band and the 600-character
+    draft, and `tools/files-preview.test.js` pins the ten-row cap.
 
 36. **A task relates an issue or creates its own, never both, and a dispatch states the task once.**
     `lib/tasks-board.js` owns the ONE pair rule (`issuePair`), and a creation, an edit and the issue
     capture all read it: the issue wins when both are named, a card that carries the create-issue
     mark relates none, and a journal entry an older build left holding both is normalized by the next
     edit — so no caller can store the two. The mark is the field `createIssue`, `true` and ABSENT
-    otherwise, and it stays CREATE-ONLY: no edit sets it or takes it away, while `alt+c` in the create
-    form's issue view TOGGLES it (the same key takes the mark away, and its footer entry reads
-    `create` or `unmark` for what that key would do now) and `alt+u` clears either the issue or the
+    otherwise, and BOTH saves write it: a creation stores it, and an edit sets or clears the card's own
+    — the edit form opens carrying that mark — so a mark is taken away where it is shown, an edit that
+    clears the issue and sets the mark persists as that, and the issue still wins when both are named.
+    `alt+c` in the form's issue view TOGGLES it (the same key takes the mark away, and its footer entry
+    reads `create` or `unmark` for what that key would do now) and `alt+u` clears either the issue or the
     mark from any form that holds one. Both are ALT CHORDS because the fields take every letter, and
-    nothing of the mark answers to `ctrl+c`, which closes the panel. The detail's `Issue` row states
-    the number the card relates or `creates the issue`, and is never painted empty (S5).
+    nothing of the mark answers to `ctrl+c`, which closes the panel. The heading states it — `New task
+    (creates the issue)` and `Edit task #<id> (creates the issue)` — and the detail's `Issue` row states
+    the number the card relates or `creates the issue`, never painted empty (S5).
 
     The dispatch states the task ONCE: the claim tag, a blank line, `board.agentPrompt`'s bytes, one
     `---` rule and the brief, with NO `# Proposal` heading, no card number and no issue marker — the
     tag above already names the card, and a heading that named it again would state the task twice.
-    The issue itself never travels: it lives in the panel, and only the create mark changes a byte of
-    the brief. `/tasks <text>` is the second shape and carries the person's text, the same rule and
+    The issue itself never travels: it lives in the panel, and only the create mark — read through the
+    same pair, so a card that relates a positive issue carries no clause — changes a byte of the brief. `/tasks <text>` is the second shape and carries the person's text, the same rule and
     the same brief with NOTHING of the board: no task, no claim tag, no number, no issue mark and no
     journal record, so a text the person asked for is dispatched without a card existing at all
     (S9, L4).
@@ -1533,17 +1543,22 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     (S8).** A finished `bash` call that ran `gh issue create` as the one command it ENDED with and
     printed the new issue's URL links that issue to the ONE card this session or its `/warp` lineage
     has in progress, on the PR capture's own terms: creation only (a view, a comment, a close, an edit
-    and a create the shell never ran last all link nothing), the arrival snapshot read synchronously
+    and a create the shell never ran last all link nothing), creation in THIS checkout's repository — a
+    create naming another one (`-R`/`--repo`) and a created URL whose `owner/repo` is not the origin's
+    link nothing and announce nothing, the origin being read beside the identity, while a checkout with
+    no readable origin compares nothing and keeps the number — the arrival snapshot read synchronously
     before anything awaits, the repository CONFIRMED by git before a write, several cards in progress
     ambiguous and linking nothing, and a claim that changed since arrival refused with one line. A
     card that already holds an issue is left exactly as it was, so a created issue never replaces an
     assigned one, the mark it may carry is dropped by the pair rule, and the card is never completed —
     it keeps working and keeps its owner. Bookkeeping never touches the result it rides on.
-    `tools/tasks-board.test.js` pins the pair rule and its normalization;
-    `tools/tasks-view.test.js` pins the detail's row, the toggle and the two chords;
+    `tools/tasks-board.test.js` pins the pair rule, the mark an edit sets or clears, and its
+    normalization;
+    `tools/tasks-view.test.js` pins the detail's row, the toggle, the two chords and the edit a mark is
+    taken away with;
     `tools/tasks-brief.test.js` pins the dispatch shape and that an assigned issue adds no clause and
     no marker; `tools/tasks-command.test.js` pins `/tasks <text>`; `tools/tasks-issue-capture.test.js`
-    pins the capture and every association it refuses.
+    pins the capture, every association it refuses and the other repository it never links.
 
 37. **The brief has ONE language at a time, and it is a persisted document read at the dispatch.**
     `lib/tasks-language.js` owns it: the shell API's store, plugin id `odd-worktree` → `language` →
@@ -1563,6 +1578,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     wins, and otherwise the document's answer at that instant, so the panel's send and a later
     `/tasks <text>` agree with the title rule that states it as the third muted segment
     (`Tasks · <project> · es`). `alt+l` is offered on the board alone, never while a task's text is
-    being edited in a field. `tools/tasks-brief.test.js` pins the two languages, the dispatch-time
-    read and the fallbacks; `tools/tasks-view.test.js` pins the third segment, `alt+l` and that no
-    other view offers it.
+    being edited in a field, and only while the choice can actually be persisted — `canWriteTaskLanguage`
+    asks for a store with a read and a write, on every paint, so a store published later is offered at
+    once — because a session whose shell publishes none reads `es`, writes nothing, and must not
+    advertise a key that would leave the language where it was. `tools/tasks-brief.test.js` pins the two
+    languages, the dispatch-time read and the fallbacks; `tools/tasks-view.test.js` pins the third
+    segment, `alt+l`, the gate that offers it and that no other view offers it.

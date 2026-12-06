@@ -152,6 +152,22 @@ test('S1: a failure of the test map is passed on as its own reason', async () =>
   assert.deepEqual(await runTests({ project: '/repo', ...seam }), { ok: false, reason: 'run' });
 });
 
+test('S3: cargo batches every target into one run, because each invocation pays the build check again', async () => {
+  const seam = stubs({ affected: 'crates/core/tests/a.rs\ncrates/core/tests/b.rs\n' });
+  seam.readFile = async (file) => (file === 'Cargo.toml' ? '[package]\n' : ['go.mod', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  const answer = await runTests({ project: '/repo', ...seam });
+  assert.deepEqual(seam.execs.map((entry) => entry.argv), [['cargo', 'test', '--test', 'a', '--test', 'b']], 'one process, both targets');
+  assert.equal(answer.summary.targets, 2);
+  assert.match(renderRun(answer), /2 test targets, one run/);
+});
+
+test('S3: go batches every package into one run too', async () => {
+  const seam = stubs({ affected: 'pkg/a/a_test.go\npkg/b/b_test.go\n' });
+  seam.readFile = async (file) => (file === 'go.mod' ? 'module x\n' : ['Cargo.toml', 'package.json', 'pyproject.toml'].includes(file) ? null : SOURCE);
+  await runTests({ project: '/repo', ...seam });
+  assert.deepEqual(seam.execs.map((entry) => entry.argv), [['go', 'test', './pkg/a', './pkg/b']]);
+});
+
 test('S3: the report reads as the runner, the files and one summary line', async () => {
   const seam = stubs({ exec: () => ({ code: 0, stdout: 'ok', stderr: '' }) });
   const answer = await runTests({ project: '/repo', ...seam });

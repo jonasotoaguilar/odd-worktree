@@ -166,9 +166,10 @@ def write_text(path, text, force=False):
 
 STAGING_DIRECTORY = "art/staging"
 STAGING_ENTRY = "art/staging/"
-# git answers for a path, so the probe is a draft file: `art/staging/**` covers the file and not the
-# folder, and one probe has to answer for every spelling a person may have written.
-STAGING_PROBE = STAGING_DIRECTORY + "/draft.png"
+# git answers for a path, so the probes are draft files: `art/staging/**` covers the file and not
+# the folder, and one name is not enough — `art/staging/draft.png` ignores that one file and leaves
+# every other draft under the folder versioned. The rule holds only when every probe is ignored.
+STAGING_PROBES = (STAGING_DIRECTORY + "/draft.png", STAGING_DIRECTORY + "/real-draft.png")
 
 
 def _staging_note(reason):
@@ -215,25 +216,41 @@ def repository_root(start=None):
 
 
 def _git_ignores(root):
-    """Whether git itself says a draft under `art/staging` is ignored; None when git cannot answer."""
-    try:
-        result = subprocess.run(
-            ["git", "check-ignore", "--quiet", STAGING_PROBE],
-            cwd=root,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except OSError:
-        return None
-    if result.returncode in (0, 1):
-        return result.returncode == 0
-    return None
+    """Whether git says every draft under `art/staging` is ignored; None when it cannot answer."""
+    for probe in STAGING_PROBES:
+        try:
+            result = subprocess.run(
+                ["git", "check-ignore", "--quiet", probe],
+                cwd=root,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            return None
+        if result.returncode == 1:
+            return False
+        if result.returncode != 0:
+            return None
+    return True
 
 
 def _carries_staging_entry(data):
-    """Whether the file already spells the entry, in any of its three spellings, read as bytes."""
+    """Whether the last rule naming `art/staging` in the file ignores it, read as bytes.
+
+    A `.gitignore` is read top to bottom and the last matching rule wins, so `art/staging/`
+    followed by `!art/staging/` cancels the entry and protects nothing. All three spellings name
+    the same directory; a rule naming one file inside it stays a different rule.
+    """
     entry = STAGING_DIRECTORY.encode("ascii")
-    return any(line.strip().rstrip(b"*").rstrip(b"/") == entry for line in data.split(b"\n"))
+    ignored = False
+    for line in data.split(b"\n"):
+        rule = line.strip()
+        negated = rule.startswith(b"!")
+        if negated:
+            rule = rule[1:].strip()
+        if rule.rstrip(b"*").rstrip(b"/") == entry:
+            ignored = not negated
+    return ignored
 
 
 def ensure_staging(start=None):
@@ -241,12 +258,13 @@ def ensure_staging(start=None):
 
     Every command that establishes or writes into `art/` calls this, so the drafts stay local in
     the primary checkout and in a worktree of it alike. The decision is git's own — `git
-    check-ignore` says whether a draft under `art/staging` is really ignored — so an entry a later
-    `!` negation cancels is not mistaken for protection. The file is read and appended as bytes, so
-    no encoding can abort the command and every existing byte survives untouched. Without git the
-    text check decides, and it knows the same three spellings. Nothing here may abort the caller's
-    own work, so a missing git, a directory outside a repository or a `.gitignore` that cannot be
-    read or written prints one short line and returns None.
+    check-ignore` says whether every draft under `art/staging` is really ignored, so neither an
+    entry a later `!` negation cancels nor a rule naming one file is mistaken for protection. The
+    file is read and appended as bytes, so no encoding can abort the command and every existing
+    byte survives untouched. Without git the text check decides by the same rules: the last rule
+    naming `art/staging` wins, and the note says git was not asked. Nothing here may abort the
+    caller's own work, so a missing git, a directory outside a repository or a `.gitignore` that
+    cannot be read or written prints one short line and returns None.
     """
     root, note = repository_root(start)
     if root is None:
@@ -269,9 +287,9 @@ def ensure_staging(start=None):
             return None
     ignored = _git_ignores(root)
     if ignored is None:
+        _staging_note(note or "git could not answer")
         if _carries_staging_entry(data):
             return ignore
-        _staging_note(note or "git could not answer")
     elif ignored:
         return ignore
     addition = STAGING_ENTRY.encode("ascii") + b"\n"

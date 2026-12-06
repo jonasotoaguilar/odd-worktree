@@ -1030,6 +1030,19 @@ function gitRepository() {
   return dir;
 }
 
+// The shell `PATH` decides whether the scripts find git at all: this directory holds only the
+// interpreter, so `git check-ignore` raises the same missing-executable error a machine without git
+// raises, and the text fallback has to decide.
+function gitlessEnv() {
+  const dir = scratch('gitless-bin');
+  const interpreter = spawnSync(PY, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
+  assert.equal(interpreter.status, 0, 'the interpreter path is readable: ' + interpreter.stderr);
+  const shim = path.join(dir, 'python3');
+  fs.writeFileSync(shim, '#!/bin/sh\nexec "' + interpreter.stdout.trim() + '" "$@"\n');
+  fs.chmodSync(shim, 0o755);
+  return Object.assign({}, process.env, { PATH: dir });
+}
+
 function stagingEntries(repo) {
   const file = path.join(repo, '.gitignore');
   if (!fs.existsSync(file)) {
@@ -1133,6 +1146,52 @@ describe('art/staging is never versioned', () => {
     const again = runJson('art_bible.py', ['init', '--project', repo, '--force'], { cwd: repo });
     assert.equal(again.code, 0, again.stderr);
     assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'git answers ignored, so nothing is added twice');
+  });
+
+  // S5: the rule protects the folder, not one name in it. `art/staging/draft.png` made
+  // `git check-ignore art/staging/draft.png` answer ignored while every other draft under the
+  // folder stayed versioned, which is exactly the case the rule exists for.
+  test('a single-file rule does not count as protection', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, 'art/staging/draft.png\n', 'utf8');
+    const before = spawnSync(GIT, ['check-ignore', '--quiet', 'art/staging/real-draft.png'], {
+      cwd: repo,
+      encoding: 'utf8',
+    });
+    assert.notEqual(before.status, 0, 'the single-file rule leaves another draft unignored, which is the case under test');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), 'art/staging/draft.png\nart/staging/\n');
+    const after = spawnSync(GIT, ['check-ignore', '--quiet', 'art/staging/real-draft.png'], {
+      cwd: repo,
+      encoding: 'utf8',
+    });
+    assert.equal(after.status, 0, 'git now ignores every staging draft: ' + after.stderr);
+  });
+
+  // S5: without git the file itself decides, in the order it wrote the rules. `art/staging/` then
+  // `!art/staging/` read like protection to a scan that stops at the first match and is none, so
+  // the draft went into the repository while the person believed it stayed local.
+  test('without git the last rule naming art/staging decides', { skip: SKIP }, () => {
+    const repo = scratch('no-git');
+    fs.mkdirSync(path.join(repo, '.git'));
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/\n!art/staging/\n';
+    fs.writeFileSync(ignore, content, 'utf8');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the rule that wins last is the one appended');
+    const lines = init.stderr.trim().split('\n');
+    assert.equal(lines.length, 1, 'one short line saying git was not asked, got: ' + init.stderr);
+    assert.match(lines[0], /art\/staging/);
+
+    const again = runJson('art_bible.py', ['init', '--project', repo, '--force'], { cwd: repo, env: gitlessEnv() });
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the appended rule now wins, so nothing is added twice');
+    assert.equal(again.stderr.trim().split('\n').length, 1, 'the fallback still says it decided without git, got: ' + again.stderr);
   });
 });
 

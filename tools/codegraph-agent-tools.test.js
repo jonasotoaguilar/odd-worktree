@@ -253,13 +253,30 @@ describe('the session-start check', () => {
     const handlers = [];
     return { handlers, on: (name, fn) => { if (name === 'session_start') handlers.push(fn); } };
   };
-  const start = async (pi, notices = []) => {
+  // The host does not await the handler and rejects one that returns a promise, so the check is started and never
+  // returned: a fixed sleep is no proof it finished. Wait for the observable the caller names instead — on a loaded
+  // runner the async chain outlasts any single number, which is exactly how this test failed once on CI while passing
+  // everywhere else. A predicate that never holds still fails the assertion that follows, with its own message.
+  const start = async (pi, notices = [], settled = null) => {
     for (const handler of pi.handlers) {
       const returned = handler({ reason: 'startup' }, { ui: { notify: (text, level) => notices.push([text, level]) } });
       assert.equal(returned, undefined, 'a session_start handler never returns a promise');
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (settled === null) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return notices;
+    }
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !settled()) await new Promise((resolve) => setTimeout(resolve, 10));
     return notices;
+  };
+  /** The file the check writes, as a waiter: the work is done when it matches what the test expects to read. */
+  const homeSettles = (home, expected) => () => {
+    try {
+      return JSON.stringify(read(home)) === JSON.stringify(expected);
+    } catch {
+      return false;
+    }
   };
   const env = (home, extra = {}) => ({ GENTLE_PI_CONFIG_HOME: home, ...extra });
 
@@ -267,7 +284,7 @@ describe('the session-start check', () => {
     const home = dir();
     const pi = fakePi();
     agentTools.registerAgentToolsSync(pi, { enabled: true, env: env(home), hasCli: () => true });
-    const notices = await start(pi);
+    const notices = await start(pi, [], homeSettles(home, allAdd()));
     assert.deepEqual(read(home), allAdd());
     assert.equal(notices.length, 1);
     assert.match(notices[0][0], /tools\.json/);
@@ -281,7 +298,7 @@ describe('the session-start check', () => {
       put(home, allAdd());
       const pi = fakePi();
       agentTools.registerAgentToolsSync(pi, { enabled, env: env(home), hasCli: () => hasCli });
-      await start(pi);
+      await start(pi, [], homeSettles(home, {}));
       assert.deepEqual(read(home), {}, `enabled=${enabled} cli=${hasCli}`);
     }
   });

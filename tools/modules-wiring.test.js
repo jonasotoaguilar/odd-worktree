@@ -420,7 +420,10 @@ describe('Codegraph+ wiring', () => {
     return loaded.shellApi.rows.find((provider) => provider.category === 'Tools').rows({});
   }
 
-  const startSession = async (loaded) => {
+  // The host does not await a session_start handler: the check is started, not returned. A fixed sleep is no proof it
+  // finished — on a loaded runner the async chain outlasts it, which is how this case failed once with the agents still
+  // in the file — so a caller that knows the state it expects waits for that state instead.
+  const startSession = async (loaded, settledState = null) => {
     for (const [name, handler] of loaded.hooks) {
       if (name === 'session_start') {
         try {
@@ -430,7 +433,20 @@ describe('Codegraph+ wiring', () => {
         }
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    if (settledState === null) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return;
+    }
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !settledState()) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+  /** The tools file as a waiter: the check is done when it reads what the case expects. */
+  const toolsSettles = (expected) => () => {
+    try {
+      return JSON.stringify(readJson(toolsFile())) === JSON.stringify(expected);
+    } catch {
+      return false;
+    }
   };
 
   test('turning Codegraph+ On writes no MCP entry and gives each agent its native tools', async () => {
@@ -483,14 +499,14 @@ describe('Codegraph+ wiring', () => {
         const loaded = await load(modules);
         clean();
         seed();
-        await startSession(loaded);
+        await startSession(loaded, toolsSettles(expected));
       });
       assert.deepEqual(readJson(toolsFile()), expected, `${JSON.stringify(modules)} cli=${cli}`);
     }
     await withCli(true, async () => {
       const loaded = await load({ codegraph: true, worktrees: true });
       clean();
-      await startSession(loaded);
+      await startSession(loaded, toolsSettles(settled()));
     });
     assert.deepEqual(readJson(toolsFile()), settled(), 'a missing file is created while On: each role gets its native tools');
   });

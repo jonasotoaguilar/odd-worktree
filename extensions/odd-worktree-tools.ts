@@ -12601,6 +12601,76 @@ function registerImageGeneration(pi) {
   }
 }
 
+// video-generation T9 (S8, S9): the SECOND model-facing slice of this package, beside image
+// generation and wired in exactly the same two moments for exactly the same reasons. It is not a
+// worktree surface either, so it registers inside the shell API gate (invariant 32) and outside the
+// `Worktrees+` block, which is what makes `Worktrees+` Off keep it.
+//
+// What it adds, and what none of it changes:
+// - `/video-generation` is its own surface and registers FIRST and on its own, like `/image-generation`:
+//   it needs no provider registration and no host tool, so a host that refuses a tool still gets
+//   the picker that configures the four sections.
+// - THE TWO TOOLS (`video_assets`, `video_compose`) register at the FACTORY, each on its own: one
+//   refusal leaves the other, the command and every other surface of this package exactly as it was.
+// - THE FIVE LOGIN ENTRIES (`video-pexels`, `video-pixabay`, `video-freesound`, `video-azure`,
+//   `video-elevenlabs`) register from ONE `session_start` event, with `ctx.modelRegistry` handed on,
+//   because `registerVideoAuth` establishes absence through that registry before it writes anything
+//   — Pi 1.8 applies a factory provider write blind, and `unregisterProvider` deletes without an
+//   owner check, so the factory must write no provider at all and nothing is ever removed.
+// - The entries serve `video_assets` (the stock, music and narration sections) and nothing else, so
+//   a host that refused THAT tool attaches no login event: an entry nothing can use is the
+//   half-state worth avoiding, exactly as with the image login.
+//
+// Every step is its own guard: a missing `registerCommand`, `registerTool`, `on` or
+// `registerProvider` is a silent false, a module that fails to load is a silent skip, and none of
+// them can take the rest of the package down or change what an existing command, tool or login does.
+const VIDEO_LOGIN_EVENT = "session_start";
+
+// The one session-start registration of this slice. Synchronous from lookup to write, like the image
+// one: `registerVideoAuth` asks the registry before each id and skips the ids another extension
+// already serves, so a repeated session only reads and a foreign entry is left exactly as it is.
+function registerVideoLoginOnce(pi, ctx) {
+  const registry = ctx === null || typeof ctx !== "object" ? null : ctx.modelRegistry;
+  if (registry === null || typeof registry !== "object" || typeof registry.getProvider !== "function") return;
+  try {
+    libRequire("video-generation/auth.js").registerVideoAuth(pi, { registry });
+  } catch {
+    // An unloadable auth module registers nothing; both tools keep every operation that needs no key.
+  }
+}
+
+function registerVideoGeneration(pi) {
+  // The picker: its own surface, registered before the tools so a host that refuses one keeps it.
+  try {
+    libRequire("video-generation/command.js").registerVideoGenerationCommand(pi);
+  } catch {
+    // An unloadable command module leaves both tools exactly as they were.
+  }
+  // `video_assets`: the half that resolves a credential, and therefore the half the login serves.
+  let assetsTool = false;
+  try {
+    assetsTool = libRequire("video-generation/assets-tool.js").registerVideoAssetsTool(pi) === true;
+  } catch {
+    // An unloadable tool module leaves the command, the other tool and the package exactly as they were.
+  }
+  // `video_compose`: no credential of its own (the engine is ffmpeg, or HyperFrames through npx),
+  // so it registers whatever happened to its sibling.
+  try {
+    libRequire("video-generation/compose-tool.js").registerVideoComposeTool(pi);
+  } catch {
+    // An unloadable tool module leaves the command, the other tool and the package exactly as they were.
+  }
+  // A refused `video_assets` never attaches the login event; a host without the lifecycle or the
+  // provider API attaches none either. Both tools keep serving every operation that needs no key.
+  if (!assetsTool) return;
+  if (typeof pi.on !== "function" || typeof pi.registerProvider !== "function") return;
+  try {
+    pi.on(VIDEO_LOGIN_EVENT, (_event, ctx) => registerVideoLoginOnce(pi, ctx));
+  } catch {
+    // A host that refuses the hook keeps both tools on the operations that need no key.
+  }
+}
+
 // ONE registration per factory call. The flag is set FIRST, so a path that fails
 // half way can never re-register the parts that did land.
 function registerOddWorktreeSurface(pi) {
@@ -12668,6 +12738,9 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // block below, because image generation is transversal to the switches and still a
   // surface that needs a compatible published object.
   registerImageGeneration(pi);
+  // video-generation T9 (S8, S9): the same gate, the same block, the same reason — the video
+  // slice is a surface but never a worktree one, so `Worktrees+` Off keeps it.
+  registerVideoGeneration(pi);
   // opencode-usage-alert: the OpenCode Go source registers at load AND at every
   // session start, so either load order works and a session switch re-targets the
   // same provider. `registerAlertRows` below carries the `Deepseek peak` switch.

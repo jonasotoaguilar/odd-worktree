@@ -319,7 +319,7 @@ describe('registration (S1, corrected S7)', () => {
     // Corrected S7: the rail is not one of the Worktrees+ surfaces. With that
     // module off the worktree TOOLS are gone — and the rail is still there, so
     // nothing it registered read `oddModules.worktrees`.
-    assert.deepEqual([...loaded.tools.keys()].sort(), expectedAgentTools(['image_generate']),
+    assert.deepEqual([...loaded.tools.keys()].sort(), expectedAgentTools(['image_generate', 'video_assets', 'video_compose']),
       'Worktrees+ off registers no worktree tool: only the image tool, plus the four native CodeGraph tools wherever the CLI is installed');
     assert.ok(loaded.commands.has('odd'), 'and `/odd` is still the command a click dispatches');
   });

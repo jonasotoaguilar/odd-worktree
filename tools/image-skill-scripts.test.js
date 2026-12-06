@@ -1055,6 +1055,12 @@ function stagingEntries(repo) {
     .filter((line) => line === 'art/staging');
 }
 
+// The verdict is git's own: `check-ignore --quiet` exits 0 only for a path git really ignores, so a
+// README line or a rule about another format never reads as protection.
+function gitIgnores(repo, file) {
+  return spawnSync(GIT, ['check-ignore', '--quiet', file], { cwd: repo, encoding: 'utf8' }).status === 0;
+}
+
 describe('art/staging is never versioned', () => {
   test('art_bible.py init creates art/staging and ignores it once', { skip: SKIP || GIT_SKIP }, () => {
     const repo = gitRepository();
@@ -1171,6 +1177,47 @@ describe('art/staging is never versioned', () => {
     assert.equal(after.status, 0, 'git now ignores every staging draft: ' + after.stderr);
   });
 
+  // S5: the rule protects the folder's contents, not one format in it. `art/staging/*.png` ignores
+  // every PNG draft — including both names a PNG probe asks about — while the Photoshop source
+  // beside it stays versioned, which is the case the rule exists for.
+  test('a rule naming one extension does not count as protection', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, 'art/staging/*.png\n', 'utf8');
+    assert.equal(gitIgnores(repo, 'art/staging/draft.png'), true, 'the extension rule ignores a PNG draft');
+    assert.equal(
+      gitIgnores(repo, 'art/staging/source.psd'),
+      false,
+      'and leaves another format versioned, which is the case under test',
+    );
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(
+      fs.readFileSync(ignore, 'utf8'),
+      'art/staging/*.png\nart/staging/\n',
+      'the rule that covers the folder is appended',
+    );
+    assert.equal(gitIgnores(repo, 'art/staging/source.psd'), true, 'git now ignores the Photoshop draft');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/source.png'), true, 'and one a level deeper');
+  });
+
+  // S5: a folder-wide rule followed by a `!` exception for one file IS protection, and that file is
+  // the person's own decision: appending over it would revoke what they wrote.
+  test('a deliberate exception under a folder-wide rule is left alone', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/**\n!art/staging/hero.png\n';
+    fs.writeFileSync(ignore, content, 'utf8');
+    assert.equal(gitIgnores(repo, 'art/staging/probe.psd'), true, 'the folder-wide rule ignores a draft');
+    assert.equal(gitIgnores(repo, 'art/staging/hero.png'), false, 'the person exempted one file, which is the case under test');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(ignore, 'utf8'), content, 'the file the person wrote is untouched');
+    assert.equal(gitIgnores(repo, 'art/staging/hero.png'), false, 'and the exception still stands');
+  });
+
   // S5: without git the file itself decides, in the order it wrote the rules. `art/staging/` then
   // `!art/staging/` read like protection to a scan that stops at the first match and is none, so
   // the draft went into the repository while the person believed it stayed local.
@@ -1193,14 +1240,76 @@ describe('art/staging is never versioned', () => {
     assert.equal(fs.readFileSync(ignore, 'utf8'), content + 'art/staging/\n', 'the appended rule now wins, so nothing is added twice');
     assert.equal(again.stderr.trim().split('\n').length, 1, 'the fallback still says it decided without git, got: ' + again.stderr);
   });
+
+  // S5: both halves read ONE rule, and that rule is git's. A leading space is part of the name, so
+  // ` art/staging/` names a directory that does not exist here and protects nothing; trimming it
+  // made the fallback disagree with git and left the drafts versioned.
+  test('without git a rule git does not match is not protection', { skip: SKIP }, () => {
+    const repo = scratch('no-git-space');
+    fs.mkdirSync(path.join(repo, '.git'));
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, ' art/staging/\n', 'utf8');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(
+      fs.readFileSync(ignore, 'utf8'),
+      ' art/staging/\nart/staging/\n',
+      'the entry the leading space kept out is appended',
+    );
+    assert.equal(init.stderr.trim().split('\n').length, 1, 'one short line saying git was not asked, got: ' + init.stderr);
+  });
+
+  // S5: `/` anchors a rule at the repository root, which is where this directory is, so
+  // `!/art/staging/` negates the entry exactly as `!art/staging/` does.
+  test('without git an anchored negation cancels the entry too', { skip: SKIP }, () => {
+    const repo = scratch('no-git-anchored');
+    fs.mkdirSync(path.join(repo, '.git'));
+    const ignore = path.join(repo, '.gitignore');
+    const content = 'art/staging/\n!/art/staging/\n';
+    fs.writeFileSync(ignore, content, 'utf8');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(
+      fs.readFileSync(ignore, 'utf8'),
+      content + 'art/staging/\n',
+      'the entry the anchored negation cancelled is appended',
+    );
+    assert.equal(init.stderr.trim().split('\n').length, 1, 'one short line saying git was not asked, got: ' + init.stderr);
+  });
+
+  // S5: the four spellings git accepts, a trailing unescaped space it drops and an exception it
+  // keeps all read the same without git, so the fallback never contradicts git where git is absent.
+  test('without git every spelling of the directory protects it', { skip: SKIP }, () => {
+    const protectedBy = [
+      'art/staging\n',
+      'art/staging/\n',
+      'art/staging/*\n',
+      'art/staging/**\n',
+      'art/staging/   \n',
+      'art/staging/**\n!art/staging/hero.png\n',
+    ];
+    for (const content of protectedBy) {
+      const repo = scratch('no-git-spelling');
+      fs.mkdirSync(path.join(repo, '.git'));
+      const ignore = path.join(repo, '.gitignore');
+      fs.writeFileSync(ignore, content, 'utf8');
+
+      const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo, env: gitlessEnv() });
+      assert.equal(init.code, 0, init.stderr);
+      assert.equal(fs.readFileSync(ignore, 'utf8'), content, JSON.stringify(content) + ' is not duplicated');
+    }
+  });
 });
 
 // --- the skill's layout: art/ is transversal, every final raster is under assets/ -------
 
 // image-generation T5 (S6): an approved hero reference is a final raster, so it lives in its kind
 // folder under `assets/` and never inside `art/`; every mention and the shipped template agree.
-// The same file states the order S5 needs: a draft lands in `art/staging` only after a command
-// established the ignore rule, because `image_generate` itself never adds it.
+// The same file states what protects the folder: `image_generate` ensures the ignore rule when it
+// saves into the repository's own `art/staging`, and the art commands ensure it too, so running one
+// of them first is a habit and not a condition on the tool.
 
 const SKILL_DIR = path.join(ROOT, 'skills', 'image-generation');
 const SKILL_MD = path.join(SKILL_DIR, 'SKILL.md');
@@ -1238,14 +1347,16 @@ describe("the skill's layout", () => {
     assert.match(skill, /assets\/references\//);
   });
 
-  test('runs the command that establishes the ignore rule before the first draft', () => {
+  test('says the tool itself ensures the ignore rule', () => {
     const rule = fs
       .readFileSync(SKILL_MD, 'utf8')
       .split('\n')
       .find((line) => line.includes('before the first draft goes into'));
-    assert.ok(rule, 'SKILL.md states the order the staging folder needs');
+    assert.ok(rule, 'SKILL.md states which surface protects the staging folder');
+    assert.match(rule, /`image_generate` ensures the ignore rule/);
     assert.match(rule, /`scripts\/art_bible\.py init` \(or `bump`\)/);
     assert.match(rule, /`scripts\/asset_manifest\.py record` \(or `approve`\)/);
     assert.match(rule, /`art\/staging`/);
+    assert.doesNotMatch(rule, /only writes the file it is given/, 'the sentence that made the tool unsafe is gone');
   });
 });

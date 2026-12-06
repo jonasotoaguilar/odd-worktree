@@ -166,10 +166,20 @@ def write_text(path, text, force=False):
 
 STAGING_DIRECTORY = "art/staging"
 STAGING_ENTRY = "art/staging/"
-# git answers for a path, so the probes are draft files: `art/staging/**` covers the file and not
-# the folder, and one name is not enough — `art/staging/draft.png` ignores that one file and leaves
-# every other draft under the folder versioned. The rule holds only when every probe is ignored.
-STAGING_PROBES = (STAGING_DIRECTORY + "/draft.png", STAGING_DIRECTORY + "/real-draft.png")
+# The four spellings of one directory rule: the folder itself and everything inside it. A rule
+# naming one file or one extension (`art/staging/draft.png`, `art/staging/*.png`) is a different
+# rule and says nothing about the folder. The entry appended is the first of them.
+STAGING_RULES = (
+    STAGING_DIRECTORY.encode("ascii"),
+    STAGING_ENTRY.encode("ascii"),
+    (STAGING_DIRECTORY + "/*").encode("ascii"),
+    (STAGING_DIRECTORY + "/**").encode("ascii"),
+)
+# git answers for a path, so the probes are draft files, and one name is not enough: a rule about an
+# extension (`art/staging/*.png`) ignores every PNG and leaves `art/staging/source.psd` versioned,
+# and the skill's own `sheet_tool.py` writes frames into a folder under this one, so a probe sits a
+# level deeper too. The rule holds only when every probe is ignored.
+STAGING_PROBES = (STAGING_DIRECTORY + "/probe.psd", STAGING_DIRECTORY + "/sub/probe.png")
 
 
 def _staging_note(reason):
@@ -216,7 +226,7 @@ def repository_root(start=None):
 
 
 def _git_ignores(root):
-    """Whether git says every draft under `art/staging` is ignored; None when it cannot answer."""
+    """Whether git says every probe under `art/staging` is ignored; None when it cannot answer."""
     for probe in STAGING_PROBES:
         try:
             result = subprocess.run(
@@ -234,22 +244,61 @@ def _git_ignores(root):
     return True
 
 
+def _trim_trailing_spaces(line):
+    """The line without the trailing spaces git drops: a space escaped with `\\` stays part of it."""
+    last_space = None
+    index = 0
+    while index < len(line):
+        char = line[index:index + 1]
+        if char == b" ":
+            if last_space is None:
+                last_space = index
+        elif char == b"\\":
+            index += 1
+            if index >= len(line):
+                return line
+            last_space = None
+        else:
+            last_space = None
+        index += 1
+    return line if last_space is None else line[:last_space]
+
+
+def _staging_rule(line):
+    """What one `.gitignore` line says about `art/staging`: True ignores it, False keeps it, None
+    says nothing about it.
+
+    The line is read as git reads it. The LF terminator and the CR of a CRLF one are not part of the
+    rule, and neither is a trailing unescaped space; leading whitespace is, so ` art/staging/`
+    names a directory that does not exist here and is no protection. A leading `/` anchors the rule
+    at the repository root, which is where this directory is, and a leading `!` negates it.
+    """
+    if line.endswith(b"\r"):
+        line = line[:-1]
+    rule = _trim_trailing_spaces(line)
+    negated = rule.startswith(b"!")
+    if negated:
+        rule = rule[1:]
+    if rule.startswith(b"/"):
+        rule = rule[1:]
+    if rule not in STAGING_RULES:
+        return None
+    return not negated
+
+
 def _carries_staging_entry(data):
     """Whether the last rule naming `art/staging` in the file ignores it, read as bytes.
 
     A `.gitignore` is read top to bottom and the last matching rule wins, so `art/staging/`
-    followed by `!art/staging/` cancels the entry and protects nothing. All three spellings name
-    the same directory; a rule naming one file inside it stays a different rule.
+    followed by `!art/staging/` cancels the entry and protects nothing. All four spellings name
+    the same directory; a rule naming something inside it stays a different rule, and a `!`
+    exception for one draft is the person's own decision about that file.
     """
-    entry = STAGING_DIRECTORY.encode("ascii")
     ignored = False
     for line in data.split(b"\n"):
-        rule = line.strip()
-        negated = rule.startswith(b"!")
-        if negated:
-            rule = rule[1:].strip()
-        if rule.rstrip(b"*").rstrip(b"/") == entry:
-            ignored = not negated
+        rule = _staging_rule(line)
+        if rule is not None:
+            ignored = rule
     return ignored
 
 
@@ -258,13 +307,14 @@ def ensure_staging(start=None):
 
     Every command that establishes or writes into `art/` calls this, so the drafts stay local in
     the primary checkout and in a worktree of it alike. The decision is git's own — `git
-    check-ignore` says whether every draft under `art/staging` is really ignored, so neither an
-    entry a later `!` negation cancels nor a rule naming one file is mistaken for protection. The
-    file is read and appended as bytes, so no encoding can abort the command and every existing
-    byte survives untouched. Without git the text check decides by the same rules: the last rule
-    naming `art/staging` wins, and the note says git was not asked. Nothing here may abort the
-    caller's own work, so a missing git, a directory outside a repository or a `.gitignore` that
-    cannot be read or written prints one short line and returns None.
+    check-ignore` says whether the draft files under `art/staging` are really ignored, one of
+    another extension and one a level deeper, so neither an entry a later `!` negation cancels, a
+    rule naming one file, nor a rule naming one extension is mistaken for protection. The file is
+    read and appended as bytes, so no encoding can abort the command and every existing byte
+    survives untouched. Without git the text check decides by the same rules: the last rule naming
+    `art/staging` wins, and the note says git was not asked. Nothing here may abort the caller's
+    own work, so a missing git, a directory outside a repository or a `.gitignore` that cannot be
+    read or written prints one short line and returns None.
     """
     root, note = repository_root(start)
     if root is None:

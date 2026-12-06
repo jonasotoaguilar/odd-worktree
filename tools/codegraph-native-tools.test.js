@@ -49,12 +49,12 @@ function setup(behaviour) {
   return { pi, sent, registered, call };
 }
 
-test('the five tools declare their names, fields, exposure and prompt lines', () => {
+test('every registered tool declares its name, fields, exposure and prompt lines', () => {
   const { pi } = setup();
   assert.deepEqual([...pi.tools.keys()].sort(), ['callers_of', 'changed_tests', 'explore_code', 'impact_of', 'run_tests', 'symbol_search']);
   const declared = {
     changed_tests: { properties: ['base', 'cases', 'depth', 'files', 'projectPath'], required: undefined },
-    run_tests: { properties: ['base', 'cases', 'depth', 'files', 'projectPath', 'runner'], required: undefined },
+    run_tests: { properties: ['base', 'cases', 'depth', 'files', 'projectPath', 'refresh', 'runner'], required: undefined },
     explore_code: { properties: ['maxFiles', 'projectPath', 'query'], required: ['query'] },
     symbol_search: { properties: ['kind', 'limit', 'projectPath', 'query'], required: ['query'] },
     callers_of: { properties: ['file', 'limit', 'offset', 'projectPath', 'symbol'], required: ['symbol'] },

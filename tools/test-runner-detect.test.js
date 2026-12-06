@@ -106,7 +106,10 @@ test('S3: each family is told about one file in its own words', () => {
   assert.deepEqual(fileArgs('gradle', 'src/test/java/com/x/MoneyTest.java'), ['--tests', 'MoneyTest']);
   assert.deepEqual(fileArgs('dotnet', 'Tests/MoneyTests.cs'), ['--filter', 'FullyQualifiedName~MoneyTests']);
   assert.deepEqual(fileArgs('bazel', 'pkg/money/money_test.cc'), ['//pkg/money:money_test']);
-  assert.deepEqual(fileArgs('ctest', 'tests/test_money.cc'), ['test_money']);
+  // S15: ctest names tests, not files. `-R <source stem>` matches nothing and still exits 0 — a false PASS — so the row
+  // is batched: the whole test set is the only honest way to run it.
+  assert.deepEqual(fileArgs('ctest', 'tests/test_money.cc'), [], 'no file argument exists');
+  assert.deepEqual(batchArgs('ctest', ['tests/test_money.cc', 'src/a.c']), [], 'the suite runs as one');
   assert.deepEqual(fileArgs('swift', 'Tests/MoneyTests/MoneyTests.swift'), ['--filter', 'MoneyTests']);
 });
 

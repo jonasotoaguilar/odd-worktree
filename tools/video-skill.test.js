@@ -14,6 +14,11 @@
 //   pointer, `references/compose/` holds the files it routes to, and each of those is loaded only for
 //   the need it answers. Every one of them has its own declared budget here, and every file a routing
 //   table names is asserted to exist, so a route can never point at nothing;
+// - the provider-specific knowledge of a phase is DEFERRED one level below its common file:
+//   `script-voice.md` teaches how a script is written and routes to `voices/<option>.md` for the ONE
+//   option the `tts` section is configured with, and `music-audio.md` does the same to `music/`. Each
+//   provider file has its own budget, names its own topic and none of a sibling's, and every fact the
+//   single file used to pin is still stated exactly once, in the file that now owns it;
 // - no reference restates another's topic: a distinctive phrase of each topic appears in its own
 //   file and in no other reference, so the split cannot degrade into copies of one summary;
 // - the HyperFrames files carry the topics that make the engine usable — the pinned version, the
@@ -52,6 +57,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { createVideoAssetsTool } = require('../lib/video-generation/assets-tool.js');
+const fileImport = require('../lib/video-generation/file-import.js');
 const { createVideoComposeTool } = require('../lib/video-generation/compose-tool.js');
 const { ARTIFACTS, validateArtifact } = require('../lib/video-generation/artifacts.js');
 const {
@@ -66,6 +72,9 @@ const { buildMixArgv, muxAudio } = require('../lib/video-generation/compose/audi
 const { buildArgv } = require('../lib/video-generation/compose/video.js');
 const hyperframes = require('../lib/video-generation/compose/hyperframes.js');
 const { CATALOG } = require('../lib/video-generation/piper/catalog.js');
+const { POOL } = require('../lib/video-generation/wan/catalog.js');
+const generate = require('../lib/video-generation/generate.js');
+const PUBLISH = require('../lib/video-generation/publish.js');
 const { sectionIds, optionsOf } = require('../lib/video-generation/sections.js');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -102,13 +111,59 @@ const PHASE_REFERENCES = Object.freeze([
   'plan.md',
   'script-voice.md',
   'stock.md',
+  'generate.md',
+  'clip-craft.md',
   'music-audio.md',
   'compose.md',
   'hyperframes.md',
   'qc-review.md',
   'prompting.md',
+  'publish.md',
 ]);
 const WORKFLOW_FILES = Object.freeze(['explainer.md', 'short-social.md', 'product-demo.md', 'silent-broll.md']);
+
+// The references a PHASE FILE routes to, instead of the phase table. `SKILL.md` is at its own budget
+// and names the eleven phase files and no twelfth; the question of the person's own media is asked by
+// a phase that already opened `stock.md` or a kind workflow, so the route lives there. Each entry
+// declares the band it is held to and the shipped files that must name it, so a file reached this
+// way is as reachable, and as measured, as one the table names: a route that points at nothing and a
+// file nothing points at both fail.
+const ROUTED_REFERENCES = Object.freeze({
+  'own-media.md': Object.freeze({
+    budget: Object.freeze({ min: 400, max: 800 }),
+    from: Object.freeze(['stock.md', 'workflows/product-demo.md']),
+  }),
+});
+
+// The provider files, one level below the TWO common files of a phase. `script-voice.md` is how a
+// script is written and how any voice is asked to read it; `voices/` answers for ONE option of the
+// `tts` section. `music-audio.md` and `music/` are the same pair for the `music` section. The split
+// exists because a session must read the common file plus the file of the option the section is
+// CONFIGURED with, and no other provider's file: so each provider file carries only its own option's
+// facts, and a fact true of every option stays in the common file once.
+const VOICE_COMMON = 'script-voice.md';
+const MUSIC_COMMON = 'music-audio.md';
+const VOICE_FILES = Object.freeze({
+  piper: 'voices/piper.md',
+  azure: 'voices/azure.md',
+  elevenlabs: 'voices/elevenlabs.md',
+  google: 'voices/google.md',
+});
+const MUSIC_FILES = Object.freeze({
+  freesound: 'music/freesound.md',
+  synth: 'music/synth.md',
+});
+const PROVIDER_REFERENCES = Object.freeze([...Object.values(VOICE_FILES), ...Object.values(MUSIC_FILES)]);
+
+// A common file, and the option files it routes to. Both pairs are held to the same law.
+const COMMON_FILES = Object.freeze([
+  Object.freeze({ common: VOICE_COMMON, files: VOICE_FILES }),
+  Object.freeze({ common: MUSIC_COMMON, files: MUSIC_FILES }),
+]);
+
+// The band every provider file is held to: deep enough to act on, and never wider than a phase
+// reference, because a session pays for it in the same phase it pays for the common file.
+const PROVIDER_BUDGET = Object.freeze({ min: SUB_REFERENCE_FLOOR, max: HARD_MAX_TOKENS.reference });
 
 // The DEFERRED files, one level below the phase table, with the budget each one is held to. The
 // range is the declared one: a file that grows past its ceiling is a file that stopped being one
@@ -141,12 +196,22 @@ const ROUTING_FILES = Object.freeze([POINTER_REFERENCE, 'compose/hyperframes/ind
 const TOPIC_PHRASES = Object.freeze({
   'plan.md': 'duration budget',
   'script-voice.md': 'delivery cue',
+  'voices/piper.md': 'es_AR-daniela-high',
+  'voices/azure.md': '<emphasis level="strong">',
+  'voices/elevenlabs.md': 'voice_settings.speed',
+  'voices/google.md': 'Chirp3-HD',
   'stock.md': 'orientation',
-  'music-audio.md': 'accent on every cut start',
+  'own-media.md': "twice the frame's pixels",
+  'generate.md': 'subject motion',
+  'clip-craft.md': 'confusable',
+  'music-audio.md': 'the mix is cut',
+  'music/freesound.md': 'ShareAlike',
+  'music/synth.md': 'accent on every cut start',
   'compose.md': 'transition_in',
   'hyperframes.md': 'refusal is final',
   'qc-review.md': 'review pass',
   'prompting.md': 'shot size',
+  'publish.md': 'second production',
   'compose/hyperframes/index.md': 'one topic, one file',
   'compose/hyperframes/composition.md': 'sized root',
   'compose/hyperframes/animation.md': 'what may animate',
@@ -286,10 +351,16 @@ const OTHER_PROJECTS = Object.freeze(['OpenMontage', 'gentle-shell', 'pi-odd-wor
 const ALLOWED_PRODUCT_NAMES = Object.freeze([
   ['stock.md', 'Pexels'],
   ['stock.md', 'Pixabay'],
+  ['stock.md', 'Wan'],
+  ['generate.md', 'Wan'],
+  ['generate.md', 'ffmpeg'],
   ['music-audio.md', 'freesound'],
-  ['script-voice.md', 'piper'],
-  ['script-voice.md', 'Azure'],
-  ['script-voice.md', 'ElevenLabs'],
+  ['music/freesound.md', 'Freesound'],
+  ['music/synth.md', 'synth'],
+  ['voices/piper.md', 'piper'],
+  ['voices/azure.md', 'Azure'],
+  ['voices/elevenlabs.md', 'ElevenLabs'],
+  ['voices/google.md', 'Google'],
   ['hyperframes.md', 'HyperFrames'],
   ['hyperframes.md', 'ffmpeg'],
   ['compose.md', 'ffmpeg'],
@@ -633,6 +704,14 @@ describe('SKILL.md sections and budget', () => {
     assert.match(sectionText(body, 'Output Contract'), /licence/i, 'the licences are part of the report');
     assert.doesNotMatch(body, /^### /m, 'no sub-section: the contract stays one page');
   });
+
+  test('states the generated clip\'s own gate: one sample before the longer clip', () => {
+    const { body } = splitDocument(readSkill());
+    const gates = sectionText(body, 'Decision Gates');
+    assert.match(gates, /`video_generate`/, 'the gate names the operation that generates');
+    assert.match(gates, /sample/i, 'a sample clip is what has to be approved');
+    assert.match(gates, /longer clip/i, 'the gate sits between the sample and the longer clip');
+  });
 });
 
 // --- the phase table: progressive disclosure -----------------------------------------------
@@ -658,6 +737,9 @@ describe('the phase table', () => {
     const named = rows.flatMap((row) => row.files);
     // A cell is a path relative to `references/`, which the section states once above the table.
     for (const file of topReferenceFiles()) {
+      // A routed file is reached from a phase file, not from the table: its own route is asserted
+      // below, in the block that holds its budget.
+      if (Object.hasOwn(ROUTED_REFERENCES, file)) continue;
       assert.ok(named.includes(file), `the phase table names ${file}`);
       assert.ok(fs.statSync(phaseFile(file)).size > 0, `references/${file} is not empty`);
     }
@@ -676,11 +758,21 @@ describe('the phase table', () => {
   });
 
   test('ships exactly the references and workflows this contract measures', () => {
-    assert.deepEqual(topReferenceFiles(), [...PHASE_REFERENCES].sort(), 'references/ holds the phase files and nothing else');
+    assert.deepEqual(
+      topReferenceFiles(),
+      [...PHASE_REFERENCES, ...Object.keys(ROUTED_REFERENCES)].sort(),
+      'references/ holds the phase files, the routed files, and nothing else',
+    );
     assert.deepEqual(
       allReferenceFiles(),
-      [...PHASE_REFERENCES, ...Object.keys(SUB_REFERENCES), ...WORKFLOW_FILES.map((file) => `workflows/${file}`)].sort(),
-      'references/ holds the phase files, the declared deferred files and the workflows, and nothing else',
+      [
+        ...PHASE_REFERENCES,
+        ...Object.keys(ROUTED_REFERENCES),
+        ...Object.keys(SUB_REFERENCES),
+        ...PROVIDER_REFERENCES,
+        ...WORKFLOW_FILES.map((file) => `workflows/${file}`),
+      ].sort(),
+      'references/ holds the phase files, the routed files, the declared deferred files, the provider files and the workflows, and nothing else',
     );
     assert.deepEqual(workflowFiles(), [...WORKFLOW_FILES].sort(), 'references/workflows/ holds the kind workflows');
   });
@@ -710,6 +802,15 @@ describe('the references', () => {
         tokens >= Math.max(SUB_REFERENCE_FLOOR, budget.min),
         `references/${name} is about ${tokens} tokens: at least ${Math.max(SUB_REFERENCE_FLOOR, budget.min)}`,
       );
+    }
+  });
+
+  test('keeps each provider file inside the band that phase pays for', () => {
+    for (const name of PROVIDER_REFERENCES) {
+      assert.ok(fs.existsSync(referenceFile(name)), `references/${name} ships`);
+      const tokens = tokenEstimate(readReference(name));
+      assert.ok(tokens <= PROVIDER_BUDGET.max, `references/${name} is about ${tokens} tokens: at most ${PROVIDER_BUDGET.max}`);
+      assert.ok(tokens >= PROVIDER_BUDGET.min, `references/${name} is about ${tokens} tokens: at least ${PROVIDER_BUDGET.min}`);
     }
   });
 
@@ -757,6 +858,148 @@ describe('the references', () => {
       }
     }
     assert.match(fs.readFileSync(NOTICE_FILE, 'utf8'), /AGPL-3\.0/, 'NOTICE.md keeps its attribution');
+  });
+});
+
+// --- the configured option's own file -----------------------------------------------------
+
+// The user's requirement, verbatim: "si no uso elevenlabs para tts no tiene porque leer y saber como
+// generar con elevenlabs los tts [...] solo lea lo que siempre debe leer y lo referente a su stack
+// especifico configurado". A phase's common file teaches what every option shares and routes to ONE
+// provider file — the one whose option the section is configured with — and a provider file carries
+// nothing of a sibling's. These checks hold that split: one file per option of the section, the
+// routing row the reader lands on, no option's own rule in the common file, and every moved fact
+// still stated once.
+const MOVED_FACTS = Object.freeze([
+  ['voices/piper.md', 'an installed voice id', /es_AR-daniela-high/],
+  ['voices/piper.md', 'an English voice', /en_US-lessac-medium/],
+  ['voices/piper.md', 'its missing-voice sentence', /That piper voice is not installed; install it with \/video-generation\./],
+  ['voices/azure.md', 'the voice shape', /xx-XX-NameNeural/],
+  ['voices/azure.md', 'the voice example', /es-ES-ElviraNeural/],
+  ['voices/azure.md', 'the credential shape', /<region>:<key>/],
+  ['voices/azure.md', 'that the region is not the voice', /region[^.\n]*not part of the voice/i],
+  ['voices/azure.md', 'the rate as a prosody percentage', /prosody rate, 0\.7 to 1\.2/],
+  ['voices/azure.md', 'its missing-key sentence', /Azure narration needs an API key; configure the tts section with \/video-generation\./],
+  ['voices/azure.md', 'its malformed-credential sentence', /An Azure speech key is stored as <region>:<key>/],
+  ['voices/elevenlabs.md', 'the opaque id', /opaque id/],
+  ['voices/elevenlabs.md', "the person's own library", /person's own library/i],
+  ['voices/elevenlabs.md', 'that an id is never invented', /never invent one/i],
+  ['voices/elevenlabs.md', 'the speed setting', /voice_settings\.speed/],
+  ['voices/elevenlabs.md', 'its missing-key sentence', /ElevenLabs narration needs an API key/],
+  ['voices/google.md', 'the four-million families', /four million characters each for Standard and WaveNet/],
+  ['voices/google.md', 'the one-million families', /Neural2, Studio, Polyglot and Chirp3-HD/],
+  ['voices/google.md', 'the refused products', /Gemini TTS and the instant custom voice have NO free monthly allowance/],
+  ['voices/google.md', 'the request bound', /5,000 bytes/],
+  ['voices/google.md', 'the split at sentence boundaries', /sentence boundar/],
+  ['voices/google.md', 'its own 400 sentence', /Google refused the request \(400\)/],
+  ['voices/google.md', 'its missing-key sentence', /Google narration needs an API key/],
+  ['music/freesound.md', 'the licences that survive', /CC0 and CC-BY/],
+  ['music/freesound.md', 'the licences that are dropped', /NonCommercial, NoDerivatives, ShareAlike or Sampling/],
+  ['music/freesound.md', 'the attribution rule', /CC-BY candidate carries its `attribution` text/],
+  ['music/synth.md', 'the cut-aligned accent', /accent on every cut start/],
+  ['music/synth.md', 'the licence it records', /generated locally/],
+]);
+
+describe("the configured option's own file", () => {
+  const shippedText = () => [
+    ...allReferenceFiles().map((name) => ({ name, text: readReference(name) })),
+    ...workflowFiles().map((name) => ({ name: `workflows/${name}`, text: fs.readFileSync(workflowFile(name), 'utf8') })),
+  ];
+
+  test('holds one file per option of each section, and the catalog and the disk agree', () => {
+    for (const [section, files] of [['tts', VOICE_FILES], ['music', MUSIC_FILES]]) {
+      assert.deepEqual(
+        Object.keys(files).sort(),
+        optionsOf(section).map((option) => option.id).sort(),
+        `exactly one file per option of the ${section} section`,
+      );
+      for (const [option, file] of Object.entries(files)) {
+        assert.ok(fs.existsSync(referenceFile(file)), `references/${file} ships the ${section} option ${option}`);
+      }
+    }
+  });
+
+  test('routes from a common file to its own provider files and to no other', () => {
+    for (const { common, files } of COMMON_FILES) {
+      const text = readReference(common);
+      for (const file of Object.values(files)) {
+        assert.ok(text.includes(`\`${file}\``), `references/${common} routes to ${file}`);
+      }
+      const routed = [...text.matchAll(/`((?:voices|music)\/[a-z0-9-]+\.md)`/g)].map((match) => match[1]);
+      assert.deepEqual(
+        [...routed].sort(),
+        Object.values(files).sort(),
+        `references/${common} routes to its own files and to no other phase's`,
+      );
+    }
+  });
+
+  test('names no option-specific rule in a common file, apart from the routing row per option', () => {
+    for (const { common, files } of COMMON_FILES) {
+      const named = new Map();
+      for (const line of readReference(common).split('\n')) {
+        for (const option of Object.keys(files)) {
+          if (!new RegExp(`\\b${option}\\b`, 'i').test(line)) continue;
+          named.set(option, (named.get(option) ?? 0) + 1);
+          // The one place an option of the section may appear: the row that sends the reader to the
+          // file for it. Whatever that option does lives behind the row.
+          assert.match(
+            line.trim(),
+            new RegExp('^\\|\\s*`?' + option + '`?\\s*\\|\\s*`' + files[option] + '`\\s*\\|$', 'i'),
+            `references/${common} names ${option} only in the routing row that points at ${files[option]}: ${JSON.stringify(line)}`,
+          );
+        }
+      }
+      assert.deepEqual(
+        [...named.keys()].sort(),
+        Object.keys(files).sort(),
+        `references/${common} routes to every option of its section`,
+      );
+    }
+  });
+
+  test('keeps a sibling out of a provider file', () => {
+    for (const { files } of COMMON_FILES) {
+      for (const [option, file] of Object.entries(files)) {
+        const text = readReference(file);
+        assert.ok(new RegExp(`\\b${option}\\b`, 'i').test(text), `references/${file} names its own option ${option}`);
+        for (const other of Object.keys(files)) {
+          if (other === option) continue;
+          assert.equal(
+            new RegExp(`\\b${other}\\b`, 'i').test(text),
+            false,
+            `references/${file} names no sibling option (${other})`,
+          );
+        }
+      }
+    }
+  });
+
+  test('teaches each voice how it applies the cue, and each music source its operation', () => {
+    for (const file of Object.values(VOICE_FILES)) {
+      for (const cue of ['`rate`', '`markup_text`']) {
+        assert.ok(readReference(file).includes(cue), `references/${file} says what it does with ${cue}`);
+      }
+    }
+    const freesound = readReference(MUSIC_FILES.freesound);
+    for (const operation of ['`music_search`', '`music_fetch`']) {
+      assert.ok(freesound.includes(operation), `references/${MUSIC_FILES.freesound} names ${operation}`);
+    }
+    assert.ok(
+      readReference(MUSIC_FILES.synth).includes('`music_synthesize`'),
+      `references/${MUSIC_FILES.synth} names its operation`,
+    );
+  });
+
+  test('keeps every moved fact, once, in the file that owns it', () => {
+    const shipped = shippedText();
+    for (const [owner, label, pattern] of MOVED_FACTS) {
+      assert.match(readReference(owner), pattern, `references/${owner} still states ${label}`);
+      for (const { name, text } of shipped) {
+        if (name === owner) continue;
+        assert.doesNotMatch(text, pattern, `${name} does not restate references/${owner}'s ${label}`);
+      }
+    }
   });
 });
 
@@ -812,6 +1055,134 @@ describe('the deferred routes', () => {
     assert.match(text, /refusal is final/i, 'a refusal is stated as final');
     assert.match(text.toLowerCase(), /no fallback/, 'no fallback to ffmpeg is stated');
     assert.match(text, /`?engine`? section|configured engine/i, 'the engine is a configured option, not a parameter');
+  });
+});
+
+// --- the person's own media -------------------------------------------------------------------
+
+// The user's requirement, verbatim: "tampoco agregar burocracia innecesaria, queremos calidad". The
+// person's own file brings NO new artifact, no gate and no phase: `file_import` already answers a
+// `fit:` verdict against the production's frame, and the one file this routes to holds only what
+// changes the result — the size to bring, what each verdict means, that a screen is shown directly
+// instead of handed to a model, the reused capture as the consistency anchor, and the device shot
+// that only the HyperFrames engine can draw. These checks hold the file to its own narrow budget, to
+// its routes, and to the four verdicts read from the module that answers them.
+describe("the person's own media", () => {
+  const text = () => readReference('own-media.md');
+  const flat = () => text().replace(/\s+/g, ' ');
+  const lineWith = (...words) => text()
+    .split('\n')
+    .find((line) => words.every((word) => line.toLowerCase().includes(word)));
+
+  test('keeps its own budget, and is named by every file that sends a reader there', () => {
+    const { budget, from } = ROUTED_REFERENCES['own-media.md'];
+    assert.ok(fs.existsSync(referenceFile('own-media.md')), 'references/own-media.md ships');
+    const tokens = tokenEstimate(text());
+    assert.ok(tokens <= budget.max, `references/own-media.md is about ${tokens} tokens: at most ${budget.max}`);
+    assert.ok(tokens >= budget.min, `references/own-media.md is about ${tokens} tokens: at least ${budget.min}`);
+    for (const source of from) {
+      assert.ok(readReference(source).includes('`own-media.md`'), `references/${source} routes to own-media.md`);
+    }
+  });
+
+  test('names the four verdicts the import answers, and what to do with each one', () => {
+    // The verdicts are read from the module itself, so the file cannot drift from the answer a
+    // caller actually reads on its `fit:` line.
+    const verdicts = [
+      fileImport.fitOf({ width: 1920, height: 1080, platform: '16:9' }).state,
+      fileImport.fitOf({ width: 640, height: 360, platform: '16:9' }).state,
+      fileImport.fitOf({ width: 1080, height: 1080, platform: '16:9' }).state,
+      fileImport.fitOf({}).state,
+    ];
+    assert.deepEqual(verdicts, ['fits', 'upscaled', 'padded', 'not_checked'], 'the four states the module answers');
+    for (const verdict of verdicts) {
+      const label = verdict.replace('_', ' ');
+      // The answer states the verdict in words on its `fit:` line, so the file quotes the word it
+      // will read there and not a name invented here.
+      assert.match(text(), new RegExp('`' + label + '\\b'), `own-media.md names the verdict ${label}`);
+    }
+    assert.match(flat(), /larger|bigger/i, 'an upscaled picture is answered with a larger capture');
+    assert.match(flat(), /accept the softness/i, 'or the softness is accepted out loud');
+    assert.match(lineWith('padded', 'background') ?? '', /padded/i, 'padded is answered with a chosen bar');
+    assert.match(flat(), /frame's shape/i, 'or with a capture at the frame\'s shape');
+  });
+
+  test('states the size to bring, and twice it for a move', () => {
+    assert.match(flat(), /frame's pixels at least/i, 'the floor is the frame\'s own size');
+    assert.match(flat(), /twice the frame's pixels/i, 'a still that will move brings twice that');
+    assert.match(flat(), /zoom|pan/i, 'the moves that need it are named');
+    assert.match(flat(), /twice the pixel density/i, 'the capture advice is stated');
+    assert.match(flat(), /crop[^.]*shape of the (?:video|frame)/i, 'and to crop to the shape before importing');
+  });
+
+  test('says a screen is shown directly, and that `from_asset` is never for it', () => {
+    assert.match(flat(), /screenshot of an interface/i, 'an interface screenshot is the case');
+    assert.match(flat(), /directly/i, 'it goes into the shot itself');
+    assert.match(text(), /`from_asset`/, 'the generation input is named');
+    assert.match(flat(), /never for the screen|not for the screen/i, 'it is never the screen the person asked to see');
+    assert.match(flat(), /background|ambience/i, 'what it is for is stated instead');
+  });
+
+  test('states that one reused capture anchors the look across shots', () => {
+    assert.match(flat(), /consistency anchor/i, 'the reused file is named as the anchor');
+    assert.match(flat(), /same capture[^.]*same crop[^.]*same grade/i, 'the three things held equal are named');
+  });
+
+  test('gives the device or window shot only to the HyperFrames engine, and routes there', () => {
+    const header = text().split('\n').find((line) => /device|floating window/i.test(line));
+    assert.ok(header !== undefined, 'the optional shot is named');
+    assert.match(flat(), /only when[^.]*`?engine`? is `?hyperframes/i, 'the configured engine is the condition');
+    assert.match(text(), /`?hyperframes\.md`?/, 'the engine pointer is named');
+    for (const route of ['compose/hyperframes/composition.md', 'compose/hyperframes/design.md']) {
+      assert.ok(text().includes(route), `own-media.md routes to ${route} for how, and invents no API`);
+      assert.ok(fs.existsSync(referenceFile(route)), `${route} really ships`);
+    }
+    assert.match(flat(), /padded|full frame/i, 'the other engine\'s answer is stated in one clause');
+  });
+});
+
+// --- the publication stage -------------------------------------------------------------------
+
+// T22 (S12): the target is ASKED at the plan phase and never guessed, one render serves several
+// targets only when all of them take its shape, and nothing in this package uploads. The file is a
+// phase reference, so it is reached from the phase table, measured with the others, and routed to
+// from the two phases that ask the question and review the answer.
+describe('the publication stage', () => {
+  const text = () => readReference('publish.md');
+  const flat = () => text().replace(/\s+/g, ' ');
+
+  test('keeps the band its own phase pays for, and is in the phase table', () => {
+    const tokens = tokenEstimate(text());
+    assert.ok(tokens <= 800, `references/publish.md is about ${tokens} tokens: at most the 800 it targets`);
+    assert.ok(tokens >= 500, `references/publish.md is about ${tokens} tokens: at least 500`);
+    assert.deepEqual(
+      Object.keys(PUBLISH.TARGETS).filter((id) => !text().includes(id)),
+      [],
+      'every target the module accepts is named by the file that asks for one',
+    );
+  });
+
+  test('routes from the plan phase and from the review', () => {
+    for (const source of ['plan.md', 'qc-review.md']) {
+      assert.ok(readReference(source).includes('`publish.md`'), `references/${source} routes to publish.md`);
+    }
+  });
+
+  test('says the target is asked, and that several targets are one shape or another production', () => {
+    assert.match(flat(), /ask which platform or medium/i, 'the target is asked');
+    assert.match(flat(), /never infer it/i, 'it is never guessed');
+    assert.match(flat(), /ONLY when every one of them takes the render's own shape/, 'multi-target is bounded');
+    assert.match(flat(), /second production/i, 'the other shape is another production');
+    assert.match(flat(), /crops|re-frames/i, 'and nothing here crops');
+  });
+
+  test('says what the package holds and that nothing is uploaded', () => {
+    assert.ok(text().includes('`publish/<target>/`'), 'the folder is named');
+    assert.match(flat(), /metadata\.json/, 'the metadata document is named');
+    assert.match(flat(), /same bytes/, 'determinism is stated');
+    assert.match(flat(), /never uploads/i, 'the upload is refused in words');
+    assert.match(flat(), /person's step/i, "and posting is the person's step");
+    assert.match(flat(), /platform's to state/i, "a platform limit is the platform's to state");
   });
 });
 
@@ -1056,6 +1427,397 @@ describe('the ffmpeg file', () => {
   });
 });
 
+// --- the generated clip, fact by fact ------------------------------------------------------
+
+// S13: the local model is new to this skill, and an agent that picks it has no other place to learn
+// how to ask it for a clip. Each fact below is asserted against the file that owns it, and the
+// parameters are asserted against the SAME schema names the tools declare, so the reference cannot
+// promise an argument the operation does not take.
+describe('the generated clip reference', () => {
+  const text = () => readReference('generate.md');
+
+  test('states when the pixels are generated and when they are not', () => {
+    const body = text();
+    const assets = createVideoAssetsTool({}).parameters.properties;
+    assert.ok(assets.operation.enum.includes('video_generate'), 'the operation really exists');
+    assert.match(body, /`pexels`/, 'the stock side of the rule is named');
+    assert.match(body, /`pixabay`/, 'the second stock option is named');
+    assert.match(body, /`wan/, 'the generating entries are named');
+    assert.match(body, /never both|all stock or all generated/i, 'one production is one side');
+    assert.match(body, /refuse/i, 'the direction that does not apply is refused');
+    assert.match(body, /`file_import`/, 'the import works under either option');
+  });
+
+  test('teaches the five prompt slots and what the model cannot do', () => {
+    const body = text().toLowerCase();
+    for (const slot of ['subject motion', 'spatial relation', 'camera', 'scene']) {
+      assert.ok(body.includes(slot), `generate.md names the ${slot} slot`);
+    }
+    // The length and the vocabulary are one topic, and it moved to its own file: this one is the
+    // tool contract, so it points there instead of restating a figure it cannot keep in step.
+    assert.doesNotMatch(text(), /forty words/, 'the short length that was never measured is gone');
+    assert.match(text(), /`clip-craft\.md`/, 'generate.md points at the file that teaches the prompt');
+    assert.match(body, /readable text/, 'readable text is named as impossible');
+    assert.match(body, /faces talking/, 'several faces talking is named as impossible');
+    assert.match(body, /likeness/, 'a real person\'s likeness is named as impossible');
+    assert.match(body, /exact timing/, 'exact timing is named as impossible');
+  });
+
+  test('states the parameters the operation takes, and that the model is not one', () => {
+    const body = text();
+    const properties = createVideoAssetsTool({}).parameters.properties;
+    for (const name of ['prompt', 'seed', 'seconds', 'size', 'from_asset', 'confirm']) {
+      assert.ok(Object.hasOwn(properties, name), `the schema declares ${name}`);
+      assert.ok(body.includes(`\`${name}\``), `generate.md names the parameter ${name}`);
+    }
+    assert.ok(!Object.hasOwn(properties, 'model'), 'the schema takes no model parameter');
+    assert.match(body, /no model/i, 'the reference says no model is passed');
+    assert.match(body, /confirmation_required/, 'the first call\'s code is stated');
+    assert.match(body, /`\{ confirm: true \}`/, 'the second call is shown');
+    assert.match(body, /1\.3B/, 'the text-only entry is named');
+    assert.match(body, /text-only/i, 'its limitation is stated');
+  });
+
+  test('states what a generated clip records, and that it carries no licence or author', () => {
+    const body = text();
+    for (const fact of [/model/, /binding version/i, /backend/, /seed/, /frames/, /size/, /duration/, /digest/]) {
+      assert.match(body, fact, `generate.md names what the record carries (${fact})`);
+    }
+    assert.match(body, /no licence and no author|no licence/i, 'the record claims no licence');
+  });
+
+  test('declares the determinism the tools carry, and what each operation promises on a rerun', () => {
+    const body = text();
+    assert.equal(generate.DETERMINISM, 'seeded', 'the generation module declares a seeded run, never a deterministic one');
+    assert.ok(
+      body.includes(`determinism: ${generate.DETERMINISM}`),
+      'generate.md names the determinism line the answer, the record and the confirmation carry',
+    );
+    assert.match(body, /not promised\s+identical|not promised identical/i, 'the bytes are not promised identical');
+    assert.match(body, /driver/i, 'the reason is named');
+    assert.match(body, /pass it back/i, 'the seed is passed back to reproduce');
+    assert.match(body, /change only the seed/i, 'only the seed changes the take');
+    // One row per operation, each with the promise the code really makes: the fetched and imported
+    // bytes are the same by digest, the search order is fixed, the synthesized bed is byte-identical
+    // for the same inputs, the narration is not seeded, and a render is guaranteed on ffmpeg alone.
+    const rows = tableRows(body).filter((cells) => cells.length === 2);
+    // The operation is the FIRST cell of its row: `narrate` is spoken of elsewhere in this file, and
+    // the determinism table is the one place that promises something about a rerun.
+    const rowOf = (name) => {
+      const row = rows.find((cells) => cells[0].includes(`\`${name}\``));
+      return row === undefined ? undefined : row.join(' | ');
+    };
+    for (const [operations, promise] of [
+      [['file_import', 'stock_fetch', 'music_fetch'], /content digest/i],
+      [['stock_search'], /fixed order/i],
+      [['music_synthesize'], /byte-identical/i],
+      [['narrate'], /not seeded/i],
+      [['video_generate'], /seeded/],
+      [['video_compose'], /guaranteed[^|]*HyperFrames/i],
+    ]) {
+      const row = rowOf(operations[0]);
+      assert.ok(row !== undefined, `generate.md states the promise of ${operations[0]}`);
+      for (const name of operations) {
+        assert.ok(row.includes(`\`${name}\``), `the ${operations[0]} row covers ${name}`);
+      }
+      assert.match(row, promise, `the row of ${operations[0]} carries its promise`);
+    }
+    const composeRow = rowOf('video_compose');
+    assert.match(composeRow, /ffmpeg/i, 'the guaranteed engine is named');
+  });
+
+  test('states that a failed generation stops, and that nothing is quietly swapped in', () => {
+    const body = text();
+    assert.match(body, /fail/i, 'a failure is named');
+    assert.match(body, /stop/i, 'it stops the step');
+    assert.match(body, /never (?:swap|substitute|replace)|do not swap/i, 'a silent swap is refused');
+    for (const alternative of [/stock/, /a still/i, /another option/i]) {
+      assert.match(body, alternative, 'the report names what is never swapped in instead');
+    }
+  });
+
+  test('states that the person\'s own files mix with generated clips, and that stock does not', () => {
+    const body = text();
+    assert.match(body, /`file_import`/, 'the import is named as the way own pixels enter');
+    assert.match(body, /own (?:footage|photos?|files)|footage and .*photos?/i, 'own footage and photos are named');
+    assert.match(body, /mix/i, 'they mix with generated clips');
+    assert.match(body, /stock/i, 'the stock direction is stated beside it');
+  });
+
+  test('states the own-photo route for a product, which is never invented', () => {
+    const body = text();
+    assert.match(body, /product/i, 'a product still is the example');
+    assert.match(body, /`file_import`[^.]*`from_asset`|`from_asset`[^.]*`file_import`/s, 'the two steps are named in order');
+  });
+
+  test('quotes the per-shot length the module itself allows, and no figure it does not', () => {
+    const source = fs.readFileSync(path.join(ROOT, 'lib', 'video-generation', 'generate.js'), 'utf8');
+    const caps = new Map(
+      [...source.matchAll(/'([a-z0-9.-]+)': Object\.freeze\(\{ presets: [^}]*maxFrames: (\d+) \}\)/g)]
+        .map((match) => [match[1], Number(match[2])]),
+    );
+    const body = text();
+    assert.ok(body.includes(`${generate.MIN_FRAMES} frames`), 'the shortest clip the model accepts is stated');
+    for (const entry of POOL) {
+      const cap = caps.get(entry.id);
+      assert.ok(Number.isSafeInteger(cap), `the frame cap of ${entry.id} is read from the module`);
+      assert.equal(
+        generate.framesFor(cap / entry.fps, entry.fps),
+        cap,
+        `a cap-long clip is a frame count the model accepts (${entry.id})`,
+      );
+      // The longest clip one generation reaches at that entry's own rate, to the hundredth.
+      const seconds = (cap / entry.fps).toFixed(2);
+      assert.ok(
+        body.includes(String(cap)) && body.includes(seconds),
+        `generate.md states ${cap} frames, about ${seconds} s, for the rate of ${entry.id}`,
+      );
+    }
+  });
+
+  test('states the honest limits: local, slow, an unconfirmed frame rate and one clip', () => {
+    const body = text();
+    assert.match(body, /locally/i, 'the model runs on the machine');
+    assert.match(body, /slow/i, 'it is stated as slow');
+    assert.match(body, /frame rate/i, 'the frame rate is named');
+    assert.match(body, /not confirmed by the (?:API|model)|no frame rate/i, 'the API does not confirm it');
+    assert.match(body, /longer than one generation/i, 'a chained clip is out of this slice');
+  });
+});
+
+// --- the clip craft: how a prompt is written and reviewed before it is spent on -------------
+
+// L15: a prompt is the one thing this skill asks a model for, and its length, its vocabulary and the
+// pass over it before the call are what decide whether the clip is worth the minutes it costs. The
+// facts live here and nowhere else: `generate.md` is the tool contract and points at this file.
+describe('the clip craft reference', () => {
+  const text = () => readReference('clip-craft.md');
+  const flat = () => text().replace(/\s+/g, ' ');
+  const lineWith = (...words) => text()
+    .split('\n')
+    .find((line) => words.every((word) => line.toLowerCase().includes(word)));
+
+  test('states the length to aim for, and that no measured clip has confirmed it', () => {
+    assert.match(text(), /80 to 150 words/, 'the length is a range, not one number');
+    assert.match(flat(), /unconfirmed|not (?:yet )?measured|no measured clip/i, 'the figure is declared unconfirmed');
+  });
+
+  test('states the shape: tags first, then sentences, then one background movement', () => {
+    assert.match(flat(), /four cinematic tags/i, 'the tags come first and are bounded');
+    assert.match(flat(), /two to five (?:plain )?sentences/i, 'the sentences are bounded');
+    assert.match(flat(), /background movement/i, 'one background movement keeps the clip alive');
+    assert.match(flat(), /one continuous shot|one shot, no cut/i, 'one clip is one shot');
+    assert.match(flat(), /no sound/i, 'a sound word is refused');
+    assert.match(flat(), /time order|prominen/i, 'the order the events are written in is stated');
+  });
+
+  test('disambiguates each confusable camera term on one row of its own', () => {
+    for (const [pair, label] of [
+      [['dolly', 'zoom'], 'a body move against a lens change'],
+      [['pan', 'truck'], 'a pivot against a sideways slide'],
+      [["bird's-eye", 'aerial'], 'top-down against altitude'],
+      [['static', 'zero'], 'static stated as nothing moving at all'],
+    ]) {
+      assert.ok(lineWith(...pair) !== undefined, `clip-craft.md states ${label} in one line`);
+    }
+  });
+
+  test('replaces a mood word with the thing in frame that causes it', () => {
+    for (const mood of ['epic', 'moody', 'cinematic']) {
+      assert.ok(text().toLowerCase().includes(mood), `the mood word ${mood} is named as one to replace`);
+    }
+    assert.match(flat(), /visible cause|nothing in the picture|does not constrain/i, 'the replacement is stated');
+  });
+
+  test('anchors an identity across clips, and repeats the style verbatim', () => {
+    assert.match(flat(), /three to six/i, 'the number of attributes is bounded');
+    assert.match(flat(), /verbatim/i, 'the attributes are restated word for word');
+    assert.match(flat(), /pronoun/i, 'a pronoun is stated as not enough');
+    assert.match(flat(), /style/i, 'the style words are repeated too');
+  });
+
+  test('reviews the draft before the first call, and stops at three takes', () => {
+    assert.match(flat(), /self-review|review the draft|critique/i, 'a pass over the draft is required');
+    assert.match(flat(), /before (?:the (?:first )?call|anything is spent|it costs)/i, 'it happens before anything is spent');
+    assert.match(flat(), /tool call|costs nothing/i, 'the pass costs no tool call');
+    assert.match(flat(), /three takes/i, 'the take budget is bounded');
+    assert.match(flat(), /seed/i, 'the seed is the only thing a take changes');
+    assert.match(flat(), /ask the person|ask them/i, 'the third take ends at a question, not a fourth try');
+  });
+});
+
+// --- the generated clip in the review ------------------------------------------------------
+
+// A generated clip has no licence, no provider and no licenseable provenance to double-check, so the
+// numbers a review reads off a stock file are not enough. What the eye has to look for at the sample
+// gate is the part no tool in this package measures.
+describe('the generated clip in the review', () => {
+  const text = () => readReference('qc-review.md');
+  const flat = () => text().replace(/\s+/g, ' ');
+
+  test('states the generated clip check: what is measured, and what only the eye sees', () => {
+    assert.match(flat(), /generated clip/i, 'the check is named');
+    assert.match(flat(), /duration/i, 'the duration is measured');
+    assert.match(flat(), /asked/i, 'the duration is compared with the one asked for');
+    assert.match(flat(), /frame rate/i, 'the rate against the plan is checked');
+    assert.match(flat(), /sample gate|sample/i, 'the check is tied to the sample gate');
+  });
+
+  test('names what the person looks for at the sample gate', () => {
+    for (const defect of ['deformation', 'flicker', 'second subject', 'text', 'camera move', 'frozen']) {
+      assert.ok(text().toLowerCase().includes(defect), `the review names ${defect} as something to look for`);
+    }
+  });
+
+  test('requires a clip name and a time per finding, and a fix on a critical one', () => {
+    assert.match(flat(), /names the clip/i, 'a finding names its clip');
+    assert.match(flat(), /and (?:a|the) time/i, 'and the time it happens at');
+    assert.match(flat(), /critical/i, 'a critical finding is a class of its own');
+    assert.match(flat(), /fix/i, 'it carries its fix');
+    assert.match(flat(), /three takes/i, 'the take budget is the same one the prompt file states');
+  });
+
+  test('says plainly that no frame-quality measure exists in this package', () => {
+    assert.match(flat(), /no automated frame-quality measure/i, 'the missing capability is stated as one');
+    assert.match(flat(), /blur|exposure|contrast/i, 'the measures it would run are named');
+  });
+});
+
+// --- the frame rate a generated clip meets at the render -------------------------------------
+
+// A model generates at its own rate and a timeline carries another; the render reconciles the two.
+// Both files have to state what the code does, and neither may state a length the code does not.
+describe('the rate a clip meets at the render', () => {
+  test('compose.md states what happens to a clip whose rate is not the timeline\'s', () => {
+    const body = readReference('compose.md').replace(/\s+/g, ' ');
+    assert.match(body, /`fps`/, 'the filter that reconciles the two is named');
+    assert.match(body, /duplicat\w*|drop\w*|resampl/i, 'what happens to the frames is stated');
+    assert.match(body, /not kept|does not keep|wins/i, 'the clip\'s own rate is stated as not kept');
+    assert.match(body, /16|24/, 'the rates a model generates at are named');
+  });
+
+  test('plan.md caps a generated shot at one generation and points at the length', () => {
+    const body = readReference('plan.md').replace(/\s+/g, ' ');
+    assert.match(body, /one generation/i, 'the cap is one generation');
+    assert.match(body, /`generate\.md`/, 'the reach is pointed at, not restated');
+  });
+});
+
+// --- the script's own laws ----------------------------------------------------------------
+
+// L18: the skill related no words to seconds, so a cut was sized on a guessed rate; it had no honesty
+// rule for a fact, no opening or closing rule, and its spelling rule stopped at numbers. Each law is
+// asserted against the file that owns it, and the length law is held to what `narrate` really answers:
+// a measured duration per section, so the rate is read off the sample instead of assumed.
+describe("the script's own laws", () => {
+  const text = () => readReference(VOICE_COMMON);
+  const flat = () => text().replace(/\s+/g, ' ');
+
+  test("takes the rate from the sample's measured duration, and cuts words instead of speeding up", () => {
+    assert.match(flat(), /`sample: true`[^.]*`duration`/, 'the sample answer carries the measured duration');
+    assert.match(flat(), /duration over the words/i, 'the rate is that duration over the words it read');
+    assert.match(flat(), /cut words|cutting words/i, 'words are cut rather than the voice sped up');
+    assert.match(flat(), /150 words a minute/, 'the typical rate is stated as a starting point');
+    assert.match(flat(), /not measured for any provider|unmeasured/i, 'and declared unmeasured here');
+  });
+
+  test('forbids inventing a fact, and says in the report what was not verified', () => {
+    const lines = text().split('\n');
+    const at = lines.findIndex((line) => /never invent/i.test(line));
+    assert.ok(at >= 0, 'the honesty law is stated in its own line');
+    // The law is the session's own means of checking, never a named tool, host or service: the
+    // session already has web tools, and the skill neither installs one nor points at one.
+    const law = lines.slice(at, at + 4).join(' ');
+    assert.match(law, /web tools/i, 'what can be checked is checked with the web tools the session has');
+    assert.doesNotMatch(law, /https?:\/\/|`[a-z-]*_?search[a-z-]*`/i, 'and it names no tool or URL');
+    for (const kind of ['statistic', 'date', 'name', 'quote']) {
+      assert.ok(text().toLowerCase().includes(kind), `the law names ${kind}`);
+    }
+    assert.match(flat(), /claim/i, "otherwise it is written as the person's claim");
+    assert.match(flat(), /what (?:was|you could) not verify/i, 'the report says what was not verified');
+  });
+
+  test('states the opening and the closing', () => {
+    assert.match(flat(), /first sentence/i, 'the opening is the first sentence');
+    assert.match(flat(), /no greeting/i, 'a greeting is refused');
+    assert.match(flat(), /in this video/i, 'and so is "in this video"');
+    assert.match(flat(), /twenty words/i, 'the opening is bounded');
+    assert.match(flat(), /therefore/i, 'beats join with therefore');
+    assert.match(flat(), /and then/i, 'and never with "and then"');
+    const closing = flat().match(/last five seconds[^.]*\./i);
+    assert.ok(closing !== null, 'the closing is the last five seconds');
+    assert.match(closing[0], /no new information/i, 'no new information lands there');
+  });
+
+  test('extends the spelling rule to jargon, acronyms and names', () => {
+    const line = text().split('\n').find((entry) => /four hundred/.test(entry));
+    assert.ok(line !== undefined, 'the number-spelling rule is stated');
+    assert.match(flat(), /jargon, acronyms and names/i, 'the rule covers jargon, acronyms and names');
+    assert.match(flat(), /as they should sound/i, 'and says to write them as they sound');
+  });
+});
+
+// --- the plan's shot run and its one question -----------------------------------------------
+
+// L18: nothing bounded a run of the same kind of shot, and a plan could stay general enough to fit
+// any product. The slideshow reason is said ONCE, in the plan; the workflow that used to explain it
+// points there instead of restating it.
+describe("the plan's shot run", () => {
+  const text = () => readReference('plan.md');
+  const flat = () => text().replace(/\s+/g, ' ');
+
+  test('caps a run of one kind of shot at three, and gives the slideshow reason once', () => {
+    assert.match(flat(), /three shots of one kind/i, 'the run is bounded');
+    assert.match(flat(), /a clip, a still, a caption card/, 'the kinds are named');
+    assert.match(flat(), /slideshow/i, 'the reason is stated');
+    assert.doesNotMatch(readReference('workflows/silent-broll.md'), /slideshow/i, 'and stated only here');
+    assert.match(readReference('workflows/silent-broll.md'), /`plan\.md`/, 'the workflow points at the rule');
+  });
+
+  test('asks whether the plan could be about any other product', () => {
+    assert.match(flat(), /any other product/i, 'the question names the risk');
+    assert.match(flat(), /specific/i, 'and the answer it demands');
+  });
+});
+
+// --- the two gaps the review declares, and the duration tolerance ---------------------------
+
+// L18: the review declared the missing frame-quality measure but not that the render's audio is
+// never transcribed or compared with the script, and it gave no tolerance between a measured duration
+// and the plan's target.
+describe('the review declarations', () => {
+  const text = () => readReference('qc-review.md');
+  const flat = () => text().replace(/\s+/g, ' ');
+
+  test("declares that the render's audio is never transcribed, so the ear check is the whole check", () => {
+    assert.match(flat(), /transcrib\w*/i, 'transcription is named as absent');
+    assert.match(flat(), /ear check/i, 'the ear is what checks it');
+    assert.match(flat(), /whole check/i, 'and it is the whole check');
+    assert.match(flat(), /the same kind of gap/i, 'declared the way the frame-quality gap is');
+  });
+
+  test('treats a render more than five percent from the target as a phase to fix', () => {
+    assert.match(flat(), /five percent/i, 'the tolerance is five percent');
+    assert.match(flat(), /`?plan\.target_duration`?/, 'the target it measures against is named');
+    assert.match(flat(), /phase/i, 'the cause is a phase, not a rounding');
+  });
+});
+
+// --- the captions the base engine burns in --------------------------------------------------
+
+// L18: only the other engine's own `validate` measures caption contrast against the footage, so a
+// document that states the burn-in has to say that this check does not run there.
+describe('the captions the base engine burns in', () => {
+  test('state that no contrast check runs there, and that the eye is the check', () => {
+    const flat = readReference('compose.md').replace(/\s+/g, ' ');
+    const sentence = flat.match(/[^.]*no contrast check[^.]*\./i);
+    assert.ok(sentence !== null, 'compose.md declares the missing contrast check');
+    assert.match(sentence[0], /`ffmpeg`/, 'it is the base engine whose captions get none');
+    assert.match(sentence[0], /by eye/i, 'the caption is read against the footage by eye');
+    assert.match(sentence[0], /validate/, "the other engine's own check is named");
+  });
+});
+
 // --- the References section ----------------------------------------------------------------
 
 describe('the References section', () => {
@@ -1116,13 +1878,22 @@ describe('the preflight hard stop', () => {
     assert.match(rules, /remedy/i, 'the hard rules name the remedy they report');
   });
 
-  test('forbids picking an option, another provider or a generated alternative', () => {
+  test('makes the video option decide between stock and a generated clip, and the model choose nothing', () => {
     const { body } = splitDocument(readSkill());
     const rules = sectionText(body, 'Hard Rules');
     assert.match(rules, /provider/, 'the hard rules speak of providers');
     assert.match(rules, /engine/, 'the hard rules speak of engines');
     assert.match(rules, /configured option/i, 'the hard rules keep the work on the configured options');
     assert.match(rules, /never/i, 'the hard rules forbid a workaround');
+    // The retired rule said a generated alternative is never offered. What the tools enforce is the
+    // other way round: the `video` section's one option decides, stock on one side and generation on
+    // the other, and a production is never both.
+    assert.match(rules, /`pexels`/, 'the stock options are named');
+    assert.match(rules, /`pixabay`/, 'the second stock option is named');
+    assert.match(rules, /`wan\*`/, 'the entries that generate are named');
+    assert.match(rules, /never both/i, 'one production is one side of the rule');
+    assert.match(rules, /chosen by the model/i, 'nothing is chosen by the model');
+    assert.doesNotMatch(rules, /generated alternative/i, 'the retired ban on a generated clip is gone');
   });
 });
 
@@ -1197,11 +1968,25 @@ describe('the skill against the real tool schemas', () => {
 // --- the templates -------------------------------------------------------------------------
 
 describe('the assets templates', () => {
-  test('the plan, the script and the scene plan validate', () => {
-    for (const name of ['plan', 'script', 'scene_plan']) {
+  test('the plan, the script, the scene plan and the publish artifact validate', () => {
+    for (const name of ['plan', 'script', 'scene_plan', 'publish']) {
       const file = path.join(ASSETS_DIR, `${name}.json`);
       const document = JSON.parse(fs.readFileSync(file, 'utf8'));
       assert.doesNotThrow(() => validateArtifact(name, document), `assets/${name}.json validates as the ${name} artifact`);
+    }
+  });
+
+  test('the publish template validates, and names the targets the module enforces', () => {
+    const document = JSON.parse(fs.readFileSync(path.join(ASSETS_DIR, 'publish.json'), 'utf8'));
+    assert.doesNotThrow(() => validateArtifact('publish', document), 'assets/publish.json validates as the publish artifact');
+    assert.ok(document.targets.length > 0, 'the example names a target');
+    for (const id of document.targets) {
+      assert.ok(PUBLISH.TARGET_IDS.includes(id), `the example names a target the module accepts (${id})`);
+      const target = PUBLISH.TARGETS[id];
+      assert.ok(document.title.length <= target.titleLimit, `the example title fits ${id}`);
+      if (target.chaptersRequired) {
+        assert.ok(Array.isArray(document.chapters) && document.chapters.length > 0, `the example grants the chapters ${id} requires`);
+      }
     }
   });
 
@@ -1314,17 +2099,19 @@ describe('no foreign skill', () => {
 // --- the voice a script is narrated with ---------------------------------------------------
 
 // The provider is the configured option's business; the VOICE is the agent's, passed to `narrate`.
-// The file has to teach that difference, and it has to name the voices a person can actually get:
-// the ones our local catalog pins, the shape an Azure name takes, and the opaque id the person's
-// own library holds. The pinned ids are read from the catalog itself, never restated here.
+// The common file has to teach that difference, and each provider file has to name the voices a
+// person can actually get for THAT provider: the ones our local catalog pins, the shape an Azure
+// name takes, the opaque id the person's own library holds, the name Google accepts. The pinned ids
+// are read from the catalog itself, never restated here.
 describe('the voice a script is narrated with', () => {
-  const text = () => fs.readFileSync(phaseFile('script-voice.md'), 'utf8');
+  const text = () => fs.readFileSync(phaseFile(VOICE_COMMON), 'utf8');
+  const provider = (option) => readReference(VOICE_FILES[option]);
 
-  test('names every voice our local catalog pins', () => {
+  test('names every voice our local catalog pins, in the local file', () => {
     const pinned = CATALOG.voices.map((voice) => voice.id);
     assert.equal(pinned.length, 3, 'the local catalog pins three voices');
     for (const id of pinned) {
-      assert.ok(text().includes(id), `references/script-voice.md names the installed voice ${id}`);
+      assert.ok(provider('piper').includes(id), `references/${VOICE_FILES.piper} names the installed voice ${id}`);
     }
   });
 
@@ -1336,17 +2123,37 @@ describe('the voice a script is narrated with', () => {
   });
 
   test('states the Azure voice shape and where its credential lives', () => {
-    assert.match(text(), /xx-XX-NameNeural/, 'the Azure name shape is stated');
-    assert.match(text(), /es-ES-ElviraNeural/, 'the Azure example is stated');
-    assert.match(text(), /<region>:<key>/, 'the credential is one region and key');
-    assert.match(text(), /`?\/login`?/, 'the credential lives in the login');
-    assert.match(text(), /region[^.]*not part of the voice/i, 'the region is not part of the voice');
+    const body = provider('azure');
+    assert.match(body, /xx-XX-NameNeural/, 'the Azure name shape is stated');
+    assert.match(body, /es-ES-ElviraNeural/, 'the Azure example is stated');
+    assert.match(body, /<region>:<key>/, 'the credential is one region and key');
+    assert.match(body, /`?\/login`?/, 'the credential lives in the login');
+    assert.match(body, /region[^.]*not part of the voice/i, 'the region is not part of the voice');
   });
 
   test('states that the ElevenLabs id comes from the person\'s own library', () => {
-    assert.match(text(), /opaque id/i, 'the id is opaque');
-    assert.match(text(), /person's own library/i, 'the id comes from the person');
-    assert.match(text(), /never invent one/i, 'an id is never invented');
+    const body = provider('elevenlabs');
+    assert.match(body, /opaque id/i, 'the id is opaque');
+    assert.match(body, /person's own library/i, 'the id comes from the person');
+    assert.match(body, /never invent one/i, 'an id is never invented');
+  });
+
+  test('states the Google families, its refusal and how a section is split', () => {
+    const body = provider('google');
+    assert.match(body, /Google/, 'the provider is named');
+    for (const family of ['Standard', 'WaveNet', 'Neural2', 'Studio', 'Polyglot', 'Chirp3-HD']) {
+      assert.ok(body.includes(family), `references/${VOICE_FILES.google} names the free family ${family}`);
+    }
+    assert.match(body, /no free monthly allowance/i, 'the refused families are stated as refused');
+    assert.match(body, /Gemini/, 'the refused product is named');
+    assert.match(body, /5,000 bytes/, 'the request bound is stated');
+    assert.match(body, /sentence boundar/i, 'a long section is split at sentence boundaries');
+    assert.match(body, /narration needs an API key; configure the tts section with \/video-generation/, 'its missing-key sentence is quoted');
+    // The one thing the split changed here: every provider file quotes its OWN sentence, so the
+    // enumeration of the three remote names (`Azure, ElevenLabs or Google`) is gone from the common
+    // file and each name is pinned in its own file instead (MOVED_FACTS). That is a narrower check
+    // than the enumeration was: a sentence can only be reported for the option that was configured.
+    assert.match(body, /Google refused the request \(400\)/, 'its own refusal sentence is quoted');
   });
 
   test('states that one scene is one request and that a refusal is not escaped', () => {
@@ -1438,6 +2245,17 @@ describe('the triggers manifest', () => {
       'generá el video del lanzamiento',
       'make a product demo',
       'quiero un short social con narración',
+    ]) {
+      assert.equal(onPrompt(prompt), REMINDER, `a prompt saying ${JSON.stringify(prompt)} names the skill`);
+    }
+  });
+
+  test('fires on a prompt that asks for a generated clip, in either language', () => {
+    for (const prompt of [
+      'generá un clip con el modelo local',
+      'podés generar un clip de cinco segundos',
+      'generate a clip with the local model',
+      'necesito un generated clip para el cierre',
     ]) {
       assert.equal(onPrompt(prompt), REMINDER, `a prompt saying ${JSON.stringify(prompt)} names the skill`);
     }

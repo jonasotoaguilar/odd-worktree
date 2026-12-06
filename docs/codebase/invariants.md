@@ -139,13 +139,26 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    the first ready one, decided by `lib/video-generation/resolve.js` over the CLOSED
    catalog of `lib/video-generation/sections.js` (`video`, `tts`, `music`, `engine`), and
    `/video-generation` is where a person sets it — `d` for the global default, `s` for this
-   project's. Every operation but `preflight`, `status` and `artifact_read` re-checks only
-   its own section first and answers that section's fixed remedy sentence VERBATIM, so a
-   missing option never surfaces in a later phase. The five API keys are Pi's own
+   project's. The video workspace is seven artifacts (`plan`, `script`, `scene_plan`, `assets`, `timeline`, `render`, `publish`), and `publish` is last: a document written before its phase is not progress. `video_assets` ships exactly thirteen operations, and every one of them that does
+   work but `file_import` re-checks only its own section first and answers that section's fixed
+   remedy sentence VERBATIM, so a missing option never surfaces in a later phase; `file_import`
+   checks no section, because a file of the person's own has none. One section holds ONE kind of
+   source: `stock_search` and `stock_fetch` refuse under a local Wan entry, and `video_generate`
+   refuses under a stock one. A generated clip declares `determinism: seeded` on its answer, its
+   `details`, its recorded asset and its confirmation, with the one sentence that the same seed and
+   files ASK for the same clip while the bytes are not promised to be identical — the word is never
+   `deterministic`. The six API keys are Pi's own
    auth-only providers — `video-pexels`, `video-pixabay`, `video-freesound`,
-   `video-azure` and `video-elevenlabs` — written by ONE `session_start` handler with
+   `video-azure`, `video-elevenlabs` and `video-google` — written by ONE `session_start` handler with
    `ctx.modelRegistry` handed on, and resolved only on invocation: this package stores no
-   key, prints none and runs no login command of its own. The one skill that carries more
+   key, prints none and runs no login command of its own. `/video-generation` hands an API option
+   with no key off to Pi's own `/login`: it prefills `/login <provider id>` in the editor and
+   submits it, prints nothing, and reads, writes and stores no key itself — a host with no editor
+   keeps the one sentence naming the command. The panel never repeats a fact (S26): a state on a
+   row is not restated in a header, a footer, a notice or a sentence; no line describes an action
+   the person can see; a notification is only for what the view cannot say or for a fact that must
+   outlive it; a refusal names the cause or the next action; and the footer lists only the keys that
+   work at that level. The one skill that carries more
    than its `SKILL.md` is `skills/video-generation/` (invariant 8).
 
    **The `ODD` rail draws only what the session is ASSOCIATED with, and never
@@ -417,9 +430,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    transparency and formats, and reproducibility), three `assets/` JSON files (the art-bible schema and
    template, the manifest schema) and the Python `scripts/` its steps run. `skills/video-generation/`
    is the video slice's: `SKILL.md` (preflight first, then the phase table), the attribution
-   `NOTICE.md`, eighteen `references/` in a deferred tree (eight phase files, four per-kind files under
-   `workflows/`, and the engine level under `compose/`: `ffmpeg.md` plus
-   `hyperframes/{index,composition,animation,cli,design}.md`), four `assets/` artifact templates and
+   `NOTICE.md`, twenty-eight `references/` in a deferred tree (ten phase files — `plan`, `script-voice`,
+   `stock`, `generate`, `clip-craft`, `music-audio`, `compose`, `hyperframes`, `qc-review`,
+   `prompting` — one file per option of a section beside its common phase file
+   (`voices/{piper,azure,elevenlabs,google}.md`, `music/{freesound,synth}.md`), four per-kind files
+   under `workflows/`, and the engine level under `compose/`:
+   `ffmpeg.md` plus `hyperframes/{index,composition,animation,cli,design}.md`), four `assets/`
+   artifact templates and
    `hooks/triggers.json` — DATA the `Skills+` switch parses and never executes. A phase loads its own
    file and the engine file only when that engine runs, and no `scripts/` ships beside either skill:
    the style guide has none, and a script run through `bash` would escape invariant 9's fixed argv.
@@ -435,6 +452,42 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `--hostname <host>` and its scope's `GH_HOST`, github.com included, and an
    ambient repository's host is read from `gh repo view --json nameWithOwner,url`
    rather than assumed.
+
+   **Every npm install this package runs carries `--ignore-scripts`.** The package spec, the
+   prefix and the flags are spelled ONCE, in `lib/sd-binding.js`: `npm` (or `npm.cmd` on
+   Windows) with `install --prefix <agent dir>/npm
+   stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error
+   --ignore-scripts`, plus a manual command that drops only the automation flags. The binding
+   needs no lifecycle script — its prebuilt binary ships in the platform package — and the
+   flag is what lets the install through a policy that refuses a third party's scripts. The
+   image slice's model install and the local `video` entries' binding install are that ONE
+   argv, so one install of that binding serves both slices.
+
+   **That prefix is shared, and this package is not its owner (S24).** `<agent dir>/npm` is the
+   agent's own extension directory — its manifest is the agent's `pi-extensions` — so
+   detection (`lib/video-generation/wan/engine.js`'s `detectBinding`) answers `manifest: own |
+   shared | absent | unreadable` and writes NOTHING: a manifest other extensions own is
+   reported, never repaired, and a manifest that stops parsing is a fact to state, not a file
+   to fix. The confirmation names that directory when the manifest is shared; after an install
+   the binding is re-detected, and a missing, wrong-version or unparsable-manifest answer is
+   ONE refusal naming the directory and the exact command, never a claimed success. The prefix
+   is never changed, moved or cleaned without the person's decision, and whether npm's own
+   install leaves the other dependencies of that directory untouched is not verified here —
+   only a real install shows it.
+
+   **The video frames cross the runner seam as a temporary file, never as stdin.**
+   `lib/video-generation/runner.js` accepts only a STRING `input`, so `generate.js` writes the
+   raw RGB frames to ONE temporary file inside the caller's directory and names it as
+   ffmpeg's input; the argv stays fixed, the encode is bounded and the directory is removed
+   afterwards.
+
+   **One formatter builds every install confirmation (S20).**
+   `lib/video-generation/install-confirmation.js` is the one shape the Piper engine, the Piper
+   voices, the Wan binding and model layers and the `HyperFrames` dialog speak through: one
+   line per file with its exact byte count, one total, one licence line or one per licence, one
+   line per digest policy with how many files follow it, the already-installed line, the
+   free-space line when the caller knows the need and the destination, and then the caller's
+   own lines — at most twelve lines, and no line's text twice.
 10. **There is no worktree document.** A create always lands at
     `<repo-parent>/<repo-name>-worktrees/<odd>`, so the path is the whole record:
     which checkouts this package created and which ODD each one serves. No

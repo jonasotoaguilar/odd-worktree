@@ -3,47 +3,28 @@
 ## Which source the section is on
 
 The `music` section holds two exclusive options, and the tool refuses the other operation with one
-sentence naming the section, the configured option and `/video-generation`:
+sentence naming the section, the configured option and `/video-generation`. Read the sentence, report
+it verbatim, and call the operation the section reports. `preflight` reports that choice as
+`music: <option> · <state>`, and the same option in `details`. Read the file for that option, and
+never the file of a source this production is not using:
 
-| Configured option | The operation to call |
+| Option | Read |
 | --- | --- |
-| `freesound` | `music_search`, then `music_fetch` |
-| `synth` | `music_synthesize` |
+| `freesound` | `music/freesound.md` |
+| `synth` | `music/synth.md` |
 
-Read the sentence, report it verbatim, and call the operation the section reports. Never call both
-sources for one bed, and never call the refused one to see whether it works.
-
-## A searched track, `freesound`
-
-- `music_search` takes a `query`, optional `minDuration` and `maxDuration` in seconds, and an optional
-  `limit` from 1 to 20. The order is by title then id, so a rerun answers the same list.
-- The licence gate is applied before a candidate reaches you: only CC0 and CC-BY survive. A
-  NonCommercial, NoDerivatives, ShareAlike or Sampling licence, and any licence the client does not
-  recognise, is dropped. Where every result is dropped, there is no track to fetch, and that is an
-  answer, not a failure to work around.
-- A CC-BY candidate carries its `attribution` text; a CC0 one carries none. Record the attribution
-  with the file and repeat it wherever the video is published.
-- `music_fetch` takes the candidate unchanged, exactly like a stock pick, and records the licence, the
-  attribution and the author beside the file.
-
-## A synthesized bed, `synth`
-
-- `music_synthesize` takes `cuts` (ascending seconds, at most 64), `duration` (1 to 600 s, covering
-  the last cut), `mood` (`major` or `minor`), optional `tempo` (40 to 240 bpm, default 120) and
-  optional `seed` (whole number 0 to 4294967295). The licence it records is "generated locally".
-- One chord per span between two cuts, an accent on every cut start, and a fade-out of at most 1.5 s
-  at the tail. The same cuts, duration, mood, tempo and seed are the same bytes.
-- A fetched track shorter than the piece is looped, never stretched: the file is repeated and the
-  result trimmed to the timeline. A bed longer than the piece is trimmed the same way.
-- Take the cuts from the timeline you are about to render, not from the plan: each cut is a segment's
-  start on the composed clock, once the junctions are counted, and `duration` is where the picture
-  ends. A cut may not sit at `duration` itself.
+A section with no stored option is answered with the first ready one, and that one is written as the
+global default, so the id reported is the id to read. A section preflight reports as unconfigured is
+not ready, so you stop there. Never call both sources for one bed, and never call the refused one to
+see whether it works.
 
 ## Choosing the length from the timeline
 
-The bed must cover the composed picture, which measures `sum(segment durations) - sum(crossfade
-durations)`. Pass exactly that as `duration`, and pass the same number as the mix target — the
+The bed must cover the composed picture: `sum(segment durations) - sum(crossfade durations)`. The
 timeline's own length is what the mix is trimmed to, to the sample.
+
+A bed shorter than the piece is looped, never stretched: the file is repeated and the result trimmed
+to the timeline. One longer than the piece is trimmed the same way.
 
 ## The mix, in the timeline's `audio` block
 

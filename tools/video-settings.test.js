@@ -146,11 +146,11 @@ describe('the closed catalog', () => {
     assert.deepEqual(sections.sectionIds, ['video', 'tts', 'music', 'engine']);
     assert.deepEqual(
       sections.optionsOf('video').map((entry) => entry.id),
-      ['pexels', 'pixabay'],
+      ['pexels', 'pixabay', 'wan21-t2v-1.3b-q4', 'wan22-ti2v-5b-q3', 'wan22-ti2v-5b-q4', 'wan22-ti2v-5b-q8'],
     );
     assert.deepEqual(
       sections.optionsOf('tts').map((entry) => entry.id),
-      ['piper', 'azure', 'elevenlabs'],
+      ['piper', 'azure', 'elevenlabs', 'google'],
     );
     assert.deepEqual(
       sections.optionsOf('music').map((entry) => entry.id),
@@ -175,6 +175,16 @@ describe('the closed catalog', () => {
       kind: 'api',
       service: 'pixabay',
     });
+    // T6 (S9, L8): the four local Wan entries are options of the `video` section, in pool order, each
+    // with the entry id as its option id and a label that names the family and the quantization.
+    for (const [id, label] of [
+      ['wan21-t2v-1.3b-q4', 'Wan 2.1 1.3B · Q4_K_M'],
+      ['wan22-ti2v-5b-q3', 'Wan 2.2 5B · Q3_K_S'],
+      ['wan22-ti2v-5b-q4', 'Wan 2.2 5B · Q4_K_M'],
+      ['wan22-ti2v-5b-q8', 'Wan 2.2 5B · Q8_0'],
+    ]) {
+      assert.deepEqual(option('video', id), { id, label, kind: 'local' });
+    }
     assert.deepEqual(option('tts', 'piper'), { id: 'piper', label: 'Piper', kind: 'local' });
     assert.deepEqual(option('tts', 'azure'), {
       id: 'azure',
@@ -242,7 +252,9 @@ describe('the closed catalog', () => {
     assert.throws(() => {
       sections.optionsOf('video')[0].id = 'youtube';
     }, TypeError);
-    assert.deepEqual(sections.optionsOf('video').map((entry) => entry.id), ['pexels', 'pixabay']);
+    assert.deepEqual(sections.optionsOf('video').map((entry) => entry.id), [
+      'pexels', 'pixabay', 'wan21-t2v-1.3b-q4', 'wan22-ti2v-5b-q3', 'wan22-ti2v-5b-q4', 'wan22-ti2v-5b-q8',
+    ]);
   });
 
   test('a section outside the catalog is refused with one sentence', () => {
@@ -902,5 +914,67 @@ describe('preflight with an asynchronous probe (the real readiness probe is asyn
     const result = await resolve.preflight({ sections: ['video'], settings: {}, probe, writeDefault: () => {} });
     assert.equal(result.sections[0].option, 'pexels');
     assert.deepEqual(asked, ['pexels']);
+  });
+});
+
+// --- T9 (S21): which document holds each key ------------------------------------------------
+
+// The merged read answers the VALUE and never where it came from, and the panel's header has to
+// say which document supplied it. This is the smallest read that answers that, per key.
+describe('the document each section key came from (S21)', () => {
+  test('global only, project only, and both with the project winning', () => {
+    const fixture = settingsFixture();
+    const block = { video: 'pexels', tts: 'piper', music: 'synth', engine: 'ffmpeg' };
+
+    writeDocument(fixture.globalFile, { videoGeneration: { ...block } });
+    assert.deepEqual(
+      settings.readVideoSettingScopes({ ctx: fixture.trusted, env: fixture.env }),
+      { video: 'global', tts: 'global', music: 'global', engine: 'global' },
+      'a global document states global for each of its keys',
+    );
+
+    writeDocument(fixture.projectFile, { videoGeneration: { video: 'pixabay' } });
+    assert.deepEqual(
+      settings.readVideoSettingScopes({ ctx: fixture.trusted, env: fixture.env }),
+      { video: 'project', tts: 'global', music: 'global', engine: 'global' },
+      'a key in both documents is the project document, which is the one the merged read takes',
+    );
+    assert.equal(
+      settings.readVideoSettings({ ctx: fixture.trusted, env: fixture.env }).video,
+      'pixabay',
+      'and the merged read agrees with the scope the header names',
+    );
+
+    assert.equal(
+      settings.readVideoSettingScopes({ ctx: fixture.untrusted, env: fixture.env }).video,
+      'global',
+      'an untrusted project document is never opened, so nothing there is a scope',
+    );
+  });
+
+  test('a project-only value answers project and nothing else', () => {
+    const fixture = settingsFixture();
+    writeDocument(fixture.projectFile, { videoGeneration: { tts: 'elevenlabs' } });
+    assert.deepEqual(
+      settings.readVideoSettingScopes({ ctx: fixture.trusted, env: fixture.env }),
+      { tts: 'project' },
+      'only the keys the project document really holds',
+    );
+    assert.deepEqual(
+      settings.readVideoSettingScopes({ ctx: fixture.untrusted, env: fixture.env }),
+      {},
+      'and an untrusted project supplies none of them',
+    );
+  });
+
+  test('a value that is not an option of its section is not a scope either', () => {
+    const fixture = settingsFixture();
+    writeDocument(fixture.globalFile, { videoGeneration: { video: 'piper', unknown: 'x' } });
+    assert.deepEqual(
+      settings.readVideoSettingScopes({ ctx: fixture.trusted, env: fixture.env }),
+      {},
+      'the scope of a wrong value would be a claim about a default nobody has',
+    );
+    assert.deepEqual(settings.readVideoSettingScopes({ env: fixture.env }), {}, 'an unreadable document answers nothing');
   });
 });

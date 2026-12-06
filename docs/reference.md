@@ -97,7 +97,7 @@ no host shortcut either: it is reached by typing the command, or by a rail click
 that dispatches it.
 
 **Where a panel is drawn.** `/warp` (the selector, its create panel and the
-pending-changes question) and `/image-generation` take the INPUT SLOT: one
+pending-changes question), `/image-generation` and `/video-generation` take the INPUT SLOT: one
 `ctx.ui.custom` call with no options object, the slot Pi's own dialogs use. The
 input line is replaced while the panel is open and the panel's rows are laid out
 in the screen, so its frame is opaque and the terminal's background shows behind
@@ -3348,14 +3348,17 @@ installs it ONCE, before a byte of weights: one `execFile` with a fixed argv and
 POSIX, `npm.cmd` on Windows, and then `install --prefix <agent dir>/npm
 stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error --ignore-scripts` — bounded
 at 120 seconds, with its output captured and never printed — no raw npm output, no stack and no path
-of the child's ever reaches a person. `--ignore-scripts` is there because this pinned, prebuilt binding
-needs no lifecycle script, while an npm config that enforces an install-script allowlist
-(`strict-allow-scripts=true`) would otherwise refuse the install outright. The binding is then probed
-AGAIN, and only a binding that now resolves lets the model download start. If npm is absent (`ENOENT`),
-the install fails, or the binding still does not resolve, nothing is downloaded and the entry stays not
-installed, with ONE fixed sentence naming the remedy and the exact command: **The local image runtime
-could not be installed, so no model was downloaded: run `npm install --prefix <agent dir>/npm
-stable-diffusion-cpp-node-api@0.15.0 --ignore-scripts` and try
+of the child's ever reaches a person. That argv is not this module's own: it lives in
+`lib/sd-binding.js`, spelled once for the image slice and for the binding the local `video` options
+install, and changing the prefix is the person's decision alone. `--ignore-scripts` is there
+because this pinned, prebuilt binding needs no lifecycle script, while an npm config that enforces
+an install-script allowlist (`strict-allow-scripts=true`) would otherwise refuse the install
+outright. The binding is then probed AGAIN, and only a binding that now resolves lets the model
+download start. If npm is absent (`ENOENT`), the install fails, or the binding still does not
+resolve, nothing is downloaded and the entry stays not installed, with ONE fixed sentence naming
+the remedy and the exact command: **The local image runtime could not be installed, so no model
+was downloaded: run `npm install --prefix <agent dir>/npm stable-diffusion-cpp-node-api@0.15.0
+--ignore-scripts` and try
 again.** A cancelled confirmation installs neither the runtime nor the model, and a build whose
 binding already resolves never runs the installer at all.
 
@@ -3830,31 +3833,77 @@ game example and `art-bible.template-brand.json` the icon-family one; both valid
 One command and FOUR sections, in this order, from the closed catalog of
 `lib/video-generation/sections.js` (invariant 3). It is a command and not a tool: what it changes is
 the VALUE both video tools resolve, never a new operation, and it registers inside the shell API
-gate and outside every module switch, beside the tools.
+gate and outside every module switch, beside the tools. An option's ID is the stored value, so the
+row a person chooses IS what Pi's own settings document keeps.
 
 | Section | Options, in this order | `ready` when |
 | --- | --- | --- |
-| `video` | `Pexels`, `Pixabay` | that service's API key is stored in Pi's own `/login` |
-| `tts` | `Piper`, `Azure`, `ElevenLabs` | a `piper` engine answers (this package's install, `piper` on `PATH`, or the `python3 -m piper_tts` module) and at least one voice is installed, or that service's key is stored. `/video-generation` installs both on `linux-x64`, `linux-armv7l`, `linux-arm64` and `win32-x64`; elsewhere it detects what the host has and offers `uv tool install piper-tts` (or `pipx`, or `pip` on Windows), each with `https://pypi.org/simple` named in the argv so the index is the one this slice trusts and not whatever a machine's pip configuration points at |
-| `music` | `Freesound`, `Local synth` | `Freesound`'s token is stored; `Local synth` needs nothing |
-| `engine` | `ffmpeg`, `HyperFrames` | `ffmpeg` and `ffprobe` are on `PATH`; `HyperFrames` also needs Node 22 and `npx` |
+| `video` | `pexels`, `pixabay`, `wan21-t2v-1.3b-q4`, `wan22-ti2v-5b-q3`, `wan22-ti2v-5b-q4`, `wan22-ti2v-5b-q8` | a stock source's API key is stored in Pi's own `/login`; a local entry is ready only when the shared binding is installed at the pinned version, the graphics backend is usable and every component file is in `<agent dir>/video/models/wan/` |
+| `tts` | `piper`, `azure`, `elevenlabs`, `google` | a `piper` engine answers (this package's install, `piper` on `PATH`, or the `python3 -m piper_tts` module) and at least one voice is installed, or that service's key is stored. `/video-generation` installs both on `linux-x64`, `linux-armv7l`, `linux-arm64` and `win32-x64`; elsewhere it detects what the host has and offers `uv tool install piper-tts` (or `pipx`, or `pip` on Windows), each with `https://pypi.org/simple` named in the argv so the index is the one this slice trusts and not whatever a machine's pip configuration points at |
+| `music` | `freesound`, `Local synth` | `Freesound`'s token is stored; `Local synth` needs nothing |
+| `engine` | `ffmpeg`, `hyperframes` | `ffmpeg` and `ffprobe` are on `PATH`; `HyperFrames` also needs Node 22 and `npx` |
 
-Every row shows the option in effect and its state — `ready`, `no key`, `not installed` or
-`unconfigured` — so a section with no usable option is visible before it is used. `enter` opens a
-section and then does what the row needs: a local option is installed after a confirmation stating
-its size and its licence, an API option is answered with ONE fixed sentence naming the `/login`
-entry to choose (this command never asks for, reads or stores a key), and a ready option says the
-two ways to make it the default. A default that is not `ready` is refused with one fixed sentence
-naming the option and its state.
+**The keys, per level.** The section list is the first level and a section is the second:
+
+| Level | Legend |
+| --- | --- |
+| the section list | `↑↓ move · enter open · esc close` |
+| a section | `↑↓ move · enter install/configure · d global · s project · esc back` |
+
+`esc` goes BACK one level and closes the panel only at the section list (`lib/video-generation/command.js`,
+the two `LEGENDS`).
+
+**The saved defaults are header lines above the list (S21).** Every section gets one, naming the
+stored option ID exactly as the catalog spells it and the document that holds it — `video: pexels ·
+project`, `tts: piper · global`, `music: synth · global`, `engine: ffmpeg · global`, and `video: not
+chosen` while nothing is stored — and inside a section the header states that section's own value.
+The scope suffix comes from `settings.readVideoSettingScopes`, which reads the two documents on
+their own instead of trusting the merge: the project value wins when both hold the key, and a host
+that cannot read them states the value with no suffix rather than a guessed one. Because the header
+carries the default, no row repeats it: a row states the option and its state — `ready`, `no key`,
+`not installed` or `unconfigured` — and nothing else, except a local `video` row, which adds its
+download size and one fit word (`fits`, `may not fit`, `not checked`) against the detected card. ONE
+read-only GPU line sits under the section headers, drawn by `describeGpu`: the vendor (and the name
+sysfs states), the memory in GiB and the backend, with `CUDA not offered` beside it for an NVIDIA
+card.
+
+**The panel is mounted before anything is probed.** The first frame is painted from the settings
+already in hand, and only then does one pass ask every option and the card at once, repainting as
+answers arrive, so a probe that never answers costs a row its word and never costs the panel its
+frame. A host without `ctx.ui.custom` gets Pi's own `select` with the same two levels and the whole
+pass before its first prompt.
+
+**`enter` does what the row needs, and a refusal is never silent.** On a local option that is not
+installed it opens ONE confirmation (the engine command, the binding, the model files, the
+licence, the destination and the free space that install needs); on the `engine: hyperframes` row it
+names the exact command it will run, `npx --yes hyperframes@0.7.17 doctor --json`, states that the
+install needs Node 22 or newer and `ffmpeg`, says it writes into the npx cache and not into the
+project, and only then runs it and re-probes that one row; on an API option with no key it prefills
+Pi's own `/login <provider id>` (`/login video-pexels`, `/login video-google`, …) in the editor and
+submits it, then says nothing at all — the person sees the login panel open and the row already read
+`no key` (S18, L14) — and a host with no editor keeps the shipped sentence naming the command; on a
+ready option it says the two ways to make it the default. Every refusal an `enter` raises is BOTH the
+chat notice and one line under the list, so a refusal can never look like nothing happened. The
+panel's probes are asked in `offline` mode: the `HyperFrames` doctor is asked with `--no-install`,
+because a panel must not download a package while it opens.
+
+**The panel never repeats a fact (S26).** Each fact appears once in the view: a state on a row is
+not restated in a header, a footer, a notice or a sentence; no line describes an action the person
+can see (opening `/login`, closing the panel, moving between levels); a notification is only for
+something the view cannot say or for a fact that must outlive the panel (a failure that leaves
+nothing behind, a cancellation); and a refusal names the CAUSE or the next action, never the state
+the row already shows. The same law covers the footer: only keys that work at that level, with no
+prose about what the level is.
 
 **The two keys are the person's choice.** `d` writes the option as the GLOBAL default, into the
 `videoGeneration` block of Pi's own `<agent dir>/settings.json`; `s` writes this PROJECT's default
 into `<cwd>/.pi/settings.json`, and only while Pi trusts the project — an untrusted project is
-refused and nothing is written. The block holds one key per section (`video`, `tts`, `music`,
-`engine`), and each write is the byte-preserving single-value splice of
+refused and nothing is written. No default that is not `ready` is written: `d` or `s` on one answers
+one fixed sentence naming the option and its state. The block holds one key per section (`video`,
+`tts`, `music`, `engine`), and each write is the byte-preserving single-value splice of
 `lib/video-generation/settings.js`: neighbouring keys, indentation, escapes and line endings stay
-byte-identical, and a document that cannot be spliced is refused instead of rewritten. `escape`
-closes with nothing written.
+byte-identical, and a document that cannot be spliced is refused instead of rewritten. `esc` closes
+with nothing written, and a save posts a notice only where there is no panel to move the header line.
 
 **The first run is the same rule the tools use.** When a section has no stored choice, the FIRST
 ready option in catalog order becomes the global default, once, and when nothing is ready nothing is
@@ -3871,10 +3920,12 @@ REFUSED by name, so a model can never pick a provider the person did not. The ef
 section is the project's stored choice, else the global one, else the first ready one
 (`lib/video-generation/resolve.js`).
 
-**`video_assets` — ten operations.** `preflight`, `status`, `artifact_write`, `artifact_read`,
-`stock_search`, `stock_fetch`, `narrate`, `music_search`, `music_fetch`, `music_synthesize`. It
+**`video_assets` — thirteen operations.** `preflight`, `status`, `artifact_write`, `artifact_read`,
+`stock_search`, `stock_fetch`, `narrate`, `music_search`, `music_fetch`, `music_synthesize`,
+`file_import`, `video_generate` and `publish_package`. A synthesized bed keeps the request that made it: `music_synthesize` is byte-identical for the same cuts, duration, mood, tempo and seed, so its entry carries the seed, the mood and the tempo it really rendered with (defaults included, `1` and `120`), the answer prints them once, and asking again with them gives the same digest. It
 writes the four documents a person edits before pixels exist (`plan`, `script`, `scene_plan`,
-`timeline`), retrieves stock and music, narrates the script and records every media file it
+`timeline`), and the tool itself writes `assets`, `render` and `publish`, retrieves stock and music, imports a file of the person's own, generates a local clip,
+narrates the script and records every media file it
 obtained in the production's `assets.json`. `preflight` takes an optional `sections` list (default
 all four) and answers `{ok, sections:[{section, option, state, remedy}]}`: `ok` is false when any
 asked section has no ready option, every `remedy` is the fixed sentence naming that section and
@@ -3882,13 +3933,77 @@ asked section has no ready option, every `remedy` is the fixed sentence naming t
 network and it installs nothing.
 
 **The early refusal is the point.** Every operation that does work — everything but `preflight`,
-`status` and `artifact_read` — first re-checks ONLY its own section (`video` for the two stock
-operations, `tts` for narration, `music` for the three music operations) and, when that section is
+`status`, `artifact_read` and `file_import` — first re-checks ONLY its own section (`video` for the
+two stock operations and for `video_generate`, `tts` for narration, `music` for the three music
+operations) and, when that section is
 not ready, answers that remedy sentence VERBATIM and does nothing else: no handler, no child
-process, no fetch, no file. A missing option therefore can never surface in a later phase. The two
-music sources are exclusive — the search and the fetch need `Freesound`, the synthesizer needs
-`Local synth` — and a mismatch is one fixed sentence naming the section, the configured option and
-`/video-generation`.
+process, no fetch, no file. A missing option therefore can never surface in a later phase. `file_import`
+checks no section at all, so a file of the person's own works under whatever `video` option is
+configured. Two pairs are exclusive — the two music sources (the search and the fetch need
+`Freesound`, the synthesizer needs `Local synth`) and the pixel source (stock refuses under a local
+Wan entry, and `video_generate` refuses under stock) — and a mismatch is one fixed sentence naming
+the section, the configured option and `/video-generation`.
+
+**`file_import` brings in ONE file of the person's own.** It takes `path`, resolves it to an
+absolute path BEFORE any child sees it, so a name beginning with `-` can never be read as an option,
+and it refuses rather than copies: a path that is not there, that is not a regular readable file (a
+directory, a device, a socket, a FIFO, or a link that does not lead to one), one past the 64 MiB
+bound of a single import, or one whose `ffprobe` read finds no picture and no video stream. Each
+refusal is ONE fixed sentence and names no path of the person's. The file keeps the last segment of
+its path as its name, with control characters removed and its length bounded, is copied into the
+production's `assets/` with its SHA-256, and is recorded with `source: supplied`, its size and what
+the probe measured (a still reports its picture size, a clip its duration); no licence, author or
+provider is claimed, because the rights are the person's. A still enters as `image`, a clip as
+`video`, and only the still is what `from_asset` accepts. The answer carries ONE `fit:` line, and `details.fit`, saying how the picture meets the frame the production's `plan` names: `fits`, `upscaled <factor> times` (and `and padded` when the shape differs too), `padded`, or `not checked` when there is no plan, no known frame or no picture size. The render fits a picture INSIDE the frame, so the factor is the SMALLER of the two ratios and a picture taller than the frame is shrunk and padded, not enlarged; the verdict is recomputed on every answer and is never stored in the asset. Every resample of a still in the render carries `flags=lanczos`, chosen by a PSNR and SSIM measurement on synthetic interface text, so a render made before this version produces different bytes from one made after it.
+
+**`video_generate` makes ONE clip with the installed local model.** Parameters: `prompt` (required),
+`seed` (0 to 4294967295; one is drawn and reported when absent), `seconds` (default 5), `size` (one
+of the entry's own presets, `<width>x<height>`; the first one when absent), `from_asset` (the id of a
+still this production recorded, for an entry that lists the image task) and `confirm`. It takes NO
+model parameter: the `video` section's option IS the model, and the option id names the entry.
+
+- A call without `confirm: true` answers the `confirmation_required` code and one fixed
+  confirmation naming the model, the frame count, the size and that the run is slow, plus the
+  determinism line. Nothing is loaded, generated or remembered, so the flag is the whole approval.
+- The model takes a frame COUNT, not seconds: `seconds` is converted with the entry's own frame rate,
+  snapped to the documented frame shape `4k+1`, and refused — never rounded — outside `5` frames to
+  that entry's cap. Both sides of `size` are snapped to multiples of 16.
+- The frames come back as raw RGB and reach `ffmpeg` through ONE temporary raw file, never stdin: the
+  runner's `input` carries a string to the child, and a pixel buffer is not one. The argv is fixed
+  (`-f rawvideo -pix_fmt rgb24 -s … -r …`, then H.264 `yuv420p` with the `bitexact` flags) and the
+  encode is bounded at 60 s plus one second per frame. The frames and the clip live in a temporary
+  directory that is removed afterwards.
+- The clip is recorded with `source: generated`, its digest, the model id, the binding version, the
+  backend, the seed the run really used, the prompt, the frames, the size, the frame rate, the
+  duration `ffprobe` measured and the picture size — and no licence and no author, because nobody
+  licensed it to the person.
+- `determinism: seeded` is stated on the answer, in `details`, on the recorded asset and in the
+  confirmation, with ONE sentence: the same seed, prompt, size, frame count and model files ask for
+  the same clip, and the bytes are not promised identical, because a different driver, backend or
+  binding version can change the pixels. The word is never `deterministic`.
+- A cancellation is the caller's signal: the context's own `abort()` stops the run in flight, the
+  child is killed, the temporary directory goes, and NOTHING is recorded. No failure is retried.
+
+**What is not verified, and says so where the figure appears.** The binding's own API document states
+no frame rate and no duration, so these are expectations and not measurements: the per-entry rate
+(`24` a second for the three 5B entries, `16` for the 1.3B one), the size presets and the frame caps
+`generate.js` carries, the 5-second default, `flowShift: 5`, and the option name an image-to-video
+call sets for its first frame. No real generation has run here — no model is installed on this
+machine — so speed, quality and working memory are unmeasured and are never claimed, and a real
+clip is what would correct any of those figures. The macOS and Windows install paths are unverified
+too, because only linux-x64 was measured.
+
+**`publish_package` turns the render into one hand-off folder per target.** It takes no parameter: it reads `render`, `publish` and the shape from `timeline`, and writes `<slug>/publish/<target>/` with the render copied, `metadata.json` (sorted keys, no clock, no path), `description.txt`, and `tags.txt`, `chapters.txt` and `thumbnail.json` only when the `publish` artifact carries them. It never uploads, never schedules and never deletes the render. The `publish` artifact is the last of the seven and carries `targets`, `title` and `description`, plus optional `tags`, `chapters`, `thumbnail` and `notes`.
+
+| Target | Shapes it takes | Captions | Chapters | Title | Duration cap |
+| --- | --- | --- | --- | --- | --- |
+| `youtube` | all four | no | from 60 s up | 100 | the profile's |
+| `youtube-shorts`, `tiktok`, `reels` | `9:16` | yes | no | 100 | 180 s |
+| `linkedin` | `16:9`, `1:1` | no | no | 100 | the profile's |
+| `trailer` | `16:9`, `21:9` | no | no | 100 | none declared |
+| `generic` | all four | no | no | 100 | the profile's |
+
+Three refusals are worth knowing before a call. A target that does not take the render's own shape is refused naming the shape it takes, and with more than one target the sentence says it is a second production, because nothing here crops or re-frames. A render longer than the target's cap is refused with the cap. And a `youtube` piece of a minute or more with no chapter list is refused: the 60-second threshold is this package's own, so a short clip is never blocked for chapters it does not need, and `metadata.json` records which requirements were checked (`captions_required`, `chapters_required`). A target's current upload limits are the platform's to state: the package enforces the shape, the title and the cap it knows, and claims nothing else.
 
 **`video_compose` — two operations.** `render {slug, html?}` composes the timeline the production
 already holds, and `probe {slug, file}` answers the duration and the picture size of one file in its
@@ -3917,6 +4032,7 @@ decided):
 <project>/.pi/video/<slug>/renders/         the output an engine wrote
 <agent dir>/video/cache                     fetched and generated media, by SHA-256
 <agent dir>/video/models                    the installed local voice and its binary
+<agent dir>/video/models/wan                the Wan model files, each once, with its digest
 ```
 
 The `slug` is ONE path segment — lowercase letters, digits, dashes and dots — and every read and
@@ -3927,7 +4043,7 @@ names each cached file by SHA-256 beside its source and its licence, and a cache
 missing is fetched again from that recorded source and verified — the cache path itself is never
 part of what a caller sees.
 
-**The five logins are Pi's, and none is a command of this package.** The extension registers five
+**The six logins are Pi's, and none is a command of this package.** The extension registers six
 auth-only providers from ONE `session_start` handler, with the host's `ctx.modelRegistry` handed on
 so an id another extension already serves is left exactly as it is, and a lookup that cannot
 establish absence registers nothing rather than guess. Each is a Pi `/login` entry:
@@ -3939,6 +4055,7 @@ establish absence registers nothing rather than guess. Each is a Pi `/login` ent
 | `video-freesound` | `Freesound (royalty-free music)` | `music_search` and `music_fetch` |
 | `video-azure` | `Azure (text to speech)` | `narrate` through `Azure` |
 | `video-elevenlabs` | `ElevenLabs (text to speech)` | `narrate` through `ElevenLabs` |
+| `video-google` | `Google (text to speech)` | `narrate` through `Google` |
 
 A key is resolved through the host's registry only when an operation runs, only from THAT service's
 own provider id, and only as a stored API key: never an OAuth credential, never a key from the
@@ -3946,14 +4063,124 @@ environment, never another provider's. The Azure credential is one string, `<reg
 package stores no key, echoes none, logs none, and offers no fallback to another service: a missing
 key is the section's own sentence naming `/video-generation` and nothing else happens.
 
+**`google` is Cloud Text-to-Speech, and its voice check runs before a request is made.** One
+synchronous `POST https://texttospeech.googleapis.com/v1/text:synthesize` — the host is FIXED in
+`lib/video-generation/google-tts.js`, the key travels in the `x-goog-api-key` header and never in the
+URL, and a redirect is refused instead of followed — with `{input: {text}, voice: {languageCode,
+name}, audioConfig: {audioEncoding: 'MP3'}}` and an answer whose `audioContent` is BASE64 audio bytes.
+MP3 is the one encoding the pipeline already accepts, and the pieces of a split section are joined by
+byte concatenation, so ONE section stays the ONE cache entry the narration contract states.
+
+- A voice name is `<language>-<family>-<variant>` (`en-US-Standard-A`, `es-US-Chirp3-HD-Aoede`), and
+  only a family with a free monthly allowance is accepted: `Standard` and `WaveNet` 4 million
+  characters each, `Neural2`, `Studio`, `Polyglot` and `Chirp3-HD` 1 million each, one allowance per
+  family and no shared pool.
+- `Gemini TTS` and the instant custom voices have NO free allowance, so both are refused with ONE
+  fixed sentence that names the family and lists the ones that do, and any other family is refused
+  the same way. Nothing is spent on a refused family.
+- Google accepts at most 5,000 BYTES of input per request, SSML tags counted, so a longer section is
+  split at sentence boundaries in UTF-8 — never inside a word — and a single sentence past the limit
+  is refused whole with its own sentence rather than cut.
+- The provenance records the voice, its family, the characters narrated and that family's allowance
+  note, and the voice and family travel through `redact.js` first because they are the caller's own
+  text.
+- What the reference documents but this repository could not EXECUTE (no network and no service
+  account here): the endpoint, the `x-goog-api-key` header, the `MP3`/`LINEAR16` encoding names and
+  the voice-name pattern. `LINEAR16` is refused by construction. The voice list endpoint is where a
+  name would be validated against the live catalog; this module validates the documented shape only.
+
+**The local `video` options are a pool of four Wan entries over nine files.** Each entry is three
+components — the diffusion model, the `umt5` text encoder and the VAE — and two entries that share a
+file share its row, so the encoder and the VAE are stored once whatever else is installed
+(`lib/video-generation/wan/catalog.js` is the data, `wan/store.js` the store):
+
+| Option id | Tasks | Components | Download |
+| --- | --- | --- | --- |
+| `wan21-t2v-1.3b-q4` | text to video | 3 | 4.94 GB |
+| `wan22-ti2v-5b-q3` | text and image to video | 3 | 6.56 GB |
+| `wan22-ti2v-5b-q4` | text and image to video | 3 | 8.50 GB (the entry the picker starts from) |
+| `wan22-ti2v-5b-q8` | text and image to video | 3 | 12.85 GB |
+
+Every row states the exact byte count it is verified against and the publisher's own SHA-256
+(`digestSource: published`; no row of this pool is a digest this project measured), and one licence:
+`Apache-2.0`, DECLARED on each model card and repeated by the catalog, not audited here. An entry
+also states a memory note, and that note is an ESTIMATE — a lower bound, the sum of its own three
+files — never a measurement of what a generation needs; nothing here claims speed, quality or memory.
+The picker compares that sum with the detected video memory and prints `fits`, `may not fit` or `not
+checked`.
+
+**It is installed in three layers, detect first and install only what is missing.**
+
+1. **Vulkan: detect only.** `detectGpu` reads the vendor from sysfs and the loader and driver from
+their usual paths; `detectVulkan` turns that into one sentence naming what is missing and telling the
+person to install the Vulkan loader and the driver for that GPU from their distribution. This package
+installs no system package and names no package manager, so a missing loader or driver is a REFUSAL
+and not an install.
+2. **The binding, when it is missing.** `stable-diffusion-cpp-node-api@0.15.0` is installed with the
+argv of `lib/sd-binding.js` — `install --prefix <agent dir>/npm … --ignore-scripts`, bounded at 120 s
+— after a confirmation naming the package, the version, the registry, the exact command and, on
+linux-x64 only, the unpacked size measured there (about 95 MB). As with the image slice, `npm`'s exit
+code is not the promise: the binding is re-detected afterwards and a missing, wrong-version or
+unparsable-manifest result is a refusal, so no model is fetched on a claim.
+3. **The model files.** `wan/download.js` skips what the store already verifies, checks the free disk
+BEFORE the first request (the bytes still owed plus five percent) and refuses with one sentence
+naming the need and the availability in GiB, downloads one component at a time over ONE total
+progress bar for the entry, verifies each against its published size and SHA-256 before renaming it
+into place, and keeps what it already verified when a download is cancelled. There is NO byte-range
+resume here: a cancelled component starts again from zero next time (`<file>.part` is never read as
+an installed file), and only verified components are skipped.
+
+**The binding prefix is shared, and this package is not its only owner (S24).** `<agent dir>/npm` is
+the agent's own extension directory — the manifest there is the agent's `pi-extensions`, which is not
+this package's file — so detection REPORTS whose manifest it found (`own`, `shared`, `absent` or
+`unreadable`) and writes nothing, ever. The confirmation adds one sentence naming that directory when
+the manifest is shared, so the person knows the install lands beside their other extensions. After a
+successful install the binding is detected again, and each failing answer is ONE sentence naming the
+directory and the command that finishes or repairs it by hand:
+
+```text
+The stable-diffusion binding is still missing from <prefix> after the install: run `npm install --prefix <prefix> stable-diffusion-cpp-node-api@0.15.0 --ignore-scripts` to finish it, then try again.
+The stable-diffusion binding in <prefix> is not version 0.15.0 after the install: run `npm install --prefix <prefix> stable-diffusion-cpp-node-api@0.15.0 --ignore-scripts` to replace it, then try again.
+The manifest of <prefix> no longer parses, so the binding there cannot be trusted: repair that file by hand, then run `npm install --prefix <prefix> stable-diffusion-cpp-node-api@0.15.0 --ignore-scripts` and try again.
+```
+
+The prefix is never changed, moved or cleaned by this package, and changing it is the person's
+decision alone. Whether npm's own install leaves the OTHER dependencies of that directory untouched
+is not verified here: only a real install on the person's machine can show it.
+
+**One formatter builds every install confirmation (S20).** `lib/video-generation/install-confirmation.js`
+is the one shape the Piper engine, the Piper voices, the Wan layers and the `HyperFrames` dialog
+speak through, so a future provider cannot reintroduce the repetition the old Piper dialog shipped
+(one `Download:`, one `Licence: MIT` and one `Digest:` line per file). It builds, in this order: one
+line per file still to fetch with its exact byte count, ONE total for this install, one licence line
+when every file shares it (else one per licence naming its files), one line per distinct digest policy
+with how many files follow it (a policy only one file follows names that file), the `Already
+installed` line only when something is, the free-space line when the caller knows both the need and
+the destination, and then the caller's own lines VERBATIM — the `HyperFrames` command and its
+runtime, for example. Every case stays inside twelve lines, and no line's text appears twice.
+
 **The skill.** `skills/video-generation/` ships with the package through `pi.skills` and is the one
 skill that carries more than its `SKILL.md`: `NOTICE.md` states the attribution its methodology is
-inspired by, `references/` is a deferred tree: one file per phase (`plan`, `script-voice`, `stock`,
-`music-audio`, `compose`, `hyperframes`, `qc-review`, `prompting`), one per kind of video under
+inspired by, `references/` holds twenty-eight files in a deferred tree: ten phase files (`plan`,
+`script-voice`, `stock`, `generate`, `clip-craft`, `music-audio`, `compose`, `hyperframes`,
+`qc-review`, `prompting`), one file per option of a section beside its common phase file
+(`voices/{piper,azure,elevenlabs,google}.md`, `music/{freesound,synth}.md`) — so a session reads the
+common file of a phase and the file of the ONE option that section is configured with, and no other
+provider's — one per kind of video under
 `workflows/` (`explainer`, `short-social`, `product-demo`, `silent-broll`), and the engine level
 under `compose/` (`ffmpeg.md`, plus `hyperframes/{index,composition,animation,cli,design}.md`);
-`assets/` holds the four artifact templates. A session loads the phase it is in and the engine file
-only when that engine runs, so the manual never costs the whole context. A failure of a stock or
+`own-media.md` is the one routed file: `stock.md` and `product-demo.md` point at it (the size to bring, what each `fit:` verdict asks, a screenshot goes directly into a shot and never to `from_asset`), and no phase row names it. `assets/` holds the four artifact templates. A session loads the phase it is in and the engine file
+only when that engine runs, so the manual never costs the whole context. The rule the skill keeps is
+the section's own: the configured `video` option decides stock against generation, never the model,
+and an `ok: false` preflight still stops everything. `generate.md` is the tool contract — the
+parameters, the confirmation, the `4k+1` frame shape, the provenance to report and the gate that ONE
+short sample is approved before a longer clip — and `clip-craft.md` is the prompt craft: 80 to 150
+words (a figure declared unconfirmed until a real clip is measured), the camera and light terms a
+model confuses, the visible cause written instead of an emotion, the order of events, the identity
+anchor restated in every prompt that shows the same subject, and the three-take stop.
+`qc-review.md` reviews a generated clip too, and says plainly that this package has no automated
+frame-quality measure. One generation reaches 81 frames at 16 a second (about 5.06 s) or 121 at 24
+(about 5.04 s), and the render converts a clip's own rate to the timeline's rate. A failure of a stock or
 music provider is never handed back as it arrived: every string an upstream answer contributes is
 stripped of the resolved key in both its raw and percent-encoded forms, and a URL that carried it is
 dropped rather than offered, because this package would refuse to fetch it anyway. Its `hooks/triggers.json` is

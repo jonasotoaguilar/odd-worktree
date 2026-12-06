@@ -95,12 +95,31 @@ never added — every other surface keeps working.
    `unverified`) instead of promising transparency. It adds no hook, probe or per-turn
    model refresh. The VIDEO slice is wired in the same two moments and for the same reasons:
    `/video-generation`, `video_assets` and `video_compose` register there (each on its own, so
-   one refusal leaves the rest), and the five auth-only providers `video-pexels`,
-   `video-pixabay`, `video-freesound`, `video-azure` and `video-elevenlabs` are written from ONE
+   one refusal leaves the rest), and the six auth-only providers `video-pexels`,
+   `video-pixabay`, `video-freesound`, `video-azure`, `video-elevenlabs` and `video-google` are
+   written from ONE
    `session_start` handler that hands `ctx.modelRegistry` on, because that registry is how
    absence is established before any id is written. An ABSENT or INCOMPATIBLE object on the slot leaves this
    package's own surface unregistered, and the package says so once in its own words
    (invariant 32). Nothing else is deferred.
+
+   The `video` section's option is the PIXEL SOURCE and, for a local entry, the MODEL, so its ids
+   are the whole choice: `pexels`, `pixabay`, and the four Wan pool entries `wan21-t2v-1.3b-q4`,
+   `wan22-ti2v-5b-q3`, `wan22-ti2v-5b-q4` (the entry the picker starts from) and
+   `wan22-ti2v-5b-q8`; `tts` holds `piper`, `azure`, `elevenlabs` and `google`; `music` holds
+   `freesound` and `synth`; `engine` holds `ffmpeg` and `hyperframes`. A local entry installs in
+   three layers, detect first and install only what is missing: Vulkan is DETECTED and never
+   installed (a missing loader or driver is a refusal naming the distro package), the binding is
+   the ONE npm install a person may already have for image generation, and the model files are
+   three components per entry verified against the publisher's own sha256, behind one total
+   progress bar, with verified files skipped and the free disk checked before the first request.
+   `<agent dir>/npm` is the agent's own extension directory, so the binding install names it,
+   never rewrites it and refuses a manifest that stopped parsing instead of claiming success
+   (invariant 9). `video_generate` makes one clip with the installed entry and declares
+   `determinism: seeded`; stock and generation stay exclusive per production, while
+   `file_import` works under either. The install confirmation is the ONE formatter of invariant
+   9, and the panel states each fact once (invariant 3's S26): a notice carries only what the
+   view cannot say or what must outlive it.
    Its `gh` gate is dispatched startup work under the generation the
    dispatch captured, never an awaited step of `session_start`, so a session start
    or switch pays no child process and no network call for it.
@@ -155,7 +174,7 @@ for each is in [`invariants.md`](invariants.md).
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
 | [7](invariants.md) | `/issues` capabilities fail closed: anything but a literal `true` means no mutation. |
 | [8](invariants.md) | The package ships `extensions`, `lib`, `skills`, `tools` and `README.md` only: two skills, `image-generation` (which may carry its own `references/`, `assets/`, `hooks/` and Pillow-only `scripts/`) and `video-generation` (which carries its `NOTICE.md`, `references/`, `assets/` and `hooks/`, and no `scripts/`). |
-| [9](invariants.md) | Fixed argv, never a shell string, with a bounded timeout. |
+| [9](invariants.md) | Fixed argv, never a shell string, with a bounded timeout; every npm install carries `--ignore-scripts`, the shared `<agent dir>/npm` prefix is detected and never rewritten, and the video frames reach ffmpeg through a temporary file. |
 | [10](invariants.md) | There is no worktree document: the path is the whole record. |
 | [11](invariants.md) | The listing is read-only and has no state. |
 | [12](invariants.md) | One identity per worktree: the directory is the ODD. |
@@ -198,7 +217,8 @@ tools/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs Node >= 22.1
 | --- | --- |
 | Add or change a command, a tool or a hook | `extensions/odd-worktree-tools.ts`, then the `lib/` module behind it |
 | The image tool, its login, its format acceptance or its temp directory | `lib/image-generation/tool.js`, `lib/image-generation/auth.js`, `lib/image-generation/subscription.js`, `skills/image-generation/SKILL.md` |
-| The video slice: the picker, the two tools, the five logins or the skill | `lib/video-generation/command.js`, `lib/video-generation/assets-tool.js`, `lib/video-generation/compose-tool.js`, `lib/video-generation/auth.js`, `skills/video-generation/SKILL.md` |
+| The video slice: the picker, the two tools, the six logins or the skill | `lib/video-generation/command.js`, `lib/video-generation/assets-tool.js`, `lib/video-generation/compose-tool.js`, `lib/video-generation/auth.js`, `skills/video-generation/SKILL.md` |
+| The local Wan pool, its install layers or the generated clip | `lib/video-generation/wan/catalog.js` (the nine files and the four entries), `wan/store.js`, `wan/download.js`, `wan/engine.js` (`detectBinding`, `detectVulkan`, `fitOf`), `wan/install.js` (the three layers), `lib/video-generation/generate.js` (one clip), and the two shared halves `lib/sd-binding.js` and `lib/gpu-detect.js` |
 | Which reference an image belongs to — the kind, its gates, its failures and its finishing step | `skills/image-generation/SKILL.md`'s decision table (one row per kind sends to `skills/image-generation/references/<kind>.md`), then that reference |
 | Whether a route can make a transparent background or another output format, or what `details.alpha` says | `lib/image-generation/providers/index.js` (`capabilitiesFor`, the ONE route table), then `lib/image-generation/tool.js` and `lib/image-generation/alpha.js` |
 | The `/image-generation` panel, its keys or its legends | `lib/image-generation/picker-view.js` (the pure panel: two entries, each list, the two header lines with their scope suffix, `d` global / `s` project / enter, and the block it draws while a local download runs — `update(progress)`, the 24-cell bar, the phase, `esc cancel`), then `lib/image-generation/command.js` |

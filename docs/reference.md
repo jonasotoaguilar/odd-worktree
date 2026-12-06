@@ -2955,15 +2955,17 @@ itself is its field.
 
 The `codegraph` tool and the five native tools share one heading shape. A native call reads
 `<mark> <short name> · <field> (knobs)`: the short name the card paints (`explore`, `search`,
-`callers`, `impact` — never the registered one), and the argument the call's own definition names — its `query`
-for `explore` and `search`, its `symbol` for `callers` and `impact` — so a call reads
-`󰆼 search · worktree (kind function · limit 5)`. The `codegraph` tool wears its own name instead and
+`callers`, `impact`, `affected` — never the registered one), and the argument the call's own definition names — its `query`
+for `explore` and `search`, its `symbol` for `callers` and `impact`, its `files` for `affected` — so a call reads
+`󰆼 search · worktree (kind function · limit 5)` and `󰆼 affected · lib/a.js, lib/b.js`. A `files` field is a list: its
+entries as the card draws them, joined with `, ` in the order the call sent them, and a call that sent none draws
+no field at all rather than an empty one. The `codegraph` tool wears its own name instead and
 names the operation and the query it ran (`codegraph · explore · <query>`). The parenthetical states only
 the knobs the call ITSELF set, in the order its own definition declares them (`explore`:
 `maxFiles`; `search`: `kind`, `limit`; `callers`: `file`, `limit`, `offset`; `impact`:
 `file`, `depth`), separated by ` · ` inside the one pair of parentheses and painted in the
-subtitle's `muted` role. A default nobody passed is never invented, and the `codegraph` tool
-and a `bash` call declare no knob. Those knobs are ALWAYS read whole: when the heading does not fit the row,
+subtitle's `muted` role. A default nobody passed is never invented, and the `codegraph` tool,
+`affected` and a `bash` call declare no knob. Those knobs are ALWAYS read whole: when the heading does not fit the row,
 the field is what is truncated (with the shell's `…`) and the parenthetical survives
 entire — never the other way round. A native tool's card continues ` · <last path segment>` only when its `projectPath` names a checkout other than the session's cwd, after the field and
 before that parenthetical (`callers · listWorktrees · gentle-shell (limit 5)`); the full path

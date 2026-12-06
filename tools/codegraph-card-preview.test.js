@@ -20,6 +20,7 @@ const {
   codegraphHeading,
   codegraphKnobs,
   codegraphNativeTool,
+  headingField,
   projectPathSegment,
   cardText,
 } = require('../lib/codegraph-card-preview.js');
@@ -255,10 +256,10 @@ test('tool output reaches the card as text, without the terminal sequences aroun
 
 // ---- S1, S2: the combined heading of every CodeGraph tool ----
 
-test('S8: the four native tools are the only names this card claims, with their short name and field', () => {
+test('S8: the five native tools are the only names this card claims, with their short name and field', () => {
   // One table decides what the heading paints (L10): the registered name the agent calls, the short
   // name it reads, the argument that names the call and the knobs its own definition declares.
-  for (const [tool, short, field, knobs] of [['explore_code', 'explore', 'query', ['maxFiles']], ['symbol_search', 'search', 'query', ['kind', 'limit']], ['callers_of', 'callers', 'symbol', ['file', 'limit', 'offset']], ['impact_of', 'impact', 'symbol', ['file', 'depth']]]) {
+  for (const [tool, short, field, knobs] of [['explore_code', 'explore', 'query', ['maxFiles']], ['symbol_search', 'search', 'query', ['kind', 'limit']], ['callers_of', 'callers', 'symbol', ['file', 'limit', 'offset']], ['impact_of', 'impact', 'symbol', ['file', 'depth']], ['affected_tests', 'affected', 'files', []]]) {
     assert.deepEqual(codegraphNativeTool(tool), { heading: short, field, knobs }, tool);
   }
   // The four MCP tools the entry used to expose are none of this card's any more, under either
@@ -266,6 +267,26 @@ test('S8: the four native tools are the only names this card claims, with their 
   for (const name of ['codegraph_explore', 'mcp__codegraph__codegraph_explore', 'codegraph_search', 'mcp__codegraph__codegraph_search', 'codegraph_callers', 'mcp__codegraph__codegraph_callers', 'codegraph_impact', 'mcp__codegraph__codegraph_impact', 'codegraph', 'codegraph_status', 'codegraph_node', 'mcp__other__codegraph_search', 'mcp__codegraph__search', 'codegraph_search_x', 'search', 'bash', undefined, 42]) {
     assert.equal(codegraphNativeTool(name), undefined, String(name));
   }
+});
+
+test('S1, S8: a declared field states its value, and a changed file list states the list', () => {
+  // The one reader a declared field goes through: a string array — the files `affected_tests` is
+  // called with — is its entries as the card draws them, joined with `, ` in the order sent.
+  assert.equal(headingField(['lib/a.js', 'lib/b.js']), 'lib/a.js, lib/b.js');
+  assert.equal(headingField(['  lib/a.js  ', '\u001B[36mlib/b.js\u001B[39m', 'src/\u0007c.js']), 'lib/a.js, lib/b.js, src/c.js', 'trimmed, without the terminal sequences, in order');
+  assert.equal(headingField(['lib/a.js', '', '   ', 42, null, undefined, {}, 'lib/b.js']), 'lib/a.js, lib/b.js', 'only an entry that states something is one');
+  assert.equal(headingField(['lib/a.js']), 'lib/a.js');
+  // No usable entry is no field at all, and nothing throws.
+  for (const value of [[], ['', 42, null, undefined], undefined, null, {}]) {
+    assert.equal(headingField(value), undefined, JSON.stringify(value));
+  }
+  // Everything else states itself exactly the way a plain field always has.
+  assert.equal(headingField('lib/a.js'), 'lib/a.js');
+  assert.equal(headingField('  createWorktree  '), 'createWorktree');
+  assert.equal(headingField(42), '42', 'a number is a field the way it always was');
+  assert.equal(headingField(Number.NaN), undefined);
+  assert.equal(headingField(Number.POSITIVE_INFINITY), undefined);
+  assert.doesNotThrow(() => headingField(Symbol('x')));
 });
 
 test('S2: the knobs are the ones the call set, in its tool\'s declared order', () => {
@@ -317,6 +338,22 @@ test('S1, S8: the heading is the short name, the field it named, the checkout an
     project: 'gentle-shell',
     knobs: 'depth 2',
   });
+  // The test answer is called with the files that changed, so its heading carries that list, in the
+  // order the call sent it (S1, S8).
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', files: ['lib/a.js', 'lib/b.js'] }), {
+    title: 'affected',
+    lead: 'lib/a.js, lib/b.js',
+    project: undefined,
+    knobs: undefined,
+  });
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', files: 'lib/a.js, lib/b.js' }), { title: 'affected', lead: 'lib/a.js, lib/b.js', project: undefined, knobs: undefined }, 'a field that states its own text is drawn as it always was');
+  assert.deepEqual(codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', files: ['lib/a.js'], project: 'gentle-shell' }), { title: 'affected', lead: 'lib/a.js', project: 'gentle-shell', knobs: undefined });
+  // A call that sent no usable file list draws no field: the heading stays the short name alone.
+  for (const files of [undefined, null, [], ['', 42, null, undefined], {}]) {
+    const heading = codegraphHeading({ surface: 'native', tool: 'affected_tests', operation: 'affected', ...(files === undefined ? {} : { files }) });
+    assert.equal(heading.title, 'affected', String(files));
+    assert.equal(heading.lead, undefined, `no field for ${JSON.stringify(files)}`);
+  }
   // The `codegraph` tool still names its subcommand, and its input is the `query` it ran; a call
   // that named none, like one whose operation has not streamed in yet, states the tool alone.
   assert.deepEqual(codegraphHeading({ surface: 'tool', operation: 'explore', query: 'auth login' }), { title: 'codegraph', lead: 'explore · auth login', project: undefined, knobs: undefined });

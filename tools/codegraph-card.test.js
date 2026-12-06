@@ -581,6 +581,17 @@ test('S1, S2, S8: the heading is the short name, the field it named, then the kn
   assert.equal(heading('symbol_search', { query: 'worktree', kind: 'function', limit: 5 }), `${CODEGRAPH_MARK} search · worktree (kind function · limit 5)`);
   assert.equal(heading('callers_of', { symbol: 'listWorktrees' }), `${CODEGRAPH_MARK} callers · listWorktrees`);
   assert.equal(heading('impact_of', { symbol: 'listWorktrees', depth: 2 }), `${CODEGRAPH_MARK} impact · listWorktrees (depth 2)`);
+  // The test answer's field is the changed file list it was called with: the heading states that
+  // list, and a call that sent none draws no field at all (S1, S8).
+  assert.equal(heading('affected_tests', { files: ['lib/a.js', 'lib/b.js'] }), `${CODEGRAPH_MARK} affected · lib/a.js, lib/b.js`);
+  assert.equal(heading('affected_tests', { files: [] }), `${CODEGRAPH_MARK} affected`, 'no file list is no field');
+  assert.deepEqual(codegraphShape('affected_tests', { files: ['lib/a.js', 'lib/b.js'] }, '/work/repo'), {
+    surface: 'native',
+    tool: 'affected_tests',
+    operation: 'affected',
+    files: 'lib/a.js, lib/b.js',
+  });
+  assert.deepEqual(codegraphShape('affected_tests', { files: [] }, '/work/repo'), { surface: 'native', tool: 'affected_tests', operation: 'affected' });
 
   // The declared order of each tool, never the order the arguments arrived in, and `file`
   // is a knob rather than a segment (S4).
@@ -678,7 +689,7 @@ test('the native tools are the card\'s, and `bash` is decided per call, never pe
 
 test('S8: no heading drawn for a native tool names the program the tools wrap', () => {
   const resolver = cardFor({ cwd: '/work/repo' });
-  const surfaces = [['explore_code', { query: 'auth login' }], ['symbol_search', { query: 'worktree', limit: 5 }], ['callers_of', { symbol: 'listWorktrees', projectPath: '/work/gentle-shell' }], ['impact_of', { symbol: 'listWorktrees', depth: 2 }]];
+  const surfaces = [['explore_code', { query: 'auth login' }], ['symbol_search', { query: 'worktree', limit: 5 }], ['callers_of', { symbol: 'listWorktrees', projectPath: '/work/gentle-shell' }], ['impact_of', { symbol: 'listWorktrees', depth: 2 }], ['affected_tests', { files: ['lib/a.js'] }]];
   for (const [tool, args] of surfaces) {
     const rows = [...callRows(resolver, tool, args, plainTheme, { isPartial: false }, 120), ...resultRows(resolver, tool, textResult(EXPLORE), { isPartial: false }, plainTheme, { args }, 120)];
     assert.doesNotMatch(unpaint(rows.join('\n')), /codegraph/i, `${tool} paints the tool it is, never the program behind it`);

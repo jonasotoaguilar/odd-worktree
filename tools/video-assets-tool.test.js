@@ -5,7 +5,7 @@
 // Contract under test:
 // - `createVideoAssetsTool(deps)` builds the tool and `registerVideoAssetsTool(pi, deps)` hands it to
 //   the host; a host with no `registerTool` gets nothing and no throw.
-// - The schema declares the ten operations of S13 and NOTHING that could choose a provider, an engine
+// - The schema declares the thirteen operations of S13 and NOTHING that could choose a provider, an engine
 //   or an option: the effective option of each section is configuration, and a caller that passes one
 //   is refused rather than ignored.
 // - `preflight` answers `{ok, sections:[{section, option, state, remedy}]}`, is never an error, reads
@@ -20,8 +20,13 @@
 //   only tools write; a slug outside the one-segment rule is refused before a path exists.
 // - A recorded retrieval materializes the cached bytes into the workspace `assets/` directory under a
 //   stable `<kind>-<NN><ext>` name and merges its entry into `assets.json`, keeping what an earlier
-//   recording put there; the entry a caller sees carries no cache path.
+//   recording put there; the entry a caller sees carries no cache path. A synthesized bed records
+//   the seed, the mood and the tempo the render consumed, prints them once and keeps them in the
+//   manifest, so the bed can be asked for again from its own record.
 // - `status` lists the valid slugs of the workspace root, bounded, or resumes one production.
+// - `publish_package` checks no section, reads the render, the publish artifact and the timeline's
+//   shape, and answers one folder per target with the render copied, the metadata and the text files
+//   the publish artifact carries; it uploads nothing.
 // - No credential ever appears in a result.
 //
 // Every dependency is injected and every directory is a scratch OS temp directory outside the
@@ -34,7 +39,9 @@ const os = require('node:os');
 const path = require('node:path');
 
 const TOOL = require('../lib/video-generation/assets-tool.js');
+const MUSIC = require('../lib/video-generation/music.js');
 const { createCache } = require('../lib/video-generation/cache.js');
+const { validateArtifact } = require('../lib/video-generation/artifacts.js');
 
 const KEY = 'synthetic-pexels-key-not-a-real-credential';
 const FREESOUND_KEY = 'synthetic-freesound-key-not-a-real-credential';
@@ -50,9 +57,12 @@ const OPERATIONS = Object.freeze([
   'music_search',
   'music_fetch',
   'music_synthesize',
+  'file_import',
+  'video_generate',
+  'publish_package',
 ]);
 
-// Every parameter the tool declares, and nothing else: no provider, no engine, no option.
+// Every parameter the tool declares, and nothing else: no provider, no engine, no option, no model.
 const PROPERTIES = Object.freeze([
   'operation',
   'sections',
@@ -74,6 +84,12 @@ const PROPERTIES = Object.freeze([
   'mood',
   'tempo',
   'seed',
+  'path',
+  'prompt',
+  'seconds',
+  'size',
+  'from_asset',
+  'confirm',
 ]);
 
 // The three refusal sentences this module owns, verbatim.
@@ -102,6 +118,15 @@ afterEach(() => {
 });
 
 const textOf = (result) => result.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+
+// The four local video models are options of the `video` section too: "nothing ready" needs them
+// not installed, because the fake probe answers `ready` for any id it is not told about.
+const NO_WAN = {
+  'wan21-t2v-1.3b-q4': 'not installed',
+  'wan22-ti2v-5b-q3': 'not installed',
+  'wan22-ti2v-5b-q4': 'not installed',
+  'wan22-ti2v-5b-q8': 'not installed',
+};
 
 /**
  * The tool with every seam injected, and a record of what those seams observed. `probes` maps an
@@ -172,6 +197,10 @@ function makeTool(overrides = {}) {
       source: 'synth',
       licence: 'generated locally',
       duration: options.duration,
+      cuts: options.cuts,
+      mood: options.mood,
+      tempo: options.tempo === undefined ? 120 : options.tempo,
+      seed: options.seed === undefined ? 1 : options.seed,
     };
   };
   const deps = {
@@ -201,7 +230,7 @@ function makeTool(overrides = {}) {
       : overrides.narration ?? { provider: 'piper', voice: 'narrator', sample: false, sections: [] })),
     musicSearch: handler('musicSearch', () => ({ candidates: overrides.musicCandidates ?? [] })),
     musicFetch: handler('musicFetch', overrides.musicEntry ?? musicEntry),
-    musicSynthesize: handler('musicSynthesize', overrides.synthEntry ?? synthesized),
+    musicSynthesize: handler('musicSynthesize', overrides.musicSynthesize ?? overrides.synthEntry ?? synthesized),
   };
   const tool = TOOL.createVideoAssetsTool(deps);
   return { tool, deps, seen, root, workspaceRoot, cacheRoot, cache };
@@ -292,7 +321,7 @@ describe('preflight', () => {
   });
 
   test('a section with nothing ready is unconfigured, and nothing is written', async () => {
-    const { tool, seen } = makeTool({ settings: {}, probes: { pexels: 'no key', pixabay: 'no key' } });
+    const { tool, seen } = makeTool({ settings: {}, probes: { pexels: 'no key', pixabay: 'no key', ...NO_WAN } });
     const result = await call(tool, { operation: 'preflight', sections: ['video'] });
     assert.equal(result.isError, undefined);
     assert.equal(result.details.ok, false);
@@ -355,6 +384,13 @@ const GATED = Object.freeze([
     option: 'freesound',
     state: 'no key',
     params: { slug: 'demo', cuts: [0], duration: 2, mood: 'calm' },
+  },
+  {
+    operation: 'video_generate',
+    section: 'video',
+    option: 'wan22-ti2v-5b-q4',
+    state: 'not installed',
+    params: { slug: 'demo', prompt: 'a lantern over a river' },
   },
 ]);
 
@@ -440,7 +476,7 @@ describe('artifacts', () => {
   });
 
   test('checks no section before writing', async () => {
-    const { tool, seen, workspaceRoot } = makeTool({ settings: {}, probes: { pexels: 'no key', pixabay: 'no key' } });
+    const { tool, seen, workspaceRoot } = makeTool({ settings: {}, probes: { pexels: 'no key', pixabay: 'no key', ...NO_WAN } });
     const written = await call(tool, { operation: 'artifact_write', slug: 'demo', name: 'plan', content: PLAN });
     assert.equal(written.isError, undefined);
     assert.ok(fs.existsSync(path.join(workspaceRoot, 'demo', 'plan.json')));
@@ -457,7 +493,7 @@ describe('artifacts', () => {
     }
     const unknown = await call(tool, { operation: 'artifact_write', slug: 'demo', name: 'mood', content: {} });
     assert.equal(unknown.isError, true);
-    assert.match(textOf(unknown), /^video_assets writes the plan, script, scene_plan and timeline artifacts/);
+    assert.match(textOf(unknown), /^video_assets writes the plan, script, scene_plan, timeline and publish artifacts/);
   });
 
   test('refuses a slug that is not one path segment, before a path exists', async () => {
@@ -484,8 +520,43 @@ describe('artifacts', () => {
   });
 });
 
+// The bed line a synthesized bed prints, and the facts of the answer that are not the bed's own.
+const BED_LINE = /^ {2}seed (\d+) · mood (major|minor) · tempo ([0-9.]+) bpm$/;
+
+const bedLines = (text) => text.split('\n').filter((line) => BED_LINE.test(line));
+
+// Every line that is not a path or a digest: the words of the answer itself, where a repeated fact
+// would show up.
+const proseOf = (text) => text
+  .split('\n')
+  .filter((line) => !line.startsWith('  file:') && !line.startsWith('  digest:'))
+  .join('\n');
+
 describe('recording a retrieved asset', () => {
   const manifestOf = (workspaceRoot, slug = 'demo') => JSON.parse(fs.readFileSync(path.join(workspaceRoot, slug, 'assets.json'), 'utf8'));
+
+  test('an asset line never leaves an empty fact between its separators', async () => {
+    // `recordedText` lists what the answer knows about a file; a fact the public asset does not
+    // carry must not become a hole in the line, which is how every recorded answer read once.
+    const { tool } = makeTool({ settings: { video: 'pexels' } });
+    const candidate = {
+      provider: 'pexels',
+      id: 42,
+      kind: 'video',
+      downloadUrl: 'https://videos.pexels.com/video-files/42/clip.mp4',
+      width: 1920,
+      height: 1080,
+      duration: 4,
+      licence: 'Pexels License',
+    };
+    const result = await call(tool, { operation: 'stock_fetch', slug: 'demo', candidate });
+    assert.equal(result.isError, undefined);
+    const line = textOf(result).split('\n').find((entry) => entry.startsWith('- '));
+    assert.ok(line !== undefined, textOf(result));
+    assert.equal(/·\s*·/.test(line), false, `no empty fact in the asset line: ${line}`);
+    assert.ok(line.includes('Pexels License'), line);
+    assert.ok(line.includes('4 s'), line);
+  });
 
   test('stock_fetch materializes the clip into assets/ and lists it in assets.json', async () => {
     const { tool, seen, workspaceRoot, cacheRoot } = makeTool({ settings: { video: 'pexels' } });
@@ -515,6 +586,7 @@ describe('recording a retrieved asset', () => {
     assert.equal(manifest.assets[0].path, undefined, 'the cache path is never recorded');
     assert.equal(JSON.stringify(result).includes(cacheRoot), false, 'no absolute cache path in the answer');
     assert.equal(JSON.stringify(manifest).includes(cacheRoot), false, 'no absolute cache path in the manifest');
+    assert.deepEqual(bedLines(textOf(result)), [], 'a downloaded clip prints no bed line');
   });
 
   test('a second recording keeps the first entry and adds its own name', async () => {
@@ -572,6 +644,7 @@ describe('recording a retrieved asset', () => {
     assert.equal(result.details.assets[1].file, path.join(assets, 'audio-02.mp3'));
     assert.deepEqual(result.details.assets.map((entry) => entry.id), ['s1', 's2']);
     assert.equal(JSON.stringify(result).includes(cacheRoot), false, 'no cache path in the answer');
+    assert.deepEqual(bedLines(textOf(result)), [], 'a narrated section prints no bed line');
   });
 
   test('music_fetch and music_synthesize record the track and the synthesized bed', async () => {
@@ -583,12 +656,81 @@ describe('recording a retrieved asset', () => {
     });
     assert.equal(fetched.isError, undefined);
     assert.equal(fetched.details.assets[0].file, path.join(workspaceRoot, 'demo', 'assets', 'audio-01.mp3'));
+    assert.deepEqual(bedLines(textOf(fetched)), [], 'a fetched track prints no bed line');
 
     const { tool: synthesizer, workspaceRoot: synthRoot } = makeTool({ settings: { music: 'synth' } });
     const synthesized = await call(synthesizer, { operation: 'music_synthesize', slug: 'demo', cuts: [0, 2], duration: 4, mood: 'calm' });
     assert.equal(synthesized.isError, undefined);
     assert.equal(synthesized.details.assets[0].file, path.join(synthRoot, 'demo', 'assets', 'audio-01.wav'));
     assert.equal(synthesized.details.assets[0].duration, 4);
+  });
+});
+
+// The bed `music_synthesize` writes is byte-identical for the same request, so the request has to be
+// readable from its own record: the seed, the mood and the tempo the render CONSUMED are printed on
+// one line and recorded beside the cuts and the duration `assets.json` already carried. The answer
+// prints the duration already, so nothing here repeats it.
+describe('the synthesized bed can be asked for again', () => {
+  const manifestOf = (workspaceRoot, slug = 'demo') => JSON.parse(fs.readFileSync(path.join(workspaceRoot, slug, 'assets.json'), 'utf8'));
+  const synthTool = () => makeTool({ settings: { music: 'synth' }, musicSynthesize: MUSIC.musicSynthesize });
+
+  test('the answer prints the seed, the mood and the tempo once, and the record keeps them', async () => {
+    const { tool, workspaceRoot } = synthTool();
+    const result = await call(tool, { operation: 'music_synthesize', slug: 'demo', cuts: [0.5, 1.5], duration: 3, mood: 'minor' });
+    assert.equal(result.isError, undefined, textOf(result));
+
+    const prose = proseOf(textOf(result));
+    for (const fact of ['seed', 'mood', 'tempo']) {
+      assert.equal(prose.match(new RegExp(`\\b${fact}\\b`, 'g')).length, 1, `${fact} is printed exactly once`);
+    }
+    assert.deepEqual(bedLines(textOf(result)), ['  seed 1 · mood minor · tempo 120 bpm'], 'one line, the default seed and tempo included');
+
+    const manifest = manifestOf(workspaceRoot);
+    assert.doesNotThrow(() => validateArtifact('assets', manifest), 'the assets artifact still validates');
+    assert.equal(manifest.assets.length, 1);
+    const [record] = manifest.assets;
+    assert.equal(record.seed, 1);
+    assert.equal(record.mood, 'minor');
+    assert.equal(record.tempo, 120);
+    assert.deepEqual(record.cuts, [0.5, 1.5]);
+    assert.equal(record.duration, 3);
+  });
+
+  test('asking again with what it printed and recorded gives the same digest', async () => {
+    const { tool, workspaceRoot } = synthTool();
+    const first = await call(tool, {
+      operation: 'music_synthesize',
+      slug: 'demo',
+      cuts: [0.5, 1.5],
+      duration: 3,
+      mood: 'major',
+      tempo: 96,
+      seed: 7,
+    });
+    assert.equal(first.isError, undefined, textOf(first));
+    const [bed] = bedLines(textOf(first));
+    assert.ok(bed !== undefined, `expected one bed line, got:\n${textOf(first)}`);
+    const [, printedSeed, printedMood, printedTempo] = BED_LINE.exec(bed);
+    assert.deepEqual([Number(printedSeed), printedMood, Number(printedTempo)], [7, 'major', 96]);
+
+    const recorded = manifestOf(workspaceRoot).assets[0];
+    const request = {
+      operation: 'music_synthesize',
+      slug: 'demo',
+      cuts: recorded.cuts,
+      duration: recorded.duration,
+      mood: printedMood,
+      tempo: Number(printedTempo),
+      seed: Number(printedSeed),
+    };
+
+    const again = await call(tool, request);
+    assert.equal(again.isError, undefined, textOf(again));
+    assert.equal(again.details.assets[0].digest, first.details.assets[0].digest);
+    assert.equal(again.details.assets[0].file, first.details.assets[0].file);
+
+    const other = await call(tool, { ...request, seed: Number(printedSeed) + 1 });
+    assert.notEqual(other.details.assets[0].digest, first.details.assets[0].digest, 'the seed really decides the bytes');
   });
 });
 
@@ -815,5 +957,78 @@ describe('the narration runner follows the engine', () => {
     assert.equal(result.isError, undefined, textOf(result));
     assert.equal(calls[0].bin, '/old/piper');
     assert.deepEqual(calls[0].argv, ['--model', '/models/voices/v/v.onnx', '--output_file', '/tmp/out.wav']);
+  });
+});
+
+// T22 (S12): the publication stage through the tool a host receives. It reads the two artifacts it
+// needs plus the shape the timeline owns, writes one folder per target inside the production, and
+// touches no provider, runner or network: a package is made of files the production already holds.
+describe('publishing a package', () => {
+  const SIDEWAYS = { 'wan21-t2v-1.3b-q4': 'not installed', 'wan22-ti2v-5b-q3': 'not installed', 'wan22-ti2v-5b-q4': 'not installed', 'wan22-ti2v-5b-q8': 'not installed' };
+  const TIMELINE = { width: 1080, height: 1920, fps: 30, segments: [{ id: 'shot-1', kind: 'image', file: 'shot-01.png', duration: 9 }] };
+  const PUBLISH = {
+    targets: ['youtube-shorts', 'tiktok'],
+    title: 'Harbour at dawn',
+    description: 'The harbour before the boats leave.',
+    tags: ['harbour'],
+    thumbnail: 'the harbour wall at first light',
+  };
+  const VIDEO = Buffer.from('synthetic rendered picture', 'utf8');
+
+  // The render.json a finished compose phase leaves, and the file it names. `render` is the one
+  // artifact a tool writes, so it is written here rather than through `artifact_write`.
+  function renderInto(workspaceRoot, slug) {
+    const rendersDir = path.join(workspaceRoot, slug, 'renders');
+    fs.mkdirSync(rendersDir, { recursive: true });
+    const output = path.join(rendersDir, 'final.mp4');
+    fs.writeFileSync(output, VIDEO);
+    fs.writeFileSync(
+      path.join(workspaceRoot, slug, 'render.json'),
+      `${JSON.stringify({ engine: 'ffmpeg', output, duration: 9 }, null, 2)}\n`,
+    );
+    return output;
+  }
+
+  test('writes one folder per target, says how many, and reaches no section', async () => {
+    const { tool, seen, workspaceRoot } = makeTool({ settings: {}, probes: { pexels: 'no key', pixabay: 'no key', tts: 'no key', music: 'no key', ...SIDEWAYS } });
+    for (const [name, content] of [['timeline', TIMELINE], ['publish', PUBLISH]]) {
+      const written = await call(tool, { operation: 'artifact_write', slug: 'demo', name, content });
+      assert.equal(written.isError, undefined, textOf(written));
+    }
+    const output = renderInto(workspaceRoot, 'demo');
+
+    const result = await call(tool, { operation: 'publish_package', slug: 'demo' });
+
+    assert.equal(result.isError, undefined, textOf(result));
+    const text = textOf(result);
+    assert.match(text, /^video_assets · publish_package · demo$/m);
+    assert.match(text, /^2 packages · 9:16 · 1080x1920 · 9 s$/m, 'the count and the shape are said once');
+    assert.match(text, /^- youtube-shorts · captions required$/m);
+    assert.match(text, /^- tiktok · captions required$/m);
+    assert.match(text, /Nothing was uploaded and nothing was scheduled/, 'a package is never an upload');
+    assert.deepEqual(result.details.targets, ['youtube-shorts', 'tiktok']);
+    assert.equal(result.details.packages.length, 2);
+
+    for (const id of ['youtube-shorts', 'tiktok']) {
+      const dir = path.join(workspaceRoot, 'demo', 'publish', id);
+      assert.deepEqual(fs.readdirSync(dir).sort(), ['description.txt', 'final.mp4', 'metadata.json', 'tags.txt', 'thumbnail.json']);
+      assert.equal(fs.readFileSync(path.join(dir, 'final.mp4')).equals(VIDEO), true, `${id} holds the render's own bytes`);
+      const metadata = JSON.parse(fs.readFileSync(path.join(dir, 'metadata.json'), 'utf8'));
+      assert.equal(metadata.target, id);
+      assert.equal(metadata.video, 'final.mp4');
+      assert.equal(metadata.captions_required, true);
+    }
+    assert.equal(fs.readFileSync(output).equals(VIDEO), true, 'the render is left where the composer wrote it');
+    assert.deepEqual(seen.writeDefault, [], 'no section is probed, so no first-run default is written');
+    assert.equal(seen.runs.length, 0, 'no child process');
+    assert.equal(seen.fetches.length, 0, 'no network');
+    for (const [name, count] of Object.entries(seen.handlers)) assert.equal(count, 0, `${name} was never called`);
+  });
+
+  test('refuses the publication stage when the render is not there yet', async () => {
+    const { tool } = makeTool({ settings: { video: 'pexels' } });
+    const result = await call(tool, { operation: 'publish_package', slug: 'demo' });
+    assert.equal(result.isError, true);
+    assert.equal(textOf(result), 'The render artifact has not been written yet, so nothing was packaged.');
   });
 });

@@ -3425,14 +3425,26 @@ keeps the tool (invariant 3). Nothing is ever unregistered. No command, no
 characters; `saveDir` is optional and, when
 given, is the non-empty path of the directory to save the original in; `background`
 (`transparent` | `opaque` | `auto`) and `outputFormat` (`png` | `jpeg` | `webp`) are optional and
-override the settings block's keys of the same names; `seed` and `size` are optional and belong to the
+override the settings block's keys of the same names; `referencedImagePaths` is optional, one to five
+local png, jpeg or webp paths (at most 20 MiB each and 50 MiB together, relative paths resolved against
+the call's cwd, the format read from the bytes), and it is declared for every provider because the
+schema is fixed at registration — the route decides per call. The subscription (the Responses body
+carries each image as an `input_image` data URL after the prompt), the `openai` images wire
+(multipart `/images/edits`) and an openrouter model that accepts image input read them; google and a
+local model do not, and a call that names a reference there is refused with **image_generate cannot
+use reference images on this provider: only the ChatGPT subscription, the `openai` images wire and an
+openrouter model that accepts image input can; choose one with /image-generation. Nothing was sent.**
+It is refused, never ignored, because a generation without the image would still spend quota. A path
+that is missing, not a regular file or not one of the three formats, and a size over the bounds, are
+refused with their own fixed sentences before a directory or a request exists. `seed` and `size` are
+optional and belong to the
 LOCAL route alone: `seed` is an integer from 0 to 4294967295, and `size` one of the sizes the selected
 local model states. There is no step-count parameter: the catalog entry decides it per model. Those
-six are the ONLY parameters:
+seven are the ONLY parameters:
 the schema declares `additionalProperties: false`, and the tool re-checks the key set when it runs,
 so a request carrying `quality`, `count`/`n`, an aspect ratio or any other key is refused
 before a directory or an adapter is touched, with the fixed sentence **image_generate takes only
-`prompt`, `saveDir`, `background` and `outputFormat`, and `seed` and `size` for a local model;
+`prompt`, `saveDir`, `background`, `outputFormat` and `referencedImagePaths`, and `seed` and `size` for a local model;
 it has no quality, count, aspect-ratio or provider control.** A call that carries `model` is refused with its own sentence,
 **image_generate has no `model` option: the image provider is the one selected in /image-generation, and
 its stored model is what a call sends. Nothing was sent.** — the provider cannot be chosen per call

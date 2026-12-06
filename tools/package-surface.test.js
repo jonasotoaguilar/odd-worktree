@@ -509,7 +509,7 @@ describe('registration', () => {
     assert.deepEqual(image.required, ['prompt']);
     assert.equal(Object.prototype.hasOwnProperty.call(image.properties, 'model'), false,
       'the tool has no model parameter any more');
-    assert.deepEqual(Object.keys(image.properties).sort(), ['background', 'outputFormat', 'prompt', 'saveDir', 'seed', 'size'],
+    assert.deepEqual(Object.keys(image.properties).sort(), ['background', 'outputFormat', 'prompt', 'referencedImagePaths', 'saveDir', 'seed', 'size'],
       'the two local-only options and no step count: the catalog decides that per model');
     assert.match(tools.get('image_generate').description, /image-generation/, 'and the description names where the provider is chosen');
     assert.match(tools.get('image_generate').description, /cannot choose a provider or a model/, 'saying a call cannot pick one');

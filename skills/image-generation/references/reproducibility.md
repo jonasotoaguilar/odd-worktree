@@ -14,7 +14,7 @@ The rule this file owns: **a recipe is recorded for every asset, and the report 
 | 3 `openai` | the `openai` images wire | the same as above | the same as above |
 | 3 `openrouter` | whatever image model Pi lists for it | the same as above | the same as above |
 
-Tier 2 and tier 3 differ only in what you may say out loud: on tier 2 a variant is "best effort, the provider may or may not honour a seed"; on tier 3 there is no seed at all, so repeatability comes only from the locked prompt blocks, the approved baseline and the measurements.
+Tier 2 and tier 3 differ only in what you may say out loud: on tier 2 a variant is "best effort, the provider may or may not honour a seed"; on tier 3 there is no seed at all, so repeatability comes only from the locked prompt blocks, the approved baseline, the measurements, and the reference images where the provider reads them.
 
 ## Seeds
 
@@ -43,7 +43,7 @@ One entry per asset in `art/asset-manifest.json`, written only by `asset_manifes
 | `recipe.size` | the REQUESTED size | `--size`; defaults to the measured size, so pass it when you asked for something else |
 | `recipe.steps` | the step count, local route only, else `null` | `--steps` |
 | `recipe.prompt`, `prompt_sha256` | the exact prompt text and its hash | `--prompt-file`, the file you wrote at step 4 |
-| `recipe.references` | the reference image paths actually attached | `--reference`, repeatable; today the tool attaches none, so it stays empty |
+| `recipe.references` | the reference image paths actually attached | `--reference`, repeatable; empty on any route that cannot read one, because such a call is refused |
 | `recipe.parent_sha256` | the file this asset was derived from | `--parent` |
 | `checks` | `ok`, `problems` and `alpha_required` measured at record time; `alpha_required` is true only when `--require-alpha` was passed, and the transparency rule applies only then | the same measurement `asset_report.py` runs, with `--require-alpha` when the asset is `native_alpha` or `chroma_key` |
 | `approved_by` | the person who approved it | `approve --by` |
@@ -86,7 +86,7 @@ So:
 
 Use it for every deterministic derivation the tool cannot do itself: the staging generation a keyed asset came from, the raw frame an aligned frame came from, the file a regrid replaced. Record the derivation AND the original, so the chain has both ends; without the parent entry, `parent_sha256` points at a file the manifest does not describe.
 
-The tool has no edit input today: `referencedImagePaths` is not in its schema, so no asset is "an edit of" another. An asset that started as a variant is a regeneration from a baseline, not a child of the last attempt — its parent, when recorded at all, is the raw file it was derived from, never the attempt you rejected.
+`referencedImagePaths` is declared for every provider, because the schema is fixed at registration; supplying it is accepted only where the route reads a reference — the ChatGPT subscription, the `openai` wire, an openrouter model with image input — and refused rather than generated without it anywhere else. Where it is read, an asset can be "an edit of" the file it was given, and `--reference` is what records that. An asset that started as a variant without a reference is a regeneration from a baseline, not a child of the last attempt — its parent, when recorded at all, is the raw file it was derived from, never the attempt you rejected.
 
 ## Reproducing, or deliberately regenerating
 
@@ -95,7 +95,7 @@ To try to reproduce a recorded asset:
 1. Read its entry: `route`, `provider`, `model`, `seed`, `tier`, `size`, `steps`, `prompt_sha256`, `bible_sha256`.
 2. Confirm the design still matches: if `bible_sha256` differs from the current bible, this asset is stale — the design file changed, so the recipe alone may no longer reproduce what the bible now asks for.
 3. Compose the prompt again and compare hashes. An unequal hash means the bible moved; stop and say so.
-4. Regenerate with the recorded values the route accepts: on the local route the same seed, size, model and step count; elsewhere the same prompt and nothing else, because no seed exists.
+4. Regenerate with the recorded values the route accepts: on the local route the same seed, size, model and step count; elsewhere the same prompt, the same `background` and `outputFormat` and, where the provider reads them, the same reference images — and nothing else, because no seed exists.
 5. Measure with the same thresholds, and compare the new file against the recorded one by name: equal `sha256` is a reproduction, anything else is a NEW asset even when it looks the same.
 
 To regenerate deliberately — a bible bump, a rejected asset, a new size:
@@ -112,7 +112,7 @@ Every report states, in these terms:
 - The tier, by name: `local`, `gemini`, `subscription`, `openai` or `openrouter`.
 - What is repeatable: on tier 1, "the same prompt, size, seed, model and step count reproduce this file"; on tier 2, "the prompt and checks repeat, a seed may be honoured by the provider and this tool does not expose it"; on tier 3, "the prompt, the baseline recipe and the checks repeat; the image does not".
 - What is missing from the recipe, if anything: no prompt file, no model reported, no seed because the route has none.
-- Whether the image attached as a reference actually was one, or whether consistency rested on the locked blocks, the recipe and the checks — today it is always the latter, because the tool takes no reference image.
+- Whether the image attached as a reference actually was one, or whether consistency rested on the locked blocks, the recipe and the checks — it is the latter whenever the provider cannot read a reference, because such a call is refused rather than generated without it.
 - Whether the file was re-measured at the shipped size, or only the staging file was.
 
 Never state or imply that a hosted route is seed-deterministic. "It came out the same" after two calls to a tier-3 route is luck plus a stable prompt, and saying so is cheaper than a promise that fails next week.

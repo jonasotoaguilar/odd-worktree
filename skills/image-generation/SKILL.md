@@ -36,7 +36,7 @@ metadata:
 | Editorial illustration, scene with several subjects, comic panels, a sequence | Generate per panel; hold the cast with locked blocks | `references/illustration-and-story.md` |
 | Game asset: sprite, animation, tile, environment, UI kit, effect, portrait | Generate per kind, measured alpha and grid | `references/game-assets.md` |
 | Transparency, an exact format or a parseable size is required | Decide the mode before generating | `references/alpha-and-formats.md` |
-| Edit of an existing image | Not available in this build: the tool takes no reference or edit input. Regenerate from the approved baseline with a delta clause | `references/project-art-bible.md` |
+| Edit of an existing image, or a new image made from a reference | Pass the file in `referencedImagePaths` (up to five). Only the ChatGPT subscription, the `openai` wire and an openrouter model with image input read it; any other provider refuses before sending, so nothing is spent. Then regenerate from the approved baseline with a delta clause as usual | `references/project-art-bible.md` |
 | A mark or icon built from paths, a vector logo, a diagram | Out of scope for this skill: write the source in code with the design skill's logo workflow | The project's design work, not this tool |
 | Reproduce an asset, or a seed | Read the tier before promising anything | `references/reproducibility.md` |
 | The call is refused for no provider or a lost login | Report that sentence unchanged, never substitute a provider | `/image-generation` selects one; the image login is `/login codex-images`, the account login it falls back to is `/login openai-codex` |

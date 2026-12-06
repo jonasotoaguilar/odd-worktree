@@ -27,9 +27,9 @@ The six parts every section below uses: brief fields, prompt recipe, size and gr
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/brand/aster-mark_1024.png \
+python3 "$SKILL/scripts/asset_report.py" assets/brand/aster-mark_1024.png \
   --expect-size 1024x1024 --require-alpha --max-colors 256 --edge-touch forbid --pivot center
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/brand/aster-mark_1024.png art/assets/brand/aster-mark_180.png art/assets/brand/aster-mark_32.png art/assets/brand/aster-mark_16.png \
+python3 "$SKILL/scripts/contact_sheet.py" assets/brand/aster-mark_1024.png assets/brand/aster-mark_180.png assets/brand/aster-mark_32.png assets/brand/aster-mark_16.png \
   --out art/staging/aster-mark-slots.png --cell 96 --columns 4
 ```
 
@@ -58,11 +58,11 @@ Pass: exit 0 on the slot you are shipping, with real transparency, the mark insi
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/brand/aster-mark_1024.png \
+python3 "$SKILL/scripts/asset_report.py" assets/brand/aster-mark_1024.png \
   --expect-size 1024x1024 --require-alpha --max-colors 256 --edge-touch forbid --pivot center
-python3 "$SKILL/scripts/asset_report.py" art/assets/brand/aster-mark_16.png \
+python3 "$SKILL/scripts/asset_report.py" assets/brand/aster-mark_16.png \
   --expect-size 16x16 --require-alpha --max-colors 256 --edge-touch forbid --pivot center
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/brand/aster-mark_16.png --out art/staging/aster-mark_1x.png --cell 16
+python3 "$SKILL/scripts/contact_sheet.py" assets/brand/aster-mark_16.png --out art/staging/aster-mark_1x.png --cell 16
 ```
 
 Pass: every slot at its exact size, the mark inside the cell, and the small-size test — `--cell 16` on a 16 px file renders it 1:1 on a checkerboard, so what you see is what ships. A mark that turns into a blob at 16 px is a design that needs fewer parts, not a smaller drawing: change the delta, not the slot. The maskable variant additionally passes by eye: the whole mark visible inside the middle two thirds.
@@ -91,8 +91,8 @@ Drop `--require-alpha` on the slots when the destination wants an opaque plate, 
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/brand/aster-mascot_pose-a.png --expect-size 1024x1024 --require-alpha --max-colors 256 --edge-touch forbid
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/brand/aster-mascot_pose-a.png art/assets/brand/aster-mascot_pose-b.png art/assets/brand/aster-mascot_pose-c.png \
+python3 "$SKILL/scripts/asset_report.py" assets/brand/aster-mascot_pose-a.png --expect-size 1024x1024 --require-alpha --max-colors 256 --edge-touch forbid
+python3 "$SKILL/scripts/contact_sheet.py" assets/brand/aster-mascot_pose-a.png assets/brand/aster-mascot_pose-b.png assets/brand/aster-mascot_pose-c.png \
   --out art/staging/aster-mascot-poses.png --cell 200 --columns 3
 ```
 

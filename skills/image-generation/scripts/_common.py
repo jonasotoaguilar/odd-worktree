@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -161,6 +162,83 @@ def write_bytes(path, data, force=False):
 
 def write_text(path, text, force=False):
     write_bytes(path, text.encode("utf-8"), force)
+
+
+STAGING_DIRECTORY = "art/staging"
+STAGING_ENTRY = "art/staging/"
+
+
+def _staging_note(reason):
+    sys.stderr.write("%s is not ignored: %s\n" % (STAGING_ENTRY, reason))
+
+
+def repository_root(start=None):
+    """The repository git reports for `start` (the working directory by default), or None.
+
+    The session may stand in the primary checkout or in a worktree of it, so the root comes from
+    git and never from the path the script happens to run with. A directory that does not exist
+    yet — the project's own `art/` — is walked up first, because git needs a real directory.
+    """
+    directory = os.path.abspath(start or os.getcwd())
+    while not os.path.isdir(directory) and os.path.dirname(directory) != directory:
+        directory = os.path.dirname(directory)
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=directory,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            universal_newlines=True,
+        )
+    except OSError:
+        _staging_note("git is not available")
+        return None
+    root = (result.stdout or "").strip()
+    if result.returncode != 0 or not root:
+        _staging_note("not inside a git repository")
+        return None
+    return root
+
+
+def ensure_staging(start=None):
+    """Make `art/staging/` exist and be ignored, in the repository git reports for `start`.
+
+    Every command that establishes or writes into `art/` calls this, so the drafts stay local in
+    the primary checkout and in a worktree of it alike. It is idempotent: an entry written with a
+    trailing slash, without one, or as `art/staging/**` is the same entry. Nothing here may abort
+    the caller's own work, so a missing git, a directory outside a repository or a `.gitignore`
+    that cannot be read or written prints one short line and returns None.
+    """
+    root = repository_root(start)
+    if root is None:
+        return None
+    staging = os.path.join(root, STAGING_DIRECTORY)
+    try:
+        os.makedirs(staging, exist_ok=True)
+    except OSError as error:
+        _staging_note("cannot create %s: %s" % (staging, single_line(error.strerror or error)))
+        return None
+    ignore = os.path.join(root, ".gitignore")
+    text = ""
+    if os.path.exists(ignore):
+        try:
+            with open(ignore, "r", encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError as error:
+            _staging_note("cannot read %s: %s" % (ignore, single_line(error.strerror or error)))
+            return None
+        if any(line.strip().rstrip("*").rstrip("/") == STAGING_DIRECTORY for line in text.splitlines()):
+            return ignore
+    addition = STAGING_ENTRY + "\n"
+    if text and not text.endswith("\n"):
+        addition = "\n" + addition
+    try:
+        with open(ignore, "a", encoding="utf-8") as handle:
+            handle.write(addition)
+    except OSError as error:
+        _staging_note("cannot write %s: %s" % (ignore, single_line(error.strerror or error)))
+        return None
+    return ignore
 
 
 def json_text(value):

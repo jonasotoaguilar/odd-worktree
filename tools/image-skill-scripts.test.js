@@ -1013,3 +1013,86 @@ describe('asset_manifest.py', () => {
     assert.deepEqual(missing.data.missing, ['hero']);
   });
 });
+
+// --- art/staging is never versioned ----------------------------------------------------
+
+// image-generation T5 (S5): a draft is temporary and stays local. The root comes from git, so a
+// session standing in the primary checkout or in a worktree of it lands on the same .gitignore.
+
+const GIT = process.env.GIT || 'git';
+const gitProbe = spawnSync(GIT, ['--version'], { encoding: 'utf8' });
+const GIT_SKIP = gitProbe.error ? GIT + ' is not available: ' + gitProbe.error.message : false;
+
+function gitRepository() {
+  const dir = scratch('git-project');
+  const result = spawnSync(GIT, ['init', '--quiet', dir], { encoding: 'utf8' });
+  assert.equal(result.status, 0, 'git init failed: ' + result.stderr);
+  return dir;
+}
+
+function stagingEntries(repo) {
+  const file = path.join(repo, '.gitignore');
+  if (!fs.existsSync(file)) {
+    return [];
+  }
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .map((line) => line.trim().replace(/\*+$/, '').replace(/\/+$/, ''))
+    .filter((line) => line === 'art/staging');
+}
+
+describe('art/staging is never versioned', () => {
+  test('art_bible.py init creates art/staging and ignores it once', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    const staging = path.join(repo, 'art', 'staging');
+    assert.equal(fs.existsSync(staging) && fs.statSync(staging).isDirectory(), true, 'art/staging/ is created');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/\n');
+
+    const asset = path.join(repo, 'assets', 'character', 'lamplighter-front.png');
+    fs.mkdirSync(path.dirname(asset), { recursive: true });
+    fs.copyFileSync(draw('sprite'), asset);
+    const recorded = runJson(
+      'asset_manifest.py',
+      ['record', asset, '--id', 'lamplighter-front', '--kind', 'character'],
+      { cwd: repo },
+    );
+    assert.equal(recorded.code, 0, recorded.stderr);
+    assert.equal(stagingEntries(repo).length, 1, 'the second run duplicates nothing');
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'art/staging/\n', 'the bytes are unchanged');
+  });
+
+  test('leaves an existing entry alone in all three spellings', { skip: SKIP || GIT_SKIP }, () => {
+    for (const existing of ['art/staging/', 'art/staging', 'art/staging/**']) {
+      const repo = gitRepository();
+      const content = 'node_modules/\n' + existing + '\n';
+      fs.writeFileSync(path.join(repo, '.gitignore'), content, 'utf8');
+      const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+      assert.equal(init.code, 0, init.stderr);
+      assert.equal(fs.existsSync(path.join(repo, 'art', 'staging')), true, 'art/staging/ is created');
+      assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), content, existing + ' is not duplicated');
+    }
+  });
+
+  test('appends the entry after the lines a .gitignore already carries', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\ndist/\n', 'utf8');
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'node_modules/\ndist/\nart/staging/\n');
+  });
+
+  test('outside a git repository the script writes its file and says one line', { skip: SKIP }, () => {
+    const dir = scratch('no-repository');
+    const env = Object.assign({}, process.env, { GIT_CEILING_DIRECTORIES: path.dirname(dir) });
+    const init = runJson('art_bible.py', ['init', '--project', dir], { cwd: dir, env: env });
+    assert.equal(init.code, 0, init.stderr);
+    assert.equal(fs.existsSync(path.join(dir, 'art', 'art-bible.json')), true, 'the bible is written anyway');
+    const lines = init.stderr.trim().split('\n');
+    assert.equal(lines.length, 1, 'one short line, got: ' + init.stderr);
+    assert.match(lines[0], /art\/staging/);
+    assert.equal(fs.existsSync(path.join(dir, '.gitignore')), false, 'nothing is invented outside a repository');
+  });
+});

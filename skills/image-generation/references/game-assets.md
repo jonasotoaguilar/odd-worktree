@@ -27,19 +27,19 @@ The tool cannot be told a size on the subscription or provider routes: `size`, `
 
 **Prompt.** `--asset <character-id>`; VIEW comes from `required_views`, so make one call per view rather than one wide image of three views. DELTA carries the pose, the facing and the frame ("standing, facing right, full body, no cropping, the lantern arm away from the body"). The identity sentence is the character's `identity_recap` and it must not be reworded between views, or the two views will be two characters.
 
-**Size and grid.** Decide the logical size first, generate much larger, then regrid: `pixel_normalize.py art/staging/<file> --out art/assets/character/<id>_front.png --logical-size 32x32 --scale 4`. A generative model cannot place a pixel grid; it can place a silhouette, a palette and a light direction, and those are what you judge before regridding. Keep the raw staging file: the regrid is lossy and irreversible.
+**Size and grid.** Decide the logical size first, generate much larger, then regrid: `pixel_normalize.py art/staging/<file> --out assets/character/<id>_front.png --logical-size 32x32 --scale 4`. A generative model cannot place a pixel grid; it can place a silhouette, a palette and a light direction, and those are what you judge before regridding. Keep the raw staging file: the regrid is lossy and irreversible.
 
 **Background.** Alpha is required, so the mode is `native_alpha` on a route that has it, and `chroma_key` (flat `#FF00FF`, or the project's key) everywhere else. Decide before generating (`references/alpha-and-formats.md`).
 
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/character/lamplighter_front.png \
+python3 "$SKILL/scripts/asset_report.py" assets/character/lamplighter_front.png \
   --expect-size 32x32 --require-alpha --max-colors 16 --edge-touch forbid --pivot bottom-center
 python3 "$SKILL/scripts/asset_report.py" art/staging/<raw>.png --require-alpha
 ```
 
-Pass: exit 0, `problems` empty — exact size, an alpha channel with at least one fully transparent pixel, no baked checkerboard, colour count within the palette rule, nothing touching the four edges, the bottom-center pivot of the visible bounding box inside the cell. A turnaround passes the same checks per view, plus a comparison sheet so the person can see them side by side: `contact_sheet.py art/assets/character/<id>_*.png --out art/staging/<id>_turnaround.png --cell 128`.
+Pass: exit 0, `problems` empty — exact size, an alpha channel with at least one fully transparent pixel, no baked checkerboard, colour count within the palette rule, nothing touching the four edges, the bottom-center pivot of the visible bounding box inside the cell. A turnaround passes the same checks per view, plus a comparison sheet so the person can see them side by side: `contact_sheet.py assets/character/<id>_*.png --out art/staging/<id>_turnaround.png --cell 128`.
 
 **Failures and their routing.**
 
@@ -78,7 +78,7 @@ python3 "$SKILL/scripts/sheet_tool.py" loop-check art/staging/<id>-walk-aligned/
 # the sheet plus its sidecar
 python3 "$SKILL/scripts/sheet_tool.py" pack art/staging/<id>-walk-aligned/*.png \
   --name <id>-walk --clip walk --duration-ms 100 --loop-policy cycle --anchor bottom-center \
-  --out-dir art/assets/character
+  --out-dir assets/character
 ```
 
 Pass: `slice` produced exactly `--frames` files; `align` wrote one canvas per frame; `loop-check` exit 0, meaning the seam between the last and first frame is at most 1.5 times the average frame-to-frame difference (a closing cycle, not a jump); `pack` wrote `<name>.png` and `<name>.sheet.json` whose `frames`, `anchor`, `cell` and `clips{walk: {frames, duration_ms, loop_policy}}` match the bible. `duration_ms` is one frame's duration, so 10 fps is `--duration-ms 100`.
@@ -109,9 +109,9 @@ A `oneshot` action still needs its first and last frames measured: the seam chec
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/prop/key_iron.png \
+python3 "$SKILL/scripts/asset_report.py" assets/prop/key_iron.png \
   --expect-size 16x16 --require-alpha --max-colors 8 --edge-touch forbid --pivot center
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/prop/*.png --out art/staging/props.png --cell 96
+python3 "$SKILL/scripts/contact_sheet.py" assets/prop/*.png --out art/staging/props.png --cell 96
 ```
 
 Pass: exit 0; plus the family test done by eye on the contact sheet — same light direction, same outline weight, identical cell size, and each icon still readable at 2x.
@@ -138,9 +138,9 @@ Pass: exit 0; plus the family test done by eye on the contact sheet — same lig
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/tile_check.py" art/assets/tile/tower_floor_16.png \
+python3 "$SKILL/scripts/tile_check.py" assets/tile/tower_floor_16.png \
   --threshold 0.03 --proof art/staging/tower_floor_16_proof.png
-python3 "$SKILL/scripts/asset_report.py" art/assets/tile/tower_floor_16.png \
+python3 "$SKILL/scripts/asset_report.py" assets/tile/tower_floor_16.png \
   --expect-size 16x16 --max-colors 8
 ```
 
@@ -169,9 +169,9 @@ Pass: `tile_check.py` exit 0, meaning the mean difference between the opposite e
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/environment/tower-hall_far.png \
+python3 "$SKILL/scripts/asset_report.py" assets/environment/tower-hall_far.png \
   --expect-size 320x180 --max-colors 24
-python3 "$SKILL/scripts/tile_check.py" art/assets/environment/tower-hall_far.png --threshold 0.03
+python3 "$SKILL/scripts/tile_check.py" assets/environment/tower-hall_far.png --threshold 0.03
 ```
 
 Pass: exact size, palette count, and — for a layer with `repeat_x` — `tile_check.py` exit 0 on the horizontal edge. Depth order, horizon continuity and the safe zone are eye checks made on a composite: put the layers in one preview and look at it before showing anything.
@@ -198,9 +198,9 @@ Pass: exact size, palette count, and — for a layer with `repeat_x` — `tile_c
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/ui/panel_plate.png \
+python3 "$SKILL/scripts/asset_report.py" assets/ui/panel_plate.png \
   --expect-size 48x32 --require-alpha --max-colors 6 --edge-touch allow
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/ui/*.png --out art/staging/ui-kit.png --cell 144
+python3 "$SKILL/scripts/contact_sheet.py" assets/ui/*.png --out art/staging/ui-kit.png --cell 144
 ```
 
 Pass: exact size, real alpha present, palette count, and the states readable side by side on the contact sheet with the same outline and light. `--edge-touch allow` is spelled out on purpose: it is the script's default, and for UI it is correct — a frame is supposed to reach its cell edges.
@@ -258,7 +258,7 @@ Pass: the frame count, the cell size, real alpha per frame, and — for a loopin
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/character/lamplighter_portrait.png --expect-size 512x512
+python3 "$SKILL/scripts/asset_report.py" assets/character/lamplighter_portrait.png --expect-size 512x512
 ```
 
 Pass: the expected size and no baked checkerboard. That is the whole mechanical gate — these assets are judged by the person against the bible, so the report names the rubric lines that were checked by eye and which were not checked at all.

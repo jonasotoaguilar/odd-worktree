@@ -50,8 +50,8 @@ The route for every other case: generate on a flat, saturated colour that appear
 ```bash
 # generate with background omitted (never `transparent`), the key colour named in the prompt
 python3 "$SKILL/scripts/key_to_alpha.py" art/staging/<file>.png \
-  --out art/assets/character/<id>_front.png --key '#FF00FF' --tolerance 40 --max-residue 0
-python3 "$SKILL/scripts/asset_report.py" art/assets/character/<id>_front.png --require-alpha --expect-size 32x32
+  --out assets/character/<id>_front.png --key '#FF00FF' --tolerance 40 --max-residue 0
+python3 "$SKILL/scripts/asset_report.py" assets/character/<id>_front.png --require-alpha --expect-size 32x32
 ```
 
 `key_to_alpha.py` makes every pixel within `--tolerance` (RGB distance, default 40) of the key fully transparent, despills the soft pixels that touched it, and refuses to publish while any visible key-coloured pixel remains: over `--max-residue` (default 0) it exits 4, prints how many pixels remain and writes nothing. That refusal is the honest part — a sprite with magenta specks in it is not done.

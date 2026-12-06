@@ -19,7 +19,8 @@ metadata:
 - Look at every image before you show it or measure it. An image you did not open is a guess, not a draft.
 - Never claim transparency from the extension, the prompt, or the `alpha` field the tool returns: that field reads the header only. `scripts/asset_report.py --require-alpha` is the proof (`references/alpha-and-formats.md`).
 - One project design file, `art/art-bible.json`, is the source of every prompt: compose with `scripts/art_bible.py prompt`, never from memory, and never invent a palette, a size or a lock the bible does not hold (`references/project-art-bible.md`).
-- Regenerate from the approved baseline, never from the last attempt; one change per iteration; a failed measurement is a failed asset and the script's non-zero exit is the verdict. Drafts go to `art/staging`, finals to `art/assets/<kind>`, and an approved file is never overwritten.
+- Regenerate from the approved baseline, never from the last attempt; one change per iteration; a failed measurement is a failed asset and the script's non-zero exit is the verdict. Drafts go to `art/staging`, finals to `assets/<kind>`, and an approved file is never overwritten.
+- The project layout is two folders. `art/` holds only what is transversal to art: `art/staging/` and the two generated documents `art/art-bible.json` and `art/asset-manifest.json`. Every final raster lives at the repository root under `assets/<kind>` (`assets/brand/`, `assets/icon/`, …), never inside `art/`, because `assets/` is the folder repositories already have. `art/staging/` is never versioned: each script that writes into `art/` creates that folder and adds the `art/staging/` line to the repository's `.gitignore` when it is missing, and it asks git for the repository root, so the primary checkout and a worktree of it follow the same rule.
 - The provider is not a call option: never retry, never swap route, never offer a second login. `/image-generation` is where a provider changes.
 - `seed` and `size` are optional and a local model alone applies them; there is no step-count parameter, because the model's catalog entry decides it. Passing them to a route that cannot apply them does not fail — the call runs and the answer carries an `ignored:` line — but an asset whose seed was ignored has no reproducible recipe, so record the tier honestly (`references/reproducibility.md`).
 
@@ -56,7 +57,7 @@ Commands are written `python3 "$SKILL/scripts/<name>.py"`. Set `SKILL` once to t
 
 ## Output Contract
 
-- The absolute path of every file handed over, and whether it is a draft in `art/staging` or an approved final in `art/assets/<kind>`.
+- The absolute path of every file handed over, and whether it is a draft in `art/staging` or an approved final in `assets/<kind>`.
 - The size or ratio shipped and how it was reached: regridded, cropped, or composed for the surface.
 - The `prompt_sha256` of the prompt used, the prompt file it was written to, the route, the model as the tool reported it, and the determinism tier.
 - The alpha verdict and the script that produced it, never a claim about the prompt or the extension.

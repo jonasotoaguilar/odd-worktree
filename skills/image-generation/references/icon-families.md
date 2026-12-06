@@ -36,7 +36,7 @@ Another: **the family is judged at the size it ships.** A 48 px file that is bea
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/asset_report.py" art/assets/icon/aster_arrow_48.png \
+python3 "$SKILL/scripts/asset_report.py" assets/icon/aster_arrow_48.png \
   --expect-size 48x48 --require-alpha --max-colors 16 --edge-touch forbid --pivot center
 ```
 
@@ -66,9 +66,9 @@ Every later icon repeats the six parts, with the deltas confined to the glyph:
 **Measured gates.**
 
 ```bash
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/icon/aster_arrow_48.png art/assets/icon/aster_arrow_24.png art/assets/icon/aster_close_48.png \
+python3 "$SKILL/scripts/contact_sheet.py" assets/icon/aster_arrow_48.png assets/icon/aster_arrow_24.png assets/icon/aster_close_48.png \
   --out art/staging/aster-icon-family.png --cell 96 --columns 3
-python3 "$SKILL/scripts/contact_sheet.py" art/assets/icon/aster_arrow_24.png --out art/staging/aster_arrow_1x.png --cell 24
+python3 "$SKILL/scripts/contact_sheet.py" assets/icon/aster_arrow_24.png --out art/staging/aster_arrow_1x.png --cell 24
 ```
 
 Pass: each icon passes its own `asset_report.py` cell gate, and then the family check on one contact sheet — same stroke, same optical size, same corner and terminal treatment, same roles. The 1x strip is the small-size test: `--cell 24` on a 24 px file renders it at 1:1, and the eye check that no script replaces is **readable at its shipping size** — a glyph that is merely a shape at that size is a failed icon and goes back as a simpler delta, not a bigger drawing.
@@ -116,8 +116,8 @@ An interface set drawn on a pixel grid — a pixel-art game HUD, a retro tool �
 
 ```bash
 python3 "$SKILL/scripts/pixel_normalize.py" art/staging/aster_arrow-raw.png \
-  --out art/assets/icon/aster_arrow_24p.png --logical-size 24x24 --colors 2 --binary-alpha 128
-python3 "$SKILL/scripts/asset_report.py" art/assets/icon/aster_arrow_24p.png \
+  --out assets/icon/aster_arrow_24p.png --logical-size 24x24 --colors 2 --binary-alpha 128
+python3 "$SKILL/scripts/asset_report.py" assets/icon/aster_arrow_24p.png \
   --expect-size 24x24 --require-alpha --max-colors 2 --edge-touch forbid --pivot center
 ```
 

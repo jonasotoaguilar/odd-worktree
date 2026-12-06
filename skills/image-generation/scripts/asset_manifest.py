@@ -168,6 +168,7 @@ def record(args):
     if not replaced:
         manifest["assets"].append(entry)
     _common.write_text(manifest_path, _common.json_text(manifest), True)
+    _common.ensure_staging(os.path.dirname(os.path.abspath(manifest_path)))
     payload = {
         "command": "record",
         "manifest": manifest_path,
@@ -251,6 +252,7 @@ def approve(args):
     entry["status"] = "approved"
     entry["approved_by"] = args.by
     _common.write_text(manifest_path, _common.json_text(manifest), True)
+    _common.ensure_staging(os.path.dirname(os.path.abspath(manifest_path)))
     payload = {
         "command": "approve",
         "manifest": manifest_path,

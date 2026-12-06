@@ -3072,12 +3072,14 @@ header lines, a blank row, the list with the focused row on the theme's selectio
 and the legend with bold keys and muted labels. Above every screen the two header lines are the
 SELECTED PROVIDER and the SELECTED MODEL: `provider: codex · project` /
 `model: gpt-6-astra · medium · global`, `provider: codex · global`, `provider: local · global` /
-`model: Stable Diffusion 1.5` (the local model's label) or `provider: none` / `model: none`. Each
-suffix names the DOCUMENT that supplies that half's own value (S31a, S7): `· project` for the project
-value, `· global` for the global one, and
+`model: Stable Diffusion 1.5 · global` (the local model's label) or `provider: none` / `model: none`.
+Each suffix names the DOCUMENT that supplies that half's own value (S31a, S7): `· project` for the
+project value, `· global` for the global one, and
 no suffix when the resolver picked the value itself (`resolved`), nothing is selected (`none`) or the
-model is the provider's own default, which no document holds. The model half also carries the
-thinking level chosen with that model when the model has one (S4).
+model is the provider's own default, which no document holds. A local selection is ONE document for
+both halves, so its model half names that same scope. The model half also carries the thinking level
+chosen with that model, and only while the model the provider routes to reports one (S4): a model
+that reports none — and one this host lists no metadata for — shows no level.
 Both lines are resolved with the same `selection.resolveSelection` call the tool makes, from Pi's
 local readiness reads, the two stored scopes, the installed local models and this build's runtime
 binding, so the header can never disagree with what a call would use. The view truncates with an
@@ -3117,7 +3119,13 @@ ready external in roster order, then the first installed local model; else nothi
 becomes ready later never takes over a stored one. When the resolver has to REPLACE a stored value
 that stopped being ready, the replacement is written to the document that held the dead value
 (project replaced -> project, global replaced -> global, nothing stored -> global), so it happens
-once and not on every call; a failed or refused write never blocks generation.
+once and not on every call; a failed or refused write never blocks generation. The block is READ from
+those two documents first: a key a document holds is the one that wins, project over global, and Pi's
+own `pi.getSettings()` snapshot supplies only the keys no document holds — and stands alone for a
+host whose documents cannot be read. The order is deliberate: the documents are what
+`/image-generation` writes, while the snapshot can still answer the value a pick has just replaced.
+With a stale snapshot, then, the stored `background` and `outputFormat` a call omits follow the
+documents too, and an explicit per-call option still beats both.
 
 **The login hand-off (S31b).** Pi 1.8 handles `/login` in the terminal before any extension can see
 it, exposes no function that starts a login and no function that stores a credential, so this
@@ -3159,8 +3167,12 @@ metadata reports them (a reasoning model, plus the `thinkingLevelMap` levels tha
 something), and only the single `default` entry when it does not: a model that reports nothing is
 never given an invented level. In the model list the row that is `current` or `default` carries the
 level in effect beside it (`gpt-6-astra · current · medium`) and no other row does. A chosen level is
-stored under that provider's effort key; choosing `default` writes nothing, so the block never holds
-a level the provider does not accept.
+stored under that provider's effort key; choosing `default` REMOVES that key (a document that does
+not hold it is left untouched), so the block never keeps a level nothing reports. Whether a stored
+level is in effect is ONE rule, `settings.effortInEffect`, which the panel and the tool both apply: a
+level is in effect only while the model the provider routes to REPORTS it, and a host that lists no
+metadata for that model substantiates nothing, so a level an older model left behind is shown and
+printed nowhere.
 
 **The chosen model is written to the document the selected provider lives in, one key at a time, and
 per provider (S2, S7).** A model pick goes through `settings.writeImageSetting` — the byte-preserving
@@ -3353,8 +3365,9 @@ The one image tool uses what this command selected: the provider it stored in th
 (the project document over the global one), and the model stored for that provider — the pick is not
 inert, and the command and the tool agree on one spelling. The thinking level chosen with that model
 rides with it into the tool's own answer, whose first line is
-`image_generate · <model> · <thinking> · <mime> · <bytes>` — the level left out, separator included,
-for a model that has none (S4). A provider
+`image_generate · <model> · <thinking> · <mime> · <bytes>` — by that same `effortInEffect` rule, so the
+level is left out, separator included, unless the model the call routes to reports it, and a level an
+older model left in the document is never printed (S4). A provider
 this build cannot dispatch is never selected, and the tool never swaps it for another one. When a
 stored provider stops being ready the tool falls back to the other scope and then to the resolver,
 and writes the replacement into the document that held the dead value — once, not on every call.
@@ -3577,7 +3590,17 @@ and is findable, and it is never a temporary OS file. Pi reporting no usable ses
 fallback: a single `no-session` folder under the same directory, and the answer says so. The
 optional `saveDir` per-call directory wins over that default — an absolute path, or one resolved
 against the call's cwd, with no `~` expansion — so an asset can be put inside the project; a call
-that names a directory is saved there or refused, never quietly saved somewhere else.
+that names a directory is saved there or refused, never quietly saved somewhere else. A call that
+saves into the repository's OWN `art/staging` — the skill's drafts directory — also makes sure that
+repository's `.gitignore` ignores it (S5), before the image exists, so the drafts stay local in the
+primary checkout and in a worktree of it alike. The decision is the text rule the skill's scripts
+fall back to without git: the LAST line naming the directory decides, in any of the three spellings
+`art/staging/`, `art/staging` and `art/staging/**`, so a later `!art/staging/` cancels the entry and
+protects nothing, and a rule naming one draft file is a different rule that says nothing about the
+directory. It is that one exact directory in that repository: a directory nested below it, a
+directory outside any repository, and a `.gitignore` that cannot be read or written are silence —
+this never fails the save and never adds a sentence to the answer — and nothing already in the file
+is touched, the entry being appended after a newline.
 
 **The storage is reserved before the request, and every storage step is one sanitized refusal.**
 The tool creates the destination directory (mode `0700`; a tree that already holds earlier
@@ -3618,7 +3641,8 @@ the placeholder is removed, and the MIME is never claimed for bytes that do not 
 
 **The result is the image and its original.** The answer carries the text whose first line is
 `image_generate · <model> · <thinking> · <mime> · <bytes>` — the thinking level chosen with that
-model, and absent for a model that has none — then the `saved: <absolute path>` line, then the line
+model, printed only while the model the call routes to reports it, and absent otherwise — then the
+`saved: <absolute path>` line, then the line
 that says where the file really lives —
 `The original is saved at that path and is never overwritten. It lives in Pi's generated-images
 directory, in this session's own folder; pass "saveDir" to save it somewhere else.` — then the image

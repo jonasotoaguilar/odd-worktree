@@ -55,7 +55,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    schema and its description are fixed at
    registration — no per-turn refresh, model listing tool, status command or background probe;
    the picker that chooses a provider and a model is `/image-generation`, its own command, which writes
-   the provider and one model (and effort) per provider into Pi's own settings document, and
+   the provider and one model per provider into Pi's own settings document, plus an `<provider>Effort`
+   only while that model reports a thinking level (a pick of a model that reports none removes the key),
+   and
    `codex` is dispatched through the subscription transport asking for the routing model stored
    for it — and it accepts only an `OAuth`
    credential from `codex-images` or `openai-codex` and never falls back
@@ -64,8 +66,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    returns the accepted image — `png` by default, or the `jpeg`/`webp` the two output options asked
    for on a route whose wire can produce it, with the saved extension and MIME the format really is
    and `details.alpha` read from that file's header (T32, S30)
-   inline beside the path of the original it saved once in a fresh private OS-temp
-   directory (never project storage, never overwritten, never retried), naming its failure in one
+   inline beside the path of the original it saved once in `<agent dir>/generated-images/<session id>/`
+   or in the directory the call's own `saveDir` names — project storage included, and a destination at
+   the repository's own `art/staging` also makes that repository ignore it — never overwritten, never
+   retried, naming its failure in one
    fixed sentence: no provider configured, the selected provider's missing login or key, a
    rejected credential, an exhausted quota or rate limit, a model the provider does not know, or
    an image nobody can confirm — never by switching provider inside one call; `/image-generation` is the
@@ -74,9 +78,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `no key`, `no login`, `unconfigured`) and the local catalog marked `installed` / `not
    installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
    the publisher's own file metadata rather than measured here, so a shipped install is decided by
-   the digest — whose chosen provider, model and `effort` are written one key at a time into Pi's own
+   the digest — whose chosen provider and model are written one key at a time into Pi's own
    settings document through the byte-preserving splice of `lib/image-generation/settings.js`
-   and never by reserializing it, and whose local install states size, estimated memory, format,
+   and never by reserializing it, whose `<provider>Effort` is written only for a model that reports
+   that level and removed when the chosen model reports none, and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
    downloads in ONE `https:` attempt through `lib/image-generation/local/download.js` — resuming
    from the `.partial` file it appends to and deleting nothing, bounded by the catalog's size plus

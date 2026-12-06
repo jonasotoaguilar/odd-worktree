@@ -11,8 +11,7 @@
 //
 // What the tests pin:
 // - the four sections in catalog order with their effective option and state;
-// - a section's options with their label, state and the stored `[global default]` /
-//   `[project default]` marks;
+// - a section's options with their label and state, the saved default whose scope rides the header;
 // - `d` writes `{document:'global'}` and `s` `{document:'project'}`, with exactly the section key
 //   and the option id, and neither key does anything on the section screen;
 // - an option that is not ready is refused with the one fixed sentence naming it and its state;
@@ -24,6 +23,18 @@
 //   `enter` on a ready option says how to make it a default;
 // - the first run stores the first ready option of every section through `resolve.preflight`,
 //   exactly once, and never writes from a render;
+// - T9 (S18): enter on an API option with no key fills Pi's editor with `/login <provider id>` and
+//   submits it through the injected seam, so Pi's own login panel opens; the host with no editor
+//   seam keeps the shipped refusal sentence, inside the panel as well as in the chat;
+// - T9 (S19): escape returns from a section's options to the section list and only escape there
+//   closes, with the footer of each level saying which (`esc back` / `esc close`);
+// - T9 (S21): each section's saved default and its scope ride ONE dim header line per section,
+//   a section's saved default and scope ride the option screen's header, and no row carries a
+//   `[global default]` / `[project default]` bracket any more;
+// - T9 (S22): enter on HyperFrames opens a dialog naming the exact npx command, and a yes runs that
+//   same argv and re-probes that one row; every refusal an enter raises is also a line in the panel;
+// - T9 (S9): a pool row states its size and its fit word, and one read-only GPU line rides the
+//   section header;
 // - escape closes the picker with nothing written;
 // - the `ui.select` fallback walks section, option, action with the same rules;
 // - a host with no picker at all answers `no-ui`, and a host that fails to draw it gets ONE fixed
@@ -38,10 +49,13 @@ const os = require('node:os');
 const path = require('node:path');
 
 const auth = require('../lib/video-generation/auth.js');
+const { sharedConfirmationLines } = require('../lib/video-generation/install-confirmation.js');
 const piperEngine = require('../lib/video-generation/piper/engine.js');
 const piperInstall = require('../lib/video-generation/piper/install.js');
 const piperCatalog = require('../lib/video-generation/piper/catalog.js');
 const { createInstaller, createVideoCommandDeps } = require('../lib/video-generation/command.js');
+const wanCatalog = require('../lib/video-generation/wan/catalog.js');
+const wanInstall = require('../lib/video-generation/wan/install.js');
 const {
   MESSAGES,
   progressLines,
@@ -85,17 +99,26 @@ function settle() {
   return new Promise((resolve) => setTimeout(resolve, 10));
 }
 
-// The two settings documents as this command reads them: the global block on its own, and the
-// merged block project over global. `write` mirrors `settings.writeVideoSetting`'s own rule, so a
-// write is visible to the next read exactly as the real document would be.
-function settingsStore({ global = {}, project } = {}) {
+// The two settings documents as this command reads them: the global block on its own, the merged
+// block project over global, and the document each key was stored in (S21's scope). `write` mirrors
+// `settings.writeVideoSetting`'s own rule, so a write is visible to the next read exactly as the
+// real document would be.
+function settingsStore({ global = {}, project = {} } = {}) {
   const state = {
     global: { ...global },
-    project: project === undefined ? { ...global } : { ...project },
+    project: { ...project },
   };
   return {
     state,
-    read: () => ({ global: { ...state.global }, effective: { ...state.global, ...state.project } }),
+    read: () => ({
+      global: { ...state.global },
+      effective: { ...state.global, ...state.project },
+      // The project document over the global one: the scope of each key is which document holds it.
+      scope: {
+        ...Object.fromEntries(Object.keys(state.global).map((key) => [key, 'global'])),
+        ...Object.fromEntries(Object.keys(state.project).map((key) => [key, 'project'])),
+      },
+    }),
     write(entry) {
       const target = entry.document === 'project' ? state.project : state.global;
       target[entry.key] = entry.value;
@@ -127,6 +150,9 @@ function createHost(options = {}) {
   const selects = [];
   const answers = [];
   const renders = [];
+  // Pi's own input slot, and the synthetic Enter the one login hand-off pushes into it (S18).
+  const editor = [];
+  const submits = [];
   const cwd = scratchDir('odd-video-command-project-');
 
   const deps = {
@@ -145,6 +171,11 @@ function createHost(options = {}) {
       },
     },
     serviceNames: auth.SERVICES,
+    // A host that states no GPU answers no GPU line; a test that wants one injects the seam.
+    ...(options.gpu === undefined ? {} : { gpu: options.gpu }),
+    // The submit seam, so no test ever pushes a keystroke into a real terminal: it records whether
+    // the editor still held the command the hand-off wrote.
+    submitLogin: options.submitLogin ?? ((holds) => { submits.push(holds()); }),
   };
 
   const ui = {
@@ -154,6 +185,8 @@ function createHost(options = {}) {
       return confirmAnswer;
     },
     setStatus: (key, text) => { statuses.push({ key, text }); },
+    setEditorText: (text) => { editor.push(text); },
+    getEditorText: () => editor[editor.length - 1] ?? '',
     custom: (factory) => new Promise((resolve) => {
       const tui = {
         requestRender: () => { renders.push(true); },
@@ -182,6 +215,8 @@ function createHost(options = {}) {
     selects,
     answers,
     renders,
+    editor,
+    submits,
     ctx: { cwd, isProjectTrusted: () => true, ui },
   };
 }
@@ -218,10 +253,36 @@ function rowStartingWith(component, prefix) {
   return rows(component).find((row) => row.startsWith(prefix)) ?? '';
 }
 
+// S26: a refusal names a cause the screen does not already carry. It states itself on its own line
+// under the list at most, and no row or header may repeat it.
+function assertRefusalStatedOnce(component, sentence, width = 220) {
+  const stating = rows(component, width).filter((row) => row.includes(sentence));
+  assert.ok(stating.length <= 1, `the refusal is stated more than once: ${JSON.stringify(stating)}`);
+  if (stating.length === 1) assert.equal(stating[0], sentence, 'the refusal rides its own line');
+}
+
+// The detected card of L1, as `detectGpu` reports it: one read-only header line and the pool rows'
+// fit word are drawn from it.
+const GPU = Object.freeze({
+  vendor: 'amd',
+  name: 'Radeon RX 9060 XT',
+  vramBytes: 17095983104,
+  backend: 'vulkan',
+  vulkan: Object.freeze({ loader: true, driver: true, icd: Object.freeze([]) }),
+  devices: Object.freeze([]),
+  cuda: 'not offered',
+  note: '',
+});
+
 // A ready option everywhere, so only the settings of a test decide what `preflight` writes.
 const ALL_READY = Object.freeze({
   pexels: 'ready',
   pixabay: 'ready',
+  // T6 (S9, L8): the four local Wan rows, ready everywhere so only the test in hand changes one.
+  'wan21-t2v-1.3b-q4': 'ready',
+  'wan22-ti2v-5b-q3': 'ready',
+  'wan22-ti2v-5b-q4': 'ready',
+  'wan22-ti2v-5b-q8': 'ready',
   piper: 'ready',
   azure: 'ready',
   elevenlabs: 'ready',
@@ -240,6 +301,22 @@ async function openTtsSection(host) {
   return opened;
 }
 
+// Into one section and onto one option of it: the catalog order is the fixture's.
+async function openOption(host, sectionCursor, optionCursor) {
+  const opened = await openPicker(host);
+  for (let step = 0; step < sectionCursor; step += 1) opened.component.handleInput(DOWN);
+  opened.component.handleInput(ENTER);
+  for (let step = 0; step < optionCursor; step += 1) opened.component.handleInput(DOWN);
+  return opened;
+}
+
+// Esc goes back one level (S19), so a test that ends inside a section presses it twice: the first
+// press returns to the section list and the second closes the panel.
+function closePanel(component) {
+  component.handleInput(ESCAPE);
+  component.handleInput(ESCAPE);
+}
+
 describe('/video-generation registration', () => {
   test('registers the one command and answers false, silently, without registerCommand', () => {
     assert.equal(registerVideoGenerationCommand({}), false);
@@ -256,7 +333,7 @@ describe('/video-generation registration', () => {
 });
 
 describe('the picker screen', () => {
-  test('lists the four sections in catalog order with their effective option and state', async () => {
+  test('lists the four sections in catalog order with a header line each and a state each', async () => {
     const host = createHost({
       store: settingsStore({ global: { video: 'pixabay', tts: 'azure', music: 'freesound', engine: 'ffmpeg' } }),
       states: { ...ALL_READY, pixabay: 'no key', freesound: 'no key', piper: 'not installed' },
@@ -265,22 +342,28 @@ describe('the picker screen', () => {
 
     const lines = rows(component);
     assert.match(lines[0], /^╭─ Video generation · 4 sections/);
-    assert.equal(lines[2], 'Video · Pixabay · no key');
-    assert.equal(lines[3], 'Text to speech · Azure · ready');
-    assert.equal(lines[4], 'Music · Freesound · no key');
-    assert.equal(lines[5], 'Engine · ffmpeg · ready');
-    assert.equal(lines[7], '↑↓ move · enter open · esc close');
+    // S21: the saved defaults ride above the list, one dim line per section, with where they come
+    // from; the list below carries the section names and their states only.
+    assert.equal(lines[1], 'video: pixabay · global');
+    assert.equal(lines[2], 'tts: azure · global');
+    assert.equal(lines[3], 'music: freesound · global');
+    assert.equal(lines[4], 'engine: ffmpeg · global');
+    assert.equal(lines[6], 'Video · no key');
+    assert.equal(lines[7], 'Text to speech · ready');
+    assert.equal(lines[8], 'Music · no key');
+    assert.equal(lines[9], 'Engine · ready');
+    assert.equal(lines[11], '↑↓ move · enter open · esc close');
     assert.deepEqual(host.writes, [], 'a stored choice is never replaced');
 
     component.handleInput(ESCAPE);
     assert.deepEqual(await pending, { ok: true, cancelled: true });
   });
 
-  test('shows an option row with its state and the stored global and project defaults', async () => {
+  test('an option row carries its state and no bracket default, because the header says which it is', async () => {
     const host = createHost({
       store: settingsStore({
         global: { video: 'pexels', tts: 'azure', music: 'synth', engine: 'ffmpeg' },
-        project: { video: 'pexels', tts: 'elevenlabs', music: 'synth', engine: 'ffmpeg' },
+        project: { tts: 'elevenlabs' },
       }),
       states: { ...ALL_READY, piper: 'not installed' },
     });
@@ -288,19 +371,24 @@ describe('the picker screen', () => {
 
     const lines = rows(component);
     assert.match(lines[0], /^╭─ Video generation · Text to speech/);
-    assert.equal(lines[2], 'Piper · not installed');
-    assert.equal(lines[3], 'Azure · ready · [global default]');
-    assert.equal(lines[4], 'ElevenLabs · ready · [project default]');
-    assert.equal(lines[6], '↑↓ move · enter install/configure · d global · s project · esc close');
+    assert.equal(lines[1], 'tts: elevenlabs · project', 'the section header states the saved value and its scope');
+    assert.equal(lines[3], 'Piper · not installed');
+    assert.equal(lines[4], 'Azure · ready');
+    assert.equal(lines[5], 'ElevenLabs · ready');
+    assert.equal(lines[6], 'Google · unconfigured');
+    assert.equal(lines[8], '↑↓ move · enter install/configure · d global · s project · esc back');
+    assert.equal(lines.join('\n').includes('[global default]'), false, 'no row repeats a header fact');
+    assert.equal(lines.join('\n').includes('[project default]'), false, 'no row repeats a header fact');
 
-    // `enter` on a ready option says how to make it a default and writes nothing.
+    // `enter` on a ready option needs nothing: the row says ready and the footer lists d and s, so
+    // S26 makes the key silent instead of describing them.
     component.handleInput(DOWN);
     component.handleInput(ENTER);
-    await waitFor(() => host.notices.length === 1, 'the ready notice');
-    assert.equal(host.notices[0].text, MESSAGES.ready('Azure'));
+    await settle();
+    assert.deepEqual(host.notices, [], 'a ready row notifies nothing');
     assert.deepEqual(host.writes, []);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -328,22 +416,27 @@ describe('the two default keys', () => {
     component.handleInput(DOWN);
     component.handleInput(ENTER);
     component.handleInput('d');
-    await waitFor(() => host.notices.length === 1, 'the global write');
+    await waitFor(() => host.writes.length === 1, 'the global write');
 
     assert.deepEqual(host.writes[0], { document: 'global', key: 'tts', value: 'piper' });
-    assert.equal(host.notices[0].text, MESSAGES.global_saved('tts', 'Piper'));
-    assert.equal(host.notices[0].level, undefined);
+
+    // The header follows the write, which is where the save is stated (S26): no chat line.
+    await settle();
+    assert.equal(rowStartingWith(component, 'tts: '), 'tts: piper · global');
 
     component.handleInput('s');
-    await waitFor(() => host.notices.length === 2, 'the project write');
+    await waitFor(() => host.writes.length === 2, 'the project write');
     assert.deepEqual(host.writes[1], { document: 'project', key: 'tts', value: 'piper' });
-    assert.equal(host.notices[1].text, MESSAGES.project_saved('tts', 'Piper'));
 
-    // The rows are read again after a write, so the marks follow the documents. A project value
-    // equal to the global one reads as the global default: the value in effect is that one.
-    assert.equal(rowStartingWith(component, 'Piper · ready'), 'Piper · ready · [global default]');
+    // S26: the header now carries the saved value and its scope, so the keys notify nothing.
+    assert.deepEqual(host.notices, [], 'the header is the one place the save is stated');
 
-    component.handleInput(ESCAPE);
+    // The rows are read again after a write, so the header follows the documents: `s` wrote the
+    // project document, and the option screen says so.
+    assert.equal(rowStartingWith(component, 'Piper · ready'), 'Piper · ready');
+    assert.equal(rowStartingWith(component, 'tts: '), 'tts: piper · project');
+
+    closePanel(component);
     await pending;
   });
 
@@ -360,12 +453,15 @@ describe('the two default keys', () => {
     await waitFor(() => host.notices.length === 2, 'the project refusal');
 
     const refusal = MESSAGES.not_ready('Piper', 'not installed');
-    assert.equal(refusal, 'Piper is not installed, so it cannot be the default; nothing was changed.');
+    assert.equal(refusal, 'Install Piper with Enter, then press d or s; nothing was changed.');
     assert.equal(host.notices[0].text, refusal);
     assert.equal(host.notices[1].text, refusal);
     assert.deepEqual(host.writes, []);
+    // S26: the refusal names the next action and never repeats the state the row shows.
+    assert.equal(rows(component).some((row) => row.includes(refusal)), false);
+    assert.equal(refusal.includes('not installed'), false);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -390,7 +486,7 @@ describe('the two default keys', () => {
     assert.equal(host.notices[0].level, 'error');
     assert.equal(fs.existsSync(path.join(projectDir, '.pi', 'settings.json')), false);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 });
@@ -407,17 +503,17 @@ describe('enter on an option row', () => {
     const { pending, component } = await openTtsSection(host);
 
     component.handleInput(ENTER);
-    await waitFor(() => host.notices.length === 1, 'the install');
+    await waitFor(() => host.installs.length === 1, 'the install');
 
     assert.equal(host.confirms.length, 1);
     assert.equal(host.confirms[0].title, 'Install Piper?');
     assert.equal(host.confirms[0].detail, 'Download: 12 MB\nLicence: MIT');
+    assert.deepEqual(host.notices, [], 'S26: the row says it is installed, so chat does not');
     assert.equal(host.installs.length, 1);
     assert.equal(host.installs[0].optionId, 'piper');
     assert.equal(typeof host.installs[0].options.signal.aborted, 'boolean');
     assert.equal(host.installs[0].options.signal.aborted, false);
     assert.equal(typeof host.installs[0].options.onProgress, 'function');
-    assert.equal(host.notices[0].text, MESSAGES.installed('Piper'));
     assert.deepEqual(host.writes, []);
     // A host with the overlay seam shows the run in a progress overlay over the picker, and the
     // overlay is closed when the install ends; the status key is released too.
@@ -425,7 +521,7 @@ describe('enter on an option row', () => {
     assert.deepEqual(host.mounts[1].component.render(80), ['Downloading Piper', 'esc cancel']);
     assert.deepEqual(host.statuses.at(-1), { key: 'video-generation', text: undefined });
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -445,9 +541,9 @@ describe('enter on an option row', () => {
     assert.equal(host.installs.length, 0);
     assert.deepEqual(host.notices, []);
     assert.deepEqual(host.writes, []);
-    assert.equal(rowStartingWith(component, 'Piper'), 'Piper · not installed · [global default]');
+    assert.equal(rowStartingWith(component, 'Piper'), 'Piper · not installed');
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -468,15 +564,18 @@ describe('enter on an option row', () => {
     assert.deepEqual(host.installs, []);
     assert.deepEqual(host.writes, []);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
   test('tells a person with no key which /login entry to choose and asks for nothing', async () => {
+    // S18: the host with no editor seam is the ONE case that keeps the shipped sentence, and it is
+    // written inside the panel as well so it cannot look like nothing happened.
     const host = createHost({
       store: settingsStore({ global: { ...STORED } }),
       states: { ...ALL_READY, azure: 'no key' },
     });
+    delete host.ui.setEditorText;
     const { pending, component } = await openTtsSection(host);
     component.handleInput(DOWN);
 
@@ -486,12 +585,166 @@ describe('enter on an option row', () => {
     assert.equal(host.notices[0].text, MESSAGES.no_key('Azure', auth.SERVICES.azure.keyName));
     assert.equal(host.notices[0].text, 'Azure has no key: run /login and choose "Azure speech key".');
     assert.match(host.notices[0].text, /\/login/);
+    assert.deepEqual(host.submits, [], 'a host with no input slot submits nothing');
     assert.deepEqual(host.confirms, []);
     assert.deepEqual(host.installs, []);
     assert.deepEqual(host.writes, []);
+    // S26: the sentence is the screen's own, once, and no row repeats it.
+    assertRefusalStatedOnce(component, host.notices[0].text);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
+  });
+});
+
+// --- T9 (S18): enter on an option with no key opens Pi's own /login for that provider -------------
+
+// Every API option of every section, with the provider id Pi's own `/login` names it by
+// (`auth.SERVICES[service].id`): the hand-off is not a pexels-only path.
+const LOGIN_CASES = Object.freeze([
+  Object.freeze({ section: 0, option: 0, optionId: 'pexels', label: 'Pexels', loginId: 'video-pexels' }),
+  Object.freeze({ section: 0, option: 1, optionId: 'pixabay', label: 'Pixabay', loginId: 'video-pixabay' }),
+  Object.freeze({ section: 1, option: 1, optionId: 'azure', label: 'Azure', loginId: 'video-azure' }),
+  Object.freeze({ section: 1, option: 2, optionId: 'elevenlabs', label: 'ElevenLabs', loginId: 'video-elevenlabs' }),
+  Object.freeze({ section: 1, option: 3, optionId: 'google', label: 'Google', loginId: 'video-google' }),
+  Object.freeze({ section: 2, option: 0, optionId: 'freesound', label: 'Freesound', loginId: 'video-freesound' }),
+]);
+
+describe('enter on an API option with no key opens Pi\'s own /login (S18)', () => {
+  test('every API option of every section prefills and submits /login <that provider>, without an error', async () => {
+    for (const one of LOGIN_CASES) {
+      const host = createHost({
+        store: settingsStore({ global: { ...STORED } }),
+        states: { ...ALL_READY, [one.optionId]: 'no key' },
+      });
+      const { pending, component } = await openOption(host, one.section, one.option);
+
+      component.handleInput(ENTER);
+      await settle();
+
+      assert.deepEqual(host.editor, [`/login ${one.loginId}`], `${one.optionId}: the exact command Pi runs is in the input slot`);
+      assert.deepEqual(host.submits, [true], `${one.optionId}: and it is submitted ONCE, while the slot still holds it`);
+      // S26: the row already said `no key` and the person sees the login panel open, so nothing is
+      // also written to chat or to the panel.
+      assert.deepEqual(host.notices, [], `${one.optionId}: the hand-off notifies nothing`);
+      assert.equal(component.render(80).some((line) => line.startsWith(`/login ${one.loginId}`)), false,
+        `${one.optionId}: no panel line about the hand-off either`);
+      assert.deepEqual(host.confirms, [], one.optionId);
+      assert.deepEqual(host.installs, [], one.optionId);
+      assert.deepEqual(host.writes, [], one.optionId);
+      // The panel closes first: the input slot it hands the command to lives behind it.
+      assert.deepEqual(await pending, { ok: true, cancelled: true }, one.optionId);
+    }
+  });
+
+  test('a host with no input slot keeps the shipped refusal sentence and stays open', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY, pexels: 'no key' },
+    });
+    delete host.ui.setEditorText;
+    const { pending, component } = await openOption(host, 0, 0);
+
+    component.handleInput(ENTER);
+    await waitFor(() => host.notices.length === 1, 'the fallback sentence');
+
+    assert.equal(host.notices[0].text, MESSAGES.no_key('Pexels', auth.SERVICES.pexels.keyName));
+    assert.equal(host.notices[0].level, 'error');
+    assert.deepEqual(host.submits, []);
+    let closed = false;
+    void pending.then(() => { closed = true; });
+    await settle();
+    assert.equal(closed, false, 'the panel is still the screen, since nothing opened a login');
+
+    closePanel(component);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+
+  test('the fallback host walks the same hand-off through its own picks', async () => {
+    const host = createHost({ store: settingsStore({ global: { ...STORED } }), states: { ...ALL_READY, freesound: 'no key' } });
+    delete host.ui.custom;
+    host.answers.push('Music · ready · synth · global', 'Freesound · no key', 'Install or configure');
+
+    const result = await runVideoGenerationCommand({ ctx: host.ctx, deps: host.deps });
+
+    assert.deepEqual(result, { ok: true, cancelled: false });
+    assert.deepEqual(host.editor, ['/login video-freesound']);
+    assert.deepEqual(host.submits, [true]);
+  });
+});
+
+// --- T6 (S8): the local Wan rows and the refusal that is not a dialog ----------------------------
+
+const VULKAN_REFUSAL = 'Vulkan is not ready on this AMD GPU: the Vulkan loader and the driver are missing; install the Vulkan loader and the driver for this GPU from your distribution, then try again.';
+
+async function openWanRow(host) {
+  const opened = await openPicker(host);
+  opened.component.handleInput(ENTER);
+  for (let step = 0; step < 4; step += 1) opened.component.handleInput(DOWN);
+  return opened;
+}
+
+describe('a refused confirmation is one error line and asks nothing', () => {
+  test('the Wan option\'s Vulkan refusal is shown inside the panel, with no dialog and no install', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY, 'wan22-ti2v-5b-q4': 'not installed' },
+      confirmation: { mode: 'refused', command: null, lines: [VULKAN_REFUSAL] },
+    });
+    const { pending, component } = await openWanRow(host);
+    assert.ok(rows(component).some((row) => row.startsWith('Wan 2.2 5B · Q4_K_M')),
+      'the pool row is on screen with its own label');
+
+    component.handleInput(ENTER);
+    await waitFor(() => host.notices.length === 1, 'the refusal');
+
+    assert.deepEqual(host.notices, [{ text: VULKAN_REFUSAL, level: 'error' }]);
+    assert.deepEqual(host.confirms, [], 'no dialog is opened for a refusal');
+    assert.deepEqual(host.installs, [], 'nothing is installed');
+    assert.deepEqual(host.writes, [], 'nothing is written');
+    // S22: the same sentence is a line under the list, so the panel cannot look like nothing happened;
+    // S26: it is stated once and no row or header repeats it.
+    assertRefusalStatedOnce(component, VULKAN_REFUSAL);
+
+    closePanel(component);
+    await pending;
+  });
+});
+
+describe('the four local video options route to the Wan installer', () => {
+  const refusedGpu = Object.freeze({
+    vendor: 'amd',
+    name: null,
+    vramBytes: null,
+    backend: 'cpu',
+    vulkan: Object.freeze({ loader: false, driver: false, icd: Object.freeze([]) }),
+    devices: Object.freeze([]),
+    cuda: 'not offered',
+    note: '',
+  });
+
+  test('confirmation and install answer the Wan layers, and a section option is unchanged', async () => {
+    const installer = createInstaller({
+      installRoot: path.join(scratchDir('odd-video-command-wan-'), 'video', 'models'),
+      platform: 'linux',
+      detect: () => ({ gpu: refusedGpu, binding: { present: false, version: null, prefix: null } }),
+    });
+    assert.deepEqual(wanCatalog.POOL.map((entry) => entry.id), [
+      'wan21-t2v-1.3b-q4', 'wan22-ti2v-5b-q3', 'wan22-ti2v-5b-q4', 'wan22-ti2v-5b-q8',
+    ]);
+    for (const entry of wanCatalog.POOL) {
+      const answer = await installer.confirmation(entry.id);
+      assert.equal(answer.mode, 'refused', entry.id);
+      assert.deepEqual(answer.lines, [VULKAN_REFUSAL], entry.id);
+      await assert.rejects(() => installer.install(entry.id, {}), (error) => {
+        assert.equal(error.code, 'vulkan_missing');
+        assert.equal(error.message, VULKAN_REFUSAL);
+        return true;
+      });
+    }
+    assert.equal(await installer.confirmation('pexels'), null, 'a section option still has no pinned download');
+    assert.equal(await installer.confirmation('nope'), null, 'and neither has an id the catalog does not ship');
+    assert.equal(wanInstall.ENGINE_PHASE.includes('piper'), false, 'the Wan phase never says piper');
   });
 });
 
@@ -512,13 +765,14 @@ describe('the first run', () => {
 
     // The rows are re-read after the write, so the picker shows what is now the default, and no
     // later paint writes again.
-    assert.equal(rows(component)[2], 'Video · Pexels · ready');
-    assert.equal(rows(component)[4], 'Music · Local synth · ready');
+    assert.equal(rows(component)[1], 'video: pexels · global');
+    assert.equal(rows(component)[6], 'Video · ready');
+    assert.equal(rows(component)[8], 'Music · ready');
     component.render(120);
     component.handleInput(DOWN);
     component.handleInput(UP);
     component.handleInput(ENTER);
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
     assert.equal(host.writes.length, 4);
   });
@@ -529,8 +783,8 @@ describe('a host without the overlay seam', () => {
     const host = createHost({ store: settingsStore({ global: { ...STORED } }), states: { ...ALL_READY } });
     delete host.ui.custom;
     host.answers.push(
-      'Text to speech · Piper · ready',
-      'Piper · ready · [global default]',
+      'Text to speech · ready · piper · global',
+      'Piper · ready',
       'Set as global default',
     );
 
@@ -539,19 +793,24 @@ describe('a host without the overlay seam', () => {
     assert.deepEqual(result, { ok: true, cancelled: false });
     assert.equal(host.mounts.length, 0);
     assert.equal(host.selects.length, 3);
+    // S21: a host with no header row gets the same facts in its lines — the saved default and the
+    // document it lives in — so the scope is never invisible.
     assert.deepEqual(host.selects[0].options, [
-      'Video · Pexels · ready',
-      'Text to speech · Piper · ready',
-      'Music · Local synth · ready',
-      'Engine · ffmpeg · ready',
+      'Video · ready · pexels · global',
+      'Text to speech · ready · piper · global',
+      'Music · ready · synth · global',
+      'Engine · ready · ffmpeg · global',
       'Cancel',
     ]);
     assert.deepEqual(host.selects[1].options, [
-      'Piper · ready · [global default]',
+      'Piper · ready',
       'Azure · ready',
       'ElevenLabs · ready',
+      'Google · unconfigured',
       'Cancel',
     ]);
+    assert.equal(host.selects[1].title, 'video-generation · Text to speech · piper · global',
+      'the section header rides the prompt of the option step');
     assert.deepEqual(host.selects[2].options, [
       'Set as global default',
       'Set as project default',
@@ -619,8 +878,8 @@ describe('the confirmation and the refusals the installer hands back', () => {
     const answer = await deps.installer.confirmation('piper');
     const row = piperCatalog.binaryEntryOf(piperCatalog.currentPlatform(), piperCatalog.CATALOG);
     assert.equal(answer.mode, 'native');
-    const rowLines = piperInstall.confirmationLines(row);
-    assert.deepEqual(answer.lines.slice(0, rowLines.length), rowLines, 'the row own lines come first, not a restatement');
+    // S20: one shared confirmation, every file named once, the licence and each digest policy
+    // stated once.
     for (const voice of piperCatalog.CATALOG.voices) {
       for (const file of voice.files) {
         assert.ok(answer.lines.some((line) => line.includes(file.name)), `and every voice file the install will fetch is named: ${file.name}`);
@@ -628,9 +887,11 @@ describe('the confirmation and the refusals the installer hands back', () => {
     }
     const detail = answer.lines.join('\n');
     assert.ok(detail.includes(row.asset), `names the asset: ${detail}`);
-    assert.ok(detail.includes(String(row.sizeBytes)), `states the exact bytes: ${detail}`);
+    assert.ok(detail.includes(row.sizeBytes.toLocaleString('en-US')), `states the exact bytes: ${detail}`);
     assert.ok(detail.includes(row.licence), `states the licence: ${detail}`);
     if (row.digestSource === 'measured') assert.ok(/measured/i.test(detail) && detail.includes(row.measuredOn), `states the measured provenance: ${detail}`);
+    assert.ok(answer.lines.length <= 12, `the Piper case states ${answer.lines.length} lines`);
+    assert.equal(new Set(answer.lines).size, answer.lines.length);
     assert.equal(await deps.installer.confirmation('pexels'), null, 'a section option the catalog does not ship answers nothing');
   });
 
@@ -649,7 +910,8 @@ describe('the confirmation and the refusals the installer hands back', () => {
     await waitFor(() => host.notices.length === 1, 'the refusal');
     assert.equal(host.notices[0].level, 'error');
     assert.equal(host.notices[0].text, 'The piper binary needs a glibc system; this one uses musl, so nothing was installed.');
-    component.handleInput(ESCAPE);
+    assertRefusalStatedOnce(component, host.notices[0].text);
+    closePanel(component);
     await pending;
   });
 
@@ -664,20 +926,30 @@ describe('the confirmation and the refusals the installer hands back', () => {
     component.handleInput(ENTER);
     await waitFor(() => host.notices.length === 1, 'the failure');
     assert.equal(host.notices[0].text, MESSAGES.install_failed('Piper'));
-    component.handleInput(ESCAPE);
+    assertRefusalStatedOnce(component, host.notices[0].text);
+    closePanel(component);
     await pending;
   });
 });
 
 // --- the engine-aware install action ---------------------------------------------------------
 
-// The voice rows of a voice-only install: the same three lines per file, with the voice's licence.
+// The voice rows of a voice-only install: the ONE shared confirmation over every voice file, with
+// each voice's own licence (S20).
 function voiceLines(catalog) {
-  const lines = [];
+  const files = [];
   for (const voice of catalog.voices) {
-    for (const file of voice.files) lines.push(...piperInstall.confirmationLines({ ...file, licence: voice.licence }));
+    for (const file of voice.files) {
+      files.push({
+        name: file.name,
+        bytes: file.sizeBytes,
+        licence: voice.licence,
+        digestSource: file.digestSource,
+        measuredOn: file.measuredOn,
+      });
+    }
   }
-  return lines;
+  return sharedConfirmationLines({ files });
 }
 
 function installingRoot() {
@@ -724,9 +996,15 @@ describe('the install action resolves the engine first', () => {
     const row = piperCatalog.binaryEntryOf('linux-x64', piperCatalog.CATALOG);
     const confirmation = await installer.confirmation('piper');
     assert.equal(confirmation.mode, 'native');
-    const rowLines = piperInstall.confirmationLines(row);
-    assert.deepEqual(confirmation.lines.slice(0, rowLines.length), rowLines, 'the confirmation opens with the row own lines');
-    assert.ok(confirmation.lines.length > rowLines.length, 'and continues with the voices it will download after the binary');
+    // S20: ONE shared confirmation names the seven files, states the licence and each digest policy
+    // once, and fits twelve lines.
+    const names = [
+      row.asset,
+      ...piperCatalog.CATALOG.voices.flatMap((voice) => voice.files.map((file) => file.name)),
+    ];
+    for (const name of names) assert.ok(confirmation.lines.some((line) => line.includes(name)), name);
+    assert.ok(confirmation.lines.length <= 12, `the confirmation states ${confirmation.lines.length} lines`);
+    assert.equal(new Set(confirmation.lines).size, confirmation.lines.length);
 
     await installer.install('piper', {});
     assert.equal(calls[0], 'binary');
@@ -760,11 +1038,14 @@ describe('the install action resolves the engine first', () => {
     assert.equal(host.notices[0].text, piperEngine.ENGINE_SENTENCES.missing_installer);
     assert.deepEqual(host.confirms, []);
     assert.deepEqual(host.installs, [], 'the install action is never reached');
-    component.handleInput(ESCAPE);
+    // S22: the refusal is a line inside the panel too, so it cannot look like nothing happened;
+    // S26: stated once, with no row or header repeating it.
+    assertRefusalStatedOnce(component, host.notices[0].text);
+    closePanel(component);
     await pending;
   });
 
-  test('says the voices are downloaded next when only the engine is already there', async () => {
+  test('says nothing when only the engine is already there: the confirmation listed every voice file', async () => {
     const host = createHost({
       store: settingsStore({ global: { ...STORED } }),
       states: { ...ALL_READY, piper: 'not installed' },
@@ -772,15 +1053,12 @@ describe('the install action resolves the engine first', () => {
     });
     const { pending, component } = await openTtsSection(host);
     component.handleInput(ENTER);
-    await waitFor(() => host.notices.length === 2, 'the voices-only install');
+    await waitFor(() => host.installs.length === 1, 'the voices-only install');
 
-    assert.deepEqual(host.notices.map((notice) => notice.text), [
-      piperEngine.ENGINE_SENTENCES.voice_missing,
-      MESSAGES.installed('Piper'),
-    ]);
+    // S26: the dialog already named the files and the overlay shows the run, so nothing is repeated.
+    assert.deepEqual(host.notices, [], 'the voices install notifies nothing');
     assert.equal(host.confirms[0].detail, 'Download: voice.onnx, 1 byte\nLicence: MIT');
-    assert.equal(host.installs.length, 1);
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 });
@@ -819,7 +1097,8 @@ describe('the engine install', () => {
     const { pending, component } = await openTtsSection(host);
 
     component.handleInput(ENTER);
-    await waitFor(() => host.notices.length === 1, 'the engine install');
+    await waitFor(() => voices.length === piperCatalog.CATALOG.voices.length, 'the engine install');
+    await settle();
 
     assert.equal(host.confirms.length, 1);
     assert.equal(
@@ -832,7 +1111,7 @@ describe('the engine install', () => {
       { bin: 'uv', argv: ['tool', 'install', '--index-url', 'https://pypi.org/simple', 'piper-tts'], timeoutMs: 600000 },
     );
     assert.deepEqual(voices, piperCatalog.CATALOG.voices.map((voice) => voice.id));
-    assert.equal(host.notices[0].text, MESSAGES.installed('Piper'));
+    assert.deepEqual(host.notices, [], 'S26: a successful install notifies nothing');
 
     // The engine install has no byte total: its overlay is the phase and the command, never a bar.
     assert.equal(host.mounts.length, 2, 'the progress overlay mounts over the picker');
@@ -842,7 +1121,7 @@ describe('the engine install', () => {
       'esc cancel',
     ]);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -864,9 +1143,9 @@ describe('the engine install', () => {
     assert.deepEqual(runs.map((call) => `${call.bin} ${call.argv.join(' ')}`), ['uv --version'], 'only the detection ran');
     assert.deepEqual(voices, []);
     assert.deepEqual(host.notices, []);
-    assert.equal(rowStartingWith(component, 'Piper'), 'Piper · not installed · [global default]');
+    assert.equal(rowStartingWith(component, 'Piper'), 'Piper · not installed');
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 });
@@ -924,7 +1203,7 @@ describe('the install progress overlay', () => {
     assert.equal(lines.some((line) => line.includes('░') || line.includes('█')), false);
   });
 
-  test('follows the installer progress and closes with the unchanged notify', async () => {
+  test('follows the installer progress and closes without a chat line', async () => {
     const host = createHost({
       store: settingsStore({ global: { ...STORED } }),
       states: { ...ALL_READY, piper: 'not installed' },
@@ -935,9 +1214,10 @@ describe('the install progress overlay', () => {
     });
     const { pending, component } = await openTtsSection(host);
     component.handleInput(ENTER);
-    await waitFor(() => host.notices.length === 1, 'the install');
+    await waitFor(() => host.installs.length === 1, 'the install');
+    await settle();
 
-    assert.equal(host.notices[0].text, MESSAGES.installed('Piper'));
+    assert.deepEqual(host.notices, [], 'S26: the row says it is installed');
     assert.equal(host.mounts.length, 2);
     assert.deepEqual(host.mounts[1].component.render(80), [
       'Downloading Piper · archive.tar.gz',
@@ -946,7 +1226,7 @@ describe('the install progress overlay', () => {
       'esc cancel',
     ]);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -969,9 +1249,9 @@ describe('the install progress overlay', () => {
     assert.equal(host.notices[0].text, MESSAGES.cancelled);
     assert.equal(host.notices[0].text, 'Installation cancelled; nothing was installed.');
     assert.equal(host.notices[0].level, 'error');
-    assert.equal(rowStartingWith(component, 'Piper'), 'Piper · not installed · [global default]');
+    assert.equal(rowStartingWith(component, 'Piper'), 'Piper · not installed');
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -995,7 +1275,7 @@ describe('the install progress overlay', () => {
     assert.ok(host.statuses.some((status) => status.text === 'Downloading Voice · en_US-lessac-medium'));
     assert.deepEqual(host.statuses.at(-1), { key: 'video-generation', text: undefined });
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 });
@@ -1022,7 +1302,7 @@ describe('a cancel that the installer does not observe', () => {
     assert.equal(host.notices[0].text, MESSAGES.cancelled);
     assert.notEqual(host.notices[0].text, MESSAGES.installed('Piper'));
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 });
@@ -1172,7 +1452,7 @@ describe('the confirmation covers every download it authorizes', () => {
       digestSource: 'published',
     });
     assert.ok(lines.some((line) => line.includes('es_AR-daniela-high.onnx')), 'the file name is in the line');
-    assert.ok(lines.some((line) => line.includes('114199011 bytes')), 'and so is its size');
+    assert.ok(lines.some((line) => line.includes('114,199,011 bytes')), 'and so is its exact size');
   });
 });
 
@@ -1207,15 +1487,17 @@ describe('the panel opens before any answer arrives', () => {
 
     const lines = rows(component);
     assert.match(lines[0], /^╭─ Video generation · 4 sections/);
-    assert.equal(lines[2], 'Video · Pexels · checking…');
-    assert.equal(lines[3], 'Text to speech · Piper · checking…');
-    assert.equal(lines[4], 'Music · Local synth · ready', 'the always-ready option answers without a probe');
-    assert.equal(lines[5], 'Engine · ffmpeg · checking…');
+    assert.equal(lines[1], 'video: pexels · global');
+    assert.equal(lines[6], 'Video · checking…');
+    assert.equal(lines[7], 'Text to speech · checking…');
+    assert.equal(lines[8], 'Music · ready', 'the always-ready option answers without a probe');
+    assert.equal(lines[9], 'Engine · checking…');
     // The pass is scheduled by the frame above, so it is one tick away — never earlier.
     await settle();
     assert.deepEqual(
       asked,
-      ['pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes'],
+      ['pexels', 'pixabay', 'wan21-t2v-1.3b-q4', 'wan22-ti2v-5b-q3', 'wan22-ti2v-5b-q4', 'wan22-ti2v-5b-q8',
+        'piper', 'azure', 'elevenlabs', 'google', 'freesound', 'ffmpeg', 'hyperframes'],
       'every option is asked at once, before the first one answers',
     );
     assert.deepEqual(host.writes, [], 'nothing is written while an answer is still out');
@@ -1236,6 +1518,8 @@ describe('the panel opens before any answer arrives', () => {
     assert.match(rows(component)[0], /^╭─ Video generation · Text to speech/);
 
     component.handleInput(ESCAPE);
+    assert.match(rows(component)[0], /^╭─ Video generation · 4 sections/, 'esc goes back while a probe is pending');
+    component.handleInput(ESCAPE);
     assert.deepEqual(await pending, { ok: true, cancelled: true });
   });
 });
@@ -1253,7 +1537,7 @@ describe('the frame', () => {
     assert.equal(lines[lines.length - 2].startsWith('│'), true, 'the legend sits inside the frame');
     assert.equal(component.render(80)[0].length, 80, 'every line is exactly the width it was given');
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -1272,15 +1556,15 @@ describe('the frame', () => {
       assert.equal(banded.length, 1, `one banded row at ${width}`);
       assert.equal(marked.length, 1, `one marked row at ${width}`);
       assert.equal(banded[0], marked[0], 'the band and the mark are on the same row');
-      assert.match(stripAnsi(banded[0]), /▸ Video · Pexels · ready/);
+      assert.match(stripAnsi(banded[0]), /▸ Video · ready/);
     }
 
     component.handleInput(DOWN);
     const moved = component.render(80).filter((line) => line.includes(BAND));
     assert.equal(moved.length, 1);
-    assert.match(stripAnsi(moved[0]), /▸ Text to speech · Piper · ready/);
+    assert.match(stripAnsi(moved[0]), /▸ Text to speech · ready/);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -1304,6 +1588,7 @@ describe('the frame', () => {
       for (const line of options) assert.equal(stripAnsi(line).length, width, `options at ${width}`);
 
       component.handleInput(ESCAPE);
+      component.handleInput(ESCAPE);
       await pending;
     }
 
@@ -1315,7 +1600,7 @@ describe('the frame', () => {
     assert.equal(narrow[0].length, 10);
     assert.match(narrow[0], /^Video gen…/);
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -1331,21 +1616,21 @@ describe('the frame', () => {
     tinyPicker.component.handleInput(ESCAPE);
     await tinyPicker.pending;
 
-    // Seven rows: two section rows, the `↓ n more` count and the frame itself. The cursor always
-    // stays one of the rows drawn.
+    // With four header lines above the list, a short host shows the frame it can: the cursor row and
+    // the count of the rows it had to leave out.
     const short = createHost({
       store: settingsStore({ global: { ...STORED } }),
       states: { ...ALL_READY },
-      terminalRows: 7,
+      terminalRows: 12,
     });
     const shortPicker = await openPicker(short);
     shortPicker.component.handleInput(DOWN);
     shortPicker.component.handleInput(DOWN);
     shortPicker.component.handleInput(DOWN);
     const frame = shortPicker.component.render(80);
-    assert.ok(frame.length <= 7, `never taller than the host: ${frame.length}`);
-    assert.ok(frame.some((line) => line.includes('▸ Engine · ffmpeg · ready')), 'the cursor row is drawn');
-    assert.ok(frame.some((line) => line.includes('↑ 3 more')), 'and the hidden rows are counted');
+    assert.ok(frame.length <= 12, `never taller than the host: ${frame.length}`);
+    assert.ok(frame.some((line) => line.includes('▸ Engine · ready')), 'the cursor row is drawn');
+    assert.ok(frame.some((line) => /↑ \d+ more/.test(line)), 'and the hidden rows are counted');
     shortPicker.component.handleInput(ESCAPE);
     await shortPicker.pending;
   });
@@ -1371,8 +1656,8 @@ describe('the frame', () => {
     const optionFrame = marked.component.render(80).join('\n');
     assert.match(optionFrame, /«dim»not installed/, 'the dim state');
     assert.match(optionFrame, /«warning»no key/, 'the warning state');
-    assert.match(optionFrame, /«label»\[global default\]/, 'the stored mark');
-    marked.component.handleInput(ESCAPE);
+    assert.match(optionFrame, /«label»tts: «value»piper«label» · «label»global/, 'the header states the saved value and its scope');
+    closePanel(marked.component);
     await marked.pending;
 
     for (const theme of [null, { fg: () => { throw new Error('boom'); }, bg: () => { throw new Error('boom'); }, bold: () => { throw new Error('boom'); } }]) {
@@ -1421,6 +1706,9 @@ describe('the keys', () => {
 
     component.handleInput('U');
     assert.ok(component.render(80).some((line) => line.includes('▸ Piper')));
+    // S19: the first Q goes back to the section list, the second closes the panel.
+    component.handleInput('Q');
+    assert.match(rows(component)[0], /^╭─ Video generation · 4 sections/);
     component.handleInput('Q');
     assert.deepEqual(await pending, { ok: true, cancelled: true });
   });
@@ -1439,11 +1727,14 @@ describe('the keys', () => {
     component.handleInput('\n');
     assert.match(rows(component)[0], /^╭─ Video generation · Video/, 'enter as \\n');
     component.handleInput('\r');
-    await waitFor(() => host.notices.length === 1, 'the ready notice');
-    assert.equal(host.notices[0].text, MESSAGES.ready('Pexels'));
+    await settle();
+    // S26: the row says ready and the footer lists d and s, so the key says nothing.
+    assert.deepEqual(host.notices, [], 'a ready row notifies nothing');
 
     component.handleInput('\u0003');
-    assert.deepEqual(await pending, { ok: true, cancelled: true }, 'ctrl+c closes');
+    assert.match(rows(component)[0], /^╭─ Video generation · 4 sections/, 'ctrl+c goes back from the options');
+    component.handleInput('\u0003');
+    assert.deepEqual(await pending, { ok: true, cancelled: true }, 'ctrl+c closes from the section list');
   });
 
   test('a throwing keybindings manager leaves the panel drivable', async () => {
@@ -1459,6 +1750,8 @@ describe('the keys', () => {
     component.handleInput(UP);
     component.handleInput(ENTER);
     assert.match(rows(component)[0], /^╭─ Video generation · Video/);
+    component.handleInput(ESCAPE);
+    assert.match(rows(component)[0], /^╭─ Video generation · 4 sections/, 'esc went back, not out');
     component.handleInput(ESCAPE);
     assert.deepEqual(await pending, { ok: true, cancelled: true });
   });
@@ -1478,7 +1771,7 @@ describe('the keys', () => {
     component.handleInput('\u001b[B');
     assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')), 'the press moved it');
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 });
@@ -1493,7 +1786,7 @@ describe('the first run, after the pass settles', () => {
     const { pending, component } = await mountPicker(host);
 
     assert.deepEqual(host.writes, [], 'nothing is written while an answer is still out');
-    assert.equal(rows(component)[2], 'Video · Pexels · checking…');
+    assert.equal(rows(component)[6], 'Video · checking…');
     // The pass starts from the frame just drawn, so its probes are one tick away.
     await settle();
 
@@ -1521,9 +1814,9 @@ describe('the first run, after the pass settles', () => {
     component.handleInput(UP);
     await settle();
     assert.equal(host.writes.length, 2);
-    assert.equal(rows(component)[2], 'Video · Pexels · ready');
+    assert.equal(rows(component)[6], 'Video · ready');
 
-    component.handleInput(ESCAPE);
+    closePanel(component);
     await pending;
   });
 
@@ -1571,12 +1864,13 @@ describe('the probe pass starts on the first frame, not at mount', () => {
     // The first frame is drawn from the settings read alone, and only then does the pass begin.
     const lines = rows(component);
     assert.match(lines[0], /^╭─ Video generation · 4 sections/, 'the frame is drawn');
-    assert.equal(lines[2], 'Video · Pexels · checking…', 'with the rows that are not answered yet');
+    assert.equal(lines[6], 'Video · checking…', 'with the rows that are not answered yet');
     await settle();
     assert.deepEqual(asked, [
-      'pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes',
+      'pexels', 'pixabay', 'wan21-t2v-1.3b-q4', 'wan22-ti2v-5b-q3', 'wan22-ti2v-5b-q4', 'wan22-ti2v-5b-q8',
+        'piper', 'azure', 'elevenlabs', 'google', 'freesound', 'ffmpeg', 'hyperframes',
     ], 'the probes start after the frame');
-    assert.equal(rows(component)[2], 'Video · Pexels · ready');
+    assert.equal(rows(component)[6], 'Video · ready');
 
     component.handleInput(ESCAPE);
     assert.deepEqual(await pending, { ok: true, cancelled: true });
@@ -1614,21 +1908,22 @@ describe('an install re-probes only the option it installed', () => {
     });
     const { pending, component } = await openTtsSection(host);
     assert.deepEqual(asked, [
-      'pexels', 'pixabay', 'piper', 'azure', 'elevenlabs', 'freesound', 'ffmpeg', 'hyperframes',
+      'pexels', 'pixabay', 'wan21-t2v-1.3b-q4', 'wan22-ti2v-5b-q3', 'wan22-ti2v-5b-q4', 'wan22-ti2v-5b-q8',
+        'piper', 'azure', 'elevenlabs', 'google', 'freesound', 'ffmpeg', 'hyperframes',
     ], 'the opening pass asks every option');
     asked.length = 0;
     hang = true;
 
     component.handleInput(ENTER);
-    await waitFor(() => host.notices.length === 1, 'the install');
-    assert.equal(host.installs.length, 1);
+    await waitFor(() => host.installs.length === 1, 'the install');
     await settle();
+    assert.deepEqual(host.notices, [], 'S26: the row says it is installed, so chat does not');
     assert.deepEqual(asked, ['piper'], 'the re-probe asks the installed option and nothing else');
 
     // The re-probe is nobody's wait: a key acts while it is still out.
     component.handleInput(DOWN);
     assert.ok(component.render(80).some((line) => line.includes('▸ Azure')), 'a key still acts');
-    component.handleInput(ESCAPE);
+    closePanel(component);
     assert.deepEqual(await pending, { ok: true, cancelled: true });
   });
 });
@@ -1644,7 +1939,7 @@ describe('an injected binding always beats a raw fallback', () => {
     first.component.handleInput('k');
     assert.match(rows(first.component)[0], /^╭─ Video generation · Video/,
       'k opened the focused section instead of moving the cursor');
-    first.component.handleInput(ESCAPE);
+    closePanel(first.component);
     await first.pending;
 
     const silent = createHost({
@@ -1655,7 +1950,7 @@ describe('an injected binding always beats a raw fallback', () => {
     const second = await openPicker(silent);
     second.component.handleInput('k');
     assert.match(rows(second.component)[0], /^╭─ Video generation · 4 sections/, 'still on the section screen');
-    assert.ok(second.component.render(80).some((line) => line.includes('▸ Engine · ffmpeg · ready')),
+    assert.ok(second.component.render(80).some((line) => line.includes('▸ Engine · ready')),
       'the raw k is still up');
     second.component.handleInput(ESCAPE);
     await second.pending;
@@ -1683,13 +1978,17 @@ describe('esc closes the panel even while an action is in flight', () => {
     let settled = null;
     void pending.then((value) => { settled = value; });
     component.handleInput(ESCAPE);
+    await settle();
+    assert.equal(settled, null, 'esc goes back one level first, even while the write is in flight');
+    assert.match(rows(component)[0], /^╭─ Video generation · 4 sections/);
+    component.handleInput(ESCAPE);
     await waitFor(() => settled !== null, 'the panel to close while the write is still out');
     assert.deepEqual(settled, { ok: true, cancelled: true }, 'the footer said esc closes, and it did');
 
     release();
-    await waitFor(() => host.notices.length === 1, 'the write outcome');
-    assert.equal(host.notices[0].text, MESSAGES.global_saved('tts', 'Piper'),
-      'the write that was already in flight still reports itself');
+    await settle();
+    // S26: the header carried the saved value on screen, so the save is not also a chat line.
+    assert.deepEqual(host.notices, [], 'the write states nothing in chat');
     assert.doesNotThrow(() => component.render(80), 'a repaint of the closed panel throws nothing');
   });
 });
@@ -1739,7 +2038,313 @@ describe('the d and s write keeps its own sentence', () => {
     assert.equal(host.notices[0].text, 'The default could not be saved; nothing was changed.');
     assert.doesNotMatch(host.notices[0].text, /EIO|settings\.json|home/);
 
+    closePanel(component);
+    await pending;
+  });
+});
+
+// --- T9 (S19): esc goes back one level, and the footer says which --------------------------------
+
+describe('esc returns one level, and only the first level closes (S19)', () => {
+  test('esc in a section returns to the section list and keeps the panel open, with the footer saying so', async () => {
+    const host = createHost({ store: settingsStore({ global: { ...STORED } }), states: { ...ALL_READY } });
+    const { pending, component } = await openTtsSection(host);
+
+    assert.equal(rows(component).some((row) => row.endsWith('· esc back')), true, 'the option level says back');
+    assert.equal(rows(component).some((row) => row.includes('esc close')), false);
+
+    let closed = false;
+    void pending.then(() => { closed = true; });
+    component.handleInput(ESCAPE);
+    await settle();
+
+    assert.equal(closed, false, 'the first esc did not close the panel');
+    assert.match(rows(component)[0], /^╭─ Video generation · 4 sections/);
+    assert.equal(rows(component).some((row) => row.endsWith('· esc close')), true, 'the first level says close');
+    assert.equal(rows(component).some((row) => row.includes('esc back')), false);
+    assert.ok(component.render(80).some((line) => line.includes('▸ Text to speech')),
+      'the cursor comes back to the section it left');
+
+    component.handleInput(ESCAPE);
+    assert.deepEqual(await pending, { ok: true, cancelled: true });
+  });
+
+  test('the back key is the binding the host supplies, not a hardcoded escape', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      keybindings: { matches: (data, name) => name === 'tui.select.cancel' && data === 'Q' },
+    });
+    const { pending, component } = await openTtsSection(host);
+
+    component.handleInput('Q');
+    assert.match(rows(component)[0], /^╭─ Video generation · 4 sections/, 'the bound key went back');
+    component.handleInput('Q');
+    assert.deepEqual(await pending, { ok: true, cancelled: true }, 'and closed from the first level');
+  });
+});
+
+// --- T9 (S21): the saved defaults ride above the list, with the document they come from ----------
+
+describe('the saved defaults are header lines above the lists (S21)', () => {
+  const SAVED = Object.freeze(['video: pexels · global', 'tts: piper · global', 'music: synth · global', 'engine: ffmpeg · global']);
+
+  test('nothing saved reads not chosen, and the list below carries the section names only', async () => {
+    // A probe that never answers is a section with no default yet: `preflight` has written nothing.
+    const host = createHost({ store: settingsStore({ global: {}, project: {} }), probe: () => new Promise(() => {}) });
+    const { pending, component } = await openPicker(host);
+
+    assert.deepEqual(rows(component).slice(1, 5), [
+      'video: not chosen', 'tts: not chosen', 'music: not chosen', 'engine: not chosen',
+    ]);
+    assert.deepEqual(rows(component).slice(6, 10), ['Video', 'Text to speech', 'Music', 'Engine']);
+    assert.deepEqual(host.writes, [], 'nothing is written before an answer arrives');
+
     component.handleInput(ESCAPE);
     await pending;
+  });
+
+  test('global only, project only, and both with the project winning', async () => {
+    const cases = [
+      {
+        store: settingsStore({ global: { ...STORED } }),
+        header: SAVED,
+      },
+      {
+        store: settingsStore({ global: {}, project: { ...STORED } }),
+        header: ['video: pexels · project', 'tts: piper · project', 'music: synth · project', 'engine: ffmpeg · project'],
+      },
+      {
+        store: settingsStore({
+          global: { video: 'pixabay', tts: 'piper', music: 'synth', engine: 'ffmpeg' },
+          project: { video: 'pexels' },
+        }),
+        header: ['video: pexels · project', 'tts: piper · global', 'music: synth · global', 'engine: ffmpeg · global'],
+      },
+    ];
+    for (const one of cases) {
+      const host = createHost({ store: one.store, states: { ...ALL_READY } });
+      const { pending, component } = await openPicker(host);
+      assert.deepEqual(rows(component).slice(1, 5), one.header);
+      component.handleInput(ESCAPE);
+      await pending;
+    }
+  });
+
+  test('inside a section the header states that section, and no row carries a bracket default', async () => {
+    const host = createHost({
+      store: settingsStore({
+        global: { video: 'pexels', tts: 'azure', music: 'synth', engine: 'ffmpeg' },
+        project: { tts: 'elevenlabs' },
+      }),
+      states: { ...ALL_READY },
+    });
+    const { pending, component } = await openTtsSection(host);
+    const frame = rows(component).join('\n');
+
+    assert.equal(rows(component)[1], 'tts: elevenlabs · project');
+    assert.equal(frame.includes('['), false, 'no row carries a default mark any more');
+    assert.equal(rows(component).some((row) => row === 'ElevenLabs · ready'), true);
+    assert.equal(rows(component).some((row) => row === 'Azure · ready'), true);
+
+    closePanel(component);
+    await pending;
+  });
+});
+
+// --- T9 (S22): HyperFrames installs after a confirmation, and every refusal is a panel line ------
+
+describe('enter on HyperFrames installs it behind a confirmation (S22)', () => {
+  const HYPERFRAMES_COMMAND = 'npx --yes hyperframes@0.7.17 doctor --json';
+  const HYPERFRAMES_ARGV = Object.freeze(['--yes', 'hyperframes@0.7.17', 'doctor', '--json']);
+
+  function hyperframesInstaller({ runs, status = 0 }) {
+    return createInstaller({
+      installRoot: path.join(scratchDir('odd-video-command-hyperframes-'), 'video', 'models'),
+      platform: 'linux',
+      catalog: piperCatalog.CATALOG,
+      resolveEngine: async () => null,
+      run: async (bin, argv, options) => {
+        runs.push({ bin, argv, timeoutMs: options === undefined ? undefined : options.timeoutMs });
+        return { status, stdout: '', stderr: '', error: null };
+      },
+      installBinary: async () => { throw new Error('nothing may be downloaded'); },
+      installVoice: async () => { throw new Error('nothing may be downloaded'); },
+    });
+  }
+
+  async function openHyperframes(host) {
+    const opened = await openPicker(host);
+    opened.component.handleInput(DOWN);
+    opened.component.handleInput(DOWN);
+    opened.component.handleInput(DOWN);
+    opened.component.handleInput(ENTER);
+    opened.component.handleInput(DOWN);
+    return opened;
+  }
+
+  test('the dialog names the exact command and a yes runs that argv and re-probes one row', async () => {
+    const runs = [];
+    const asked = [];
+    const states = { ...ALL_READY, hyperframes: 'not installed' };
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: (optionId) => { asked.push(optionId); return Promise.resolve(states[optionId] ?? 'unconfigured'); },
+    });
+    host.deps.installer = hyperframesInstaller({ runs });
+    const { pending, component } = await openHyperframes(host);
+    assert.equal(rowStartingWith(component, 'HyperFrames'), 'HyperFrames · not installed', 'the row is not installed');
+    asked.length = 0;
+
+    component.handleInput(ENTER);
+    await waitFor(() => runs.length === 1, 'the install');
+    await settle();
+
+    assert.equal(host.confirms.length, 1);
+    assert.equal(host.confirms[0].title, 'Install HyperFrames?');
+    const detail = host.confirms[0].detail;
+    for (const fact of ['hyperframes@0.7.17', HYPERFRAMES_COMMAND, 'npm registry', 'Node 22', 'ffmpeg', 'npx cache']) {
+      assert.ok(detail.includes(fact), `the dialog states ${fact}: ${detail}`);
+    }
+    assert.deepEqual(runs, [{ bin: 'npx', argv: [...HYPERFRAMES_ARGV], timeoutMs: 600000 }],
+      'the dialog authorizes exactly the argv that runs');
+    assert.deepEqual(asked, ['hyperframes'], 'only the row that was installed is probed again');
+    assert.deepEqual(host.notices, [], 'S26: the row says it is installed');
+    assert.equal(host.mounts.length, 2, 'the progress overlay mounts over the picker');
+    assert.deepEqual(host.mounts[1].component.render(80), ['Installing HyperFrames', HYPERFRAMES_COMMAND, 'esc cancel']);
+    assert.deepEqual(host.writes, [], 'an install is not a default');
+
+    closePanel(component);
+    await pending;
+  });
+
+  test('a declined dialog runs nothing and leaves the row as it was', async () => {
+    const runs = [];
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY, hyperframes: 'not installed' },
+      confirmAnswer: false,
+    });
+    host.deps.installer = hyperframesInstaller({ runs });
+    const { pending, component } = await openHyperframes(host);
+
+    component.handleInput(ENTER);
+    await waitFor(() => host.confirms.length === 1, 'the declined dialog');
+    await settle();
+
+    assert.deepEqual(runs, [], 'nothing ran');
+    assert.deepEqual(host.notices, []);
+    assert.equal(rowStartingWith(component, 'HyperFrames'), 'HyperFrames · not installed');
+
+    closePanel(component);
+    await pending;
+  });
+
+  test('a failed install is a notification AND a line inside the panel', async () => {
+    const runs = [];
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY, hyperframes: 'not installed' },
+    });
+    host.deps.installer = hyperframesInstaller({ runs, status: 1 });
+    const { pending, component } = await openHyperframes(host);
+
+    component.handleInput(ENTER);
+    await waitFor(() => host.notices.length === 1, 'the failure');
+
+    assert.equal(host.notices[0].text, MESSAGES.install_failed('HyperFrames'));
+    assert.equal(host.notices[0].level, 'error');
+    assert.equal(runs.length, 1, 'the command ran once and is not retried');
+    assert.ok(frameLines(component, 200).includes(MESSAGES.install_failed('HyperFrames')),
+      'the same sentence is under the list, so it cannot look like nothing happened');
+
+    closePanel(component);
+    await pending;
+  });
+});
+
+// --- T9 (S9): the pool rows and the one read-only GPU line ---------------------------------------
+
+describe('the pool rows and the GPU line (S9)', () => {
+  test('the section header states the detected GPU once, and only after it answered', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      gpu: () => GPU,
+    });
+    const { pending, component } = await mountPicker(host);
+
+    assert.equal(rows(component).some((row) => row.startsWith('gpu:')), false, 'nothing is read before the first frame');
+    component.render(80);
+    await settle();
+
+    assert.equal(rows(component)[5], 'gpu: AMD Radeon RX 9060 XT · 15.9 GiB · Vulkan');
+    assert.equal(rows(component).filter((row) => row.startsWith('gpu:')).length, 1, 'one line, not one per row');
+
+    component.handleInput(ESCAPE);
+    await pending;
+  });
+
+  test('the GPU line arrives while every probe is still out', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      probe: () => new Promise(() => {}),
+      gpu: () => GPU,
+    });
+    const { pending, component } = await mountPicker(host);
+    component.render(80);
+    await settle();
+
+    assert.equal(rows(component)[5], 'gpu: AMD Radeon RX 9060 XT · 15.9 GiB · Vulkan');
+    assert.equal(rows(component)[7], 'Video · checking…', 'the probes are still out');
+
+    component.handleInput(ESCAPE);
+    await pending;
+  });
+
+  test('a pool row states its label, its size and its fit beside its state', async () => {
+    const host = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY, 'wan22-ti2v-5b-q8': 'not installed' },
+      gpu: () => GPU,
+    });
+    const opened = await openPicker(host);
+    opened.component.handleInput(ENTER);
+    await settle();
+
+    assert.equal(rowStartingWith(opened.component, 'Wan 2.1 1.3B'), 'Wan 2.1 1.3B · Q4_K_M · 4.94 GB · fits · ready');
+    assert.equal(rowStartingWith(opened.component, 'Wan 2.2 5B · Q8_0'), 'Wan 2.2 5B · Q8_0 · 12.85 GB · fits · not installed');
+    assert.equal(rowStartingWith(opened.component, 'Wan 2.2 5B · Q4_K_M'), 'Wan 2.2 5B · Q4_K_M · 8.5 GB · fits · ready');
+
+    closePanel(opened.component);
+    await opened.pending;
+  });
+
+  test('may not fit when the card is too small, and not checked when the memory could not be read', async () => {
+    const small = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      gpu: () => ({ ...GPU, vramBytes: 2_000_000_000 }),
+    });
+    const first = await openPicker(small);
+    first.component.handleInput(ENTER);
+    await settle();
+    assert.equal(rowStartingWith(first.component, 'Wan 2.2 5B · Q4_K_M'),
+      'Wan 2.2 5B · Q4_K_M · 8.5 GB · may not fit · ready');
+    closePanel(first.component);
+    await first.pending;
+
+    const unknown = createHost({
+      store: settingsStore({ global: { ...STORED } }),
+      states: { ...ALL_READY },
+      gpu: () => ({ ...GPU, vramBytes: null }),
+    });
+    const second = await openPicker(unknown);
+    second.component.handleInput(ENTER);
+    await settle();
+    assert.equal(rowStartingWith(second.component, 'Wan 2.2 5B · Q4_K_M'),
+      'Wan 2.2 5B · Q4_K_M · 8.5 GB · not checked · ready');
+    closePanel(second.component);
+    await second.pending;
   });
 });

@@ -29,7 +29,7 @@ const { LIB_DIR, installDefaultShellApi, stubbedSource } = require('./fixtures/l
 const COMMAND = 'video-generation';
 const VIDEO_TOOLS = ['video_assets', 'video_compose'];
 // `lib/video-generation/auth.js` `SERVICE_ORDER`: the catalog order the registration walks.
-const VIDEO_PROVIDERS = ['video-pexels', 'video-pixabay', 'video-freesound', 'video-azure', 'video-elevenlabs'];
+const VIDEO_PROVIDERS = ['video-pexels', 'video-pixabay', 'video-freesound', 'video-azure', 'video-elevenlabs', 'video-google'];
 // The image login, assembled the way this package's own suites assemble it, so no shipped test ever
 // carries the retired name it must not contain.
 const IMAGE_LOGIN = ['codex', 'images'].join('-');
@@ -261,5 +261,5 @@ test('the video surface still registers when the whole image slice is unloadable
   assert.equal(tools.has('image_generate'), false, 'and neither is the image tool');
   const fired = fireStarts(hooks, { modelRegistry: { getProvider: () => undefined } }, rec.writes);
   assert.equal(fired.videoHandlers.length, 1, 'the video login still registers once');
-  assert.deepEqual(fired.written, VIDEO_PROVIDERS, 'writing the five video ids and nothing else');
+  assert.deepEqual(fired.written, VIDEO_PROVIDERS, 'writing the six video ids and nothing else');
 });

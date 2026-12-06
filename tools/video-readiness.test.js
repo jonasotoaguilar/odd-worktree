@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const { describe, test } = require('node:test');
 
 const { createReadiness } = require('../lib/video-generation/readiness.js');
+const wanCatalog = require('../lib/video-generation/wan/catalog.js');
+const wanEngine = require('../lib/video-generation/wan/engine.js');
 const piperInstall = require('../lib/video-generation/piper/install.js');
 const { optionsOf, sectionIds } = require('../lib/video-generation/sections.js');
 
@@ -230,5 +232,154 @@ describe('the offline probe', () => {
     const { probe } = createReadiness({ registry: registryWith([]), installRoot: '/x', run: doctorRun(calls) });
     assert.equal(await probe('hyperframes', null), 'ready');
     assert.deepEqual(calls.find((call) => call.bin === 'npx').argv, ['--yes', 'hyperframes@0.7.17', 'doctor', '--json']);
+  });
+});
+
+// --- T6 (S8, S9): the four local Wan pool entries -----------------------------------------------
+
+describe('the local Wan pool entries', () => {
+  const WAN_ID = 'wan22-ti2v-5b-q4';
+  const READY_GPU = Object.freeze({
+    vendor: 'amd',
+    name: 'AMD Radeon RX 9060 XT',
+    vramBytes: 17095983104,
+    backend: 'vulkan',
+    vulkan: Object.freeze({ loader: true, driver: true, icd: Object.freeze(['radeon_icd.x86_64.json']) }),
+    devices: Object.freeze([]),
+    cuda: 'not offered',
+    note: 'Vulkan is ready on this GPU.',
+  });
+  const NO_VULKAN = Object.freeze({
+    ...READY_GPU,
+    backend: 'cpu',
+    vulkan: Object.freeze({ loader: false, driver: false, icd: Object.freeze([]) }),
+  });
+  const PRESENT = Object.freeze({ present: true, version: '0.15.0', prefix: '/agent/npm' });
+
+  /**
+   * A readiness probe with the three Wan facts injected and counted. `run` is the slice's child
+   * runner: a Wan probe must never reach it.
+   */
+  function wanProbe(options = {}) {
+    const asked = { binding: 0, gpu: 0, store: 0, run: 0 };
+    const { probe } = createReadiness({
+      registry: registryWith([]),
+      installRoot: '/agent/video/models',
+      agentDir: '/agent',
+      run: async () => {
+        asked.run += 1;
+        return ok;
+      },
+      gpu: typeof options.gpu === 'function'
+        ? () => {
+          asked.gpu += 1;
+          return options.gpu();
+        }
+        : () => {
+          asked.gpu += 1;
+          return options.gpu === undefined ? READY_GPU : options.gpu;
+        },
+      wanTimeoutMs: options.wanTimeoutMs,
+      wan: {
+        detectBinding: options.detectBinding ?? (() => {
+          asked.binding += 1;
+          return options.binding === undefined ? PRESENT : options.binding;
+        }),
+        detectVulkan: wanEngine.detectVulkan,
+        status: options.status ?? (() => {
+          asked.store += 1;
+          return options.state === undefined ? { state: 'installed' } : options.state;
+        }),
+      },
+    });
+    return { probe, asked };
+  }
+
+  test('is ready only when the binding, the backend and the store all agree', async () => {
+    const { probe, asked } = wanProbe();
+    assert.equal(await probe(WAN_ID), 'ready');
+    assert.deepEqual(asked, { binding: 1, gpu: 1, store: 1, run: 0 }, 'three plain reads and no child');
+  });
+
+  test('every pool entry reads the same way', async () => {
+    for (const entry of wanCatalog.POOL) {
+      assert.equal(await wanProbe().probe(entry.id), 'ready', entry.id);
+    }
+  });
+
+  test('a missing binding is not installed, and nothing else is asked', async () => {
+    const { probe, asked } = wanProbe({ binding: { present: false, version: null, prefix: null } });
+    assert.equal(await probe(WAN_ID), 'not installed');
+    assert.deepEqual(asked, { binding: 1, gpu: 0, store: 0, run: 0 });
+  });
+
+  test('a different binding version is not installed', async () => {
+    const { probe } = wanProbe({ binding: { present: false, version: '0.14.0', found: '0.14.0', prefix: '/agent/npm' } });
+    assert.equal(await probe(WAN_ID), 'not installed');
+  });
+
+  test('a backend that is not ready is not installed, and the store is never read', async () => {
+    const { probe, asked } = wanProbe({ gpu: NO_VULKAN });
+    assert.equal(await probe(WAN_ID), 'not installed');
+    assert.equal(asked.store, 0);
+  });
+
+  test('Metal on macOS counts as ready', async () => {
+    const { probe } = wanProbe({
+      gpu: {
+        vendor: 'apple',
+        name: null,
+        vramBytes: null,
+        backend: 'metal',
+        vulkan: { loader: false, driver: false, icd: [] },
+        devices: [],
+        cuda: 'not offered',
+        note: 'Metal is the backend on macOS; no Vulkan is used.',
+      },
+    });
+    assert.equal(await probe(WAN_ID), 'ready');
+  });
+
+  test('an entry the store does not hold is not installed', async () => {
+    const { probe } = wanProbe({ state: { state: 'not installed', missing: ['wan2.2_vae.safetensors'] } });
+    assert.equal(await probe(WAN_ID), 'not installed');
+  });
+
+  test('a throwing detector is not installed, never an exception', async () => {
+    assert.equal(await wanProbe({ detectBinding: () => { throw new Error('boom'); } }).probe(WAN_ID), 'not installed');
+    assert.equal(await wanProbe({ status: () => { throw new Error('boom'); } }).probe(WAN_ID), 'not installed');
+    assert.equal(await wanProbe({ gpu: () => { throw new Error('boom'); } }).probe(WAN_ID), 'not installed');
+    assert.equal(await wanProbe({ binding: null }).probe(WAN_ID), 'not installed');
+  });
+
+  test('a detector that never settles is not installed inside its bound', async () => {
+    const { probe } = wanProbe({ detectBinding: () => new Promise(() => {}), wanTimeoutMs: 20 });
+    assert.equal(await probe(WAN_ID), 'not installed');
+  });
+
+  test('the probe never starts a child process', async () => {
+    const asked = [];
+    const { probe } = createReadiness({
+      registry: registryWith([]),
+      installRoot: '/agent/video/models',
+      agentDir: '/agent',
+      run: async (...args) => {
+        asked.push(args);
+        throw new Error('a Wan probe must spawn nothing');
+      },
+      gpu: () => READY_GPU,
+      wan: {
+        detectBinding: () => PRESENT,
+        detectVulkan: wanEngine.detectVulkan,
+        status: () => ({ state: 'installed' }),
+      },
+    });
+    assert.equal(await probe(WAN_ID), 'ready');
+    assert.deepEqual(asked, []);
+  });
+
+  test('the real defaults read the real file system and answer not installed', async () => {
+    const { probe } = createReadiness({ registry: registryWith([]), installRoot: '/agent/video/models' });
+    assert.equal(await probe(WAN_ID), 'not installed');
   });
 });

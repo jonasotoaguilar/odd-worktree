@@ -39,13 +39,13 @@ by silence; a failed run is one plain sentence, never a throw.
 
 ## Tasks
 
-- T1 (S2, S4) `lib/codegraph-case-map.js`: the pure case parser, with its fixture suite. Commit: pending.
-- T2 (S1, S2, S3) `lib/codegraph-changed-tests.js`: bounded git seam, changed symbols, attribution, collapse, with its seam suite. Commit: pending.
-- T3 (S1, S2, S6) Registration: the sixth definition in `lib/codegraph-native-tools.js`, `NATIVE_TOOLS` in `lib/codegraph-rules.js`, the card row, and the six suites that enumerate the tools. Commit: pending.
-- T4 (S1, S6) Role texts: the step that reaches the orchestrator, the worker and verify, inside their byte ceilings. Commit: pending.
-- T5 (S2, S6) Docs: `docs/reference.md`, `docs/codebase/invariants.md`, `docs/codebase/code-map.md`. Commit: pending.
-- T6 (S5) Read-only cross-language probe on `/home/jona/dev/projects/reviewgraph` (Rust). Commit: none.
-- T7 Full suite (`npm test`) and the work-unit commits. Commit: pending.
+- T1 (S2, S4) `lib/codegraph-case-map.js`: the pure case parser, with its fixture suite (10 tests). Commit: 1334aae.
+- T2 (S1, S2, S3) `lib/codegraph-changed-tests.js`: bounded git seam, changed symbols, attribution, collapse, with its seam suite (13 tests). Commit: 3fc1291.
+- T3 (S1, S2, S6) Registration: the sixth definition in `lib/codegraph-native-tools.js`, `NATIVE_TOOLS` in `lib/codegraph-rules.js`, the card row, and the six suites that enumerate the tools. Commit: 9fdafaf.
+- T4 (S1, S6) Role texts: the step that reaches the orchestrator, the worker and verify, inside their byte ceilings (orchestrator 1,291 B). Commit: 9fdafaf.
+- T5 (S2, S6) Docs: `docs/reference.md`, `docs/codebase/invariants.md`, `docs/codebase/code-map.md`. Commit: 9cd7eb6.
+- T6 (S5) Cross-language probe on an isolated clone of reviewgraph in `/tmp` (55 Rust files, 2,715 nodes): one changed line in `crates/core/src/catalog.rs` answered the 22 Rust test files in one call, every one of them `(all)`. The probe found one defect: a `#[test]` attribute was read as a case site and counted as unresolved, which commit 45c65a6 fixed. Commit: 45c65a6.
+- T7 Full suite (`npm test`): 5,794 tests, 5,788 pass, 0 fail, 5 skipped, 1 todo, exit 0 (the run before the last fix; re-run after it). Commit: pending.
 
 ## Log
 
@@ -76,3 +76,11 @@ matched nothing. A parser prototype over `tools/shell-api/api.test.ts` mapped 5 
 
 L6. Decision recorded: the case refinement is heuristic and always degrades to the file with a
 marker, never to an empty answer; `cases: false` restores the file-only answer.
+
+L7. Implementation measured on this worktree: a changed line inside `isShellApi` in `lib/shell-api/api.ts` answered
+`tools/shell-api/api.test.ts` with three named cases (:148, :267, :376) and every other reached file as `(all)` —
+the `.ts` case refinement the user asked for. `lib/codegraph-case-map.js` 11 tests, `lib/codegraph-changed-tests.js`
+13 tests, and the six suites that enumerate the tools 283 tests, all green.
+
+L8. The cross-language probe (S5) ran on a clone in `/tmp`, never on the user's checkout: the reviewgraph tree was
+left untouched and the clone was removed afterwards.

@@ -44,9 +44,26 @@ optional `limit` from 1 to 20.
 - The file lands in the production's `assets/` under a stable name — `<kind>-<NN><ext>` — and that
   name is what a segment's `file` quotes later.
 - A second fetch of the same media URL answers from the cache with no network call at all.
-- This is the only way a pixel enters a production: a still read from a file of your own cannot be
-  recorded here, so a still in a cut comes from `stock_search` with `kind` `image`.
+- This is the way stock pixels enter a production: a still in a cut comes from `stock_search` with
+  `kind` `image`. A file the person already has enters through `file_import`, below.
 - Keep the licence and the author beside the file wherever the cut is published.
+
+## Your own files
+
+`file_import` copies ONE file the person already has — a still or a clip made elsewhere — into the
+production's assets, with its digest, its own name, its size and what ffprobe read: the kind, the
+picture size and the duration when it states one. It needs no configured section, so it works under
+any option.
+
+- One `path`, resolved to an absolute path before ffprobe reads it. The bound is 64 MiB, the same one
+a stock download has; a path that is not a regular readable file, or a file with no image and no
+video stream, is refused with one sentence before anything is copied.
+- The entry claims no licence, no author and no provider: the file is the person's own and the rights
+stay with them. Say so when the cut is published.
+- An import never overwrites an asset of the same name, and the same bytes imported twice are listed
+twice with one digest between them. Point a segment at the id the answer names.
+- The answer also carries a `fit:` verdict against the frame `plan` fixed. Sizing an own picture, and
+  what each verdict means, are `own-media.md`'s.
 
 ## The failure playbook
 
@@ -66,3 +83,11 @@ optional `limit` from 1 to 20.
 
 Every one of them is reported verbatim and ends the step. Nothing here is worth a retry with another
 provider, another key or a generated clip.
+
+## A local model instead of stock (S12)
+
+The `video` section holds ONE option, so a production is all stock or all generated. With a local
+Wan model configured, `stock_search` and `stock_fetch` refuse with one sentence naming
+`/video-generation`; with Pexels or Pixabay configured, `video_generate` refuses the same way.
+Generation itself is `generate.md`'s subject: the prompt, the call, the record it leaves and the
+limits of a local model are stated there and not here.

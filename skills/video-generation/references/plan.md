@@ -23,6 +23,8 @@ search, no narration, no render.
 - A timeline size outside those four is refused, and the render takes its encoder settings from the
   profile the size belongs to. Write the exact size into the timeline later, not an approximate one.
 - Nothing cross-checks `platform` against the timeline size. Keep the two equal yourself.
+- `file_import` answers whether an own picture fits that frame, and `own-media.md` says what to do
+  with the verdict.
 
 ## The duration budget
 
@@ -37,7 +39,19 @@ search, no narration, no render.
   what the profile declares, and no later phase will refuse them for you.
 - Every shot of the cut — a still or footage — is a search, a fetch and a licence to record, because
   a file the tools did not record cannot be named in the timeline. A plan that needs twenty of them
-  is a plan to cut down first.
+  is a plan to cut down first. With a local model configured the shots are generated instead, and
+  nothing is fetched: the shot is a prompt (`clip-craft.md`), and the sample gate stands where the
+  fetch stood.
+- A generated shot is one generation long, at most: the reach of each entry is `generate.md`'s to
+  state, and a scene written longer is a scene to split here, because nothing chains two generations.
+- A generated clip arrives at the model's own rate, not the 30 this table writes; the render converts
+  it (`compose.md`), so the rate is not a decision this phase takes.
+- No more than three shots of one kind in a row — a clip, a still, a caption card — without a change:
+  a longer run reads as a slideshow, and no later phase will fix it.
+- Ask one question of the plan: could this video be about any other product or subject? If it could,
+  the plan is not specific enough yet.
+- Ask which target the piece is for, in the same message, and never choose it for the person: the
+  target decides the shape, and what changes per medium is `publish.md`'s to state.
 
 ## The approval gate
 

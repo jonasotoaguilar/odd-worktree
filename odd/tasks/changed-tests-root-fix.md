@@ -49,6 +49,34 @@ an unattributed change is not a suite result.
 S9. `depth` means the same in both halves: the file graph receives it too, so a test beyond the graph's
 own default is not silently missing from an answer that claims to list what reaches the change.
 
+S10. A project is not one runner. The runner of a FILE is the one declared by the nearest directory at or above
+it, up to the project root: one repository can hold a pytest backend beside a vitest frontend, a Cargo workspace
+of crates, or a Go module beside a Node tool, and each of those runs its own tests its own way. A unit therefore
+carries its runner AND its working directory, and a run executes each unit's targets from that directory with
+that runner. A directory whose manifest names no runner this table drives falls through to its parent.
+
+S11. A change in a language this package has no runner for is answered as exactly that — "no test runner is
+implemented for <language> in this package" naming the language and the file — and never as "no test reaches
+this change". The two facts have different remedies and are never the same sentence. A manifest that names an
+ecosystem the table has no row for (a `meson.build` with tests) is `unsupported` too, never a crash and never a
+guess.
+
+S12. Where an ecosystem can state its own test→source graph, that graph is asked instead of inferred, because for
+those languages a file graph is the wrong granularity: a Go test compiles inside its package, so any change in
+the package can reach it whatever its imports name, and a Rust test target lives in its crate. `go list -e -json
+-test ./...` answers with each test binary's whole dependency set; `cargo metadata --no-deps` answers with each
+package's test targets and its path dependencies. Both are one more widening of the reach, run from the unit's
+own directory; where a toolchain enumerated a unit's targets, that enumeration is also what keeps a helper out
+(`tests/common/mod.rs`, `src/test_util.rs`), since the toolchain never runs one. A toolchain that cannot answer
+is counted as a gap in the answer, never read as "nothing reaches".
+
+S13. A runner that collected nothing ran nothing: pytest's documented exit code 5 is a skip, not a failure, so
+a helper beside the suite is never reported as a broken test.
+
+S14. A dependency the index can express lives inside one language. An import does not cross from TypeScript to
+Python, so a reached file in another language is the symbol graph matching a name — a false positive — and is
+dropped.
+
 ## Tasks
 
 | ID | Specs | Route | Evidence |
@@ -61,6 +89,10 @@ own default is not silently missing from an answer that claims to list what reac
 | T6 | S7 | differential matrix old base vs this branch over the nine real projects | L8, L9, L11 |
 | T6b | S7 | every delta judged by one per-file question to the index | L9 |
 | T7 | S8, S9 | attribution state, runner-own targets for a batched runner, one depth for both halves | L12 |
+| T8 | S10, S11 | per-file unit (nearest manifest, own directory) and the language table, unsupported named | `lib/test-units.js`, `lib/test-languages.js` |
+| T9 | S12 | the ecosystem's own graph: `go list`, `cargo metadata`, per unit | `lib/test-unit-graph.js` |
+| T10 | S10, S11 | the map and the run carry units: reach unioned with the toolchain's, each unit run from its own directory with its own runner, unsupported answered before an empty reach | `lib/codegraph-changed-tests.js`, `lib/test-run-tests.js` |
+| T11 | S13, S14 | collected-nothing is a skip; a cross-language reached file is dropped | `lib/test-run-tests.js`, `lib/codegraph-changed-tests.js` |
 
 Commits, in order: `0065e5b` (T1, T2), `8f753a1` (T3, T4), `ac1c134` (T5), `2d4a941` (T6's
 finding: the union, and the reverted weak-shape rule), then T7 below.
@@ -137,3 +169,31 @@ table; (b) `impact -j` states the queried definition in `definitions[].definitio
 `affected[]`, and reading only `affected` lost the symbol's own name, which turned a case-filtered
 run into a whole-file run. Both fixed with a test that failed first. `npm test` after the fix:
 5918 tests, 5912 pass, 0 fail, 5 skipped.
+
+L13 (user, this session, verbatim): "Igual viste ejemplo de rust y demas, pero hay que probar para todos los
+lenguajes contemplatos, todo…" — the Rust hole was one instance: the question is whether every language the
+table names is covered end to end, not whether one language works.
+
+L14 (research, official docs, four scopes): of the 28 runners, only two can state a test→source graph of their
+own — Go (\`go list -deps -test\`, "exactly how test binaries are constructed") and Cargo (\`cargo metadata\`, test
+targets plus path dependencies). Everything else is a name or glob filter (surefire \`-Dtest\`, gradle \`--tests\`,
+rspec \`file:line\`, phpunit \`--filter\`, mix \`file:line\`, busted \`--filter\` as a Lua pattern, prove \`.t\`, dune
+\`@runtest\`, testthat \`test_file\`, \`dotnet --filter FullyQualifiedName~\`). jest \`--findRelatedTests\` and vitest
+\`related\` exist but are the project's own static resolver, and vitest documents the limit: static imports only,
+dynamic ones missed. So the design conclusion is: ask the ecosystem where it can answer, and never pretend a
+name filter is a graph.
+
+L15 (measured, this session): \`go list\` on engram answers 461 test files for a change in
+\`internal/store/runner.go\`; the index's file graph answered 395 at depth 5 and 401 at every depth from 8 to 100
+— its cap is not the cause, it simply has no edge from a package's non-test files to the test files beside them.
+With the provider the same change answers 462 (461 plus one index widening), 0 missing. Rust: sentinel 8 = 8
+exact and reviewgraph 39 = 39 exact, where the index alone could not map \`[lib] name\` at all.
+
+L16 (measured, this session): the first run of the unit design answered \`apps/web/src/api/chat.ts\` with
+\`apps/api/tests/integration/test_chat_release_gates.py\` among its tests — a TypeScript file reaching a Python
+test, which no import can express. It was the index matching the symbol name \`chat\`. S14 drops it: 8 targets
+became 7, and every remaining one is TypeScript.
+
+L17 (measured, this session): before S12's enumeration was trusted for the unit it covers, the same Rust answer
+carried \`src/test_util.rs\` and \`tests/common/mod.rs\` — helpers the toolchain compiles into other targets and never
+runs. Trusting the enclosure for its own unit removed both: sentinel 10 → 8, reviewgraph unchanged at 39.

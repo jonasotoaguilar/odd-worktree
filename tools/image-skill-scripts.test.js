@@ -1301,6 +1301,60 @@ describe('art/staging is never versioned', () => {
       assert.equal(fs.readFileSync(ignore, 'utf8'), content, JSON.stringify(content) + ' is not duplicated');
     }
   });
+
+  // S5: the folder is covered when git ignores its contents, and the four probes are what asks. A
+  // rule about one format (`art/staging/*.psd`) together with a rule about one nested format leaves a
+  // root PNG draft and a nested Photoshop source versioned, so the probes are two formats at the root
+  // and the same two a level deeper — the rule holds only when all four are ignored.
+  test('S5: ignored probe names do not substitute for directory coverage', { skip: SKIP || GIT_SKIP }, () => {
+    const repo = gitRepository();
+    const ignore = path.join(repo, '.gitignore');
+    fs.writeFileSync(ignore, 'art/staging/*.psd\nart/staging/sub/*.png\n', 'utf8');
+    assert.equal(gitIgnores(repo, 'art/staging/probe.psd'), true, 'the format rule ignores the .psd probe');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/probe.png'), true, 'the nested rule ignores the nested probe');
+    assert.equal(gitIgnores(repo, 'art/staging/probe.png'), false, 'and leaves a root PNG draft versioned');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/probe.psd'), false, 'and a nested Photoshop source versioned');
+
+    const init = runJson('art_bible.py', ['init', '--project', repo], { cwd: repo });
+    assert.equal(init.code, 0, init.stderr);
+    const appended = fs.readFileSync(ignore, 'utf8');
+    assert.equal(
+      appended,
+      'art/staging/*.psd\nart/staging/sub/*.png\nart/staging/\n',
+      'the rule that covers the whole folder is appended',
+    );
+    assert.equal(gitIgnores(repo, 'art/staging/draft.png'), true, 'git now ignores a root PNG draft');
+    assert.equal(gitIgnores(repo, 'art/staging/sub/source.psd'), true, 'and a nested Photoshop source');
+  });
+
+  // S5: a `!` line that reaches inside the folder is a decision the person made about that file.
+  // Appending the folder rule over it re-ignores the excepted file, so nothing is appended and
+  // nothing is said — with git answering and without it. A negation of the folder itself
+  // (`!art/staging/`) is not such an exception: it cancels the rule and is no protection.
+  test('S5: preserve an explicit exception with and without Git', { skip: SKIP || GIT_SKIP }, () => {
+    const withoutGit = 'art/staging/**\n!art/staging/\n!art/staging/hero.png\n';
+    const silentRepo = gitRepository();
+    const gitlessIgnore = path.join(silentRepo, '.gitignore');
+    fs.writeFileSync(gitlessIgnore, withoutGit, 'utf8');
+    assert.equal(gitIgnores(silentRepo, 'art/staging/hero.png'), false, 'the exception keeps the file unignored');
+
+    const gitlessInit = runJson('art_bible.py', ['init', '--project', silentRepo], { cwd: silentRepo, env: gitlessEnv() });
+    assert.equal(gitlessInit.code, 0, gitlessInit.stderr);
+    assert.equal(fs.readFileSync(gitlessIgnore, 'utf8'), withoutGit, 'the exact bytes survive without git');
+    assert.equal(gitIgnores(silentRepo, 'art/staging/hero.png'), false, 'and the excepted file is still not ignored');
+    assert.equal(gitlessInit.stderr.trim(), '', 'a written exception is answered with silence, got: ' + gitlessInit.stderr);
+
+    const withGit = 'art/staging/**\n!art/staging/probe.psd\n';
+    const answering = gitRepository();
+    const answeredIgnore = path.join(answering, '.gitignore');
+    fs.writeFileSync(answeredIgnore, withGit, 'utf8');
+    assert.equal(gitIgnores(answering, 'art/staging/probe.psd'), false, 'the exception re-includes that name');
+
+    const answeredInit = runJson('art_bible.py', ['init', '--project', answering], { cwd: answering });
+    assert.equal(answeredInit.code, 0, answeredInit.stderr);
+    assert.equal(fs.readFileSync(answeredIgnore, 'utf8'), withGit, 'git answering changes nothing either');
+    assert.equal(gitIgnores(answering, 'art/staging/probe.psd'), false, 'and the exception still stands');
+  });
 });
 
 // --- the skill's layout: art/ is transversal, every final raster is under assets/ -------

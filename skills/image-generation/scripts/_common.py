@@ -6,6 +6,7 @@ path only with `--force`, and writes nothing outside the paths it was given.
 """
 
 import argparse
+import fnmatch
 import hashlib
 import io
 import json
@@ -166,6 +167,7 @@ def write_text(path, text, force=False):
 
 STAGING_DIRECTORY = "art/staging"
 STAGING_ENTRY = "art/staging/"
+STAGING_SEGMENTS = (b"art", b"staging")
 # The four spellings of one directory rule: the folder itself and everything inside it. A rule
 # naming one file or one extension (`art/staging/draft.png`, `art/staging/*.png`) is a different
 # rule and says nothing about the folder. The entry appended is the first of them.
@@ -175,11 +177,20 @@ STAGING_RULES = (
     (STAGING_DIRECTORY + "/*").encode("ascii"),
     (STAGING_DIRECTORY + "/**").encode("ascii"),
 )
-# git answers for a path, so the probes are draft files, and one name is not enough: a rule about an
-# extension (`art/staging/*.png`) ignores every PNG and leaves `art/staging/source.psd` versioned,
-# and the skill's own `sheet_tool.py` writes frames into a folder under this one, so a probe sits a
-# level deeper too. The rule holds only when every probe is ignored.
-STAGING_PROBES = (STAGING_DIRECTORY + "/probe.psd", STAGING_DIRECTORY + "/sub/probe.png")
+# git answers for a path, so the probes are draft files: two formats at the root and the same two a
+# level deeper, because the skill's own `sheet_tool.py` writes frames into a folder under this one. A
+# rule about one extension (`art/staging/*.psd`) ignores every Photoshop draft and leaves a PNG one
+# versioned, so two probes of one format — or probes whose names a rule happens to name — prove
+# nothing about the folder. The rule holds only when git ignores all four.
+STAGING_PROBES = (
+    STAGING_DIRECTORY + "/probe.png",
+    STAGING_DIRECTORY + "/probe.psd",
+    STAGING_DIRECTORY + "/sub/probe.png",
+    STAGING_DIRECTORY + "/sub/probe.psd",
+)
+
+# A path segment the rule itself chooses the name of, standing for every draft a probe cannot name.
+ANY_NAME = object()
 
 
 def _staging_note(reason):
@@ -264,14 +275,13 @@ def _trim_trailing_spaces(line):
     return line if last_space is None else line[:last_space]
 
 
-def _staging_rule(line):
-    """What one `.gitignore` line says about `art/staging`: True ignores it, False keeps it, None
-    says nothing about it.
+def _ignore_rule(line):
+    """One `.gitignore` line as git reads it: the negation flag and the rule it negates.
 
-    The line is read as git reads it. The LF terminator and the CR of a CRLF one are not part of the
-    rule, and neither is a trailing unescaped space; leading whitespace is, so ` art/staging/`
-    names a directory that does not exist here and is no protection. A leading `/` anchors the rule
-    at the repository root, which is where this directory is, and a leading `!` negates it.
+    The LF terminator and the CR of a CRLF one are not part of the rule, and neither is a trailing
+    unescaped space; leading whitespace is, so ` art/staging/` names a directory that does not exist
+    here and is no protection. One leading `!` negates the rule and one leading `/` anchors it at the
+    repository root, which is where this directory is.
     """
     if line.endswith(b"\r"):
         line = line[:-1]
@@ -281,7 +291,88 @@ def _staging_rule(line):
         rule = rule[1:]
     if rule.startswith(b"/"):
         rule = rule[1:]
-    if rule not in STAGING_RULES:
+    return negated, rule
+
+
+def _rule_pattern(rule):
+    """Whether one rule starts at the repository root, and its path segments as git reads them.
+
+    A rule holding a `/` is relative to the root of the `.gitignore` it sits in, and a trailing `/`
+    only says it names a directory, so `art/staging/` is the two segments `art`, `staging`.
+    """
+    body = rule
+    while body.endswith(b"/"):
+        body = body[:-1]
+    return b"/" in body, body.split(b"/")
+
+
+def _segments_match(pattern, path):
+    """Whether one rule's segments match a path's segments, `**` crossing separators.
+
+    A path segment may be ANY_NAME, which stands for every name a rule can name and no probe can
+    spell: that is how the question "can this rule reach a path here?" is asked without inventing a
+    file name some rule happens to name.
+    """
+    if not pattern:
+        return not path
+    if pattern[0] == b"**":
+        for index in range(len(path) + 1):
+            if _segments_match(pattern[1:], path[index:]):
+                return True
+        return False
+    if not path:
+        return False
+    candidate = path[0]
+    if candidate is not ANY_NAME and not fnmatch.fnmatchcase(candidate, pattern[0]):
+        return False
+    return _segments_match(pattern[1:], path[1:])
+
+
+def _pattern_names(anchored, segments, path):
+    """Whether one rule matches a path the way git reads it: a rule holding a `/` starts at the root,
+    and one bare name matches at any depth."""
+    if anchored:
+        return _segments_match(segments, path)
+    if not segments:
+        return False
+    return any(name is ANY_NAME or fnmatch.fnmatchcase(name, segments[0]) for name in path)
+
+
+def _names_staging(rule):
+    """Whether one rule names `art/staging` itself.
+
+    That is one of its four spellings, or a glob that matches the path `art/staging` itself
+    (`art/stag*/`). A rule naming one file or one extension matches neither, and says nothing about
+    the folder.
+    """
+    if rule in STAGING_RULES:
+        return True
+    anchored, segments = _rule_pattern(rule)
+    return _pattern_names(anchored, segments, STAGING_SEGMENTS)
+
+
+def _names_draft(rule):
+    """Whether one rule can name a path strictly inside `art/staging`.
+
+    `art/staging/**`, `art/staging/*.png`, `art/staging/sub/x.png` and `**/hero.png` all do;
+    `art/staging` and `art/staging/` name the folder and stop there. A bare name holding no `/` is not
+    a path in this folder: git reads it as that name at any depth, and it can never re-include a file
+    under an excluded directory.
+    """
+    anchored, segments = _rule_pattern(rule)
+    if not anchored or not segments:
+        return False
+    for tail in range(1, len(segments) + 2):
+        if _segments_match(segments, STAGING_SEGMENTS + (ANY_NAME,) * tail):
+            return True
+    return False
+
+
+def _staging_rule(line):
+    """What one `.gitignore` line says about `art/staging`: True ignores it, False keeps it, None
+    says nothing about it."""
+    negated, rule = _ignore_rule(line)
+    if not _names_staging(rule):
         return None
     return not negated
 
@@ -302,19 +393,35 @@ def _carries_staging_entry(data):
     return ignored
 
 
+def _carries_staging_exception(data):
+    """Whether the file excepts a path strictly inside `art/staging`, read as bytes.
+
+    A person who wrote `!art/staging/hero.png` decided that file stays versioned, and appending the
+    directory rule would re-ignore it. A negation of the folder itself (`!art/staging/`) is not such
+    an exception: it cancels the directory rule and so proves nothing is protected.
+    """
+    for line in data.split(b"\n"):
+        negated, rule = _ignore_rule(line)
+        if negated and _names_draft(rule):
+            return True
+    return False
+
+
 def ensure_staging(start=None):
     """Make `art/staging/` exist and be ignored, in the repository git reports for `start`.
 
     Every command that establishes or writes into `art/` calls this, so the drafts stay local in
-    the primary checkout and in a worktree of it alike. The decision is git's own — `git
-    check-ignore` says whether the draft files under `art/staging` are really ignored, one of
-    another extension and one a level deeper, so neither an entry a later `!` negation cancels, a
-    rule naming one file, nor a rule naming one extension is mistaken for protection. The file is
-    read and appended as bytes, so no encoding can abort the command and every existing byte
-    survives untouched. Without git the text check decides by the same rules: the last rule naming
-    `art/staging` wins, and the note says git was not asked. Nothing here may abort the caller's
-    own work, so a missing git, a directory outside a repository or a `.gitignore` that cannot be
-    read or written prints one short line and returns None.
+    the primary checkout and in a worktree of it alike. One decision comes first and is silent: a
+    `!` line that names a path strictly inside `art/staging` is a person's exception, so nothing is
+    written and nothing is said, because appending the directory rule would re-ignore their file.
+    Then the decision is git's own — `git check-ignore` says whether all four probe drafts are
+    really ignored, two formats at the root and the same two a level deeper, so neither an entry a
+    later `!` negation cancels, a rule naming one file, nor a rule naming one extension is mistaken
+    for protection. The file is read and appended as bytes, so no encoding can abort the command and
+    every existing byte survives untouched. Without git the text check decides by the same rules: the
+    last rule naming `art/staging` wins, and the note says git was not asked. Nothing here may abort
+    the caller's own work, so a missing git, a directory outside a repository or a `.gitignore` that
+    cannot be read or written prints one short line and returns None.
     """
     root, note = repository_root(start)
     if root is None:
@@ -335,6 +442,8 @@ def ensure_staging(start=None):
         except OSError as error:
             _staging_note("cannot read %s: %s" % (ignore, single_line(error.strerror or error)))
             return None
+    if _carries_staging_exception(data):
+        return None
     ignored = _git_ignores(root)
     if ignored is None:
         _staging_note(note or "git could not answer")

@@ -884,14 +884,16 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the card draws, and a name added to the card reaches the line in the same edit. Every one of them, and a `bash` call whose command word is
     `codegraph`, wears the one heading: `<mark> <short> · <field> (knobs)` for a native
     tool — the short name its card paints (`explore`, `search`, `callers`, `impact`,
-    never the registered one) and the argument its own definition names (`query` for
-    `explore`/`search`, `symbol` for `callers`/`impact`) — and `codegraph · <operation> ·
+    `affected`, never the registered one) and the argument its own definition names (`query` for
+    `explore`/`search`, `symbol` for `callers`/`impact`, `files` for `affected`: that list's
+    entries joined with `, ` in the order the call sent them, and no field when it sent none) —
+    and `codegraph · <operation> ·
     <query> (knobs)` for the `codegraph` tool, a `bash` card naming the command itself
     instead (S1); then, for a native tool, the explored checkout's last segment when `projectPath`
     names another one (S4 of the earlier feature, still a trailing ` · <segment>`; a
     `file` argument is a knob, never a segment), and the knobs the call ITSELF set —
     `explore`: `maxFiles`; `search`: `kind`, `limit`; `callers`: `file`, `limit`,
-    `offset`; `impact`: `file`, `depth`; the `codegraph` tool and `bash`: none — in that
+    `offset`; `impact`: `file`, `depth`; the `codegraph` tool, `affected` and `bash`: none — in that
     declared order, in one parenthetical, in the subtitle's `muted` role. A knob
     nobody passed is never invented, and the parenthetical is kept whole while the
     FIELD is what the one-row clip truncates (the `subtitleFit` seam of invariant 17),

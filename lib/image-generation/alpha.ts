@@ -1,8 +1,8 @@
 'use strict';
-// T32 (S30 — image-generation): what the SAVED bytes' header says about alpha, and nothing more.
+// What the SAVED bytes' header says about alpha, and nothing more.
 //
-// S24 makes transparency a property of the file, not a promise of the prompt, and S30 makes the tool
-// report it honestly: `present`, `absent` or `unverified`. This module answers only from the HEADER
+// Transparency is a property of the file, not a promise of the prompt, and the tool
+// reports it honestly: `present`, `absent` or `unverified`. This module answers only from the HEADER
 // of the bytes the tool already saved and never from the prompt, the route or the wire's own claim:
 // - PNG: colour type 4 (greyscale+alpha) or 6 (RGBA) carries an alpha channel, and so does any colour
 //   type followed by a `tRNS` chunk (a palette with transparency, or one transparent colour);

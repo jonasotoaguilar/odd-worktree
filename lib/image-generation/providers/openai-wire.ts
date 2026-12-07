@@ -1,5 +1,5 @@
 'use strict';
-// T11 (S8 — image-generation): the OpenAI image wire.
+// The OpenAI image wire.
 //
 // This adapter speaks the OpenAI Images API that Pi's `openai` provider already
 // authenticates: the key is awaited from Pi in the request path, never read from our
@@ -111,7 +111,7 @@ function discard(response) {
   }
 }
 
-// T26 (S20): the STATUS is the only signal read off a refused answer — never its body — and it is
+// The STATUS is the only signal read off a refused answer — never its body — and it is
 // mapped to the three classes the tool must be able to tell apart: a rejected credential (401/403),
 // an exhausted quota or rate limit (429) and a model the service does not know (404). Everything else
 // stays the one backend refusal.

@@ -1,5 +1,5 @@
 'use strict';
-// T2 (S2, S3 — image-generation): the bounded Codex Responses transport behind the
+// The bounded Codex Responses transport behind the
 // ChatGPT subscription slice.
 //
 // This module owns ONE outbound request and ONE inbound stream:
@@ -31,8 +31,8 @@
 //   exactly the announced decoded length, and a structurally valid PNG — signature, one
 //   13-byte IHDR with sane bounded dimensions, at least one nonempty IDAT, and a final
 //   IEND that ends the buffer — unless the caller asked for jpeg or webp, where the format's own
-//   signature (and, for jpeg, its end marker) is all this transport claims to have read: T32 (S30)
-//   puts `output_format` and `background` in the `image_generation` tool declaration, so the bytes
+//   signature (and, for jpeg, its end marker) is all this transport claims to have read: the
+//   `image_generation` tool declaration carries `output_format` and `background`, so the bytes
 //   that come back are the format that was asked for. Structure only: nothing here decodes zlib or
 //   claims that the pixels are valid. A URL, a data URL, an HTML error page or a second image is
 //   refused as data this client does not accept.
@@ -54,7 +54,7 @@ const SUBSCRIPTION_ENDPOINT = 'https://chatgpt.com/backend-api/codex/responses';
 const RESPONSE_MODEL = 'gpt-6-astra';
 // What the request asks the tool for; a completed call must decode to one.
 const OUTPUT_FORMAT = 'png';
-// T32 (S30): the formats and backgrounds the Responses `image_generation` tool declaration accepts.
+// The formats and backgrounds the Responses `image_generation` tool declaration accepts.
 // `png` is the default this transport asks for, so a caller that names neither keeps the observed body.
 const OUTPUT_FORMATS = Object.freeze(['png', 'jpeg', 'webp']);
 const BACKGROUNDS = Object.freeze(['transparent', 'opaque', 'auto']);
@@ -137,10 +137,11 @@ function reportStage(onStage, stage) {
 
 // The observed request body. No session, cache or correlation key beyond the client's
 // own per-request id header: nothing here ties one generation to another. `model` is
-// the routing model the caller named, or the observed default. T32 (S30): the
+// the routing model the caller named, or the observed default. The
 // `image_generation` tool declaration carries the output format the call asks for and, only when the
 // caller named one, the background — both are fields that declaration documents, and neither is
-// invented here. The default (png, no background field) is the body the observed wire already had.
+// invented here. The default (png, no background field) is the smallest body: a call that names
+// neither asks for png and sends no background field.
 // The caller's two options for the request body, plus the reference images it carries. Each is
 // checked below: an unknown value is refused, never formatted into the wire.
 interface RequestBodyOptions {
@@ -158,7 +159,7 @@ function requestBody(prompt, model, options: RequestBodyOptions = {}) {
     tool.background = options.background;
   }
   // Reference images follow the prompt in the same user message, as the backend's own `input_image`
-  // data URLs; a call without any sends exactly the body it always sent.
+  // data URLs; a call without any sends no image part at all.
   const content: any[] = [{ type: 'input_text', text: prompt }];
   const images = options === null || options === undefined || !Array.isArray(options.images) ? [] : options.images;
   for (const image of images) {
@@ -335,7 +336,7 @@ function assertPngStructure(bytes) {
   throw malformed(); // no IEND, or a truncated chunk
 }
 
-// T32 (S30): a non-PNG answer is checked for the signature its own format carries and nothing more.
+// A non-PNG answer is checked for the signature its own format carries and nothing more.
 // The tool checks the structure of what it saves, and this transport never claims more than the
 // header it read; a body in no format this client asked for, or a truncated one, is refused.
 function assertFormatHeader(bytes, outputFormat) {
@@ -528,11 +529,11 @@ async function readStream(response, signal, limits, outputFormat) {
   return imageBytes;
 }
 
-// The subscription slice's one request: the prompt in, one image out — the format the call asks for
-// (png by default), and the background only when the call or the settings block named one.
-// The whole request this client is handed: what to generate, the credential the caller resolved, the
-// caller's deadline and progress sink, and the seam it reaches the network through. Nothing here is
-// trusted — each field is checked where it is used.
+// The whole subscription request this client is handed: what to generate, the credential the caller
+// resolved, the caller's deadline and progress sink, and the seam it reaches the network through. The
+// answer is one image in the format the call asks for (png by default), with the background only when
+// the call or the settings block named one. Nothing here is trusted — each field is checked where it
+// is used.
 interface SubscriptionRequestOptions {
   prompt?: any;
   model?: any;
@@ -573,7 +574,7 @@ async function requestSubscriptionImage(options: SubscriptionRequestOptions = {}
   if (typeof fetchImpl !== 'function') throw new SubscriptionImageError('request_failed');
 
   const bounds = { ...DEFAULT_LIMITS, ...(limits && typeof limits === 'object' ? limits : {}) };
-  // T32 (S30): the body is built here, before the request, so an option this tool declares but this
+  // The body is built here, before the request, so an option this tool declares but this
   // client cannot send is refused without spending a request.
   const body = requestBody(prompt, model, { outputFormat, background, images });
   const format = outputFormat === undefined ? OUTPUT_FORMAT : outputFormat;
@@ -594,7 +595,7 @@ async function requestSubscriptionImage(options: SubscriptionRequestOptions = {}
   }
 
   // Only an integer HTTP status is a status; anything else is refused, never read.
-  // T26 (S20): the status is the ONLY signal taken from a refused answer, and it is mapped to the
+  // The status is the ONLY signal taken from a refused answer, and it is mapped to the
   // classes the tool reports: a rejected login (401/403), an exhausted quota or rate limit (429) and a
   // routing model the service does not know (404). The body is never inspected.
   const status = response && Number.isInteger(response.status) ? response.status : 0;
@@ -635,6 +636,6 @@ module.exports = {
   SUBSCRIPTION_ENDPOINT,
   DEFAULT_LIMITS,
   // The model this transport asks the backend for. Exported because it is also the routing id
-  // `/image-generation` prefers as the codex default (S13), and one id with two spellings is one too many.
+  // `/image-generation` prefers as the codex default, and one id with two spellings is one too many.
   RESPONSE_MODEL,
 };

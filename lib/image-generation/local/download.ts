@@ -1,7 +1,7 @@
 'use strict';
-// image-generation T18 (S9): the HTTPS download the install path needs.
+// The HTTPS download the install path needs.
 //
-// What this module owns: ONE outbound download, and nothing else. S9's install is only real when
+// What this module owns: ONE outbound download, and nothing else. The install is only real when
 // the bytes can arrive, so this is the transport the store runs — the store decides what to
 // install and verifies it; this module only moves bytes into a file.
 //
@@ -372,10 +372,10 @@ function abortGate(signal) {
   };
 }
 
-// One download into one file: resume, bound, refuse and stream. The only failure this module raises
-// is a `DownloadError`; the store decides what a failed download means for an install.
-// What one download is asked to do: where the bytes come from, where they land, the size the catalog
-// states and the caller's deadline, progress sink and network seam. Each is checked where it is used.
+// One download into one file: where the bytes come from, where they land, the size the catalog
+// states and the caller's deadline, progress sink and network seam. Each is checked where it is
+// used. The only failure this module raises is a `DownloadError`; the store decides what a failed
+// download means for an install.
 interface DownloadOptions {
   url?: any;
   expectedHost?: any;
@@ -519,7 +519,7 @@ function closeQuietly(fd) {
 }
 
 // The transport the store runs: its request is the store's own (`id`, `file`, `target`,
-// `expectedBytes`, `signal`, `onProgress`). T29 (S33b): an entry is a list of components, so the URL
+// `expectedBytes`, `signal`, `onProgress`). An entry is a list of components, so the URL
 // fetched is the COMPONENT's own published source, and the host, the byte bound and the publisher hop
 // are all read from that component in the catalog — a caller's `source` is never fetched, so a
 // tampered request cannot redirect the download at all. A request naming a file this catalog does not

@@ -1,6 +1,6 @@
 'use strict';
-// T6/T11 (S7, S8 — image-generation): the image settings block in Pi's own settings
-// documents, and the one validated write `/image-generation` needs.
+// The image settings block in Pi's own settings documents, and the one validated write
+// `/image-generation` needs.
 //
 // This module owns no file of this package. The block is one namespaced key,
 // `imageGeneration`, inside Pi's settings document:
@@ -18,16 +18,16 @@
 //
 // The block has a default destination plus one optional directory, not a save-mode
 // matrix: `saveDir` is the only destination key, beside `transport`, `outputFormat`,
-// `background` and the SELECTED PROVIDER `provider` (S15). One model is remembered
+// `background` and the SELECTED PROVIDER `provider`. One model is remembered
 // PER PROVIDER — `<provider>Model` for `codex`, `openai`, `google` and `openrouter` — so choosing a
 // model for one provider never changes the selected provider and never overwrites another
-// provider's model. No thinking level is stored (S10): a key such as `codexEffort` is not part of
+// provider's model. No thinking level is stored: a key such as `codexEffort` is not part of
 // this block, so it is never read, never written and never removed — a document that holds one
 // keeps it exactly as its owner left it, byte for byte.
 //
-// The pre-T26 `model` (spelled `<provider>:<model>`) is still read and still validated: an
-// existing document keeps working as that provider's model, which is what makes the migration in
-// `selectedProvider` and `modelForProvider` one with no re-pick and no rewrite of the person's file.
+// The `model` spelling `<provider>:<model>` is still read and still validated: an existing document
+// keeps working as that provider's model, so a selection made before the per-provider keys needs no
+// re-pick and the person's file is never rewritten.
 //
 // Writing is BYTE PRESERVING for everything it does not change. The write parses only
 // enough JSON structure to locate the namespace block and the one value span, then
@@ -44,11 +44,11 @@
 // The surface `/image-generation`, the selection resolver and the tool call:
 //   NAMESPACE, SETTING_KEYS
 //   readImageSettings({ pi, ctx, env, fs })
-//   providerSources({ ctx, env, fs })   — which document holds `provider` (T31)
+//   providerSources({ ctx, env, fs })   — which document holds `provider`
 //   effectiveImageSettings({ pi, ctx, env, fs, overrides })
 //   writeImageSetting({ document, key, value, ctx, env, fs })
 //   selectedProvider(block), modelForProvider(block, id)
-//   modelSource(documents, id)          — the model in effect and the document supplying it (S7)
+//   modelSource(documents, id)          — the model in effect and the document supplying it
 //   modelKeyFor(id), LOCAL_SELECTION_PREFIX, PROVIDER_SELECTION_IDS
 //
 // `fs` is a test seam; production callers omit it. The functions are synchronous and
@@ -67,7 +67,7 @@ const SETTING_VALUES = Object.freeze({
   background: Object.freeze(['transparent', 'opaque', 'auto']),
 });
 
-// T26 (S15, S16): the one selected provider, and the four external ids it can name. A local model is
+// The one selected provider, and the four external ids it can name. A local model is
 // spelled `local:<id>`, the same spelling `/image-generation` offers and the tool dispatches.
 const SELECTED_PROVIDER_KEY = 'provider';
 const LOCAL_SELECTION_PREFIX = 'local:';
@@ -76,8 +76,8 @@ const SETTING_PATTERNS = Object.freeze({
   provider: /^(?:codex|openai|google|openrouter|local:[A-Za-z0-9][A-Za-z0-9._-]*)$/,
 });
 
-// `model` is the pre-T26 spelling, read as the legacy selection and never written by this build's
-// picker again. The per-provider keys are the shape that replaces it.
+// `model` is the older spelling of a selection: read as the legacy selection and never written by
+// this build's picker. The per-provider keys are what it writes instead.
 const STRING_KEYS = Object.freeze([
   'saveDir',
   'model',
@@ -139,9 +139,9 @@ function modelKeyFor(providerId) {
   return `${providerId}Model`;
 }
 
-// The pre-T26 selection, read as it was written: one `model` spelled `<provider>:<model>`. It is
-// never guessed at — an unattributable spelling selects nothing — and it is never rewritten, so a
-// document from before T26 keeps working exactly as its owner left it.
+// The selection an older document states: one `model` spelled `<provider>:<model>`. It is
+// never guessed at — an unattributable spelling selects nothing — and it is never rewritten, so
+// such a document keeps working exactly as its owner left it.
 function legacySelection(block) {
   if (!isPlainObject(block) || !isNonblankString(block.model)) return { provider: '', model: '' };
   const stored = block.model.trim();
@@ -195,8 +195,6 @@ function projectTrusted(ctx) {
   }
 }
 
-// The document path this setting belongs to. Kept public for T12's notice text.
-//
 // The seam every read and write below accepts: Pi's own host objects (`pi`, `ctx`), the process
 // environment, an injected `fs`, and the document/key/value a write targets. All of it is the
 // caller's, so every field is optional and each function defaults what it is not given.
@@ -260,7 +258,7 @@ function readFromDocuments({ ctx, env, fs: fsImpl = fs }: ImageSettingsSeam = {}
   return merged;
 }
 
-// T31 (S31a): WHERE the selected provider came from, so the caller can keep the two scopes apart
+// WHERE the selected provider came from, so the caller can keep the two scopes apart
 // and replace a dead value in the document that held it. The merged block `readImageSettings`
 // returns cannot answer that — Pi's own view is already project over global — so this reads each
 // document on its own and reports the value each one holds. It is total: a document that cannot be
@@ -317,7 +315,7 @@ function hostBlock(pi) {
   return null;
 }
 
-// S7 (image-ux-fixes): the model in effect for one external provider AND the document that supplies
+// The model in effect for one external provider AND the document that supplies
 // it, resolved exactly the way the merged block (`global` under `project`) resolves it: the
 // structured `<provider>Model` of the project document, else the global one's, then the legacy
 // `<provider>:<model>` spelling of the project document, else the global one's. `scope` is "" when no
@@ -356,8 +354,6 @@ function effectiveImageSettings({ pi, ctx, env, fs: fsImpl = fs, overrides = {} 
   }
   return result;
 }
-
-// --- byte-preserving JSON splice ----------------------------------------------------
 
 function fail() {
   throw new SettingsError('write_failed');
@@ -501,8 +497,6 @@ function spliceSetting(text, key, value) {
   if (!target) return insertProperty(text, block, key, valueText);
   return `${text.slice(0, target.valueStart)}${valueText}${text.slice(target.valueEnd)}`;
 }
-
-// --- project path safety and atomic replacement --------------------------------------
 
 function inside(root, target) {
   const relative = path.relative(root, target);

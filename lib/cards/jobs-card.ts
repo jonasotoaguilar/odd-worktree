@@ -1,13 +1,13 @@
 'use strict';
 // The jobs card: `bash_background`, `monitor`, `job_stop` and `job_list` drawn on this
-// package's card substrate (`lib/shell-card.js`), in whichever style the shell has chosen.
+// package's card substrate (`./shell-card.ts`), in whichever style the shell has chosen.
 //
 // Gentle Shell registers those four tools with no renderer of their own, so Pi draws its
 // plain default box and the conversation's card style (neon or float) never reaches them.
-// This module is the drawing half; `lib/jobs-card-resolver.js` decides WHEN it is used — only
+// This module is the drawing half; `./jobs-card-resolver.ts` decides WHEN it is used — only
 // while the shell API's `Card tool` line answers `activity` for the tool being drawn.
 //
-// It is shaped exactly like `lib/file-card.js` and shares its helpers (tone, expand hint,
+// It is shaped exactly like `../files/file-card.ts` and shares its helpers (tone, expand hint,
 // theme fallback, result text, the bounded body preview), so the two cards read as one family.
 //
 // What the card never decides:
@@ -156,7 +156,7 @@ function jobCallRows(tool, args, context, paint, metrics, width) {
 /**
  * The rows Pi's own drawing states for one half of this tool while the `Card tool` line
  * says anything but `activity`: the host's fallback text inside the host's own box (or bare,
- * for a tool that frames itself), reproduced by `lib/file-card.js` because Pi builds them
+ * for a tool that frames itself), reproduced by `../files/file-card.ts` because Pi builds them
  * inside its own component and publishes neither.
  */
 function hostRows(slot, tool, seams, shell, context, paint, width, input) {

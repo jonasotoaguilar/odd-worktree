@@ -1,14 +1,12 @@
 'use strict';
-// T12 (S9, S10, S13), T27 (S17, S18, S19) and T31 (S31a, S31b — image-generation):
 // `/image-generation`, one command that opens a TWO-ENTRY picker and, inside each entry, its own list.
 //
-// The screens (T27, S17): the entry screen has exactly two focusable rows — `External providers`
-// and `Local models`; the old flat list's section HEADINGS were focusable rows and are not rows
-// any more. Above every screen ride the two header lines S19 asks for — the SELECTED provider and
-// the SELECTED model, resolved with the same `selection.ts` call the tool makes, so the header can
-// never disagree with what a call would use — and below it the legend. T31 adds the SCOPE that
-// supplies the provider to the first header line (`provider: codex · project`). The panel itself is
-// the pure `lib/image-generation/picker-view.ts`, mounted through `ctx.ui.custom` in the INPUT SLOT
+// The screens: the entry screen has exactly two focusable rows — `External providers` and `Local
+// models`. Above every screen ride the two header lines — the SELECTED provider and the SELECTED
+// model, resolved with the same `selection.ts` call the tool makes, so the header can never disagree
+// with what a call would use — and below it the legend. The first header line also names the SCOPE
+// that supplies the provider (`provider: codex · project`). The panel itself is the pure
+// `lib/image-generation/picker-view.ts`, mounted through `ctx.ui.custom` in the INPUT SLOT
 // — no options object, the slot Pi's own dialogs use — so it is laid out in the screen instead of
 // composited over the input; a host without `ctx.ui.custom` gets the same two levels through
 // `ctx.ui.select`, with one explicit `Use as image provider: <label>` row per provider, so the
@@ -16,13 +14,13 @@
 //
 // Inside the external list:
 //   - enter opens that READY provider's MODEL list. The choice is written under THAT provider's own
-//     key (`<provider>Model`, T26), so one provider's pick never touches another's or the selection.
+//     key (`<provider>Model`), so one provider's pick never touches another's or the selection.
 //     Nothing else is collected: there is no second step, so a pick is one write.
 //   - enter on a provider that is NOT ready closes the panel and hands the person to Pi's own
-//     `/login` (S31b): the editor is prefilled with `/login <id>` through `ctx.ui.setEditorText` and
+//     `/login`: the editor is prefilled with `/login <id>` through `ctx.ui.setEditorText` and
 //     submitted for them, so Pi's login panel opens with no key pressed, and ONE fixed notice says
 //     what happened. This package never writes a credential.
-//   - `d` makes the focused provider the GLOBAL default and `s` the PROJECT one (S31a), each only
+//   - `d` makes the focused provider the GLOBAL default and `s` the PROJECT one, each only
 //     when it is ready; otherwise `selection.ts`' fixed refusal sentence is posted as one line in the
 //     chat and nothing changes. The project write needs a trusted project: untrusted (or unwritable)
 //     posts one fixed sentence and writes nothing.
@@ -32,12 +30,12 @@
 //     so explicitly when the licence is NON-COMMERCIAL — and only then does the download start,
 //     through the shipped HTTPS transport (`local/download.ts`), with progress and one cancel path
 //     (Escape). An installed row offers removal after a confirmation that names the file and its
-//     size. T36 (S36): the install runs INSIDE the mounted panel — `chooseLocal` through the view's
+//     size. The install runs INSIDE the mounted panel — `chooseLocal` through the view's
 //     `install` seam — so the block under the list shows the component being fetched, its bytes, the
 //     set's total and the phase the store really reports (`downloading`, `verifying`, `publishing`),
 //     Escape cancels it from either the panel or the terminal, and the panel is mounted again with
 //     the row's new state only after the install ends.
-//   - T35 (S35): when the native runtime binding does not resolve, that same confirmation carries
+//   - when the native runtime binding does not resolve, that same confirmation carries
 //     ONE more line, `Runtime: missing · installs with the model`, and confirming installs
 //     `stable-diffusion-cpp-node-api@0.15.0` ONCE into `<agent dir>/npm` (`local/runtime-install.ts`,
 //     a fixed argv with no shell) BEFORE a byte of weights. A runtime that cannot be installed —
@@ -75,7 +73,7 @@ const store = require('./local/store.ts');
 const selection = require('./selection.ts');
 const picker = require('./picker-view.ts');
 
-// S17: the two entries of the entry screen (spelled once in the view) and the one cancel line.
+// The two entries of the entry screen (spelled once in the view) and the one cancel line.
 const EXTERNAL_HEADER = picker.EXTERNAL_ENTRY;
 const LOCAL_HEADER = picker.LOCAL_ENTRY;
 const PICKER_TITLE = picker.PANEL_TITLE;
@@ -83,15 +81,15 @@ const CANCEL = 'Cancel';
 // The select fallback's explicit row per provider, and its way back to the two entries.
 const USE_AS = 'Use as image provider: ';
 const BACK = 'Back';
-// The one selected provider lives in this key (T26); everything else is per provider.
+// The one selected provider lives in this key; everything else is per provider.
 const SELECTED_PROVIDER_KEY = 'provider';
 // The panel mounts in the INPUT SLOT — `ctx.ui.custom` with no options object, the slot Pi's own
 // dialogs (`/gentle:rdd` among them) use — so the editor is replaced while it is open and the frame
 // the view draws is laid out in the screen instead of composited over the input.
 const PANEL_MAX_ROWS = 24;
 
-// S13: `codex` is the subscription provider, not `openai`; its credential and its model list are
-// the account login's. `CODEX_ASTRA_MODEL` is the astra default S13 names — the id the subscription
+// `codex` is the subscription provider, not `openai`; its credential and its model list are
+// the account login's. `CODEX_ASTRA_MODEL` is the astra default — the id the subscription
 // transport itself asks the backend for, imported from that module so there is one spelling of it —
 // and it is only ever a DEFAULT: the ids offered come from Pi, and an id that is not listed in Pi's
 // catalog is never offered.
@@ -102,16 +100,15 @@ const CODEX_ASTRA_MODEL = subscription.RESPONSE_MODEL;
 
 // The settings document the choice is written into: Pi's own global one.
 const SETTINGS_DOCUMENT = 'global';
-// T31 (S31a): `s` writes the project document, which exists for Pi only when it trusts the project,
+// `s` writes the project document, which exists for Pi only when it trusts the project,
 // and `d` the global one. The scope an effect carries decides which.
 const PROJECT_DOCUMENT = 'project';
 const GLOBAL_SCOPE = 'global';
 const PROJECT_SCOPE = 'project';
-// The one login hand-off (S31b): this package prefills Pi's own command; it never runs the login.
+// The one login hand-off: this package prefills Pi's own command; it never runs the login.
 const LOGIN_COMMAND = '/login ';
-// One key at a time, and one model PER PROVIDER: T26 replaces the single provider-qualified `model`
-// with `<provider>Model`, so a pick for one provider never overwrites another provider's model and
-// never changes the selected provider.
+// One key at a time, and one model PER PROVIDER: `<provider>Model` means a pick for one provider
+// never overwrites another provider's model and never changes the selected provider.
 function modelKey(entry) {
   return settings.modelKeyFor(entry.id);
 }
@@ -166,8 +163,6 @@ function setStatus(ui, text) {
   }
 }
 
-// --- the external section ---------------------------------------------------------------
-
 // The version a routing id names, e.g. `gpt-6.2-sol` -> [6, 2]. An id without one never wins a
 // "newest" comparison.
 function versionOf(id) {
@@ -186,7 +181,7 @@ function compareVersions(left, right) {
   return 0;
 }
 
-// S13's fallback order for the newest listed id: the highest version, first listed on a tie.
+// The fallback order for the newest listed id: the highest version, first listed on a tie.
 function newestModelId(ids) {
   let best = '';
   let bestVersion = null;
@@ -201,7 +196,7 @@ function newestModelId(ids) {
   return best;
 }
 
-// S13: the astra default when it is listed, else the newest listed, else the session's own
+// The astra default when it is listed, else the newest listed, else the session's own
 // `openai-codex` model. Nothing else is ever the default.
 function defaultCodexModel(models, sessionModelId = '') {
   const ids = models.map((model) => model.id);
@@ -221,7 +216,7 @@ function sessionCodexModelId(ctx) {
 }
 
 // The codex entries: Pi's ids. When Pi lists none, the session's own model is the single entry,
-// which is what makes S13's third fallback reachable.
+// which is what makes the session-model fallback reachable.
 function codexModels({ registry, sessionModelId }) {
   const seen = new Set();
   const models = [];
@@ -265,7 +260,7 @@ function externalEntries({ registry, ctx }) {
   return [codexEntry({ registry, ctx }), ...roster];
 }
 
-// S10/T26: the one spelling a notification uses. Every pick is reported PROVIDER-QUALIFIED
+// The one spelling a notification uses. Every pick is reported PROVIDER-QUALIFIED
 // (`codex:<routing id>`, `openai:<model>`, `google:<model>`, `openrouter:<model>`), so a person reads
 // the same spelling the tool and the schema name, while the document holds the bare model under that
 // provider's own key.
@@ -280,7 +275,7 @@ function storedModelFor(entry, block) {
   return settings.modelForProvider(block, entry.id);
 }
 
-// S7: the scope suffix names the document that supplies the model ACTUALLY in effect (S7), read from
+// The scope suffix names the document that supplies the model ACTUALLY in effect, read from
 // each document's own block — so a model chosen for the project stays the project's even when it
 // names the same id the global selection names, and a document holding some other spelling is never
 // credited with a model it does not supply. `model` is that model, as the merged read resolves it;
@@ -307,9 +302,7 @@ function modelOptionLine(model, currentModel, defaultModel) {
   return model.id;
 }
 
-// --- the local section ------------------------------------------------------------------
-
-// S9: the local list keeps every entry of one focus in ONE run — the dominant focus (the one with
+// The local list keeps every entry of one focus in ONE run — the dominant focus (the one with
 // most entries) first, every other focus after it as its own run, and the catalog's own order inside
 // each run — so `general` reads together and the pixel art preset follows it instead of splitting the
 // list. Ties keep the order the focuses first appear in the catalog.
@@ -328,7 +321,7 @@ function orderByFocus(entries) {
 
 // Every local row, with the size that is true for it: the catalog's published download size
 // before an install — the components still missing, and the base a preset needs when it is not there
-// yet (T29) — and the bytes actually on disk after one. `present` is the set of catalog file names
+// yet — and the bytes actually on disk after one. `present` is the set of catalog file names
 // already under the root, read once per frame.
 function localRows({ root, entries }) {
   let installed = [];
@@ -354,7 +347,7 @@ function localRows({ root, entries }) {
   return { rows, unreadable };
 }
 
-// T29 (S33a): the focus comes BEFORE the label, so a person scanning the list reads what each model
+// The focus comes BEFORE the label, so a person scanning the list reads what each model
 // is for first: `local · pixel art · Pixel Art XL (SDXL + LoRA) · not installed · 170.5 MB + base
 // 6.94 GB`. One primary fact per column, and the size column states what an install would download
 // now — the adapter alone when its base is already there, both when it is not.
@@ -374,13 +367,13 @@ function localSizeText(row) {
   return parts.join(' + ');
 }
 
-// S9's confirmation, as the list of facts it owes BEFORE anything is downloaded. The catalog owns
-// the figures, the components and the licence; this function only states them, and says plainly when
-// the licence is NON-COMMERCIAL or when the memory figure is an estimate rather than a measurement.
-// T29 (S33b): a multi-file entry states the total still to download, one line per file it will fetch,
-// and, for a preset, whether its base is already installed or is downloaded with it. T35 (S35): when
-// the native runtime binding does not resolve, ONE extra line says the install brings it along; when
-// it resolves the line is absent, because there is nothing to install.
+// The install confirmation, as the list of facts it owes BEFORE anything is downloaded. The catalog
+// owns the figures, the components and the licence; this function only states them, and says plainly
+// when the licence is NON-COMMERCIAL or when the memory figure is an estimate rather than a
+// measurement. A multi-file entry states the total still to download, one line per file it will
+// fetch, and, for a preset, whether its base is already installed or is downloaded with it. When the
+// native runtime binding does not resolve, ONE extra line says the install brings it along; when it
+// resolves the line is absent, because there is nothing to install.
 function confirmationLines(row, options) {
   const facts = isPlainObject(options) ? options : {};
   const data = catalog.confirmationData(row.entry, { pending: row.pending });
@@ -446,7 +439,7 @@ function storeFailure(error, fallback) {
 
 // The download, with progress and ONE cancel path: Escape, consumed while the download runs and
 // released on every way out. A cancel leaves the store's own `.partial` file and installs nothing.
-// T36 (S36): the progress the store reports goes to the mounted panel through `onProgress` — the
+// The progress the store reports goes to the mounted panel through `onProgress` — the
 // command only adds the footer status line — and `onController` hands the mounted view the one way to
 // abort it, so Escape in the panel and Escape at the terminal are the same cancel.
 async function installLocal({ ui, row, root, entries, transport, onProgress, onController }) {
@@ -475,7 +468,7 @@ async function installLocal({ ui, row, root, entries, transport, onProgress, onC
     }
   }
   // Before the first byte arrives the only total there is is the catalog's stated size for what this
-  // install will fetch: the missing components, its requirements' included (T29).
+  // install will fetch: the missing components, its requirements' included.
   setStatus(ui, `image-generation: downloading ${row.label} ${percentOf({ receivedBytes: 0, totalBytes: row.pending.bytes })}`);
   try {
     await store.installModel({
@@ -549,13 +542,13 @@ async function chooseLocal({ ui, row, root, entries, transport, runtimeMissing, 
     return true;
   }
   const missing = runtimeMissing === true;
-  // S1: when the mounted panel's own confirmation page already answered the question, no host dialog
+  // When the mounted panel's own confirmation page already answered the question, no host dialog
   // is drawn — certainly not one behind the panel the person is reading.
   if (confirmed !== true) {
     const answer = await ui.confirm(`Install ${row.label}?`, confirmationLines(row, { runtimeMissing: missing }));
     if (answer !== true) return false;
   }
-  // T35 (S35): the runtime comes BEFORE the weights. A binding that does not resolve is installed
+  // The runtime comes BEFORE the weights. A binding that does not resolve is installed
   // once, and only then does the model download start; a runtime that cannot be installed downloads
   // NOTHING and leaves the entry not installed, with the one sentence that names the remedy.
   if (missing) {
@@ -568,9 +561,7 @@ async function chooseLocal({ ui, row, root, entries, transport, runtimeMissing, 
   return installLocal({ ui, row, root, entries, transport, onProgress, onController });
 }
 
-// --- the external choice ----------------------------------------------------------------
-
-// S18: the model of ONE external provider, chosen whether or not that provider is connected — the
+// The model of ONE external provider, chosen whether or not that provider is connected — the
 // model pick never changes the selected provider and never touches another provider's keys. Only a
 // provider that lists no models at all is refused, because there is nothing to choose.
 async function chooseProviderModel({ ui, entry, stored, settingsTarget, scope }) {
@@ -585,7 +576,7 @@ async function chooseProviderModel({ ui, entry, stored, settingsTarget, scope })
   const chosen = entry.models.find((model) => modelOptionLine(model, currentModel, entry.defaultModel) === answer);
   if (chosen === undefined) return false;
 
-  // S2/S7: the model goes to the SAME document the provider selection lives in — the project
+  // The model goes to the SAME document the provider selection lives in — the project
   // document while the header says `provider: codex · project` — so a model chosen for the project
   // stays the project's, even when it names the same model the global selection names.
   const document = scope === PROJECT_SCOPE ? PROJECT_DOCUMENT : (settingsTarget.document || SETTINGS_DOCUMENT);
@@ -601,7 +592,7 @@ async function chooseProviderModel({ ui, entry, stored, settingsTarget, scope })
   return true;
 }
 
-// S18/S31a: `d` writes the GLOBAL default and `s` the PROJECT provider. The entry becomes the
+// `d` writes the GLOBAL default and `s` the PROJECT provider. The entry becomes the
 // selected provider only when `selection.canSelect` says it is ready (external) or installed with
 // this build's runtime binding (local). Otherwise the one fixed refusal sentence is posted as a
 // single chat line through `notify` — the same channel every other notice of this command uses —
@@ -632,7 +623,7 @@ function selectProvider({ ui, id, scope, settingsTarget, canSelect }) {
   return true;
 }
 
-// S31b: the Pi provider id whose `/login` entry connects one image provider. `codex` is the
+// The Pi provider id whose `/login` entry connects one image provider. `codex` is the
 // subscription, whose image login this package registers (`codex-images`); every roster entry
 // already carries its own credential provider, so nothing is spelled twice.
 function loginIdFor(id) {
@@ -641,7 +632,7 @@ function loginIdFor(id) {
   return definition === undefined ? '' : definition.credential.provider;
 }
 
-// S31b: Pi 1.8 hands `/login` to its own terminal handler before any extension sees it and exposes no
+// Pi 1.8 hands `/login` to its own terminal handler before any extension sees it and exposes no
 // function that starts a login, so this hand-off writes Pi's own command into the editor AND submits
 // it, which is what opens the login panel without the person typing anything. The submit is ONE
 // synthetic Enter pushed into the terminal's input on the next tick — after the host restored the
@@ -705,11 +696,9 @@ function handOffToLogin({ ui, id, label, submit }) {
   return true;
 }
 
-// --- the ground the picker reads ---------------------------------------------------------
-
 // Whether this build can generate locally at all, read the way the tool reads it: the native
 // runtime binding must resolve — beside this package, or in the copy `runtime-install.ts` puts under
-// Pi's agent directory (T35). An injected `binding` is used as given by a suite.
+// Pi's agent directory. An injected `binding` is used as given by a suite.
 function probeLocalBinding(env) {
   try {
     return runtimeInstall.resolveBinding({ env });
@@ -729,7 +718,7 @@ function bindingPresent(binding) {
   return runtime.isBinding(binding) === true;
 }
 
-// T35: the runtime install as this command runs it. An injected seam is used as given; otherwise the
+// The runtime install as this command runs it. An injected seam is used as given; otherwise the
 // shipped one installs `stable-diffusion-cpp-node-api@0.15.0` into `<agent dir>/npm` with a fixed
 // argv and no shell. Either way the answer is normalised here, so a seam that throws or answers
 // nothing still posts the ONE fixed sentence naming the manual command.
@@ -753,8 +742,8 @@ function runtimeSeam(env, injected) {
 // Everything one frame needs, read fresh on every mount: the stored block, the external roster with
 // its line, the local rows with theirs, and the SELECTED provider resolved with the same call the
 // tool makes (`selection.resolveSelection`), so the header can never disagree with a call — including
-// which document supplies it, which is what each header line's scope suffix names (T31 for the
-// provider, S7 for the model). Nothing is persisted here: the picker only reads.
+// which document supplies it, which is what each header line's scope suffix names. Nothing is
+// persisted here: the picker only reads.
 function pickerGround({ pi, ctx, env, fsOptions, registry, root, entries, binding }) {
   let stored = {};
   try {
@@ -762,8 +751,8 @@ function pickerGround({ pi, ctx, env, fsOptions, registry, root, entries, bindin
   } catch {
     stored = {};
   }
-  // Each document on its own, so the header can say which one supplied the provider AND the model
-  // (S7): two stored values can be the same id and still belong to different scopes.
+  // Each document on its own, so the header can say which one supplied the provider AND the model:
+  // two stored values can be the same id and still belong to different scopes.
   const documents = settings.documentSources({ ctx, env, ...fsOptions });
   let sources = {
     project: settings.selectedProvider(documents.project),
@@ -796,12 +785,12 @@ function pickerGround({ pi, ctx, env, fsOptions, registry, root, entries, bindin
       ready: entry.status === providers.STATUS.READY,
       line: providerRowLine(entry, stored),
       model,
-      // S7: the document that supplies that model, if any.
+      // The document that supplies that model, if any.
       modelScope: modelScopeOf(documents, entry, model),
       entry,
     };
   });
-  // T35 (S35): whether a local install has to bring the native runtime along, read from the same
+  // Whether a local install has to bring the native runtime along, read from the same
   // answer `selection` uses, so the confirmation line and `d`'s refusal can never disagree.
   const runtimeMissing = selectionLocals.binding !== true;
   const localRowsForView = locals.rows.map((row) => ({
@@ -810,8 +799,8 @@ function pickerGround({ pi, ctx, env, fsOptions, registry, root, entries, bindin
     installed: row.installed !== null,
     line: localRowLine(row),
     row,
-    // S1: the facts this row's install question owes, drawn as a page of the panel itself — the same
-    // lines the host dialog used to show, so nothing a person accepts becomes less specific.
+    // The facts this row's install question owes, drawn as a page of the panel itself, so nothing a
+    // person accepts is less specific than the host dialog's own wording.
     confirmation: row.installed === null ? confirmationLines(row, { runtimeMissing }).split('\n') : [],
   }));
   return {
@@ -856,18 +845,16 @@ function panelRows(hostTui) {
   return Math.min(rows, PANEL_MAX_ROWS);
 }
 
-// --- the command ------------------------------------------------------------------------
-
 // The local models directory: Pi's own agent directory, the one `settings` resolves, plus one
 // name. An injected `modelsRoot` replaces it, which is how a suite stays out of the person's disk.
 function localRoot(env) {
   return path.join(path.dirname(settings.documentPath({ document: 'global', env })), 'image-models');
 }
 
-// T27 (S17-S19): the `/warp`-style panel. One loop: mount the pure view, act on the effect it
+// The `/warp`-style panel. One loop: mount the pure view, act on the effect it
 // resolves with, then mount it again on the screen the person was in, so a `d` or an install leaves
 // the header and the list showing the truth. A refusal never leaves the view — it is a chat notice.
-// T36 (S36): a local row's install runs through the view's own `install` seam, so the panel the person
+// A local row's install runs through the view's own `install` seam, so the panel the person
 // is looking at draws the download block while it happens; when it ends the view settles with
 // `refresh` and this loop mounts it again with the ground read fresh and the row telling the truth.
 async function runPickerPanel({ ui, ground, settingsTarget, root, entries, transport, helpers, ensureRuntime, runtimeFailure, submitEditor }) {
@@ -903,7 +890,7 @@ async function runPickerPanel({ ui, ground, settingsTarget, root, entries, trans
         install: async (rowId, onProgress, options) => {
           const row = g.view.locals.find((entry) => entry.id === rowId);
           if (row === undefined) return;
-          // S1: the panel's own confirmation page already answered the install question, so the host
+          // The panel's own confirmation page already answered the install question, so the host
           // dialog is not drawn a second time — and never behind the panel.
           if (await chooseLocal({
             ui,
@@ -928,25 +915,25 @@ async function runPickerPanel({ ui, ground, settingsTarget, root, entries, trans
         done,
       }));
     } catch {
-      // T25: a host that cannot draw the panel is one fixed sentence, never a stack. The registered
+      // A host that cannot draw the panel is one fixed sentence, never a stack. The registered
       // handler turns this into `picker_failed`; the run itself stays a report.
       throw new Error('picker_failed');
     }
     if (effect !== null && typeof effect === 'object' && typeof effect.kind === 'string') {
       if (effect.kind === 'close') return { cancelled: true, changed };
-      // S31b: the panel is already closed by the effect that resolved it, so the hand-off is the
+      // The panel is already closed by the effect that resolved it, so the hand-off is the
       // last thing this run does; nothing is written and no second frame is mounted.
       if (effect.kind === 'login') {
         handOffToLogin({ ui, id: effect.id, label: effect.label, submit: submitEditor });
         return { cancelled: true, changed };
       }
       if (effect.kind === 'model') screen = 'external';
-      // T36 (S36): a local row's install ran in place, so the panel comes back on the screen the
+      // A local row's install ran in place, so the panel comes back on the screen the
       // person was in, with the ground read fresh and the row's new state.
       else if (effect.kind === 'refresh' && effect.screen === 'local') screen = 'local';
       if (effect.kind === 'model') {
         const row = g.view.externals.find((entry) => entry.id === effect.id);
-        // S2/S7: the model is written to the document the provider selection lives in.
+        // The model is written to the document the provider selection lives in.
         if (row !== undefined && await chooseProviderModel({
           ui,
           entry: row.entry,
@@ -964,7 +951,7 @@ async function runPickerPanel({ ui, ground, settingsTarget, root, entries, trans
   }
 }
 
-// T27: the same two levels through `ctx.ui.select` for a host with no `ctx.ui.custom`. Each provider
+// The same two levels through `ctx.ui.select` for a host with no `ctx.ui.custom`. Each provider
 // gets its explicit `Use as image provider: <label>` row, so `d`'s capability is not lost; `Back`
 // returns to the two entries and `Cancel` ends the command.
 async function runSelectPicker({ ui, ground, settingsTarget, root, entries, transport, ensureRuntime, runtimeFailure, submitEditor }) {
@@ -1004,7 +991,7 @@ async function runSelectPicker({ ui, ground, settingsTarget, root, entries, tran
     if (row !== undefined) {
       if (screen === 'external') {
         const entry = g.externals.find((candidate) => candidate.id === row.id);
-        // S31b: the same hand-off the panel does — a provider that is not connected sends the
+        // The same hand-off the panel does — a provider that is not connected sends the
         // person to Pi's own `/login` instead of a model list.
         if (row.ready !== true) {
           handOffToLogin({ ui, id: row.id, label: row.label, submit: submitEditor });
@@ -1089,13 +1076,13 @@ async function runImageModelCommand(options: ImageModelCommandOptions = {}) {
   const settingsTarget = { document: documentName, ctx, env, ...fsOptions };
   // The runtime binding: injected as given (including `null`), else probed once per command. It
   // decides whether an INSTALLED local model is selectable, exactly as the tool's resolver does, and
-  // whether an install has to bring the runtime along (T35).
+  // whether an install has to bring the runtime along.
   const binding = Object.prototype.hasOwnProperty.call(opts, 'binding') ? opts.binding : probeLocalBinding(env);
-  // T35 (S35): the ONE seam that can install the native runtime, normalised so every answer is
+  // The ONE seam that can install the native runtime, normalised so every answer is
   // `{ ok: true }` or `{ ok: false, message }` with the filled-in sentence. A suite injects its own,
   // so no test ever runs npm.
   const ensureRuntime = runtimeSeam(env, opts.ensureRuntime);
-  // S31b: the ONE seam that submits the prefilled `/login` command; a suite injects its own so no
+  // The ONE seam that submits the prefilled `/login` command; a suite injects its own so no
   // test ever pushes a keystroke into the terminal.
   const submitEditor = typeof opts.submitEditor === 'function' ? opts.submitEditor : undefined;
   const runtimeFailure = runtimeInstall.failureMessage(runtimeInstall.installPrefix(env));
@@ -1133,7 +1120,7 @@ function registerImageModelCommand(pi) {
       try {
         await runImageModelCommand({ args, ctx, pi, fetchImpl: globalThis.fetch });
       } catch {
-        // T25: the ONE silent path. A host with no `ui`, or one whose `notify` throws, offers no
+        // The ONE silent path. A host with no `ui`, or one whose `notify` throws, offers no
         // channel to report through, and a picker it failed to draw must not take the session
         // down — so the failure falls through unthrown. Everywhere else it is exactly one fixed
         // sentence: never the host's own message, a path or a stack.

@@ -1,5 +1,5 @@
 'use strict';
-// T11 (S8 — image-generation): the Google Gemini image wire.
+// The Google Gemini image wire.
 //
 // This adapter speaks the Google image endpoint Pi's `google` provider already
 // authenticates: the key is awaited from Pi in the request path, never read from our
@@ -97,7 +97,7 @@ function discard(response) {
   }
 }
 
-// T26 (S20): only the STATUS of a refused answer is read, never its body, and it is mapped to the
+// Only the STATUS of a refused answer is read, never its body, and it is mapped to the
 // classes the tool reports: a rejected key (401/403), an exhausted quota or rate limit (429, which is
 // Gemini's own `RESOURCE_EXHAUSTED` status) and a model the service does not know (404).
 const REFUSAL_CODES = Object.freeze({

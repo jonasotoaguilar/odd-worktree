@@ -1,5 +1,5 @@
 'use strict';
-// T17 (S14 — image-generation): the image login is an entry in Pi's OWN `/login` menu, and the
+// The image login: the entry in Pi's OWN `/login` menu that this package registers, and the
 // credential resolution the image tool uses.
 //
 // What this module owns, and refuses to share:
@@ -15,7 +15,7 @@
 // - The credential is `{type:'oauth', access, refresh, expires, accountId}`. `accountId` is a
 //   routing HINT read from the `https://api.openai.com/auth` claim of the JWT; when the token does
 //   not carry one the hint is absent and the server authenticates. It is never borrowed from
-//   another provider, another account, or the chat login (risk item 2: the credential boundary).
+//   another provider, another account, or the chat login.
 // - Every failure is a sanitized error: one of the fixed codes below with one fixed sentence. No
 //   token, body, URL, provider text or raw error is attached or formatted in, so a failure can be
 //   shown and logged without carrying a secret.

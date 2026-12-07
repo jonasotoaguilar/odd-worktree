@@ -1,9 +1,9 @@
 'use strict';
 // The user's own prompt, drawn as a card on this package's substrate
-// (`lib/shell-card.js`), and only while this package's `Card message` switch is On
-// (`lib/card-message.js`). That switch is its own line on the shell API's `Cards` page, so this card
-// no longer follows `Card tool`: `Card tool` keeps the file cards, the jobs card, the
-// CodeGraph card and the two advisory message cards (D3). The assistant's ANSWER is never a card —
+// (`./shell-card.ts`), and only while this package's `Card message` switch is On
+// (`./card-message.ts`). That switch is its own line on the shell API's `Cards` page; `Card tool`
+// keeps the file cards, the jobs card, the CodeGraph card and the two advisory message cards. The
+// assistant's ANSWER is never a card —
 // a frame around output gets into the text of a copied code block — so this is the only host class
 // this package patches.
 //
@@ -17,9 +17,9 @@
 // WHAT IT DRAWS, and what it never touches:
 //   * THE HEADING is `✿ Jona · 14:32`: the mark and the name in the theme's `accent` role (the
 //     card's `titleRole`), then the substrate's `SEPARATOR` and the prompt's clock in `muted`
-//     (the subtitle path `lib/shell-card.js` already has, `SUBTITLE_ROLE`). THE NAME IS THE USER'S
-//     OWN — the `identity` document `lib/user-identity.js` reads from the shell API's store — and it
-//     falls back to `You` when nothing usable is stored (S1/S2 of identity-command): it is read on
+//     (the subtitle path `./shell-card.ts` already has, `SUBTITLE_ROLE`). THE NAME IS THE USER'S
+//     OWN — the `identity` document `../shared/user-identity.ts` reads from the shell API's store —
+//     and it falls back to `You` when nothing usable is stored: it is read on
 //     every paint, so a name set or cleared while the transcript is on screen repaints the prompts
 //     already there, and no invalidation call exists. The clock is the
 //     host's own `timestamp` when it set one, else the moment of the card's FIRST paint, held
@@ -39,11 +39,11 @@
 //     instead of carrying a mark nothing indents the lines under — and a person who typed `❯`
 //     themselves keeps their own character, because that run arrives after the decoration. The
 //     component's own `text` is never rewritten, and a prompt no transformer decorated is drawn
-//     byte for byte as before. Its rows arrive ALREADY PAINTED, so they
+//     unchanged. Its rows arrive ALREADY PAINTED, so they
 //     are placed with `cardPaintedRows` — never `cardBodyRows`, which paints a role over
 //     them and would destroy the ANSI. The text colour stays exactly what the body's own
 //     paint says.
-//   * THE STYLE is the shell's, read on every paint by `floatRows` (`lib/card-style.js`):
+//   * THE STYLE is the shell's, read on every paint by `floatRows` (`./card-style.ts`):
 //     `float` and `neon` both follow live, and this module writes no style code at all.
 //   * THE PROMPT ZONE stays where Pi put it. `UserMessageComponent.render` PREFIXES its first
 //     row with the OSC 133 zone-start sequence and PREFIXES its last row with the zone-end
@@ -57,15 +57,15 @@
 //     document through the shell API's published store), which is what a flip repaints. UNLIKE the
 //     file cards, this one fails CLOSED: no published shell API, a store that cannot answer, the
 //     switch Off and a width too small to draw a frame all hand the host's own rows back — the
-//     very array `render` returned — byte for byte (S6).
+//     very array `render` returned — byte for byte.
 //   * THE COST, stated honestly, per PAINT: ONE GATE READ ALWAYS, PLUS ONE STORE READ AND ONE STYLE
 //     READ ONLY WHILE THE CARD ACTUALLY DRAWS. The gate asks `cardMessageOn()` on every paint — it
-//     reads the `card-message` document through the published store on every call, and that read is
-//     what makes the flip live, so it is never cached. A switch that is Off, or a shell API that
-//     cannot answer, returns BEFORE anything else is read, so a native frame pays the gate read
-//     alone; a frame that does draw then pays the `identity` document read (`lib/user-identity.js`,
+//     asks the shell API's `Card message` line through its published reader on every call, and that
+//     read is what makes the flip live, so it is never cached. A switch that is Off, or a shell API
+//     that cannot answer, returns BEFORE anything else is read, so a native frame pays the gate read
+//     alone; a frame that does draw then pays the `identity` document read (`../shared/user-identity.ts`,
 //     one synchronous `get` through the same published store) and one more live read, `floatRows`
-//     asking the shell's style through `lib/card-style.js` (the live slot Gentle Shell writes, or
+//     asking the shell's style through `./card-style.ts` (the live slot Gentle Shell writes, or
 //     `<home>/card-style.json` when nothing is published there). All are deliberate. The memo below
 //     covers only the DRAWING (the Markdown rows and the composed frame parts), keyed on width,
 //     paint, the name and the rendered rows, so a steady frame recomposes nothing while a changed
@@ -84,17 +84,17 @@ const {
 } = require('./shell-card.ts');
 const { cardMessageOn } = require('./card-message.ts');
 const { themeFor } = require('../files/file-card.ts');
-// The prototype shim this card paints through (`lib/host-render-shim.js`): this card owns the state
+// The prototype shim this card paints through (`../shared/host-render-shim.ts`): this card owns the state
 // cell behind its own `Symbol.for` key, so another plugin's patch never collides with it.
 const { createHostRenderShim } = require('../shared/host-render-shim.ts');
-// The user's own name, read from the shell API's store on every paint (identity-command S2): the
+// The user's own name, read from the shell API's store on every paint: the
 // heading is the person, so a name set or cleared mid-session repaints instead of being cached.
 const { currentIdentityName } = require('../shared/user-identity.ts');
 
 // The one heading this card wears when no name is stored: the mark is the substrate's default `✿`,
 // the name is the person (`IDENTITY.title` is the fallback, the stored name replaces it), and the
 // role is the accent for the name and for the whole closed box. The clock is NOT part of it — it
-// belongs to the component being drawn, so `cardParts` adds it per paint (S1).
+// belongs to the component being drawn, so `cardParts` adds it per paint.
 const IDENTITY = Object.freeze({
 	title: 'You',
 	tone: CARD_TONE.INFO,
@@ -103,7 +103,7 @@ const IDENTITY = Object.freeze({
 });
 
 // Below this the frame's two side rails and the glyph column leave no room for one body row
-// (`lib/message-card.js` states the same floor), so the host's rows come straight back
+// (`./message-card.ts` states the same floor), so the host's rows come straight back
 // instead of a heading painted over nothing.
 const MIN_PAINT_WIDTH = 6;
 
@@ -115,7 +115,7 @@ const METRICS_FUNCTIONS = ['visibleWidth', 'truncateToWidth', 'wrapTextWithAnsi'
 // one), so no theme import is needed and a theme switched mid-session reaches the next frame.
 const PI_THEME_SLOT = Symbol.for('@earendil-works/pi-coding-agent:theme');
 
-// The process-wide shim state (`lib/host-render-shim.js`): the prototypes this card wrapped with
+// The process-wide shim state (`../shared/host-render-shim.ts`): the prototypes this card wrapped with
 // their ORIGINAL `render`, the one wrapper, and the logic the most recently evaluated module
 // installed. It lives on `globalThis` behind THIS card's own `Symbol.for` key, so `/reload` reuses
 // the same cell — the wrapper installed by the first evaluation keeps calling the newest logic —
@@ -139,14 +139,10 @@ const asObject = (value) => (value !== null && typeof value === 'object' ? value
 const hasFunction = (value, name) => value !== null && typeof value === 'object' && typeof value[name] === 'function';
 const usableMetrics = (value) => (METRICS_FUNCTIONS.every((name) => hasFunction(value, name)) ? value : undefined);
 
-// ---- the one switch (S1/S2/S6) ----
-//
-// `cardMessageOn()` is the whole gate (`lib/card-message.js`): this package's own `Card message`
+// `cardMessageOn()` is the whole gate (`./card-message.ts`): this package's own `Card message`
 // line, read per paint and never cached, so a flip repaints the prompts already on screen. It fails
 // CLOSED — no published shell API, an unreadable store and Off all read as no — because a prompt is
 // the host's own text and a guess would restyle a message nobody asked to restyle.
-
-// ---- the seams, read on every paint ----
 
 /** The measurement seam: an object, or a function asked now (the host's TUI may arrive late). */
 function readMetrics(seam) {
@@ -171,13 +167,11 @@ function readTheme(seam) {
 	}
 }
 
-// ---- the body: Pi's own Markdown, rebuilt without the user message background (S5) ----
-
 // The prompt mark an extension markdown transformer prepends to a user message — pi-pretty's
 // ` ❯ ${markdown}` (`@heyhuynhgiabuu/pi-pretty`): one leading space, the mark, and the space after
 // it. It is a decoration of the WHOLE message, not of its first line, and nothing indents the
 // lines under it, so a wrapped prompt reads flush left below a marked first row. This card drops
-// it (the user's decision: "Sacar el ❯ del mensaje").
+// it.
 const PROMPT_MARK = ' ❯ ';
 
 /**
@@ -197,7 +191,7 @@ const PROMPT_MARK = ' ❯ ';
  * the decoration is always the OUTERMOST prefix and a person who typed `❯` themselves keeps
  * their own character — their run arrives AFTER the decoration, and at most one leading run is
  * ever dropped. A prompt the transform did not decorate is handed back exactly as it came, so a
- * host with no transformer (or one that adds no mark) draws the same rows it always did.
+ * host with no transformer (or one that adds no mark) draws the rows it is given.
  */
 function undecoratedOptions(options) {
 	if (typeof asObject(options).transform !== 'function') return options;
@@ -221,7 +215,7 @@ function undecoratedOptions(options) {
  * NO PADDING: the frame is the padding. Pi builds the user prompt's Markdown with
  * `paddingX: outputPad, paddingY: 1` and its renderer pays for both with blank rows — the
  * terminal charges every row — so the clone is built with `0` for both, exactly as the
- * substrate's other Markdown body is (`lib/file-card-markdown.js` builds its document renderer
+ * substrate's other Markdown body is (`../files/file-card-markdown.ts` builds its document renderer
  * with `new Renderer(source, 0, 0, …)`). What a prompt costs is the frame plus its own lines.
  * The child's own `paddingY` stays part of what the memo remembers about the CHILD, so a host
  * that changes it still rebuilds the clone.
@@ -314,16 +308,12 @@ function renderedRows(markdown, width) {
 
 const sameRows = (a, b) => a === b || (a.length === b.length && a.every((row, index) => row === b[index]));
 
-// ---- the card rows, memoized per component ----
-
 /** The per-component clone memo (keyed on the host's Markdown child: no leak). */
 const cloneMemo = new WeakMap();
 /** The per-component card memo: (requested width, drawn width, paint, rendered rows) in, parts out. */
 const cardMemo = new WeakMap();
 /** The per-component clock memo: the raw source read (`timestamp`, else `undefined`) and its `HH:MM`. */
 const clockMemo = new WeakMap();
-
-// ---- the heading's clock (S1) ----
 
 /** Two digits, zero padded: the clock's only formatting rule. */
 const twoDigits = (value) => String(value).padStart(2, '0');
@@ -337,7 +327,7 @@ function clockText(at) {
 /**
  * The clock the heading carries for `self`, or `undefined` when there is none to state.
  *
- * The source, in this order (S1):
+ * The source, in this order:
  *   1. the component's OWN `timestamp` when it is a string — what Pi sets when it rebuilds a
  *      prompt from a session entry, so a restored transcript shows when the prompt was sent;
  *   2. otherwise a clock captured ONCE, at the component's first paint, so a prompt sent live
@@ -442,7 +432,7 @@ function zoneRows(rows) {
 /**
  * The rows one paint answers: the host's own rows for every answer but the activity design,
  * the card for it. `rows` is exactly what the original `render` returned, so every refusal is
- * byte for byte (S6).
+ * byte for byte.
  *
  * The stored name is read ONCE here, after the gate and the width floor have already refused
  * anything that is not a card: a native frame, a tiny width and an unreadable body pay no store
@@ -480,13 +470,11 @@ function paintPrompt(self, rows, width, seams) {
 	}
 }
 
-// ---- the prototype shim (S5) ----
-
 /**
  * `installUserPromptCard({ component, metrics, theme })` — wrap the class's `render` once per
  * process and answer through the seams given now.
  *
- * Idempotent by construction (`lib/host-render-shim.js`): a prototype this card already wraps is
+ * Idempotent by construction (`../shared/host-render-shim.ts`): a prototype this card already wraps is
  * not wrapped again, so `/reload`, a second session and a second evaluation add no second layer,
  * and only the LIVE logic is replaced. A class that cannot draw (no prototype, no `render`)
  * installs nothing and answers `{ installed: false }`.

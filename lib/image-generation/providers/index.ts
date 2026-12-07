@@ -1,5 +1,5 @@
 'use strict';
-// T11 (S8 — image-generation): the three-provider image roster and its local status.
+// The three-provider image roster and its local status.
 //
 // The roster is exactly the providers Pi already knows:
 // - `openai`: Pi's `openai` API key; the gpt-image family over the images wire.
@@ -7,7 +7,7 @@
 // - `openrouter`: no adapter of ours; Pi's own image models, generated through
 //   `ctx.modelRegistry.generateImages()` with the ids Pi lists.
 //
-// Readiness is LOCAL ONLY: `getProviderAuthStatus(id)` and nothing else, plus — S32 —
+// Readiness is LOCAL ONLY: `getProviderAuthStatus(id)` and nothing else, plus
 // `isUsingOAuth(model)` to tell a stored OAuth login from a stored key. The async `getProviderAuth` is
 // never called to answer a status, so status cannot refresh, resolve a stored command or reach the
 // network. A populated key with a source this module does not know is `unconfigured`, not `ready`.
@@ -47,23 +47,22 @@ const STATUS_LABELS = Object.freeze({
 
 // The one account login the subscription provider reads, named here because the login is Pi's own.
 const SUBSCRIPTION_PROVIDER_ID = 'openai-codex';
-// S13: the subscription provider's own name in the settings block and the tool's name for it. It is
+// The subscription provider's own name in the settings block and the tool's name for it. It is
 // NOT a roster entry: it carries routing ids read from Pi's catalog, never an image model of its own.
 const SUBSCRIPTION_SELECTION_ID = 'codex';
 // The image login this package registers in Pi's own `/login` menu. It is the PREFERRED credential of
 // the subscription route, so its presence is part of that route's readiness.
 const SUBSCRIPTION_IMAGE_LOGIN_ID = 'codex-images';
-// The label the subscription provider is shown under, spelled once so `/image-generation` and the S18
-// refusal name the same entry.
+// The label the subscription provider is shown under, spelled once so `/image-generation` and the
+// refusal sentence name the same entry.
 const SUBSCRIPTION_LABEL = 'Codex (ChatGPT subscription)';
 
-// S32: Pi 1.8's credential vocabulary, spelled once. `registry.getProviderAuthStatus(id)` answers
+// Pi 1.8's credential vocabulary, spelled once. `registry.getProviderAuthStatus(id)` answers
 // `{ configured, source?, label? }` where `source` is one of EXACTLY these six
 // (`provider-composer.d.ts`, `AuthStatus`) — and never `oauth`. Whether a configured credential is an
 // OAuth login is a different question, asked of `registry.isUsingOAuth`. The older lowercase
-// spellings this module used to accept stay accepted as spellings of the SAME facts, so a caller that
-// already speaks them does not break: `env`/`command` name the environment/model-command keys,
-// `api-key`/`api_key`/`apikey`/`key` name a key, and `oauth`/`oauth2`/`oidc` name a login.
+// spellings are accepted as spellings of the SAME facts: `env`/`command` name the environment/model-
+// command keys, `api-key`/`api_key`/`apikey`/`key` name a key, and `oauth`/`oauth2`/`oidc` name a login.
 const REAL_SOURCES = Object.freeze([
   'stored',
   'runtime',
@@ -88,7 +87,7 @@ const BACKGROUNDS = Object.freeze(['transparent', 'opaque', 'auto']);
 const IMAGE_SIZES = Object.freeze(['1K', '2K', '4K']);
 const QUALITIES = Object.freeze(['low', 'medium', 'high', 'auto']);
 
-// T32 (S30): the ONE route capability table, so the tool, this roster and the docs cannot disagree
+// The ONE route capability table, so the tool, this roster and the docs cannot disagree
 // about what a route can really do with `background` and `outputFormat`:
 // - `nativeAlpha` is true only where the WIRE carries an alpha-carrying format and an explicit
 //   `background` option: the ChatGPT subscription (the Responses `image_generation` tool declaration
@@ -202,10 +201,10 @@ const MESSAGES = Object.freeze({
   generation_failed: 'The image service did not finish a complete image; nothing was retried.',
 });
 
-// T15 (S11): a provider that cannot generate is refused with its STATUS and the REMEDY, and the
-// sentence is composed here so `/image-generation`, the roster and the tool read the same words. T26
-// (S20): it says the provider is the SELECTED one, because that is the only way the tool reaches it —
-// a call no longer names a provider. Only our own ids and status labels are formatted in: never a
+// A provider that cannot generate is refused with its STATUS and the REMEDY, and the
+// sentence is composed here so `/image-generation`, the roster and the tool read the same words. It
+// says the provider is the SELECTED one, because that is the only way the tool reaches it: a call
+// names no provider. Only our own ids and status labels are formatted in: never a
 // caller value, a key or a body.
 function notReadyMessage(entry) {
   const id = entry.id;
@@ -273,7 +272,7 @@ function normalizeSource(source) {
   return typeof source === 'string' ? source.trim().toLowerCase() : '';
 }
 
-// S32: the six literals this reader classifies. The contract test reads Pi's own `AuthStatus`
+// The six literals this reader classifies. The contract test reads Pi's own `AuthStatus`
 // declaration and fails when that union and this list stop being the same set.
 function classifiedSources() {
   return [...REAL_SOURCES];
@@ -310,7 +309,7 @@ function usesOAuthLogin(registry, providerId, source) {
   return OAUTH_ONLY_PROVIDERS.has(providerId);
 }
 
-// S32: ONE reader for credential state, shared by the roster, the subscription route, the picker, the
+// ONE reader for credential state, shared by the roster, the subscription route, the picker, the
 // header, `canSelect`, the resolver and the tool. It answers three things and nothing else:
 //   `{ answered: false }`                    — a registry that cannot answer (absent, throwing,
 //                                              non-object, or a source this build cannot classify);
@@ -337,7 +336,7 @@ function readCredential(registry, providerId) {
   return { answered: true, present: true, oauth: usesOAuthLogin(registry, providerId, source) };
 }
 
-// S32: every roster entry is a KEY provider — `openai`, `google` and `openrouter` alike. A configured
+// Every roster entry is a KEY provider — `openai`, `google` and `openrouter` alike. A configured
 // non-OAuth credential is `ready`; a configured OAuth login is `no key`, because Pi's plan-sharing
 // login carries no images; `configured: false` is `no key`; a registry that cannot answer is
 // `unconfigured`, never ready.
@@ -391,13 +390,13 @@ function hostedModels(definition, registry) {
   return models;
 }
 
-// S13/T12: `codex` is the ChatGPT-subscription provider and not `openai`. It carries no image
+// `codex` is the ChatGPT-subscription provider and not `openai`. It carries no image
 // model of its own, only the ROUTING ids Pi lists for the account login (`openai-codex`), so its
 // readiness is that login's, read with the same ONE credential reader as the roster: an existing
 // credential that is an OAuth login is `ready`, anything else is `no login`, and a registry that
 // cannot answer is `unconfigured`. An API key is never a subscription login.
 //
-// T26 (S15): a subscription route serves TWO logins — the image login this package registers
+// A subscription route serves TWO logins — the image login this package registers
 // (`codex-images`), preferred, and the account login Pi already stores (`openai-codex`) as its
 // fallback — so the provider is ready when EITHER of them is configured, and declining to resolve a
 // provider while one of its logins is present would make the tool unusable right after a login. A
@@ -416,7 +415,7 @@ function subscriptionStatus(registry, providerId) {
   return answered ? STATUS.NO_LOGIN : STATUS.UNCONFIGURED;
 }
 
-// T15 (S11): readiness for ONE provider, read the same local way the roster reads it, and the
+// Readiness for ONE provider, read the same local way the roster reads it, and the
 // refusal that goes with it. The tool calls this per invocation because Pi has no registry when
 // the tool registers; nothing here touches the network or resolves a key.
 function readiness(providerId, registry) {
@@ -432,7 +431,7 @@ function readiness(providerId, registry) {
   };
 }
 
-// T15 (S11): what the tool's model enum may offer from the settings block. The block stores the id
+// What the tool's model enum may offer from the settings block. The block stores the id
 // `/image-generation` picked, provider-qualified, and this answers it as stored — but only when this build
 // can really dispatch it: the two adapters have static model lists, `openrouter` is Pi's own catalog
 // at the call, and a `codex:<routing id>` is the subscription transport asking for THAT routing id,
@@ -460,7 +459,7 @@ function qualifySelection(stored) {
   return '';
 }
 
-// T26 (S15, S18): the label a provider entry is shown under, wherever one is needed and the entry
+// The label a provider entry is shown under, wherever one is needed and the entry
 // itself is not at hand. The subscription provider is named here because it is not a roster
 // definition, and an id this build does not know has no label at all.
 function labelOf(providerId) {
@@ -469,7 +468,7 @@ function labelOf(providerId) {
   return definition ? definition.label : '';
 }
 
-// T26 (S16): the model one provider generates with when nothing is stored for it — its own default,
+// The model one provider generates with when nothing is stored for it — its own default,
 // and for the hosted provider the first image model Pi lists. "" is a provider with nothing to
 // offer, which the dispatch path then refuses in its own sentence.
 function defaultModelOf(providerId, registry) {
@@ -645,7 +644,7 @@ function modelAllowedParameters(entry, model) {
   return new Set(Array.isArray(parameters) ? parameters : []);
 }
 
-// The dispatch path. Parameter and model checks happen before the first registry read.
+// Parameter and model checks happen before the first registry read.
 // One generation request, as this roster accepts it: Pi's provider registry, the stored model, the
 // validated parameters and the caller's deadline and network seam. Each is checked where it is used.
 interface GenerateRequest {
@@ -716,7 +715,7 @@ async function generate(providerId, request: GenerateRequest = {}) {
   } catch {
     throw new ProviderError('auth_failed', MESSAGES.auth_failed);
   }
-  // S32: the resolved credential is the SECOND fail-closed check, after readiness. Pi's
+  // The resolved credential is the SECOND fail-closed check, after readiness. Pi's
   // `getProviderAuth` answer carries a human-readable label ("OAuth", "OPENAI_API_KEY"), not the
   // status `source` enum, and its plan-sharing OAuth token is never an image API key.
   if (isLegacyOAuthSource(normalizeSource(auth && auth.source))) {

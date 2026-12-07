@@ -1,5 +1,5 @@
 'use strict';
-// T35 (S35): the local image runtime, installed ONCE into Pi's own agent directory.
+// The local image runtime, installed ONCE into Pi's own agent directory.
 //
 // What this module owns: the ONE way a local model install can bring the native runtime along. The
 // runtime is `stable-diffusion-cpp-node-api` 0.15.0 — the in-process N-API binding `./runtime.ts`
@@ -46,7 +46,7 @@ const binding = require('../../shared/sd-binding.ts');
 const runtime = require('./runtime.ts');
 
 // The one package, the one version and the one directory this build is aligned to, from the module
-// the two slices share (`../../sd-binding.js`): the values are spelled once, there.
+// the two slices share (`../../shared/sd-binding.ts`): the values are spelled once, there.
 const BINDING_MODULE = binding.BINDING_MODULE;
 const BINDING_VERSION = binding.BINDING_VERSION;
 const BINDING_SPEC = binding.BINDING_SPEC;
@@ -62,7 +62,7 @@ function isPlainObject(value) {
 // The one prefix this package installs into: `<agent dir>/npm`, where the agent directory is the one
 // `../settings.ts` already resolves for Pi's global document. Reused, never re-derived.
 function installPrefix(env) {
-  // The prefix is the ONE the two slices share (`../../sd-binding.js`), derived here from the agent
+  // The prefix is the ONE the two slices share (`../../shared/sd-binding.ts`), derived here from the agent
   // directory the settings module already resolves: a second spelling of it would drift.
   return binding.bindingPrefix({ agentDir: path.dirname(settings.documentPath({ document: 'global', env })) });
 }
@@ -135,7 +135,7 @@ function resolveBinding(options) {
   }
 }
 
-// The three outcomes S35 names, in the order they are decided: does it resolve already, can npm run
+// The three outcomes, in the order they are decided: does it resolve already, can npm run
 // at all, did the install land, and does the binding resolve NOW. A missing npm is `ENOENT` from the
 // spawn itself; every other non-zero answer is `install-failed`; an install that answered success
 // while the binding still does not load is `still-missing`, and none of them downloads a model.

@@ -3,13 +3,12 @@
 // Shell offers: the rounded frame (`neon`) and the rail over a painted band
 // (`float`).
 //
-// Ported from `lib/shell-card.ts` of gentle-shell (its suite is
-// tests/shell-card.test.ts): the geometry, the chrome tables, the tone roles and
-// the collapsed/expanded heading behaviour, because this package's two worktree
-// tools draw their result cards with it (spec S5).
+// Ported from `lib/shell-card.ts` of gentle-shell: the geometry, the chrome tables,
+// the tone roles and the collapsed/expanded heading behaviour, because this
+// package's two worktree tools draw their result cards with it.
 //
 // What the style decides, and what it never decides: `floatRows` reads the style
-// ONCE per render (lib/card-style.js) and draws the whole card in that one style,
+// ONCE per render (./card-style.ts) and draws the whole card in that one style,
 // so no card is ever half of each. Content, order, truncation, the collapsed
 // preview and the right-aligned elapsed time are the same text in both; only the
 // chrome differs (the frame, the rail, the two padding rows and the tone
@@ -41,8 +40,7 @@
 // always renders whole.
 //
 // The card object this module draws has the source's shape, plus the one override
-// the source's card holds, and two OPTIONAL refinements no existing card names (so
-// every existing card is drawn byte for byte as before):
+// the source's card holds, and two OPTIONAL refinements a card may name:
 //   { title, subtitle?, subtitleSegments?, labelBold?, body: string[], tone,
 //     glyph?, titleRole?, railRole? }
 //
@@ -58,20 +56,18 @@
 // clips that answer to `room` before painting it. It exists because the one-row clip
 // runs HEAD-FIRST: a trailing parenthetical that must always be read would be the first
 // thing lost, so a card that has one says here what gives way instead (the CodeGraph
-// heading keeps its knobs and truncates its field). A card that supplies none is drawn
-// exactly as before, so the seam is inert for every other card.
+// heading keeps its knobs and truncates its field). A card that supplies none is clipped
+// head-first like any other, so the seam is inert for every other card.
 //
 // `cardPaintedRows` is the one row shape for text this module must NOT re-paint: rows
 // a caller already painted (Pi's Markdown renderer hands back exactly that) are
 // measured with the injected ANSI-aware metrics, clipped, padded and framed, and each
-// one keeps its own paint. No existing caller uses it, so the plain path every other
-// card takes is untouched.
+// one keeps its own paint. The plain path every other card takes is untouched by it.
 //
 // `railRole` is the identity role the card's closed box is painted in, and it is
 // honoured exactly as the source's `frameRole` does: by `floatRows` for one whole
 // render, and by the heading helpers from the card's own field. A card that names
-// none keeps the tone's frame role, so every existing card is drawn byte for byte
-// as before.
+// none keeps the tone's frame role.
 //
 // Colour arrives as an injected theme: `fg(role, text)` returns a string, and
 // `bg(role, text)` — optional — paints the float background. No ANSI escape is
@@ -122,7 +118,7 @@ const TITLE_ROLE = {
 	[CARD_TONE.ERROR]: 'error',
 };
 // Which tones own the whole box instead of letting an idle card wear its own
-// identity there (the source's own `TONE_OWNS_BOX`): an active state speaks for the
+// identity there: an active state speaks for the
 // call — amber while it runs, red once it failed — so only a card with nothing left
 // to report paints its named identity around itself.
 const TONE_OWNS_BOX = {
@@ -373,8 +369,8 @@ function titleText(card, theme, width, metrics) {
 			width: fullWidth,
 		};
 	}
-	// Too wide: the plain prefix keeps the columns it can, exactly as the whole
-	// painted heading used to be clipped, and each segment is painted afterwards.
+	// Too wide: the plain prefix keeps the columns it can, and each segment is
+	// painted afterwards.
 	const shownHead = headWidth <= width ? head : metrics.truncateToWidth(head, width, '');
 	const shownHeadWidth = shownHead === head ? headWidth : metrics.visibleWidth(shownHead);
 	let remaining = Math.max(0, width - shownHeadWidth);
@@ -466,9 +462,9 @@ function cardLine(text, tone, theme, width, metrics, role = BODY_ROLE) {
  * metrics, so the clip never cuts inside a sequence and the padding never counts one;
  * the frame, the padding and the rail stay this module's.
  *
- * This is the one shape for content another renderer painted (Pi's Markdown hands back
- * exactly that), and it is additive: the plain `cardLine` path every other card takes
- * is unchanged.
+ * This is the one shape for content another renderer painted (Pi's Markdown hands
+ * back exactly that), and the plain `cardLine` path every other card takes is
+ * unchanged.
  */
 function cardPaintedLine(text, tone, theme, width, metrics) {
 	const targetWidth = Math.max(0, Math.floor(width));
@@ -535,7 +531,6 @@ function cardBodyRows(rows, tone, theme, width, options, metrics) {
 	return shown.map((line) => cardLine(line, tone, theme, width, metrics, role));
 }
 
-// ---- the card's one click area ----
 //
 // Click-to-expand, host-driven. The installed Pi build delivers a click only to
 // the component that CLAIMED the press: `tui-alt-screen.js` records
@@ -694,8 +689,8 @@ function cardTopLineAt(card, theme, width, hint, detail, metrics) {
 		room = target - 5 - head - 3;
 	}
 	// A card that fits its own detail to the room available supplies the segments for it, so
-	// the part that must always be read survives (S2): the CodeGraph heading keeps its knobs
-	// whole and gives the field way. Additive: a card that supplies none is drawn as before.
+	// the part that must always be read survives: the CodeGraph heading keeps its knobs
+	// whole and gives the field way. A card that supplies none is drawn as it is.
 	if (typeof card.subtitleFit === 'function') {
 		const fitted = subtitleFitted(card, Math.max(1, room), theme, metrics);
 		if (fitted !== undefined) return cardTop({ ...card, subtitle: fitted.plain, subtitleSegments: fitted.segments }, theme, target, shownHint, metrics);
@@ -738,8 +733,6 @@ function cardElapsed(durationMs) {
 	if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) return undefined;
 	return durationMs < 1000 ? `${Math.round(durationMs)}ms` : `${(durationMs / 1000).toFixed(1)}s`;
 }
-
-// ---- the float style ----
 
 // The transparent margin on both sides of a float card, the narrowest width that
 // still holds a rail plus content, and the tone background each tone paints.
@@ -798,7 +791,7 @@ function paintFloat(rows, open) {
 }
 
 /**
- * S5: the rows of one card component in the style the shell chose. `render`
+ * The rows of one card component in the style the shell chose. `render`
  * receives the width the card draws at — the full width for `neon`, two columns
  * narrower for `float`, where the margins live — and returns the component's
  * `{head, body, bottom, afterHeading}` parts. The style is decided ONCE, here, so
@@ -812,8 +805,7 @@ function paintFloat(rows, open) {
  * `railRole` is the optional identity role the card's whole closed box is painted
  * in, exactly as the source's `floatRows` takes it: the corners and rules of the
  * neon frame and the rail of the float band alike, in both styles, unless the tone
- * owns the box. Omitted (the default), every cell keeps the tone's frame role, so a
- * card that names none is drawn exactly as before.
+ * owns the box. Omitted (the default), every cell keeps the tone's frame role.
  */
 function floatRows(tone, theme, width, render, railRoleOverride) {
 	return withRailRole(railRoleOverride, () => floatRowsAt(tone, theme, Math.max(0, Math.floor(width)), render));

@@ -1,30 +1,26 @@
 'use strict';
-// image-generation T13 (S9, S12) and T29 (S25, S33): the curated local model catalog.
+// The curated local model catalog.
 //
-// What this module is: DATA plus pure helpers, and nothing else. S9 offers a selected list of local
-// models beside the external providers, and it owes every one of them its identity, download size,
-// requirement and license BEFORE anything is downloaded; S12 says the one in-process runtime reads
-// GGUF and safetensors directly, so the catalog ships model IDENTITIES and sizes, never converted
-// weights. No module here reads a file, reaches the network or asks a question.
+// What this module is: DATA plus pure helpers, and nothing else. The selected local models sit beside
+// the external providers, and every one of them owes its identity, download size, requirement and
+// license BEFORE anything is downloaded; the one in-process runtime reads GGUF and safetensors
+// directly, so the catalog ships model IDENTITIES and sizes, never converted weights. No function
+// here reads a file, reaches the network or asks a question.
 //
-// WHAT AN ENTRY IS (T29, S33b). A local model is not always one file: the binding takes
+// WHAT AN ENTRY IS. A local model is not always one file: the binding takes
 // `modelPath`/`diffusionModelPath` plus `vaePath`, `clipLPath`, `clipGPath`, `t5xxlPath`, `llmPath`
 // (its own `docs/API.md`, 0.15.0) and a LoRA arrives as `loras: [{ path, multiplier }]` at
 // generation time. So an entry is a LIST OF COMPONENTS — each with the binding ROLE it fills, its
 // published file name, its own source, byte count and SHA-256 — plus a `requires` list naming other
-// entries whose files it reuses. A single-file entry is a one-component entry, and `sd15` keeps the
-// very file name it always had on disk.
+// entries whose files it reuses. A single-file entry is a one-component entry.
 //
 // Where the figures come from, and what each one means:
 // - `source` is the published weights file, at the URL that serves it.
 // - `downloadBytes` is the published file's EXACT byte length, taken from the publisher's own
 //   metadata — the `size` the Hugging Face tree API reports for that file — and NOT a measurement of
-//   ours and NOT a figure rounded to a gigabyte. It is what S9's confirmation shows and what
+//   ours and NOT a figure rounded to a gigabyte. It is what a confirmation shows and what
 //   `./download.ts` bounds the transfer by, so a rounded figure is not good enough: it can be far
-//   enough off to refuse a real download (this catalog once said 2.57 GB for a 5.21 GB file, and
-//   that entry would have refused the real one outright). Every figure in this file was re-read from
-//   the tree API on 2026-12-05 (T29); the research list in S33 has been corrected where the API
-//   disagreed, and every such correction is marked here.
+//   enough off to refuse a real download.
 // - `sha256` is that same file's lowercase hex SHA-256 — the `lfs.oid` the publisher reports. EVERY
 //   component states one, so `./store.ts` decides a shipped install on the digest and the size window
 //   is never a shipped model's only guard.
@@ -39,30 +35,24 @@
 //   ~280 s per image).
 // - `license` is the license the weights ship under, stated as the publisher's card states it, and
 //   the ONLY place a person learns whether the model may be used commercially: a non-commercial
-//   license says `NON-COMMERCIAL` there, and the confirmation S9 asks for is where it is read.
-// - `sizes` and `steps` are what that model can RENDER (T14, S12): the sizes its own family was
+//   license says `NON-COMMERCIAL` there, and the confirmation is where it is read.
+// - `sizes` and `steps` are what that model can RENDER: the sizes its own family was
 //   trained at, and the step range its own model card recommends, so a refusal can name what the
 //   model accepts instead of echoing the value it refused. `defaultSize` and `steps.default` are
 //   what a call that names neither gets; nothing here rounds, clamps or falls back to another
 //   family's figure.
-// - `guidance`, `sampler` and `promptPrefix` are the generation defaults S33b asks for (T29); each
+// - `guidance`, `sampler` and `promptPrefix` are the generation defaults; each
 //   comment says whether the value is a published model card's example, an sd.cpp doc example, or a
 //   measurement. A value no document states is `null`, and the binding's own default applies.
 //
 // The list is curated and ordered: general-purpose models first, then the focused preset. Ids are
 // stable because they name the choice a person makes; `sd15` does not mean "the fifteenth entry".
 //
-// T34 (S34) trimmed the list to the entries that can actually generate, or that are the base of one
-// that does, so nothing is offered that the runtime could not run. Dropped, with the reason:
-//   - `sd-turbo`: non-commercial, 512 px, superseded by `z-image-turbo`.
-//   - `flux1-schnell-q4` and `flux1-dev-q4`: diffusion-only — a FLUX GGUF carries no VAE, no CLIP-L
-//     and no T5XXL, so this catalog's `requires` could not name the encoders they need and no entry
-//     built on them could generate.
-//   - `flux-2dhd-pixel-art` and `flux1-dev-lora-logo-design`: LoRA presets that require a dropped
-//     entry (and inherit its non-commercial licence).
-// Re-adding FLUX therefore means ONE complete base entry first (diffusion + VAE + CLIP-L + T5XXL)
-// and then its presets, in that order. The focus `brand` had no entry left after the trim, and a
-// focus with no entry is simply not shown (`focusLabelOf` still names all four).
+// Every entry can actually generate, or is the base of one that does, so nothing is offered that the
+// runtime could not run. A diffusion-only file needs a complete base entry first — a FLUX GGUF carries
+// no VAE, no CLIP-L and no T5XXL, so `requires` could not name its encoders and the runtime could not
+// generate from it — and its presets come after that base. A focus with no entry is simply not shown
+// (`focusLabelOf` still names all four).
 
 const GB = 1000000000;
 
@@ -80,8 +70,8 @@ const ROLES = Object.freeze([
   'lora',
 ]);
 
-// S25/S33a: the focus a model is for. A focus with no entry is not shown anywhere, and no model is
-// invented to fill one — since T34 the catalog carries no `brand` entry, so the Local list shows no
+// The focus a model is for. A focus with no entry is not shown anywhere, and no model is
+// invented to fill one: the catalog carries no `brand` entry, so the Local list shows no
 // `brand` row while `focusLabelOf` still answers for it.
 const FOCUSES = Object.freeze(['general', 'pixel-art', 'game-assets', 'brand']);
 const FOCUS_LABELS = Object.freeze({
@@ -158,8 +148,8 @@ const LOCAL_MODELS = Object.freeze([
     label: 'Pixel Art XL (SDXL + LoRA)',
     family: 'stable-diffusion-xl',
     focus: 'pixel-art',
-    // The card states `license: creativeml-openrail-m` — the S33 research list said "not stated",
-    // and the card does state it, so this is the card's own value and not a guess.
+    // The card states `license: creativeml-openrail-m`, so this is the card's own value and not a
+    // guess.
     license: 'CreativeML OpenRAIL-M',
     components: Object.freeze([
       Object.freeze({
@@ -210,8 +200,8 @@ const LOCAL_MODELS = Object.freeze([
         role: 'vae',
         file: 'ae.safetensors',
         // sd.cpp's `z_image.md` names this VAE; the Comfy-Org repack publishes it as a separate file
-        // under `split_files/vae/`. The tree API reports 335304388 bytes — S33's 335304384 was 4
-        // bytes short, so the read figure is the one stated and the download's bound is honest.
+        // under `split_files/vae/`. The tree API reports 335304388 bytes, so that is the figure
+        // stated and the download's bound is honest.
         source: 'https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/main/split_files/vae/ae.safetensors',
         downloadBytes: 335304388,
         sha256: 'afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38',
@@ -371,11 +361,11 @@ function trimZeros(value) {
   return value.replace(/\.?0+$/, '');
 }
 
-// What a confirmation needs, as DATA and nothing more (S9, and T29's multi-file facts): the
+// What a confirmation needs, as DATA and nothing more: the
 // components it fetches and their bytes, the base it needs and whether that base is already there,
 // the licence and the memory. `pending` is `pendingOf`'s answer when the caller already has it;
-// without one, nothing is assumed present. `downloadBytes`/`downloadSize` keep their old meaning —
-// what will be downloaded now — so a single-file entry reads exactly as it always did.
+// without one, nothing is assumed present. `downloadBytes`/`downloadSize` mean what will be
+// downloaded now, so a single-file entry reads as one figure.
 function confirmationData(entry, options) {
   if (entry === null || typeof entry !== 'object' || typeof entry.id !== 'string') return null;
   const settings = options !== null && typeof options === 'object' ? options : {};

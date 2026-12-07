@@ -1,5 +1,5 @@
 'use strict';
-// S5: which of the two card looks the transcript follows, read from Gentle Shell
+// Which of the two card looks the transcript follows, read from Gentle Shell
 // when it is there and from the user's own preference document when it is not.
 //
 // Styles: "neon" (the rounded `╭ ╮ ╰ ╯ │` frame) and "float" (the `▎` rail, no
@@ -121,8 +121,8 @@ function parseCardStyleFile(raw) {
 
 /**
  * The document branch of the decision, read fresh from `globalFile` on every call
- * that reaches it: there is no cache, so no render can answer with a style the
- * file no longer states. Every failure reads as float and says which one it was.
+ * that reaches it: there is no cache, so every render answers with the style the file states now.
+ * Every failure reads as float and says which one it was.
  */
 function readFileResolution(globalFile) {
 	if (globalFile === null) {

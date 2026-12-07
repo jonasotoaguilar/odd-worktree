@@ -78,10 +78,13 @@ function addLooseWorktree(repo, name, branch) {
 
 // ---- the fake host -------------------------------------------------------
 //
-// One extension instance per load, because `setFilesTuiLoader` and
-// `setFilesAgentLoader` are that instance's own seams (the same shape the other
-// panels' tests use). `custom` mounts the factory exactly like Pi does: the
-// component is built synchronously and the answer resolves the overlay promise.
+// One extension load per test, because `setFilesTuiLoader` and `setFilesAgentLoader` replace the
+// loaders the picker's readers ask for (the same shape the other panels' tests use). They live on
+// the process-wide `odd-worktree/files-seams/v1` slot — `/files` is its own extension now, and the
+// setters are exported by the monolith while the readers load from the entry — so a load that sets
+// them sets them for the whole process; every test here that needs them sets its own. `custom`
+// mounts the factory exactly like Pi does: the component is built synchronously and the answer
+// resolves the overlay promise.
 async function loadFilesExtension(pi = {}) {
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
   const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-files-ext-')));

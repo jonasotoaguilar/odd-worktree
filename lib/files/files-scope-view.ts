@@ -1,21 +1,21 @@
 'use strict';
-// S9: the worktree scope step — the single-choice card `/files` opens behind.
-// S20: it opens on EVERY invocation, and `a` toggles its rows between the
+// The worktree scope step — the single-choice card `/files` opens behind.
+// It opens on EVERY invocation, and `a` toggles its rows between the
 // checkouts the session registered (the default rows) and every worktree of the
-// clone. S1/S2 (files-open-latency): only the default rows are read before the
-// step paints; the wider list is READ ON DEMAND, the first time `a` is pressed,
-// because it costs two bounded Git reads per checkout (L2: 148 of the panel's
+// clone. Only the default rows are read before the step paints; the wider list is READ ON
+// DEMAND, the first time `a` is pressed, because it costs two bounded Git reads per
+// checkout. It knows only about scopes,
 // 164 ms). It knows only about scopes, never about Git or the Pi session: the
 // wiring resolves the repository, its checkouts, their uncommitted counts and
 // their Git detail, and this component orders, paints and routes them.
 //
 // Ported from the read-only reference (`lib/file-scope-view.ts`), on this
-// package's substrate instead of gentle-shell's palette card: `lib/shell-card.js`
-// draws the top and bottom rules and the one-role rows, `lib/tui-paint.js` paints
+// package's substrate instead of gentle-shell's palette card: `lib/cards/shell-card.ts`
+// draws the top and bottom rules and the one-role rows, `lib/shared/tui-paint.ts` paints
 // the label/count pair, the focused band and the footer legend, and
-// `lib/view-layout.js` owns the measurement and the list window.
+// `lib/shared/view-layout.ts` owns the measurement and the list window.
 //
-// PAINT LAST (AGENTS.md invariant 17): every row is measured and padded as PLAIN
+// PAINT LAST: every row is measured and padded as PLAIN
 // text and painted afterwards, so the helpers never measure an escape sequence
 // this repo composed. The scope rows and the footer are the two rows carrying
 // more than one tone, and they are framed here with the card's own `│ ` / ` │`
@@ -31,7 +31,7 @@ const TITLE = 'Files';
 const SUBTITLE = 'Choose a scope';
 const EMPTY_TEXT = 'No checkouts to choose from.';
 // The tone every informational card uses; its frame role is the theme's plain
-// `border` (lib/shell-card.js FRAME_ROLE), which is why the side cells below are
+// `border` (lib/cards/shell-card.ts FRAME_ROLE), which is why the side cells below are
 // painted with that one role.
 const TONE = CARD_TONE.INFO;
 const FRAME_ROLE = 'border';
@@ -48,20 +48,20 @@ const BODY_TOP = 2;
 const MARKER_WIDTH = 2;
 const KEY_ROLE = 'accent';
 
-// S9, one option per key (the package's own footer rule): arrows move, enter
+// One option per key (the package's own footer rule): arrows move, enter
 // opens, esc closes. `ctrl+j`/`ctrl+k` and `ctrl+c` keep working unadvertised.
 const FOOTER_ENTRIES = Object.freeze([
   { key: '↑/↓', text: '↑/↓ move', short: '↑/↓', priority: 100 },
   { key: 'enter', text: 'enter open', short: 'enter', priority: 80 },
   { key: 'esc', text: 'esc close', short: 'esc', priority: 60 },
 ]);
-// S20: the toggle's own entry, spliced after the move keys by `footerEntries`.
+// The toggle's own entry, spliced after the move keys by `footerEntries`.
 // Its words name the list the key switches TO, so the footer always says where
-// the key goes, never where it is; while the on-demand read runs (S2) the entry
+// the key goes, never where it is; while the on-demand read runs the entry
 // says it is reading that list, so a press never looks like a dead key.
 const TOGGLE_PRIORITY = 90;
 const LIST_TOGGLE = 'a';
-// S2: the one line a failed read leaves on the card. The rows above it are still
+// The one line a failed read leaves on the card. The rows above it are still
 // the registered list, and the key is offered again, so the failure costs nothing
 // but the sentence.
 const ALL_READ_FAILED = 'Cannot read every worktree';
@@ -69,7 +69,7 @@ const ALL_READ_FAILED = 'Cannot read every worktree';
 // The card substrate and the palette both call the injected theme directly, and
 // only the palette guards a throwing one. The view wraps it once here, so a
 // missing, partial or hostile theme leaves the text plain instead of breaking a
-// render — the same guarantee `lib/tui-paint.js` gives on its own.
+// render — the same guarantee `lib/shared/tui-paint.ts` gives on its own.
 function guardedTheme(theme) {
   const source = theme !== null && typeof theme === 'object' ? theme : {};
   const call = (name, role, text) => {
@@ -115,13 +115,13 @@ interface FilesScopeViewOptions {
 }
 
 /**
- * Mount the scope step (S9).
+ * Mount the scope step.
  *
  * @param {object} options
  * @param {Array<{root: string, label: string, kind: 'main'|'worktree', lastModifiedMs: number, detail?: object}>} options.scopes
  *   the candidate scopes, in any order; `main` always leads and the rest follow
  *   by recency.
- * @param {Function} [options.loadAllScopes] S1/S2: reads every worktree of the
+ * @param {Function} [options.loadAllScopes] reads every worktree of the
  *   clone, the list `a` toggles to, the first time the key is pressed — a value or
  *   a promise of one. Absent means the key is not offered at all; asked once per
  *   open, and asked again only after a failed read.
@@ -142,16 +142,16 @@ function createFilesScopeView(options = {}) {
   const onSelect = typeof opts.onSelect === 'function' ? opts.onSelect : null;
   const onClose = typeof opts.onClose === 'function' ? opts.onClose : null;
   const requestRender = typeof opts.requestRender === 'function' ? opts.requestRender : null;
-  // S20: the two lists. `registered` is the default (the session's own checkout
+  // The two lists. `registered` is the default (the session's own checkout
   // plus the worktrees it registered) and `all` is every worktree of the clone,
-  // which the wiring hands over as a READER (S1/S2) and which stays null until the
+  // which the wiring hands over as a READER and which stays null until the
   // first `a` press has its answer. No second reader means no key at all.
   const loadAllScopes = typeof opts.loadAllScopes === 'function' ? opts.loadAllScopes : null;
   const lists = {
     registered: orderScopes(Array.isArray(opts.scopes) ? opts.scopes.slice() : []),
     all: null,
   };
-  // S2: the read's own state — `idle`, `reading` (the press is waiting for it),
+  // The read's own state — `idle`, `reading` (the press is waiting for it),
   // `ready` (the answer is kept for this open) and `failed` (one line names it, and
   // the next press reads again).
   let allState = 'idle';
@@ -161,7 +161,7 @@ function createFilesScopeView(options = {}) {
   let allRoot;
   let active = 'registered';
   const scopes = () => (active === 'all' && lists.all !== null ? lists.all : lists.registered);
-  // The age is computed once when the step opens and never refreshed live (S6).
+  // The age is computed once when the step opens and never refreshed live.
   const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
 
   let selected = 0;
@@ -195,9 +195,9 @@ function createFilesScopeView(options = {}) {
     return true;
   }
 
-  // S20: `a` switches the rows between the two lists, and S2 keeps that true while
-  // the wider one is read on demand: the press asks for it (once), paints that it is
-  // reading, and the answer lands as the switch. A scope both lists carry (matched
+  // `a` switches the rows between the two lists, and that stays true while the wider one is
+  // read on demand: the press asks for it (once), paints that it is reading, and the answer
+  // lands as the switch. A scope both lists carry (matched
   // by its root) keeps the cursor; otherwise the cursor goes back to the first row,
   // so the step never leaves the focus on a row nobody can see.
   function focusRoot(root) {
@@ -216,14 +216,14 @@ function createFilesScopeView(options = {}) {
       focusRoot(root);
       return true;
     }
-    // S2: the answer is kept for this open, so this path never reads at all.
+    // The answer is kept for this open, so this path never reads at all.
     if (allState === 'ready' && lists.all !== null) {
       const root = focusedRoot();
       active = 'all';
       focusRoot(root);
       return true;
     }
-    // S2: ONE request per open — a second press while the read runs is not another
+    // ONE request per open — a second press while the read runs is not another
     // read, and it is not a switch to a list that does not exist yet.
     if (allState === 'reading') return false;
     startAllRead(focusedRoot());
@@ -235,7 +235,7 @@ function createFilesScopeView(options = {}) {
     return scope !== null && typeof scope === 'object' ? scope.root : undefined;
   }
 
-  // S1/S2: the read the `a` press starts. It is asked at most once per open unless
+  // The read the `a` press starts. It is asked at most once per open unless
   // it failed, a failure is painted as one line over the registered rows, and a
   // hostile reader — one that throws on the way in, rejects, or answers no list —
   // reaches that same line instead of breaking the step.
@@ -384,7 +384,7 @@ function createFilesScopeView(options = {}) {
     return lines.slice(0, bodyRows);
   }
 
-  // S9: the focused scope's data directly above the footer. An empty row keeps
+  // The focused scope's data directly above the footer. An empty row keeps
   // the card's geometry stable when nothing was measured.
   function detailRow(width) {
     const scope = scopes()[clampedSelected()];
@@ -394,10 +394,10 @@ function createFilesScopeView(options = {}) {
     return cardLine(sanitize(text), TONE, theme, width, metrics, 'muted');
   }
 
-  // S20: the legend gains the toggle only when there IS a second list to read, and
+  // The legend gains the toggle only when there IS a second list to read, and
   // its words name the destination. Same shape as every other entry: the key, then
   // its description, one row, one option per key. While the on-demand read runs it
-  // says so instead of pretending the key did nothing (S2).
+  // says so instead of pretending the key did nothing.
   function footerEntries() {
     if (loadAllScopes === null) return FOOTER_ENTRIES;
     const entries = FOOTER_ENTRIES.slice();
@@ -412,7 +412,7 @@ function createFilesScopeView(options = {}) {
     return entries;
   }
 
-  // S2: the failure line, or undefined while there is nothing to name. It is taken
+  // The failure line, or undefined while there is nothing to name. It is taken
   // out of the body, so the frame never grows and the registered rows above it
   // stay exactly where the failure left them.
   function allFailureLine() {
@@ -560,7 +560,7 @@ function createFilesScopeView(options = {}) {
       if (moveSelection(-1)) repaint();
       return;
     }
-    // S20: the list toggle sits with the other navigation keys; a plain letter is
+    // The list toggle sits with the other navigation keys; a plain letter is
     // free here because the step has no query to type into.
     if (keyMatches(data, [LIST_TOGGLE])) {
       if (toggleList()) repaint();

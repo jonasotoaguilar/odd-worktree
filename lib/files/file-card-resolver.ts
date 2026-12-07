@@ -1,8 +1,8 @@
 'use strict';
-// T3 (S1/S2): the seam that makes a `read`, `edit` or `write` call whose path names a
+// The seam that makes a `read`, `edit` or `write` call whose path names a
 // skill or an ODD artifact this package's file card.
 //
-// Shaped exactly like `lib/bash-card-resolver.js`, and for the same reason: the host
+// Shaped exactly like the jobs card's own resolver, and for the same reason: the host
 // resolves drawing through `pi.registerToolRenderer((toolName, next) => …)`, where
 // `next()` is what the remaining resolvers (in extension load order) and then the
 // registered tool would draw. So this module REGISTERS NOTHING, EXECUTES NOTHING and
@@ -12,7 +12,7 @@
 // The two decisions this module owns:
 //   * WHICH ROWS IT CLAIMS. `read`, `edit` and `write` only, and only when the host
 //     offers a usable measurement seam. Whether one particular CALL is this card's is
-//     decided per call, inside the slots (`lib/file-card.js`): the path's identity and
+//     decided per call, inside the slots (`lib/files/file-card.ts`): the path's identity and
 //     the shell API's `Card tool` line are read on every paint, so a row whose path names
 //     neither is the chain's own drawing and a switch flipped while the transcript is
 //     on screen repaints the row already there.
@@ -35,7 +35,7 @@ const { CARD_CONTENT, cardContentLevel } = require('../cards/card-content.ts');
 // ships no node_modules.
 const { loadMarkdownClass } = require('./file-card-markdown.ts');
 
-// ---- the one switch (S1/S7) ----
+// ---- the one switch ----
 //
 // The file card no longer owns a preference: it is painted while the shell API's
 // `Card tool` line answers that this package's activity design draws the tool being
@@ -44,7 +44,7 @@ const { loadMarkdownClass } = require('./file-card-markdown.ts');
 // tool alike).
 //
 // The answer comes from the shell API's OWN reader, through the same published object
-// every other shell API surface here uses (`lib/bash-design.js` is handed it at
+// every other shell API surface here uses (`lib/bash/bash-design.ts` is handed it at
 // registration; the extension reads it from the slot below). Nothing is duplicated:
 // no store path, no key, no resolution rule — and nothing is cached, because the
 // question is what repaints a card already on screen after a mid-session switch.
@@ -52,7 +52,7 @@ const SHELL_API_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const SHELL_API_SCHEMA = 'odd-worktree/shell-api';
 const SHELL_API_VERSION = 1;
 const ACTIVITY_DESIGN_ID = 'odd-worktree.bash-activity';
-// T2 (S1): the design of the `Card file` line, which supplies the SELECTION for a `read` whose path
+// The design of the `Card file` line, which supplies the SELECTION for a `read` whose path
 // names no skill and no ODD artifact. The line does NOT claim `read` (`Card tool` holds that
 // tool, and a second unscoped claim of one tool is refused whole), so the shell API's reader can
 // never answer for a `read`. One stored value per LINE, though, means its answer for a tool the line
@@ -82,13 +82,14 @@ function shellApi() {
  * `native`), and this one does not either: an answer it cannot read keeps the card
  * visible rather than hiding a row behind a version it does not know.
  *
- * S4: the call's own `args` travel with the question, because the line's claim on `write`
+ * The call's own `args` travel with the question, because the line's claim on `write`
  * and `edit` is a SCOPE (shell API 0.9.0) — a predicate over `{ tool, args }`,
  * answered per CALL. Without them the shell API cannot tell a skill's path from any other
  * write, and this card would paint a call another line owns. The object is the host's
  * own, by reference and never copied: the scope reads only its stable `path`. A shell API
- * whose reader takes no second argument ignores it and answers exactly as before, and
- * an older shell API reads the call as unknown, which is what it has always done.
+
+ * whose reader takes no second argument ignores it; an older shell API reads the call as
+ * unknown.
  */
 function activitySelected(tool, args) {
   const api = shellApi();
@@ -106,7 +107,7 @@ function activitySelected(tool, args) {
 }
 
 /**
- * Whether the `Card file` line is set to this package's own design right now (T2, S1): the one
+ * Whether the `Card file` line is set to this package's own design right now: the one
  * question a READ outside skills and ODD asks, because that line — never this card — supplies the
  * read's selection.
  *
@@ -164,7 +165,7 @@ function usableMetrics(value) {
 }
 
 /**
- * T3 (S1/S2): the file card, for `read`, `edit` and `write`.
+ * The file card, for `read`, `edit` and `write`.
  *
  * `createFileCardResolver({ metrics, registerToolRenderer, theme, markdownClass, agent })` takes
  * every host seam as an option:
@@ -198,9 +199,9 @@ function createFileCardResolver(options) {
       }
     },
     /**
-     * The one switch, read now (S1/S7): the shell API's `Card tool` line answers with the
+     * The one switch, read now: the shell API's `Card tool` line answers with the
      * activity design for `tool` — and, since a claim can be scoped, for THIS call: the
-     * call's `args` are handed over with the question (S4). A shell API with no reader —
+     * call's `args` are handed over with the question. A shell API with no reader —
      * older than 0.7.0, or none at all — paints the card, which is the behaviour it had
      * before; a reader that takes one argument ignores the second and answers as it did.
      */
@@ -212,7 +213,7 @@ function createFileCardResolver(options) {
       }
     },
     /**
-     * T2 (S1): whether the shell API's `Card file` line draws a READ whose path names no skill and
+     * Whether the shell API's `Card file` line draws a READ whose path names no skill and
      * no ODD artifact. Asked on every paint, never cached, so a mid-session switch repaints the row
      * already on screen; `false` on every answer that is not this package's own design, which is the
      * read's pre-line behaviour (the host's row).
@@ -225,7 +226,7 @@ function createFileCardResolver(options) {
       }
     },
     /**
-     * Pi's highlighter and language mapper, read now, or an empty seam: `lib/diff-design.js` reads
+     * Pi's highlighter and language mapper, read now, or an empty seam: `lib/shared/diff-design.ts` reads
      * both defensively, so an absent or hostile seam draws the pane's code plain and never throws.
      */
     agent() {
@@ -247,7 +248,7 @@ function createFileCardResolver(options) {
         return undefined;
       }
     },
-    /** The conversation's content level, read now (S2): `minimal` or the safe `default`. */
+    /** The conversation's content level, read now: `minimal` or the safe `default`. */
     content() {
       try {
         return cardContentLevel() === CARD_CONTENT.MINIMAL ? CARD_CONTENT.MINIMAL : CARD_CONTENT.DEFAULT;
@@ -311,7 +312,7 @@ function registerFileCard(pi, deps: FileCardDeps = {}) {
     return createFileCardResolver({
       metrics: deps.metrics,
       theme: deps.theme,
-      // T3 (S4): Pi's highlighter and Markdown renderer are passed through to the resolver — the
+      // Pi's highlighter and Markdown renderer are passed through to the resolver — the
       // same `/files` seam the `Card file` pane reads — so a read's or a write's preview is painted
       // in the language its path names instead of falling back to the plain `text` role.
       agent: deps.agent,
@@ -326,7 +327,7 @@ function registerFileCard(pi, deps: FileCardDeps = {}) {
 
 module.exports = {
   // The shell API's published object and this package's design id: the jobs card asks the same
-  // switch (`lib/jobs-card-resolver.js`) and must read it through the same gate.
+  // switch (`lib/cards/jobs-card-resolver.ts`) and must read it through the same gate.
   ACTIVITY_DESIGN_ID,
   shellApi,
   createFileCardResolver,

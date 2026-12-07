@@ -1,13 +1,13 @@
 'use strict';
-// files-tasks-prompts S10: the language a brief is written in — ONE persisted document, read
+// The language a brief is written in — ONE persisted document, read
 // synchronously by the panel header and by every dispatch that builds a brief.
 //
-// WHERE IT LIVES. The shell API's own store, the same one `lib/user-identity.js` writes: plugin id
+// WHERE IT LIVES. The shell API's own store, the same one `lib/shared/user-identity.ts` writes: plugin id
 // `odd-worktree` → document key `language` → `{ schema: 1, language: 'es' | 'en' }`. It is read
-// through the shell API's published object (`shellApi()`, `lib/file-card-resolver.js`), which is
+// through the shell API's published object (`shellApi()`, `lib/files/file-card-resolver.ts`), which is
 // what lets a paint ask it, and it survives a restart of Pi like the stored name does.
 //
-// WHAT A MISSING DOCUMENT MEANS (S10). `es`: the Spanish brief is the default the human asked for.
+// WHAT A MISSING DOCUMENT MEANS. `es`: the Spanish brief is the default.
 // A missing, malformed, wrong-version or unreadable document — and a session with no published
 // shell API at all — answers the same `es`, never a guess and never a throw. With no store there is
 // nothing to write either, so a session without a shell API reads the default and persists nothing,
@@ -17,7 +17,7 @@
 // `identity` and `modules` documents beside it are never disturbed, and the keys an existing
 // language document already carries are kept as they are.
 //
-// The store name is the literal `lib/modules.js` owns (that module keeps the one store name for
+// The store name is the literal `lib/shared/modules.ts` owns (that module keeps the one store name for
 // this package), repeated here with this comment rather than exported from there.
 
 const { shellApi } = require('../files/file-card-resolver.ts');
@@ -25,7 +25,7 @@ const { shellApi } = require('../files/file-card-resolver.ts');
 const OWN_STORE = 'odd-worktree';
 const LANGUAGE_KEY = 'language';
 const LANGUAGE_SCHEMA = 1;
-/** S10: the language a dispatch uses until the person picks the other one, and after any doubt. */
+/** The language a dispatch uses until the person picks the other one, and after any doubt. */
 const DEFAULT_LANGUAGE = 'es';
 const LANGUAGES = Object.freeze(['es', 'en']);
 
@@ -40,7 +40,7 @@ function resolveApi(api) {
   return api === undefined ? shellApi() : api;
 }
 
-// The store `lib/modules.js` creates, or `null` when the api cannot make one.
+// The store `lib/shared/modules.ts` creates, or `null` when the api cannot make one.
 function storeOf(api) {
   if (api === null || typeof api !== 'object' || typeof api.createStore !== 'function') return null;
   return api.createStore(OWN_STORE);

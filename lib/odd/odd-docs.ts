@@ -1,6 +1,5 @@
 'use strict';
-// Odd document discovery (odd-viewer S2,S6; ordering S10/S12; clone-aware
-// recency S13).
+// Odd document discovery: the listing, its order and its recency.
 //
 // Scope is the CHECKOUT the session runs in: `<root>/odd/tasks/*.md`, not
 // recursive, never the principal checkout when the session sits in a
@@ -8,7 +7,7 @@
 // resolved to its Git root); this module only reads what it is given, so it
 // stays testable on plain fixture directories.
 //
-// Recency, and why mtime alone is not enough (S13): a fresh clone stamps every
+// Recency, and why mtime alone is not enough: a fresh clone stamps every
 // file with the checkout time, so mtime says nothing about which document was
 // modified last. The signal used for each document follows this priority:
 //
@@ -44,7 +43,7 @@
 // `odd/tasks`): ~11 ms on local-speed storage, ~1.6 s on the same history over
 // a slow network mount.
 //
-// That walk is therefore memoized (S13 cost): the parsed commit-time map is a
+// That walk is therefore memoized: the parsed commit-time map is a
 // pure function of the commits reachable from HEAD, so it is cached per
 // repository AND per HEAD commit id. A repeated listing with an unchanged HEAD
 // skips the walk and runs only the two cheap calls (`rev-parse`, `status`); a
@@ -60,7 +59,7 @@
 // or the timeout degrades to the mtime fallback instead of delaying the listing
 // further.
 //
-// Two readers exist because the viewer is an INTERACTIVE path (S21 «se traba»):
+// Two readers exist because the viewer is an INTERACTIVE path:
 // `listOddDocsAsync` resolves the identical listing with every git read awaited
 // instead of spawned synchronously, so a slow or network-mounted checkout can
 // never freeze the host event loop while /odd loads or re-lists; and
@@ -121,7 +120,7 @@ const GIT_CONFIG_ARGS = [
   'core.fsmonitor=false',
 ];
 
-// Ordered most-recently-modified first (S10/S12), with the display name as the
+// Ordered most-recently-modified first, with the display name as the
 // deterministic tie-break: every consumer inherits the order from here instead
 // of re-sorting its own view (`recent` is this sequence; the view sorts its own
 // copy for `name`).
@@ -137,7 +136,7 @@ function listOddDocs(root, opts) {
   return { ok: true, root: scanned.root, docs: orderDocs(scanned.docs, readGitRecency(scanned.root, opts)) };
 }
 
-// The CHEAP listing (S21): the very same scan, ordered by the documented mtime
+// The CHEAP listing: the very same scan, ordered by the documented mtime
 // fallback, with NO git process of any kind. An interactive caller paints its
 // first frame from this and asks for the ranked order separately, so opening the
 // viewer never waits on a history walk — and a checkout that turns out to hold
@@ -148,7 +147,7 @@ function listOddDocsLocal(root) {
   return { ok: true, root: scanned.root, docs: orderDocs(scanned.docs, null) };
 }
 
-// The async twin of `listOddDocs` for interactive callers (S21): the same
+// The async twin of `listOddDocs` for interactive callers: the same
 // documents in the same order, with every git read AWAITED instead of spawned
 // synchronously, so a slow or network-mounted checkout can no longer freeze the
 // host event loop while the viewer loads or re-lists. Same rows, same failures
@@ -364,7 +363,7 @@ function runGit(root, args, opts) {
   return typeof result.stdout === 'string' ? result.stdout : '';
 }
 
-// The async twin of `runGit` (S21): the same fixed argv, environment and
+// The async twin of `runGit`: the same fixed argv, environment and
 // timeout, awaited instead of blocking the host event loop, with the identical
 // stdout-or-null contract — every failure (a missing binary, a non-zero exit, a
 // timeout, an unreadable repository) is `null` instead of a throw.

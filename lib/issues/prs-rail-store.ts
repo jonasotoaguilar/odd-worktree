@@ -1,10 +1,10 @@
 'use strict';
-// T4 (S4, S5): the DISK half of the rail's pull-request read.
+// The DISK half of the rail's pull-request read.
 //
-// `lib/issues-section.js` stays PURE — no imports, no child process, no disk —
+// `lib/issues/issues-section.ts` stays PURE — no imports, no child process, no disk —
 // and owns what a read MEANS: the two buckets, the `pr` count they are painted
 // as and the bucket a click is routed by. This module owns only where one entry
-// sleeps between processes, exactly like `lib/issues-cache-store.js` owns the
+// sleeps between processes, exactly like `lib/issues/issues-cache-store.ts` owns the
 // issues cache's: ONE small versioned JSON document under
 // `$XDG_CACHE_HOME/odd-worktree/` (falling back to `~/.cache/odd-worktree/`), one
 // entry per repository identity, keyed exactly as the rail keys its own reads
@@ -23,7 +23,7 @@
 // entry into a fresh one — the loader is the only thing that decides whether
 // `syncedAt` is still inside the rail's window.
 //
-// T10b (S4, D15): the totals are why an entry survives a restart without
+// The totals are why an entry survives a restart without
 // changing a number. A read that carried 50 rows with `issueCount` 52 painted
 // `52 pr`; without the total the cold start painted `50 pr`. A total below the
 // rows it came with, or one that is not a count at all, is IGNORED (`null`),
@@ -44,10 +44,10 @@ const path = require('node:path');
 const os = require('node:os');
 
 // The document carries its own version: a reader that does not recognize one
-// answers nothing instead of guessing at a shape it never wrote. T10b (S4, D15)
-// moved it to 2 when the bucket totals joined the rows: a version 1 document
-// never carried them, so it is SILENCE (a read, as if the cache were cold), never
-// an error and never a count derived from a shape this module no longer writes.
+// answers nothing instead of guessing at a shape it never wrote. It is 2, the version
+// that carries the bucket totals beside the rows; a version 1 document never carried
+// them, so it is SILENCE (a read, as if the cache were cold), never
+// an error and never a count derived from a shape this module does not write.
 const DOC_VERSION = 2;
 const DIR_NAME = 'odd-worktree';
 const FILE_NAME = 'prs-rail.json';

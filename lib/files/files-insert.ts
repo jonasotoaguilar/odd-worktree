@@ -1,5 +1,5 @@
 'use strict';
-// The file picker's insertion form (S8): the picker emits paths relative to the
+// The file picker's insertion form: the picker emits paths relative to the
 // scope root it browsed, and this turns that payload into the exact text pasted
 // into the prompt. Pure, so both forms are testable without a Pi session or a
 // repository: a file of the session's own checkout travels as `@` plus its path

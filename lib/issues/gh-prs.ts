@@ -1,26 +1,26 @@
 'use strict';
-// `gh` client for the `/prs` panel (T1, S1-S3): the pull request sibling of
-// lib/gh-issues.js. `/prs` reads, mutates and opens pull requests through this
+// `gh` client for the `/prs` panel: the pull request sibling of
+// lib/issues/gh-issues.ts. `/prs` reads, mutates and opens pull requests through this
 // module alone, so it keeps the issue client's whole contract:
 //
 // - Every spawn is `child_process.execFile` with an argv array and NO shell
-//   string, under a bounded timeout (invariant 9). Nothing here prints or
+//   string, under a bounded timeout. Nothing here prints or
 //   persists a token; authentication stays inside `gh`.
 // - Every exported call returns `{ok:true, ...}` or `{ok:false, error}` and
 //   never throws — a missing binary, a non-zero exit, an empty body, malformed
 //   JSON and a rejected runner all fail closed.
 // - The repository identity is PINNED and validated exactly as
-//   lib/gh-issues.js validates a pin (invariant 6): the caller hands back the
+//   lib/issues/gh-issues.ts validates a pin: the caller hands back the
 //   identity it already displayed, it is normalized to `<host>/<owner>/<repo>`,
 //   it travels as `GH_REPO` and it ALWAYS wins over an ambient `GH_REPO`; a pin
 //   the live environment cannot honour refuses the call BEFORE any child runs.
 //   A write always resolves its scope fresh, so an action never runs on a
 //   cached identity.
-// - Capabilities fail closed (invariant 7): only a literal permission role
+// - Capabilities fail closed: only a literal permission role
 //   confirms one, and merge additionally needs a non-draft pull request and at
 //   least one method the repository allows.
 //
-// THE ISSUE CLIENT IS INJECTED, NEVER REQUIRED. lib/gh-issues.js holds
+// THE ISSUE CLIENT IS INJECTED, NEVER REQUIRED. lib/issues/gh-issues.ts holds
 // process-wide state (its runner seam, repository-scope cache and session
 // gate), and the extension owns exactly ONE instance of it, loaded through its
 // own cache-purging `libRequire`. A plain Node `require` of that file from here
@@ -28,7 +28,7 @@
 // `lib/` module pulls the issue client that way. Every seam this client needs
 // therefore arrives as the injected `issues` module:
 //
-//   const client = createPrsClient({ issues });   // issues = lib/gh-issues.js
+//   const client = createPrsClient({ issues });   // issues = lib/issues/gh-issues.ts
 //   const client = bindIssuesClient(issues);      // same, for the convenience exports
 //
 // The injected module supplies `runGh`, `setGhRunner`, `normalizeScopeIdentity`,
@@ -85,7 +85,7 @@ const MERGE_METHODS = ['merge', 'squash', 'rebase'];
 const PERMITTED_ROLES = ['TRIAGE', 'WRITE', 'MAINTAIN', 'ADMIN'];
 const MERGE_ROLES = ['WRITE', 'MAINTAIN', 'ADMIN'];
 
-// The three S1 buckets, as the repository-search qualifier each one asks for.
+// The three buckets, as the repository-search qualifier each one asks for.
 // `involved` excludes authorship exactly as the issues reader does: GitHub's
 // `involves:@me` includes the pull requests you opened, and a bucket named for
 // the ones you take part in must not repeat your own list.
@@ -157,14 +157,14 @@ const PULL_REQUEST_METADATA_QUERY = `query($owner: String!, $name: String!, $num
   }
 }`;
 
-// S2/D2: the repository role every write reads for itself before it runs, so a
+// The repository role every write reads for itself before it runs, so a
 // capability that lapsed after the pane painted never reaches `gh`. It is the
 // cheapest answer to "may this viewer write here?": no pull request is named.
 const REPOSITORY_PERMISSION_QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { viewerPermission }
 }`;
 
-// S2/D20: the role AND the fresh state of the pull request the write will name,
+// The role AND the fresh state of the pull request the write will name,
 // in the same round trip, so a merged, closed or vanished pull request is
 // refused by the one read that authorizes the write.
 const REPOSITORY_WRITE_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
@@ -199,9 +199,7 @@ const RAIL_ALIAS_QUALIFIERS = [
   ['review', BUCKET_QUALIFIERS.review],
 ];
 
-// ---------------------------------------------------------------------------
-// Runner seam and the child-process helpers (local copies of lib/gh-issues.js).
-// ---------------------------------------------------------------------------
+// Runner seam and the child-process helpers (local copies of lib/issues/gh-issues.ts).
 
 // What a caller may name for one gh call: the binary and environment to run
 // with, the checkout it names, the timeout, the repository it is pinned to and
@@ -315,7 +313,7 @@ function scopedEnv(opts: PrCallOptions, scope) {
   return { ...base, GH_REPO: scope };
 }
 
-// S2/D23, D28: the API host a call can PROVE it targets. `gh api`/GraphQL take
+// The API host a call can PROVE it targets. `gh api`/GraphQL take
 // their host from GH_HOST or `--hostname`, NEVER from GH_REPO's host, so every
 // `api` child has to carry it explicitly — github.com included, because gh's own
 // default may itself be an Enterprise server. A host is proven by an explicit
@@ -364,7 +362,7 @@ function withHostOptions(opts: PrCallOptions, host) {
 
 // One child, with the host `gh` cannot read from GH_REPO: an `api` child gets
 // `--hostname <host>` (after its own flags, so the `-f query=…` slot is
-// unchanged) and every child of that scope gets GH_HOST. S2/D28: the host is
+// unchanged) and every child of that scope gets GH_HOST. The host is
 // named even when it IS github.com, so a public scope can never drift to an
 // Enterprise default and an Enterprise one never drifts to api.github.com.
 function withHost(argv, opts: PrCallOptions = {}, host) {
@@ -397,7 +395,7 @@ async function runGhWith(scopeResolve, argv, opts: PrCallOptions = {}) {
   if (scopeResult.ok !== true) {
     return { bin, argv, status: null, stdout: '', stderr: '', error: scopeResult.error };
   }
-  // S2/D28: the host is named AFTER the identity is resolved, so a checkout or
+  // The host is named AFTER the identity is resolved, so a checkout or
   // ambient repository on any server hands its own host to every child, and the
   // validation above still saw the caller's environment unchanged.
   const identity = scopeResult.identity || null;
@@ -426,9 +424,7 @@ async function runGhWith(scopeResolve, argv, opts: PrCallOptions = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Identity (local copy of lib/gh-issues.js: invariant 6's pin rules).
-// ---------------------------------------------------------------------------
+// Identity (a local copy of the `lib/issues/gh-issues.ts` pin rules).
 
 const GITHUB_HOSTS = new Set(['github.com', 'www.github.com']);
 const GITHUB_OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -499,9 +495,7 @@ function namesCheckout(opts) {
   return typeof opts.cwd === 'string' && opts.cwd.length > 0;
 }
 
-// ---------------------------------------------------------------------------
-// Parsing and normalizing helpers (local copies of lib/gh-issues.js).
-// ---------------------------------------------------------------------------
+// Parsing and normalizing helpers (local copies of lib/issues/gh-issues.ts).
 
 function exitError(outcome, what) {
   const stderr = (outcome.stderr || '').trim();
@@ -688,7 +682,7 @@ function latestCommitDate(commits) {
   return newest;
 }
 
-// The checks summary S3 draws: how many ran, how many passed, whether one
+// The checks summary: how many ran, how many passed, whether one
 // failed and which ones. A context GitHub reports in an unfamiliar shape is
 // never claimed as a success: an unknown conclusion counts as a failure, and a
 // run that has not completed is pending.
@@ -753,7 +747,7 @@ function linkedIssueNumbers(raw) {
   return { readable: true, numbers: numbers.sort((a, b) => a - b) };
 }
 
-// S2/D29 (S6): a linked reference is identified by REPOSITORY and number. The
+// A linked reference is identified by REPOSITORY and number. The
 // Development relation only ever points at issues of the same repository
 // (GitHub enforces it), so a node that names another repository is not this
 // panel's target: it is dropped rather than shown as a number that would open a
@@ -802,9 +796,7 @@ function normalizePullRequestDetail(raw) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Capabilities (invariant 7 + S2).
-// ---------------------------------------------------------------------------
+// Capabilities.
 
 // The merge methods a `mergeMethods` object confirms, in GitHub's own order.
 function allowedMergeMethods(mergeMethods) {
@@ -883,9 +875,7 @@ function mergeDefaultsFor(pullRequest, mergeMethods) {
   return defaults;
 }
 
-// ---------------------------------------------------------------------------
 // Call parameters and paging.
-// ---------------------------------------------------------------------------
 
 const CALL_OPTION_KEYS = ['scope', 'env', 'cwd', 'ghBin', 'timeoutMs', 'freshScope'];
 
@@ -1017,7 +1007,7 @@ function applyMetadata(pullRequest, metadata, linkedFallbackReadable) {
   pullRequest.mergeMethods = methods;
   pullRequest.mergeDefaults = mergeDefaultsFor(pullRequest, methods);
   pullRequest.viewerPermission = metadata.permission;
-  // S2/D31: the GraphQL metadata is the newest state read, so a MERGED or CLOSED
+  // The GraphQL metadata is the newest state read, so a MERGED or CLOSED
   // answer wins over a `pr view` that still says open (GitHub's final state is
   // never the optimistic one).
   const metadataState = typeof metadata.state === 'string' ? metadata.state.toLowerCase() : '';
@@ -1034,14 +1024,12 @@ function applyMetadata(pullRequest, metadata, linkedFallbackReadable) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// S2 (D27): the Development relation. GitHub exposes no mutation for it, so a
+// The Development relation. GitHub exposes no mutation for it, so a
 // linked issue is a `Closes #N` line in the pull request body. These helpers no
 // longer INTERPRET Markdown: every line this panel writes carries a marker
 // comment, only a marked line is ever removed, a body whose structure cannot be
 // read safely is refused instead of guessed at, and every other byte of the
 // body is preserved.
-// ---------------------------------------------------------------------------
 
 // The one marker this panel writes. It is what makes a line the panel's OWN: an
 // ordinary `Closes #N` a human wrote is never rewritten. The pattern below
@@ -1108,7 +1096,7 @@ function markerLine(number) {
   return `Closes #${number} ${LINK_MARKER}`;
 }
 
-// S2/D27: the structure facts a body edit has to respect, read so that the
+// The structure facts a body edit has to respect, read so that the
 // answer is safe by construction and NEVER rewritten by this scan.
 //
 // A fence run is any run of three or more backticks or tildes that starts a
@@ -1237,7 +1225,7 @@ function rewriteClosingLines(body, add, remove) {
     } else {
       const last = out[out.length - 1];
       if (last.eol === '') last.eol = eol;
-      // S2/D27: the link block starts on a line of its own.
+      // The link block starts on a line of its own.
       if (last.text.trim() !== '') out.push({ text: '', eol });
       for (const number of appended) out.push({ text: markerLine(number), eol });
     }
@@ -1256,10 +1244,8 @@ function isValidLogin(value) {
   return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(value);
 }
 
-// ---------------------------------------------------------------------------
-// The client. `issues` is the injected lib/gh-issues.js module; every seam it
+// The client. `issues` is the injected lib/issues/gh-issues.ts module; every seam it
 // exports is used, and a seam it does not export falls back to the local copy.
-// ---------------------------------------------------------------------------
 
 // One rail row: the pull request number and the issues it links.
 interface RailRow {
@@ -1324,13 +1310,13 @@ function createPrsClient(options: PrsClientOptions = {}) {
 
   // The child seam. An injected `runGh` owns its own scope handling; otherwise
   // this client's own resolver (pin, fork override, gh's default) does. Either
-  // way the scope's API host travels with the child (D23), because `gh api`
+  // way the scope's API host travels with the child, because `gh api`
   // never reads it from GH_REPO.
   const injectedRunGh = seam('runGh', null);
   const baseRunGh = typeof injectedRunGh === 'function'
     ? (argv, opts) => {
       // An injected runner owns the scope handling; the host its child must
-      // target is still this client's to name (D23, D28).
+      // target is still this client's to name.
       const hosted = withScopeHost(argv, opts);
       return injectedRunGh(hosted.argv, hosted.opts);
     }
@@ -1341,7 +1327,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     ? supplied.checkoutRepoScope
     : null;
 
-  // gh's OWN answer for the checkout, with no override applied. S2/D28: the
+  // gh's OWN answer for the checkout, with no override applied. The
   // answer carries the repository's own URL, so the HOST gh resolved comes from
   // the repository itself instead of defaulting to github.com.
   const reportedRepoName = seam('reportedRepoName', async (opts) => {
@@ -1492,7 +1478,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     if (!entry || typeof entry !== 'object' || !entry.pullRequest || typeof entry.pullRequest !== 'object') {
       return { ok: false, error: 'pull request metadata is unavailable' };
     }
-    // S2/D5: the draft fact is a PRECONDITION of merging, so a read that does
+    // The draft fact is a PRECONDITION of merging, so a read that does
     // not carry it is a failed read, never a "not a draft".
     if (typeof entry.pullRequest.isDraft !== 'boolean') {
       return { ok: false, error: 'pull request metadata is unavailable: the draft state is missing' };
@@ -1509,7 +1495,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     const nodes = references && typeof references === 'object' && Array.isArray(references.nodes)
       ? references.nodes
       : null;
-    // S2/D29 (S6): only the references that name THIS repository — or name none —
+    // Only the references that name THIS repository — or name none —
     // are this pane's click targets; the same rule the issue pane applies to its
     // linked pull requests, read the other way round.
     const linked = nodes === null
@@ -1520,7 +1506,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
       permission: typeof entry.viewerPermission === 'string' ? entry.viewerPermission : null,
       mergeMethods,
       isDraft: entry.pullRequest.isDraft === true,
-      // S2/D20: the state rides the read that already round-trips, so a merge
+      // The state rides the read that already round-trips, so a merge
       // of a pull request that is no longer open is refused before the child.
       state: typeof entry.pullRequest.state === 'string' ? entry.pullRequest.state : null,
       linkedIssues: linked.readable === true ? linked.numbers : null,
@@ -1528,7 +1514,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     };
   }
 
-  // S1: one page of one bucket. `mine`, `review` and `involved` are repository
+  // One page of one bucket. `mine`, `review` and `involved` are repository
   // SEARCHES; `all` is the repository connection, which carries an exact total
   // and pages past the search API's cap — a typed query in `all` stays a capped
   // search, exactly like the issues panel's lazy bucket. The answer is
@@ -1548,7 +1534,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     return readSearchBucket({ bucket, query, cursor: page.cursor, pageSize: page.pageSize }, options);
   }
 
-  // S1: the lazy `all prs` connection, page for page.
+  // The lazy `all prs` connection, page for page.
   async function getPullRequestConnectionPage(params = {}, opts = {}) {
     const { params: p, options } = splitParams(params, opts);
     const page = normalizePageRequest(p);
@@ -1556,7 +1542,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     return readConnectionPage({ cursor: page.cursor, pageSize: page.pageSize }, options);
   }
 
-  // S3: the detail read — the row plus the body, the change counts, the commit
+  // The detail read — the row plus the body, the change counts, the commit
   // count and date, the reviewers, the checks rollup, the merge facts and, with
   // `includeMetadata`, the capability map and the linked issues.
   async function getPullRequest(number, options = {}, opts = {}) {
@@ -1591,7 +1577,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     };
   }
 
-  // S5 (T4's read): ONE aliased GraphQL answers the rail's two buckets, each
+  // ONE aliased GraphQL answers the rail's two buckets, each
   // with its EXACT `issueCount` and the linked issues of every row it carries.
   // `viewer` is accepted for interface symmetry with the panel seams; `@me` is
   // already the authenticated viewer, so nothing here needs the login.
@@ -1635,10 +1621,10 @@ function createPrsClient(options: PrsClientOptions = {}) {
     };
   }
 
-  // S2/D13: ONE resolved repository scope per write. The role read and the write
+  // ONE resolved repository scope per write. The role read and the write
   // it authorizes both run in it, and it is resolved exactly once, so a checkout
   // whose remote moves between the two children can never authorize one
-  // repository and write under another. S2/D24: with no explicit pin and no
+  // repository and write under another. With no explicit pin and no
   // checkout, gh's ambient answer is resolved ONCE and pinned host-qualified, so
   // a default that moves mid-action cannot do the same.
   async function writeScopeFor(options) {
@@ -1649,7 +1635,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     if (identity === null) {
       const ambient = await repository({ ...opts, freshScope: true });
       if (ambient.ok !== true) return ambient;
-      // S2/D28: the host comes from the repository lookup itself; github.com is
+      // The host comes from the repository lookup itself; github.com is
       // the last resort, never the assumption.
       const host = ambient.host || provenHost({ ...opts, scope: undefined }) || 'github.com';
       const pinned = `${host}/${ambient.owner}/${ambient.name}`;
@@ -1677,11 +1663,11 @@ function createPrsClient(options: PrsClientOptions = {}) {
     };
   }
 
-  // S2/D2: the ONE repository-role read every write runs for itself, so a
+  // The ONE repository-role read every write runs for itself, so a
   // capability that lapsed after the pane painted still fails closed here. It
   // answers the options its write must run with, so the role and the write share
-  // ONE resolved scope (D13). With a pull request number it answers that pull
-  // request's fresh state in the same round trip (D20).
+  // ONE resolved scope. With a pull request number it answers that pull
+  // request's fresh state in the same round trip.
   async function repositoryRole(opts, number = null): Promise<RepositoryRole | { ok: false; error: string }> {
     const scope = await writeScopeFor(opts);
     if (scope.ok !== true) return { ok: false, error: scope.error };
@@ -1728,7 +1714,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     return { ok: true, label: { name, color: color || '', description: description || '' } };
   };
 
-  // S2/D2: creating a repository label is a write, so it reads the role before
+  // Creating a repository label is a write, so it reads the role before
   // it delegates (the injected issue client's own call does not gate it).
   const delegateCreateLabel = seam('createLabel', localCreateLabel);
   async function createLabel({ name, color, description }: LabelSpec = {}, opts: PrCallOptions = {}) {
@@ -1796,9 +1782,9 @@ function createPrsClient(options: PrsClientOptions = {}) {
   }
 
   // Labels on a pull request go through the pull request surface, `gh pr edit`,
-  // so the exact argv names the resource the panel is showing. S2/D2: the role
+  // so the exact argv names the resource the panel is showing. The role
   // is read again here, so a lapsed capability never issues a write child.
-  // S2/D31: that read names the pull request and its state, so a pull request
+  // That read names the pull request and its state, so a pull request
   // that is no longer OPEN loses its editor here as well (the panel's decision
   // paragraph: a non-open pull request keeps only its comment key).
   async function editLabels(number, changes: LabelChanges = {}, opts: PrCallOptions = {}) {
@@ -1828,7 +1814,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     return { ok: true };
   }
 
-  // The assignee toggle S2 describes: one delta that adds and removes at once,
+  // The assignee toggle: one delta that adds and removes at once,
   // so the same key both assigns and unassigns. `self` says whether the delta
   // names the authenticated viewer, whose own buckets the rail draws.
   async function editAssignees(number, changes: AssigneeChanges = {}, opts: PrCallOptions = {}) {
@@ -1842,8 +1828,8 @@ function createPrsClient(options: PrsClientOptions = {}) {
       return { ok: false, error: 'invalid assignee changes: supply distinct GitHub logins to add or remove' };
     }
     if (add.length === 0 && remove.length === 0) return { ok: true, changed: false, self: false };
-    // S2/D13: the access read and the toggle it authorizes share ONE scope.
-    // S2/D31: it names the pull request too, so its state rides the same round
+    // The access read and the toggle it authorizes share ONE scope.
+    // It names the pull request too, so its state rides the same round
     // trip and a non-open pull request keeps no assignee editor.
     const scope = await writeScopeFor(options);
     if (scope.ok !== true) return { ok: false, error: scope.error };
@@ -1871,9 +1857,9 @@ function createPrsClient(options: PrsClientOptions = {}) {
     return { ok: true, changed: true, self };
   }
 
-  // S2/D2: closing is a write, so the repository role is read first and an
-  // unpermitted viewer never reaches `gh pr close`. D13: the close runs in the
-  // ONE scope that role read proved. D20: the same read answers the fresh state,
+  // Closing is a write, so the repository role is read first and an
+  // unpermitted viewer never reaches `gh pr close`. The close runs in the
+  // ONE scope that role read proved, and that same read answers the fresh state,
   // so a pull request that is no longer open is refused here as well.
   async function closePullRequest(number, opts: PrCallOptions = {}) {
     const options = opts && typeof opts === 'object' ? opts : {};
@@ -1892,7 +1878,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     return { ok: true };
   }
 
-  // S2: merge, refusing every case the repository does not allow before any
+  // Merge, refusing every case the repository does not allow before any
   // merge child runs — an unknown method, a method the repository does not
   // allow, a draft pull request, or a viewer who may not merge.
   async function mergePullRequest(number, changes: MergeChanges = {}, opts: PrCallOptions = {}) {
@@ -1903,7 +1889,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     if (typeof method !== 'string' || MERGE_FLAGS[method] === undefined) {
       return { ok: false, error: `invalid merge method ${JSON.stringify(method)}: want merge, squash or rebase` };
     }
-    // S2/D5: a field the caller CLEARED is not a field the caller omitted. An
+    // A field the caller CLEARED is not a field the caller omitted. An
     // empty description is sent empty; an empty commit message is refused, since
     // GitHub would replace it with its own proposal behind the reader's back.
     // A rebase merge takes neither field, so neither is inspected.
@@ -1911,7 +1897,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     if (method !== 'rebase' && given('subject') && !(typeof entry.subject === 'string' && entry.subject.trim() !== '')) {
       return { ok: false, error: 'the merge commit message must not be empty' };
     }
-    // S2/D13: the metadata read is this write's role read, and it runs in the ONE
+    // The metadata read is this write's role read, and it runs in the ONE
     // scope the merge child will run in.
     const scope = await writeScopeFor(options);
     if (scope.ok !== true) return { ok: false, error: scope.error };
@@ -1953,7 +1939,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
     return { ok: true, method };
   }
 
-  // S2: the Development relation. GitHub has no mutation for it, so the body is
+  // The Development relation. GitHub has no mutation for it, so the body is
   // read, the closing lines are rewritten and the body is written back — with
   // every other byte preserved.
   async function editLinkedIssues(number, changes: LinkedIssueChanges = {}, opts: PrCallOptions = {}) {
@@ -1968,7 +1954,7 @@ function createPrsClient(options: PrsClientOptions = {}) {
       return { ok: false, error: 'invalid linked-issue changes: supply distinct positive issue numbers' };
     }
     if (add.length === 0 && remove.length === 0) return { ok: true, changed: false, body: null };
-    // S2/D2: the body edit is a write, so the role is read first; D20: that read
+    // The body edit is a write, so the role is read first; that read
     // also answers whether the pull request is still open.
     const role = await repositoryRole(options, number);
     if (role.ok !== true) return { ok: false, error: role.error };
@@ -1988,14 +1974,14 @@ function createPrsClient(options: PrsClientOptions = {}) {
     const body = parsed.doc && typeof parsed.doc.body === 'string' ? parsed.doc.body : null;
     if (body === null) return { ok: false, error: `gh pr view ${number} returned an unexpected shape` };
     const next = rewriteClosingLines(body, add, remove);
-    // S2/D27: a body whose fences or comments do not pair up is refused outright
+    // A body whose fences or comments do not pair up is refused outright
     // (add or remove alike) instead of being interpreted.
     if (next.refused !== undefined) return { ok: false, error: next.refused };
     if (next.body === body) return { ok: true, changed: false, body };
-    // S2/D27: the body is read AGAIN immediately before the write and compared
+    // The body is read AGAIN immediately before the write and compared
     // with the read the edit was prepared from, so an author's edit that landed
     // in between is never overwritten.
-    // S2/T18: that last read answers the pull request STATE with the body, so a
+    // That last read answers the pull request STATE with the body, so a
     // pull request closed or merged during the reads is refused here instead of
     // being written after the fact. A re-read that proves neither refuses too:
     // a missing fact never counts as "still open".
@@ -2048,10 +2034,8 @@ function createPrsClient(options: PrsClientOptions = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
 // Binding: the extension injects its own issue client once and every
 // convenience export below delegates to the client bound to it.
-// ---------------------------------------------------------------------------
 
 const CLIENT_FUNCTIONS = [
   'getPullRequestPage',
@@ -2093,7 +2077,7 @@ const exported = {
   normalizeScopeIdentity,
   pullRequestPermissions,
   // The three `is:pr` bucket qualifiers, exported like the issues reader's own so a consumer
-  // that names one of its lists (`/tasks`'s PR picker, S8) reuses this vocabulary instead of
+  // that names one of its lists (`/tasks`'s PR picker) reuses this vocabulary instead of
   // spelling a second search language.
   BUCKET_QUALIFIERS,
 };

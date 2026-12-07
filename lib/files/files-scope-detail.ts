@@ -1,5 +1,5 @@
 'use strict';
-// S9: the focused scope's Git facts — the line that sits directly above the
+// The focused scope's Git facts — the line that sits directly above the
 // scope step's footer. This module is pure data: it orders the scopes the view
 // paints, parses the one `rev-list --left-right --count` answer, formats the
 // `±n files` cell and composes the detail line, and it reads Git only through
@@ -16,7 +16,7 @@ const { formatAge } = require('./files-index.ts');
 
 // A worktree is compared with the branch the PRINCIPAL checkout has — never a
 // constant, because a `master` repository has no `main` to measure against; the
-// `main` row is compared with the remote main it tracks (S9). Those two choices
+// `main` row is compared with the remote main it tracks. Those two choices
 // belong to the wiring, and it feeds them in: `LOCAL_MAIN` is only the fallback it
 // uses when Git reports no branch for the principal checkout (a detached one), so
 // this module names no comparison of its own.
@@ -28,13 +28,13 @@ const SEPARATOR = ' · ';
 const CHANGED_SYMBOL = '±';
 const AHEAD_SYMBOL = '↑';
 const BEHIND_SYMBOL = '↓';
-// S42: the age field carries its own noun. `33s` alone does not say what it
+// The age field carries its own noun. `33s` alone does not say what it
 // measures; the suffix makes the field read without a legend beside it, and it
-// rides the same `s`/`m`/`h`/`d` label T1's `formatAge` already produces.
+// rides the same `s`/`m`/`h`/`d` label `formatAge` produces.
 const AGE_SUFFIX = 'ago';
 
 /**
- * S9: `main` keeps the first row and every other checkout follows it, most
+ * `main` keeps the first row and every other checkout follows it, most
  * recently modified first; recency ties keep their input order, so the ordering
  * is stable and `main` is never displaced by a newer worktree. The input array
  * and its entries are left untouched.
@@ -73,7 +73,7 @@ function parseAheadBehind(stdout) {
 }
 
 /**
- * The uncommitted-file cell (S9): the glyph plus the noun, singular at one. The
+ * The uncommitted-file cell: the glyph plus the noun, singular at one. The
  * noun stays because `±3` alone reads as changed lines.
  *
  * @param {number} files
@@ -86,12 +86,12 @@ function countCell(files) {
 }
 
 /**
- * The focused scope's line (S9): the last commit subject first, then `±n files`,
- * the age of the last modification, suffixed `ago` (S42), and ONE distance from
+ * The focused scope's line: the last commit subject first, then `±n files`,
+ * the age of the last modification, suffixed `ago`, and ONE distance from
  * the comparison ref — `↑n main` when the checkout has commits the comparison
  * does not, and `↓n main` only when it has none, because a checkout measured
  * against a moving principal branch is almost always behind it and `↑1 · ↓310`
- * reads as a contradiction though both are true (S44). A field that is zero or
+ * reads as a contradiction though both are true. A field that is zero or
  * absent is not painted, and an unknown comparison never claims a distance.
  *
  * @param {{changedFiles?: number, lastModifiedMs?: number, lastCommitSubject?: string, ahead?: number, behind?: number, comparison?: string}} detail
@@ -107,12 +107,12 @@ function scopeDetailLine(detail, nowMs) {
   if (Number.isFinite(files) && files > 0) fields.push(countCell(files));
   const modified = Number(model.lastModifiedMs);
   // `formatAge` produces the bare label; the suffix is this line's own word, so
-  // the picker's file rows keep their bare age column untouched (S42).
+  // the picker's file rows keep their bare age column untouched.
   if (Number.isFinite(modified) && modified > 0) fields.push(`${formatAge(modified, nowMs)} ${AGE_SUFFIX}`);
   const comparison = typeof model.comparison === 'string' ? model.comparison.trim() : '';
   const ahead = Number(model.ahead);
   const behind = Number(model.behind);
-  // S44: one relation, never two. Ahead is the actionable half; behind is only
+  // One relation, never two. Ahead is the actionable half; behind is only
   // worth a glyph when there is nothing ahead to report.
   if (comparison !== '' && Number.isFinite(ahead) && Math.trunc(ahead) > 0) {
     fields.push(`${AHEAD_SYMBOL}${Math.trunc(ahead)} ${comparison}`);
@@ -154,7 +154,7 @@ interface ScopeDetail {
 }
 
 /**
- * Read the scope's last commit and its distance from `comparison` (S9), with two
+ * Read the scope's last commit and its distance from `comparison`, with two
  * fixed-argv reads: `rev-list --left-right --count <comparison>...HEAD` and
  * `log -1 --format=%s`. A missing ref (no remote, no local main, an unborn
  * branch), a failed call and a runner that throws all leave the corresponding

@@ -1,6 +1,5 @@
 'use strict';
-// The ODDs this machine is working on, as gentle-shell's second rail section
-// (odd/tasks/odd-rail-section.md, T3: S1, S2, S5, S6).
+// The ODDs this machine is working on, as gentle-shell's second rail section.
 //
 // Pure and injectable: the read (`load`), the opener (`open`), a clock, a
 // scheduler, the two timer seams and a repaint callback all arrive as options, so
@@ -11,14 +10,14 @@
 //
 // ONE source (`load` resolves an ARRAY of `{ name, docPath, checkoutRoot,
 // checkoutName, mtimeMs }`): the caller owns the walk of every owned checkout's
-// `odd/` directory and the dedupe that keeps the most recently modified ODD
-// (S3/S4), and it hands the rows over already ordered most-recent-first. The
+// `odd/` directory and the dedupe that keeps the most recently modified ODD,
+// and it hands the rows over already ordered most-recent-first. The
 // section never re-sorts — the order it resolves is the order drawn — and a read
 // that rejects or throws is a failure like any other.
 //
-// At most FOUR rows (S2: "maximo 4, si hay mas sale linea 5 con N more"). A row
+// At most FOUR rows: a fifth row says how many more there are. A row
 // is its label — the ODD's name — its click and its right-hand `meta`: the
-// checkout name VERBATIM, `main` or the worktree's own name, never a path (S5).
+// checkout name VERBATIM, `main` or the worktree's own name, never a path.
 // More than four appends ONE fifth row in the `dim` tone reading `N more`, `N`
 // being the total beyond the four; that row is INERT — there is nothing behind it to
 // open — and inert means it carries no `onClick` key at all: a section row's
@@ -26,11 +25,11 @@
 // reject the WHOLE body, heading aside. Exactly four ODDs paint four rows and no
 // elision row at all.
 //
-// S1: the section carries `placement: { after: "agents" }`, which is what puts
-// the card right after the native AGENTS rail part. It carries no `meta`: no
-// header count was asked for.
+// The section carries `placement: { after: "agents" }`, which is what puts
+// the card right after the native AGENTS rail part. It carries no `meta`, because it
+// reports no header count.
 //
-// S6: a row's `onClick` defers its opener onto the scheduler — it never runs on
+// A row's `onClick` defers its opener onto the scheduler — it never runs on
 // the paint path, it runs once per click, and it calls
 // `open({ name, docPath, checkoutRoot })` with the target the ROW was built
 // from, so a row the host retained across a refresh opens the ODD it was read
@@ -58,11 +57,11 @@ const DEFAULT_TTL_MS = 60000;
 // How long a section counts as DRAWN after its last frame. It is the caller's
 // window unless it names one.
 const DEFAULT_DRAWN_WINDOW_MS = 120000;
-// S2: the body holds four ODDs; anything beyond them is the ONE elision row.
+// The body holds four ODDs; anything beyond them is the ONE elision row.
 const MAX_ROWS = 4;
 const LOADING_ROW = { label: 'loading…', tone: 'dim' };
-// S1 (odd-rail-session-scope): a ready body with nothing in it SAYS so, exactly as
-// the issues section does (`EMPTY_ROW`, lib/issues-section.js): one dim line, no
+// A ready body with nothing in it SAYS so, exactly as
+// the issues section does (`EMPTY_ROW`, lib/issues/issues-section.ts): one dim line, no
 // click, no invented row. It is a state, not a failure: the next read replaces it.
 const EMPTY_ROW = { label: 'no ODD associated', tone: 'dim' };
 const READ_FAILED = 'cannot read the ODDs';
@@ -74,7 +73,7 @@ function textOf(value, fallback) {
   return fallback;
 }
 
-// S2/S5: the fifth line. It is the issues section's elision row with its click
+// The fifth line. It is the issues section's elision row with its click
 // removed — the count is what the four rows left out, and there is no panel to
 // open for "the rest". Inert is an ABSENT `onClick`, never `onClick: null`: the
 // shell API draws a row whose click is a function and rejects the whole body over
@@ -254,7 +253,7 @@ function createOddRailSection(options: OddRailSectionOptions = {}) {
     for (const item of list.slice(0, MAX_ROWS)) {
       const entry = item && typeof item === 'object' ? item : {};
       const name = typeof entry.name === 'string' ? entry.name : '';
-      // S6: the target travels with the row it was built from, so the click never
+      // The target travels with the row it was built from, so the click never
       // reads the current snapshot to learn where the ODD lives.
       const target = { name, docPath: entry.docPath, checkoutRoot: entry.checkoutRoot };
       const row: OddRailRow = {
@@ -264,7 +263,7 @@ function createOddRailSection(options: OddRailSectionOptions = {}) {
         // in the snapshot instead of the host.
         onClick: deferSeam(() => (open === null ? undefined : open(target)), OPEN_FAILED),
       };
-      // S5: the checkout name goes through VERBATIM — `main` or the worktree's
+      // The checkout name goes through VERBATIM — `main` or the worktree's
       // own name. The section never touches a path. An entry that answers no
       // name carries no `meta` key at all, so nothing pends on `undefined`
       // meaning the same thing as absent.
@@ -420,7 +419,7 @@ function createOddRailSection(options: OddRailSectionOptions = {}) {
       ensureFresh();
       if (snapshot === null) return [{ ...LOADING_ROW }];
       if (snapshot.status === 'error') return [{ label: snapshot.error, tone: 'error' }];
-      // S1 (odd-rail-session-scope): a ready list with nothing in it is the ONE dim
+      // A ready list with nothing in it is the ONE dim
       // line that says so — never a bare empty box, and never a row this module
       // invents: the association decided there is nothing to draw.
       if (snapshot.rows.length === 0) return [{ ...EMPTY_ROW }];
@@ -439,7 +438,7 @@ function createOddRailSection(options: OddRailSectionOptions = {}) {
     }
   }
 
-  // S7 (odd-panel-groups): the heading's right-hand value — `N odd`, lowercase —
+  // The heading's right-hand value — `N odd`, lowercase —
   // the way the CHANGES card reads `1 file`. The host paints it in its muted role,
   // so the count never competes with the section title. The heading only READS the
   // snapshot: a collapsed card is drawn with this call alone, so scheduling a
@@ -500,14 +499,14 @@ function createOddRailSection(options: OddRailSectionOptions = {}) {
     id: 'odd-worktree.odd-rail',
     title: 'ODD',
     rowLabel: 'odd',
-    // S8: nothing this package adds to `/gentle:customize` is on by default, so a first
+    // Nothing this package adds to `/gentle:customize` is on by default, so a first
     // run keeps the ODD card hidden. It is only the FALLBACK: the shell API's stored
     // visibility toggle wins, so a human who already switched it on keeps it on.
     defaultVisible: false,
-    // S1: right after the native AGENTS part, never at the top.
+    // Right after the native AGENTS part, never at the top.
     placement: { after: 'agents' },
     lines,
-    // S7 (odd-panel-groups): the heading's `N odd`, lowercase and muted by the host.
+    // The heading's `N odd`, lowercase and muted by the host.
     meta,
   };
 

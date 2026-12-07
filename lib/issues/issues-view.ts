@@ -1,125 +1,104 @@
 'use strict';
-// Issues viewer component, migrated from the source package's issues panel
-// (T2 S1,S3): a framed full-screen four-bucket overlay (My issues / Assigned /
-// Involved / All) with a live search box, ONE continuously scrolling list, and
-// a scrolling issue pane (labels, state, author, dates, reactions, separated
-// comments). `/issues` mounts it once that command is wired (next unit); the
-// panel's behavior is here whole, nothing trimmed in the move.
+// The issues reader `/issues` mounts: a framed full-screen four-bucket overlay (My issues /
+// Assigned / Involved / All) with a live search box, ONE continuously scrolling list, and a
+// scrolling issue pane (labels, state, author, dates, reactions, separated comments).
 //
-// PURE: no `gh`, no registry, no files. Listing rows arrive either eagerly
-// as `pages` / `issues` (unchanged legacy path) or lazily through
-// `loadPages({state})`, the detail arrives through `loadIssue(number)`, repo
-// labels through `loadLabels()` on the editor's first use, and writes go
-// through `actions.{editLabels,postComment,setState}` — every failure is
-// shown and keeps the local state unchanged. Same host contract as
-// lib/odd-view.js: { render(width), handleInput(data), handleMouse(event),
-// invalidate() } plus `state`.
+// PURE: no `gh`, no registry, no files. Listing rows arrive either eagerly as `pages` /
+// `issues` or lazily through `loadPages({state})`, the detail arrives through
+// `loadIssue(number)`, repository labels through `loadLabels()` on the editor's first use,
+// and writes go through `actions.{editLabels,postComment,setState}` — every failure is
+// shown and keeps the local state unchanged. Same host contract as lib/odd/odd-view.ts:
+// { render(width), handleInput(data), handleMouse(event), invalidate() } plus `state`.
 //
-// S6/S7 (prs: cross-links and Enter): `enter` in list mode is the INSERT key —
-// it calls `actions.insert("ISSUE #N")` for the selected issue and closes the
-// panel — while the search box keeps its own keep key and, inside the editors,
-// `enter` is the SAVE (`enter apply`, `enter post`) and the close confirmation
-// confirms on it. `ctrl+s` still saves everywhere as a silent compatibility
-// alternate no legend prints. The pane's `linked PRs:`
-// row is a set of independent click ranges: `handleMouse` maps a left click
-// through the frame it last composed (pane columns, body row, scroll offset)
-// and calls `actions.openLinked({kind:'pullRequest', number})` for exactly the
-// clicked number, never for the whole line; a host with no seam does nothing.
+// `enter` in list mode is the INSERT key — it calls `actions.insert("ISSUE #N")` for the
+// selected issue and closes the panel — while the search box keeps its own keep key and,
+// inside the editors, `enter` is the SAVE (`enter apply`, `enter post`) and the close
+// confirmation confirms on it. `ctrl+s` saves everywhere as a silent compatibility
+// alternate no legend prints. The pane's `linked PRs:` row is a set of independent click
+// ranges: `handleMouse` maps a left click through the frame it last composed (pane
+// columns, body row, scroll offset) and calls `actions.openLinked({kind:'pullRequest',
+// number})` for exactly the clicked number, never for the whole line; a host with no seam
+// does nothing.
 //
-// S16/D2: label and assignee editing is a repository capability, never the
-// fact that the user authenticated. Issue detail carries
-// `permissions: {canEditLabels, canEditAssignees, canCreateLabels,
-// canCloseIssues}`; anything but a literal `true` (missing, unknown,
-// non-boolean) is false, so the footer hint is absent AND the key cannot enter
-// the editor. Applying existing labels needs `canEditLabels`, creating one
-// needs the distinct WRITE capability `canCreateLabels` (a triage-only viewer
-// is offered neither the create row nor its key), closing/reopening needs
-// `canCloseIssues`, and assignees need `canEditAssignees` and save as
-// add/remove deltas through `actions.editAssignees`. Commenting needs no
-// capability beyond read access, so `c` stays ungated. A rejected save stays
-// visible with the local toggles intact; a successful one refetches the detail
-// through `loadIssue(number, {refresh:true})` instead of trusting the cache, and
-// `r` re-reads that detail so a permission is never a stale capability.
+// Label and assignee editing is a repository capability, never the fact that the user
+// authenticated. Issue detail carries `permissions: {canEditLabels, canEditAssignees,
+// canCreateLabels, canCloseIssues}`; anything but a literal `true` (missing, unknown,
+// non-boolean) is false, so the footer hint is absent AND the key cannot enter the editor.
+// Applying existing labels needs `canEditLabels`, creating one needs the distinct WRITE
+// capability `canCreateLabels` (a triage-only viewer is offered neither the create row nor
+// its key), closing/reopening needs `canCloseIssues`, and assignees need
+// `canEditAssignees` and save as add/remove deltas through `actions.editAssignees`.
+// Commenting needs no capability beyond read access, so `c` stays ungated. A rejected save
+// stays visible with the local toggles intact; a successful one refetches the detail
+// through `loadIssue(number, {refresh:true})` instead of trusting the cache, and `r`
+// re-reads that detail so a permission is never a stale capability.
 //
-// S10b: the view is read-only with respect to the checkout↔issue
-// association. The `assigned`, `saveAssignment` and `assignmentEnabled`
-// options a caller may still pass are accepted and ignored — no mark, no
+// The view is read-only with respect to the checkout↔issue association. The `assigned`,
+// `saveAssignment` and `assignmentEnabled` options are accepted and ignored — no mark, no
 // toggle, no save — and no worktree association is rendered here.
 //
-// S19: the loader seam is what lets a host open this view immediately and
-// paint an honest loading state instead of awaiting every network read. The
-// S18 corrections live here too, and S10a narrows them: the view lists OPEN
-// issues only, so every read asks for `open` — there is no closed state, no
-// toggle and no combined view — and each tab names the count of open issues
-// it actually lists.
-
+// The loader seam is what lets a host open this view immediately and paint an honest
+// loading state instead of awaiting every network read. The view lists OPEN issues only, so
+// every read asks for `open` — there is no closed state, no toggle and no combined view —
+// and each tab names the count of open issues it actually lists.
 //
-// S3/S5/D1 (this unit): the left list carries the full wrapped title and no
-// issue number, and its pane takes the shared reader-width rule from
-// lib/view-layout.js instead of the old 34/36-column cap. Paging is a
-// server-page seam — `loadIssuePage({bucketId, cursor, limit, query})`
-// answering `{ok, issues, total, hasNextPage, error?}`, every issue carrying
-// its server `cursor` — where `limit` is the real body-row budget (never a
-// fixed count) and the next request continues after the LAST loaded row. The
-// eager `pages` / `loadPages` contracts stay supported as the fallback.
+// The left list carries the full wrapped title and no issue number, and its pane takes the
+// shared reader-width rule from `lib/shared/view-layout.ts`. Paging is a server-page seam —
+// `loadIssuePage({bucketId, cursor, limit, query})` answering
+// `{ok, issues, total, hasNextPage, error?}`, every issue carrying its server `cursor` —
+// where `limit` is the real body-row budget (never a fixed count) and the next request
+// continues after the LAST loaded row. The eager `pages` / `loadPages` contracts stay
+// supported as the fallback.
 //
-// S3/T3 (this unit): the list is ONE continuous window, never a pager. The
-// left pane takes the smaller 30% share (`layout.READER_LIST_SHARE`), `]`/`[`
-// scroll the list a screenful instead of moving to a page, and the focused row
-// always stays inside the painted window. On the server seam the window reads
-// CONTINUOUSLY: reaching the bottom of the rows loaded so far appends the next
-// cursor page below them, so the list keeps going while one page per bucket is
-// still what opening costs. Every read still carries `query`, so the search
-// keeps reading the complete bucket (S9) instead of the rows on screen.
+// The list is ONE continuous window, never a pager. The left pane takes the smaller 30%
+// share (`layout.READER_LIST_SHARE`), `]`/`[` scroll the list a screenful instead of moving
+// to a page, and the focused row always stays inside the painted window. On the server seam
+// the window reads CONTINUOUSLY: reaching the bottom of the rows loaded so far appends the
+// next cursor page below them, so the list keeps going while one page per bucket is still
+// what opening costs. Every read still carries `query`, so the search keeps reading the
+// complete bucket instead of the rows on screen.
 //
-// S10/S11 (this unit): `←`/`→` switch buckets exactly like `tab` — scrolling a
-// tabbed list with the arrows never made sense, and the list keeps `]`/`[` — and
-// every footer/header token paints through lib/tui-paint.js, so a shortcut KEY
-// (a button) is accent+bold, a TITLE takes `customMessageLabel` — the role the Pi
-// Agents view paints its frame title with —
-// ordinary values are the normal text role and no view hardcodes a colour.
+// `←`/`→` switch buckets exactly like `tab` — scrolling a tabbed list with the arrows never
+// made sense, and the list keeps `]`/`[` — and every footer/header token paints through
+// `lib/shared/tui-paint.ts`, so a shortcut KEY (a button) is accent+bold, a TITLE takes
+// `customMessageLabel` — the role the Pi Agents view paints its frame title with — and
+// ordinary values are the normal text role; no view hardcodes a colour.
 //
-// S13/S14/S15 (this unit): a tab that was already read paints its rows and its
-// own scroll position again instead of refetching and flashing `loading` — `r`
-// is the explicit refresh of the list the reader is on. A page marked `lazy`
-// (the caller's `All`) is NOT a tab: it is read the first time the reader's
-// shortcut key enters it (S1/S2 below).
+// A tab that was already read paints its rows and its own scroll position again instead of
+// refetching and flashing `loading` — `r` is the explicit refresh of the list the reader is
+// on. A page marked `lazy` (the caller's `All`) is NOT a tab: it is read the first time the
+// reader's shortcut key enters it.
 //
-// S1/S2 (issues-all-toggle): `All` is a shortcut, not a fourth tab. The bar
-// reads the three scoped buckets and the mount prefetch reads exactly those
-// three, so opening the panel is three reads instead of four; a page marked
-// `lazy` in the data the caller hands over is read the first time the shortcut
-// key enters it, and re-entering reuses that page unless the filter changed
-// (D3). Inside the lazy view the bar reads only it and the footer hint says
-// what the same key does there — return to the tab the reader came from (D2).
-// A settled filter is read by EVERY scoped tab (S3), because each tab's count
-// is the filtered total, and it travels into the lazy view with the reader
-// (S4). The unfiltered lazy read is the caller's repository connection and its
-// total is exact; a filtered one is a capped search, so its count is marked
-// inexact the way a truncated bucket is and the note row says which read is on
-// screen (S5).
+// `All` is a shortcut, not a fourth tab. The bar reads the three scoped buckets and the
+// mount prefetch reads exactly those three, so opening the panel is three reads instead of
+// four; a page marked `lazy` in the data the caller hands over is read the first time the
+// shortcut key enters it, and re-entering reuses that page unless the filter changed.
+// Inside the lazy view the bar reads only it and the footer hint says what the same key does
+// there — return to the tab the reader came from. A settled filter is read by EVERY scoped
+// tab, because each tab's count is the filtered total, and it travels into the lazy view
+// with the reader. The unfiltered lazy read is the caller's repository connection and its
+// total is exact; a filtered one is a capped search, so its count is marked inexact the way
+// a truncated bucket is and the note row says which read is on screen.
 //
-// S9 (this unit): the search box is a SERVER search on the page seam. Every
-// request carries `query`, so the seam searches the complete bucket instead of
-// the loaded page, and its rows are never re-filtered locally as literal text
-// (GitHub operators such as `label:` are not title words). A new query reads
-// from the head, cursors stay bound to the query that produced them, and a
-// successful write invalidates the loaded pages it changed. Static and
+// The search box is a SERVER search on the page seam. Every request carries `query`, so the
+// seam searches the complete bucket instead of the loaded page, and its rows are never
+// re-filtered locally as literal text (GitHub operators such as `label:` are not title
+// words). A new query reads from the head, cursors stay bound to the query that produced
+// them, and a successful write invalidates the loaded pages it changed. Static and
 // `loadPages` callers keep the local filter they always had.
 //
-// S10/S11 (this unit): every write (labels, assignees, comment, close) records
-// and paints its busy state BEFORE the action is invoked and ignores every key
-// until it settles, so a second save, a page/tab move or typing can never race
-// it; a failure keeps the draft and names the real error. The comment editor
-// paints the caret at the actual insertion point.
+// Every write (labels, assignees, comment, close) records and paints its busy state BEFORE
+// the action is invoked and ignores every key until it settles, so a second save, a
+// page/tab move or typing can never race it; a failure keeps the draft and names the real
+// error. The comment editor paints the caret at the actual insertion point.
 
-// S9: a remote search is debounced, so a burst of typing costs ONE server read
+// A remote search is debounced, so a burst of typing costs ONE server read
 // for the query it settles on. The delay is an ordinary short choice; the clock
 // itself is injected (`scheduleQuery` / `cancelSchedule`), so a host or a test
 // owns it and no expectation depends on wall-clock timing.
 const QUERY_DEBOUNCE_MS = 180;
 
-// S7 (issues-all-toggle): the opening selection reads at most this many pages of
+// The opening selection reads at most this many pages of
 // its bucket, so a bucket with thousands of rows can never loop the panel's
 // open. The first page counts toward the bound.
 const INITIAL_SELECTION_PAGE_LIMIT = 5;
@@ -134,7 +113,7 @@ function defaultCancel(handle) {
 
 const layout = require('../shared/view-layout.ts');
 const scrollKeys = require('../shared/preview-scroll-keys.ts');
-// S11: the ONE palette the readers share. Every footer key, footer description,
+// The ONE palette the readers share. Every footer key, footer description,
 // frame title, tab count, static label and live search value paints through it,
 // so a shortcut key is always distinguishable from the words beside it and no
 // view keeps its own copy of the hostile-theme guards.
@@ -142,32 +121,30 @@ const palette = require('../shared/tui-paint.ts');
 const paint = palette.paint;
 const emphasize = palette.emphasize;
 const highlight = palette.highlight;
-// S16: the ONE issue preview, migrated whole as `lib/issue-preview.js`. The
-// Issues pane calls it instead of keeping a second copy of the same fields — a
-// preview that drifts surface by surface is what S16 reported. S12 adds the
-// markdown render for the preview's FREE TEXT only: the same pure renderer the
-// ODD document pane uses (`lib/odd-markdown.js`).
+// The ONE issue preview, `lib/issues/issue-preview.ts`. The Issues pane calls it instead
+// of keeping a second copy of the same fields. It renders markdown for the preview's FREE
+// TEXT only: the same pure renderer the ODD document pane uses
+// (`lib/odd/odd-markdown.ts`).
 const { issueDetailLines, defaultWrapCache } = require('./issue-preview.ts');
 const { renderOddMarkdown } = require('../odd/odd-markdown.ts');
 
 const CARD_PADDING = layout.CARD_PADDING;
 const MIN_WIDTH = 24;
-// S6: the frame rows above the body — the top rule, the search row, the tab row
+// The frame rows above the body — the top rule, the search row, the tab row
 // and the note row — so the painted body starts here on every full frame.
 const BODY_TOP = 4;
-// The buckets the server seam reads from unless the caller passes its own
-// `pages` metadata (ids and labels are then the caller's). S15 appended `All`,
-// the whole open repository, and never deduplicates it against the others; S1
-// (issues-all-toggle) keeps it in this list — one `state.page` still indexes
-// every bucket — but marks it `lazy`, so it leaves the tab bar, the cycling keys
-// and the mount-time prefetch with it.
+// The buckets the server seam reads from unless the caller passes its own `pages`
+// metadata (ids and labels are then the caller's). `All` is the whole open repository and
+// is never deduplicated against the others; it keeps its slot in this list — one
+// `state.page` indexes every bucket — but is marked `lazy`, so it leaves the tab bar, the
+// cycling keys and the mount-time prefetch with it.
 const DEFAULT_BUCKETS = [
   { id: 'mine', label: 'My issues' },
   { id: 'assigned', label: 'Assigned' },
   { id: 'involved', label: 'Involved' },
   { id: 'all', label: 'All', lazy: true },
 ];
-// S1/D1: `All` is reached by a shortcut key, so the key has to teach itself in
+// `All` is reached by a shortcut key, so the key has to teach itself in
 // the one legend row. Outside the lazy view the hint reads `all issues`; inside
 // it, the same key reads `related issues`, because there it goes back. `g` is
 // the key because every other letter the reading interaction binds is already
@@ -186,7 +163,7 @@ const SHORTCUT_HINT = {
   shortcut: true,
 };
 
-// S1/D1: one hint, two labels. The legend carries whichever one the view the
+// One hint, two labels. The legend carries whichever one the view the
 // reader is in needs, so the shortcut is discoverable in both directions.
 function shortcutHint(insideLazy) {
   return {
@@ -196,25 +173,23 @@ function shortcutHint(insideLazy) {
     priority: SHORTCUT_HINT.priority,
   };
 }
-// S17: no `? help` — the footer legend is the only key reference. Its contents
-// stay fixed (S10b: no assignment key rides it) and S13 keeps it free of
-// repetition: every shortcut, the search key included, is named here once and
-// the state toggle is gone (S10a). S2: it is ONE terminal row — `text`
-// is the full token, `short` the compact form used when the full one does not
-// fit, and `priority` decides what a still-too-wide legend drops first (lowest
-// first), so `esc close` outlives every other hint.
+// No `? help` — the footer legend is the only key reference. Its contents stay fixed: no
+// assignment key rides it, and every shortcut, the search key included, is named here
+// once. It is ONE terminal row — `text` is the full token, `short` the compact form used
+// when the full one does not fit, and `priority` decides what a still-too-wide legend
+// drops first (lowest first), so `esc close` outlives every other hint.
 const FOOTER_KEYS = [
   { key: '↑↓', text: '↑↓ move', short: '↑↓ move', priority: 90 },
-  // S10: the arrows switch buckets exactly like `tab` — a scroll on ←/→ made no
+  // The arrows switch buckets exactly like `tab` — a scroll on ←/→ made no
   // sense in a tabbed reader — and the list keeps its other scroll keys, `]`/`[`.
   // `tab` stays a working binding but leaves the row: the arrows already say it.
   { key: '←→', text: '←→ bucket', short: '←→', priority: 62 },
-  // S14: the document token is the only scroll hint on the row, so it can
+  // The document token is the only scroll hint on the row, so it can
   // simply say what it does. `]`/`[` still scroll the list; the hint was noise
   // because selection already drags the list window, so it left the row.
-  // S16: an editor entry carries the capability it needs, and the render
+  // An editor entry carries the capability it needs, and the render
   // drops the whole hint when that capability is not confirmed true.
-  // S11: `needsIssue` is the focused-AND-loaded gate every token that acts on
+  // `needsIssue` is the focused-AND-loaded gate every token that acts on
   // the selected issue carries — an empty bucket, a read still in flight and a
   // failed read all offer none of them, while the movement, bucket, search,
   // shortcut and escape hints stay on the row.
@@ -226,47 +201,47 @@ const FOOTER_KEYS = [
   // rides the legend; `X` keeps closing without a token.
   { key: 'x', text: 'x close', short: 'x', priority: 40, requires: 'canCloseIssues', needsIssue: true },
   { key: 'o', text: 'o web', short: 'o', priority: 20, needsIssue: true },
-  // S7 (prs): `enter` is the insert key — it puts the selected issue into the
+  // `enter` is the insert key — it puts the selected issue into the
   // chat input as `ISSUE #N` and closes the panel. It acts on the focused row
   // like every other issue token (`needsIssue`), needs no repository
   // capability, and its priority keeps the pre-existing legend's own drop
   // order at narrow widths: the rows that already fit keep fitting.
   { key: 'enter', text: 'enter insert', short: 'enter', priority: 34, needsIssue: true },
-  // S4: the search key belongs here with every other shortcut, never on the
+  // The search key belongs here with every other shortcut, never on the
   // search row above it. The legend spells the lowercase key `t` (the one a
   // reader reaches for); `T` keeps opening the box without a token.
   { key: 't', text: 't search', short: 't', priority: 35 },
-  // S1/D1: `All` is a shortcut, not a tab, and this is the one hint that says
+  // `All` is a shortcut, not a tab, and this is the one hint that says
   // so. Its `text` is swapped for the return label inside the lazy view.
   SHORTCUT_HINT,
   { key: 'esc', text: 'esc close', short: 'esc close', priority: 100 },
 ];
 
-// S13: while the search box holds the keyboard, the footer names THAT
+// While the search box holds the keyboard, the footer names THAT
 // interaction once, naming `enter` as its only keep key, instead of the box and
 // the footer both spelling the same keys out. `enter keep` is a single token so
-// it never inflates the ONE legend row (S2).
+// it never inflates the ONE legend row.
 const SEARCH_KEYS = [
   { key: 'type', text: 'type to filter', short: 'type', priority: 30 },
   { key: 'bksp', text: 'bksp edit', short: 'bksp', priority: 20 },
-  // S4: Delete clears the whole query, so its hint is part of the typing
+  // Delete clears the whole query, so its hint is part of the typing
   // interaction and leaves with it.
   { key: 'del', text: 'del clear', short: 'del', priority: 50 },
-  // S4 (T8): a row names ONE key per action and `enter` is the base one. `esc`
+  // A row names ONE key per action and `enter` is the base one. `esc`
   // keeps the filter as well, but only as a compatibility alternate for other
   // terminals: it still works and is never printed.
   { key: 'enter', text: 'enter keep', short: 'enter', priority: 60 },
 ];
 
-// S10: a sub-mode's keys live on the ONE footer row while that sub-mode holds
+// A sub-mode's keys live on the ONE footer row while that sub-mode holds
 // the keyboard, replacing the reading legend in the same place on screen and in
-// the same left-to-right shape. They used to be the parenthetical in each
-// editor's title, which now carries the sub-mode's name alone — one fixed
-// position for the keys, and only the keys available at that moment. The search
+// the same left-to-right shape. The editor's title carries the sub-mode's name alone —
+// one fixed position for the keys, and only the keys available at that moment. The search
 // box keeps its own row (SEARCH_KEYS) untouched.
+
 const LABEL_EDITOR_KEYS = [
   { key: 'space', text: 'space toggle', short: 'space', priority: 70 },
-  // S16: creating a label is the WRITE capability's key, so the row drops it
+  // Creating a label is the WRITE capability's key, so the row drops it
   // exactly like the editor drops its create row.
   { key: 'n', text: 'n new', short: 'n', priority: 60, needsCreate: true },
   { key: 'enter', text: 'enter apply', short: 'enter', priority: 90 },
@@ -285,16 +260,15 @@ const COMMENT_EDITOR_KEYS = [
   { key: 'esc', text: 'esc discard', short: 'esc discard', priority: 100 },
 ];
 
-// S2: a confirmation confirms on `enter` and cancels on `esc`, and those are
+// A confirmation confirms on `enter` and cancels on `esc`, and those are
 // the keys its footer row prints while the step holds the keyboard.
 const CONFIRM_KEYS = [
   { key: 'enter', text: 'enter confirm', short: 'enter', priority: 90 },
   { key: 'esc', text: 'esc cancel', short: 'esc cancel', priority: 100 },
 ];
-
-// S10 (T14): the nested sub-modes carry their own keys too. Naming a new label
-// and asking to throw a comment draft away used to spell their keys in the body
-// (`(enter add · esc cancel)`, `(y discard · …)`); they ride the same ONE footer
+// The nested sub-modes carry their own keys too. Naming a new label and asking to throw a
+// comment draft away spell their keys on the same ONE footer row as every other sub-mode,
+// and their body says only what is happening.
 // row as every other sub-mode instead, and their body says only what is happening.
 const LABEL_CREATE_KEYS = [
   { key: 'enter', text: 'enter add', short: 'enter', priority: 70 },
@@ -303,13 +277,13 @@ const LABEL_CREATE_KEYS = [
 
 const COMMENT_DISCARD_KEYS = [
   { key: 'y', text: 'y discard', short: 'y', priority: 60 },
-  // S4 (T8): a row names ONE key per action and `n` is the base one. `esc`
+  // A row names ONE key per action and `n` is the base one. `esc`
   // keeps editing as well, but only as a compatibility alternate for other
   // terminals: it still works and is never printed.
   { key: 'n', text: 'n keep editing', short: 'n', priority: 70 },
 ];
 
-// S11 (T14): while an editor's own list is still in flight its handlers accept
+// While an editor's own list is still in flight its handlers accept
 // ONE key — the exit — so that is the only key the footer may offer then.
 const BACK_KEYS = [
   { key: 'esc', text: 'esc back', short: 'esc back', priority: 100 },
@@ -320,7 +294,7 @@ const SHIFTED_TWINS = new Set(['j', 'k']);
 
 // One page entry, whatever the source: eagerly supplied `pages` and every
 // `loadPages`/`reload` result pass through here so both paths share one shape.
-// S1/S2: `lazy` is the caller's mark for the page the shortcut key owns — it is
+// `lazy` is the caller's mark for the page the shortcut key owns — it is
 // not a tab, it is not prefetched, and it is read when it is entered.
 // One bucket of the reader: the rows it holds (null while unread), its exact
 // total and the two marks a caller may hand over — `truncated` when its window
@@ -381,7 +355,7 @@ function pad(helpers, text, width) {
   return clipped + ' '.repeat(Math.max(0, width - measure(helpers, clipped)));
 }
 
-// S14: the last cells of a query that fit `room`, prefixed with an ellipsis when
+// The last cells of a query that fit `room`, prefixed with an ellipsis when
 // something was dropped. Only the DISPLAY is shortened — the stored query keeps
 // every character — and keeping the tail means the caret (where typing lands)
 // stays on screen.
@@ -398,12 +372,12 @@ function tailOf(helpers, text, room) {
   return cut === '' ? '…' : `…${cut}`;
 }
 
-// S2: a key legend stays on ONE row. The full text is used while it fits;
+// A key legend stays on ONE row. The full text is used while it fits;
 // otherwise the legend compacts to its short tokens and then drops its
 // lowest-priority keys (display order never changes, and no token carries a
 // newline), so it never wraps onto a second row. The caller still pads, which
 // keeps the row cell-exact if a single token is wider than the card. The
-// compaction and the role painting live in lib/tui-paint.js (S11), so the
+// compaction and the role painting live in lib/shared/tui-paint.ts, so the
 // painted row and the measured one can never disagree.
 
 function keyMatches(helpers, data, names) {
@@ -451,7 +425,7 @@ function assigneeName(entry) {
   return '';
 }
 
-// S16: one capability contract for both editors, plus the close/reopen write.
+// One capability contract for both editors, plus the close/reopen write.
 // Only a literal `true` confirms a permission, so a missing field, an unknown
 // string or a truthy non-boolean all read as "not permitted" (GitHub stays the
 // final authority).
@@ -534,7 +508,7 @@ function normalizeDetail(result) {
   return { ok: false, error: 'issue unreadable' };
 }
 
-// S12: the exact strings `lib/issue-preview.js` treats as FREE TEXT — the body
+// The exact strings `lib/issues/issue-preview.ts` treats as FREE TEXT — the body
 // (or the `(no description)` placeholder it substitutes) and every comment
 // body. Only those take the markdown path; a row the formatter generates itself
 // (number, title, state, labels, counts, author, ages) never does, so a `#` in
@@ -601,13 +575,13 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     loadLabels = null,
     loadAssignees = null,
     actions = {},
-    // S9: the remote-search debounce clock. Hosts and tests inject it; the
+    // The remote-search debounce clock. Hosts and tests inject it; the
     // defaults are the ordinary timers.
     scheduleQuery = null,
     cancelSchedule = null,
   } = options;
 
-  // S25: the header repeats neither the branch nor the worktree ("solo data
+  // The header repeats neither the branch nor the worktree ("solo data
   // relevante y lo mas abreviada posible"); `options.checkoutName` is still
   // accepted for compatibility and deliberately never rendered.
 
@@ -615,7 +589,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   // for. Eager mode keeps the previous contract intact for callers that
   // already hand over `pages`.
   const loadPageFn = typeof loadPages === 'function' ? loadPages : null;
-  // S5/D1: the server-page seam is the preferred reader; the older
+  // The server-page seam is the preferred reader; the older
   // `loadPages` contract is only the fallback when it is absent.
   const pageLoaderFn = typeof loadIssuePage === 'function' ? loadIssuePage : null;
   const serverMode = pageLoaderFn !== null;
@@ -623,7 +597,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   const scheduleFn = typeof scheduleQuery === 'function' ? scheduleQuery : defaultSchedule;
   const cancelFn = typeof cancelSchedule === 'function' ? cancelSchedule : defaultCancel;
 
-  // S10b: `options.assigned`, `options.saveAssignment` and
+  // `options.assigned`, `options.saveAssignment` and
   // `options.assignmentEnabled` are deliberately not read: no worktree
   // association exists here, and this view stays read-only.
 
@@ -637,7 +611,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     ? options.labels.map((label) => ({ name: labelName(label) })).filter((label) => label.name)
     : [];
 
-  // S7: `/issues <number>` opens the reader on one bucket with that issue
+  // `/issues <number>` opens the reader on one bucket with that issue
   // selected. The command passes the bucket (`assigned`) and the number; a
   // plain open passes neither, so every existing path starts at bucket 0 with
   // no pending selection. Only a positive integer reaches here — the command
@@ -651,7 +625,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     ? 0
     : Math.max(0, pages.findIndex((page) => page.id === initialBucketId));
 
-  // S7: one shot. The pending selection exists only for the OPENING read of the
+  // One shot. The pending selection exists only for the OPENING read of the
   // bucket the reader was opened on. It clears when it lands, misses, reaches
   // its page bound, or the reader presses a key — a later filter, refresh, tab
   // switch or paging never moves the selection back to this number.
@@ -659,9 +633,9 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     ? { number: initialIssueNumber, bucketIndex: initialPageIndex, pagesRead: 0, triedFallback: false }
     : null;
 
-  // E18 (S4): the number a numbered open asked for, until an ANSWER has proven
+  // The number a numbered open asked for, until an ANSWER has proven
   // it — the row it names was found, or the bucket was searched to its bound and
-  // the number is not there. A seeded page (S8/T4: the rail's cache) can put
+  // the number is not there. A seeded page (the rail's cache) can put
   // rows, and therefore a selection, under the keyboard BEFORE that answer, and
   // a mutation aimed at row one would then land on an issue nobody chose. So
   // while the proof is open, only the asked row may be written; a plain open
@@ -670,7 +644,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     ? null
     : { number: pendingSelection.number, bucketIndex: pendingSelection.bucketIndex, proven: false };
 
-  // E18 (S4, blocker c): the rows the CALLER supplied (the rail's cache seed)
+  // The rows the CALLER supplied (the rail's cache seed)
   // were read with NO filter, so they answer the empty query and nothing else —
   // exactly what a freshly loaded page's rows answer. Stamped here, once, before
   // any frame: without it a seeded page kept painting itself under a filter it
@@ -685,11 +659,11 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   const state = {
     page: initialPageIndex,
     index: 0,
-    // S1/D2: while the reader is in the lazy view, the tab they came from. The
+    // While the reader is in the lazy view, the tab they came from. The
     // shortcut key returns there instead of to the first tab.
     allFrom: null,
-    // S3: the first painted row of the list window. There is no page to move to
-    // — `]`/`[` scroll this window and the focused row follows it (S10).
+    // The first painted row of the list window. There is no page to move to
+    // — `]`/`[` scroll this window and the focused row follows it.
     listStart: 0,
     scroll: 0,
     query: '',
@@ -704,35 +678,35 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     commentText: '',
     confirm: null,
     discardAsk: false,
-    // S10: the write in flight, if any. While it is set the view owns the
+    // The write in flight, if any. While it is set the view owns the
     // keyboard and every key is ignored.
     saving: null,
-    // S9: a remote search read is scheduled but not yet issued. The query is
+    // A remote search read is scheduled but not yet issued. The query is
     // already applied; only its server read is waiting for the debounce.
     searchPending: false,
   };
   let bodyRows = 1;
-  // S6: how many lines the pane holds, recorded by the frame that painted them,
+  // How many lines the pane holds, recorded by the frame that painted them,
   // so a wheel notch is clamped against what the pane can actually show.
   let paneLines = 0;
-  // S6: the click geometry of the frame `render` last composed, so a mouse
+  // The click geometry of the frame `render` last composed, so a mouse
   // event is mapped against the pane the reader is actually looking at,
   // scroll offset included. `null` until a full frame painted (and after an
   // early state frame, which carries no pane at all).
   let pointerFrame = null;
-  // S6: the linked number the pointer is over, if any. It is set from the SAME
+  // The linked number the pointer is over, if any. It is set from the SAME
   // hit test a click uses, so the pane can never highlight a cell it would not
   // open, and it is cleared by a move that lands nowhere. `hoverIssue` is the
   // item that pane painted, so navigating to another issue cannot leave a
   // highlight behind on a number the pointer never visited there.
   let hoverNumber = null;
   let hoverIssue = null;
-  // The interactive reader wants every tab's data at open (S13/S15 round 3):
+  // The interactive reader wants every tab's data at open:
   // switching must never refetch and no tab may sit at a false zero.
   const prefetchBuckets = Boolean(options) && options.prefetchBuckets === true;
   const details = new Map();
-  // S12: the markdown render of one body or comment, memoized on the exact
-  // source and pane width for the same reason the plain wrap is (S23): a
+  // The markdown render of one body or comment, memoized on the exact
+  // source and pane width for the same reason the plain wrap is: a
   // repaint at an unchanged width must not re-render every comment on screen.
   // Both halves of the key are the renderer's whole input, so a hit can only
   // return rows the same source already produced; the memo lives per view, so
@@ -740,21 +714,21 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   const markdownMemo = new Map();
   const MARKDOWN_MEMO_ENTRIES = 64;
   let actionError = null;
-  // Only the newest page request may apply its result (S18/S19: a slow answer
-  // must never overwrite a newer one), and a closed view repaints nothing.
+  // Only the newest page request may apply its result — a slow answer
+  // must never overwrite a newer one — and a closed view repaints nothing.
   let active = true;
   let pagesSeq = 0;
   // Every server read carries a monotonic generation, so only the newest answer
-  // for a bucket may paint (D1) and a superseded append is dropped.
+  // for a bucket may paint and a superseded append is dropped.
   let pageSeq = 0;
   let listWidthCache = 20;
-  // S9: the ONE scheduled remote read. Replacing it cancels the previous one,
+  // The ONE scheduled remote read. Replacing it cancels the previous one,
   // so query changes never accumulate timers or late answers.
   let scheduledQuery = null;
   let labelsLoaded = false;
   let labelsLoading = false;
   let labelsError = null;
-  // S16: assignable users load on the assignee editor's FIRST use, like repo
+  // Assignable users load on the assignee editor's FIRST use, like repo
   // labels, and a failed load stays retryable on the next open.
   let assigneeUsers = [];
   let assigneesLoaded = false;
@@ -763,8 +737,8 @@ function createIssuesView(options: IssuesViewOptions = {}) {
 
   const numOf = (row) => (row && row.number != null ? Number(row.number) : NaN);
 
-  // A one-shot result line for an action that finished (S6: a posted
-  // comment). It is dropped by the next key and never outlives the view.
+  // A one-shot result line for an action that finished (a posted comment). It is
+  // dropped by the next key and never outlives the view.
   let notice = null;
 
   function baseIssues() {
@@ -777,15 +751,15 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   }
 
   function filteredIssues() {
-    // S3: a bucket whose held rows answer ANOTHER query while its own read for
+    // A bucket whose held rows answer ANOTHER query while its own read for
     // the current one is still in flight has no result to show yet, so it lists
     // none — the frame paints its loading state instead of a list the reader
     // would read as this query's matches.
     if (serverMode && !rowsArePaintable(pages[state.page])) return [];
-    // S10a: open issues only. The row's own state decides, so a page that
+    // Open issues only. The row's own state decides, so a page that
     // arrives with a closed row never lists it, whatever the fetch claimed.
     const open = baseIssues().filter((row) => rowState(row) === 'open');
-    // S9: on the server seam the query WAS the request, so the answer is the
+    // On the server seam the query WAS the request, so the answer is the
     // complete result for it and re-filtering it as literal title text would
     // drop every row GitHub matched for an operator (`label:`, `is:`, ...).
     if (serverMode) return open;
@@ -803,8 +777,8 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return list[state.index] || null;
   }
 
-  // S7: any key means the reader has taken over, so a still-pending opening
-  // selection never moves the focus after this point. E18 (S4) is the one
+  // Any key means the reader has taken over, so a still-pending opening
+  // selection never moves the focus after this point. E18 is the one
   // exception: while a NUMBERED open's own read has not answered yet, a seeded
   // page has already put rows under the keyboard, so a key can only act on rows
   // the cache remembered. Letting that answer then move the focus to the head of
@@ -816,7 +790,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     pendingSelection = null;
   }
 
-  // E18 (S4): the proof is settled by an ANSWER, never by a seed. `completeBucket`
+  // E18: the proof is settled by an ANSWER, never by a seed. `completeBucket`
   // is the one read that can prove the number ABSENT (the whole bucket came back
   // and the number is not in it, on the empty query the seeded rows answered).
   function settleInitialNumberProof(completeBucket) {
@@ -830,7 +804,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     if (completeBucket === true) proof.proven = true;
   }
 
-  // E18 (S4): no mutation may reach a row a numbered open did not name while its
+  // E18: no mutation may reach a row a numbered open did not name while its
   // number is still unproven. `number` is the row a mutation would write — the
   // selected row, or the row a label/assignee draft was opened on.
   function unprovenTargetRefusal(number) {
@@ -853,7 +827,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return true;
   }
 
-  // S9 (T10): the two buckets a numbered open searches. `/issues <n>` asks for
+  // The two buckets a numbered open searches. `/issues <n>` asks for
   // one of the two the rail draws, but a cold cache cannot know which holds the
   // number, so ONE look in the other bucket follows before the miss. `involved`
   // and the lazy `All` view are never part of that pair.
@@ -877,10 +851,10 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return page.issues.filter((row) => rowState(row) === 'open');
   }
 
-  // S7: the one-shot opening selection. It runs for the bucket the read just
+  // The one-shot opening selection. It runs for the bucket the read just
   // landed in, counts every page it reads toward the bound, and either selects
   // the match (loading its detail) or — after ONE look in the other bucket of the
-  // pair (S9/T10) — honestly says the number is not in the requested view.
+  // pair — honestly says the number is not in the requested view.
   function resolveInitialSelection(bucketIndex = state.page) {
     const pending = pendingSelection;
     if (!pending || pending.bucketIndex !== bucketIndex) return;
@@ -906,7 +880,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       // uses; a bucket with nothing more to give ends the search here.
       if (requestBucketPage(pending.bucketIndex, { append: true })) return;
     }
-    // S9 (T10): the number may be in the other bucket of the pair. One fallback
+    // The number may be in the other bucket of the pair. One fallback
     // only — `triedFallback` keeps a miss in each from bouncing between them.
     if (pending.triedFallback !== true) {
       const fallback = fallbackPageIndex(bucketIndex);
@@ -962,7 +936,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     if (typeof done === 'function') done(null);
   }
 
-  // The state `gh` is asked for: always open (S10a). Exactly one state, never
+  // The state `gh` is asked for: always open. Exactly one state, never
   // a combined all.
   const PAGE_STATE = 'open';
 
@@ -1001,7 +975,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     state.listStart = 0;
     state.scroll = 0;
     actionError = null;
-    // S7: an eager/list-loader open resolves its opening selection from the
+    // An eager/list-loader open resolves its opening selection from the
     // pages it was just handed; there is no further page to continue to here.
     if (pendingSelection) {
       const pending = pendingSelection;
@@ -1013,7 +987,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
         state.listStart = 0;
         state.scroll = 0;
       } else {
-        // S9 (T10): the same one look in the other bucket of the pair. An eager
+        // The same one look in the other bucket of the pair. An eager
         // mount holds every page already, so the search costs no read.
         const fallback = fallbackPageIndex(state.page);
         const fallbackRows = fallback >= 0 && pages[fallback] ? pages[fallback].issues : null;
@@ -1034,7 +1008,6 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     ensureDetail(selected());
   }
 
-  // ---- server pages (S5/D1/S3) --------------------------------------------
 
   // The item budget of the left list: every body row the frame leaves. Wrapped
   // titles can only reduce how many issues fit, so a request asks for at most
@@ -1043,11 +1016,10 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return Math.max(1, availableRows() - 6);
   }
 
-  // The search widget for a given cell budget. The pager and its position
-  // marker are gone (S3), so the query display owns the whole row. S11: the
-  // `›` prompt and the idle `Search` label paint the dim LABEL role, while a
-  // live query is the VALUE role — the box says what is typed into it without
-  // ever painting its own label like content.
+  // The search widget for a given cell budget. The query display owns the whole row: the
+  // `›` prompt and the idle `Search` label paint the dim LABEL role, while a live query is
+  // the VALUE role — the box says what is typed into it without ever painting its own
+  // label like content.
   function searchWidget(room) {
     if (room <= 0) return '';
     const prefix = '› ';
@@ -1064,7 +1036,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return row && row.cursor != null && String(row.cursor) !== '' ? String(row.cursor) : null;
   }
 
-  // One bucket's continuous-read state (S3):
+  // One bucket's continuous-read state:
   // - `loaded` — its rows were read for `query`, so returning to the tab paints
   //   them instead of refetching;
   // - `hasMore` — the provider says the bucket continues past the loaded rows;
@@ -1074,7 +1046,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   //   answer is dropped instead of painting over newer rows;
   // - `rowsQuery` — the query the rows CURRENTLY HELD answer (null when the
   //   bucket holds no rows). A failed read for another query must drop them:
-  //   another query's rows are never this query's result (S9).
+  //   another query's rows are never this query's result.
   function bucketState(page) {
     if (!page.rt) {
       page.rt = {
@@ -1092,7 +1064,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return page.rt;
   }
 
-  // S1/S2: the one page the shortcut key owns, or -1 when the caller marked
+  // The one page the shortcut key owns, or -1 when the caller marked
   // none. The view never invents the mark: a caller that passes no lazy page
   // keeps every bucket in the bar exactly as before.
   function lazyPageIndex() {
@@ -1126,13 +1098,13 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return { ok: true, issues: result.issues.slice(), total, hasNextPage: result.hasNextPage === true };
   }
 
-  // S3: ONE list, read continuously. A HEAD read (the default) replaces the
+  // ONE list, read continuously. A HEAD read (the default) replaces the
   // bucket's rows with the first page of the current query and returns the
   // reader to its top; an APPEND read continues after the last LOADED row and
   // queues the new page below what is already painted, leaving the selection
   // and the window where they are. Every read carries `query`, so a typed
-  // search still reads the COMPLETE bucket (S9), and only the newest answer for
-  // a bucket may paint (D1).
+  // search still reads the COMPLETE bucket, and only the newest answer for
+  // a bucket may paint.
   function requestBucketPage(bucketIndex, requestOptions: BucketPageOptions = {}) {
     const bucket = pages[bucketIndex];
     if (!bucket || !pageLoaderFn) return null;
@@ -1173,7 +1145,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       const normalized = normalizePageResult(result);
       if (!normalized.ok) {
         rt.error = normalized.error;
-        // S9: rows answer exactly ONE query. A failure for a different one (a
+        // Rows answer exactly ONE query. A failure for a different one (a
         // typed search) drops them AND the count with them, so the previous
         // query's rows can never be read as this query's result — the view
         // paints the failure instead of stale data. A failed append or refresh
@@ -1211,11 +1183,11 @@ function createIssuesView(options: IssuesViewOptions = {}) {
         state.loading = false;
         state.loadError = null;
         actionError = null;
-        // E18 (S4): an answer is what settles a numbered open's proof — found on
+        // E18: an answer is what settles a numbered open's proof — found on
         // this page, or absent because this answer IS the whole bucket.
         settleInitialNumberProof(!append && normalized.hasNextPage !== true && query === '');
         if (keepSelection) {
-          // S10: an explicit refresh re-reads the list the reader is on, so the
+          // An explicit refresh re-reads the list the reader is on, so the
           // focused row (and the preview beside it) survives.
           clampSelection();
         } else if (!append) {
@@ -1224,7 +1196,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
           state.listStart = 0;
           state.scroll = 0;
         }
-        // S7: the opening selection runs after the target bucket's rows land —
+        // The opening selection runs after the target bucket's rows land —
         // the first page and every page the search itself continues to.
         if (!keepSelection) resolveInitialSelection(bucketIndex);
         // An appended page lands BELOW the reader, so the selection, the window
@@ -1235,7 +1207,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
           ensureDetail(selected(), keepSelection ? { refresh: true } : undefined);
         }
       } else if (!keepSelection) {
-        // S9 (T10): the FALLBACK bucket's answer feeds the same one-shot search
+        // The FALLBACK bucket's answer feeds the same one-shot search
         // even though that bucket is not the one on screen.
         resolveInitialSelection(bucketIndex);
       }
@@ -1247,7 +1219,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return request;
   }
 
-  // S3: the continuous read. Reaching the bottom of the rows loaded so far asks
+  // The continuous read. Reaching the bottom of the rows loaded so far asks
   // for the page after them; a bucket that is already whole, still loading, or
   // never answered asks for nothing.
   function loadMoreRows() {
@@ -1255,7 +1227,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return requestBucketPage(state.page, { append: true });
   }
 
-  // S9: a successful write changes the repository, so every bucket's loaded
+  // A successful write changes the repository, so every bucket's loaded
   // page is stale. The rows stay painted (no blank frame, no lost selection),
   // but the next visit to a bucket reads its page again instead of reusing the
   // pre-write list.
@@ -1266,7 +1238,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     });
   }
 
-  // S10a (cross-bucket): every bucket stores its OWN copy of a row, so one write
+  // Every bucket stores its OWN copy of a row, so one write
   // that closed an issue closed it in every bucket that lists it. Marking only
   // the bucket on screen left the others painting the pre-write row — and the
   // pre-write count that row honored — until the reader happened to visit them.
@@ -1282,7 +1254,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     });
   }
 
-  // S21 (T17): a save that changed the VIEWER's own assignment changed which
+  // A save that changed the VIEWER's own assignment changed which
   // bucket holds the issue, and the answer says so (`self`). Only `assigned`
   // moves: `mine` is authorship and `involved` excludes the viewer's own
   // issues. Marking that page merely unloaded is not enough — it keeps painting
@@ -1300,7 +1272,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return requestBucketPage(at, { keepSelection: true }) !== null;
   }
 
-  // S3: the left row is the title alone — the number lives in the preview — so
+  // The left row is the title alone — the number lives in the preview — so
   // the wrapped title owns the whole wider pane.
   function listTitle(row) {
     return String((row && row.title) || '');
@@ -1341,7 +1313,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     });
   }
 
-  // Repo labels load on the label editor's FIRST use (S19): opening the
+  // Repo labels load on the label editor's FIRST use: opening the
   // view never waits on them. A failure stays retryable on the next open.
   function requestLabels() {
     if (typeof loadLabels !== 'function' || labelsLoaded || labelsLoading) return;
@@ -1370,7 +1342,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     });
   }
 
-  // S5: a trimmed query that is empty is NO filter. The route that decides
+  // A trimmed query that is empty is NO filter. The route that decides
   // between the repository CONNECTION (which takes no search text) and the
   // capped SEARCH trims the query, so every read-shape decision here reads the
   // SAME trimmed text — a whitespace-only filter is the connection's read.
@@ -1378,7 +1350,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return typeof text === 'string' && text.trim() !== '';
   }
 
-  // S3/D3: the ONE fact that decides whether a bucket's held rows are the result
+  // The ONE fact that decides whether a bucket's held rows are the result
   // of the query on screen: the query those rows were READ for (`rt.rowsQuery`),
   // against the query the reader has now. A bucket holding no rows answers any
   // query; a bucket whose rows answer another one holds no result for this one.
@@ -1388,7 +1360,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return rt.rowsQuery === String(state.query || '');
   }
 
-  // S3: rows of another query are never PAINTED either. While the bucket on
+  // Rows of another query are never PAINTED either. While the bucket on
   // screen waits for its own read, the rows it still holds answer the previous
   // query, and the frame paints the loading state it already uses instead of a
   // list the reader would read as this query's matches. A reload of the SAME
@@ -1400,21 +1372,21 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return !(rt && rt.loading === true);
   }
 
-  // S10a: a tab names the OPEN issues it lists. A page's own reported total
+  // A tab names the OPEN issues it lists. A page's own reported total
   // describes the list exactly while every row it carries is open — a closed
   // row means that total counts issues this view never shows, so the count
   // falls back to the open rows actually listed.
   function tabCount(page) {
     const rows = Array.isArray(page.issues) ? page.issues : null;
     const rt = page.rt;
-    // S3/D3: rows answer exactly one query. A bucket still holding the rows of
+    // Rows answer exactly one query. A bucket still holding the rows of
     // another query holds no total for this one, so its count is UNKNOWN until
     // its own read lands — a filtered list is never painted next to an
     // unfiltered number.
     if (serverMode && !rowsAnswerCurrentQuery(page)) return '–';
     const open = rows ? rows.filter((row) => rowState(row) === 'open') : null;
     const honorsState = !rows || open.length === rows.length;
-    // S5: the `+` marks a total the view cannot know EXACTLY. Only three facts
+    // The `+` marks a total the view cannot know EXACTLY. Only three facts
     // justify it: a SEARCH read of the lazy view (a trimmed filter, which GitHub
     // caps), a read whose own answer reported its bucket bounded (`truncated`),
     // and a count derived from the rows held instead of a reported total. The
@@ -1436,7 +1408,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return `${count}${inexact ? '+' : ''}`;
   }
 
-  // S5: the lazy view says which read is on screen. Its unfiltered read is the
+  // The lazy view says which read is on screen. Its unfiltered read is the
   // exact repository connection; its filtered one is a capped search, and the
   // count beside it is marked the same way (`n+`). The line shares the note row
   // the frame already paints, so it costs no extra row and never hides an error.
@@ -1450,7 +1422,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   }
 
   function titleText() {
-    // S13: the surface alone. The active bucket is named by its own tab right
+    // The surface alone. The active bucket is named by its own tab right
     // below, so the header never repeats it — and it names no checkout either.
     return '◈ Issues';
   }
@@ -1501,7 +1473,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return entry;
   }
 
-  // S16: a save that GitHub accepted invalidates the cached detail and reads
+  // A save that GitHub accepted invalidates the cached detail and reads
   // it again, so the preview shows the saved truth instead of the pre-save
   // copy. A failure never reaches here: the cache is left untouched.
   function refetchDetail(number) {
@@ -1524,7 +1496,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     refetchDetail(numOf(row));
   }
 
-  // S12: the preview IS `lib/issue-preview.js` — assignees, projects, linked
+  // The preview IS `lib/issues/issue-preview.ts` — assignees, projects, linked
   // PRs, the body and every comment render through the migrated formatter, with
   // no field dropped. Only the status lines for "no selection", a failed read
   // and an in-flight read stay here, because those describe THIS view's state.
@@ -1575,9 +1547,9 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     if (!entry) return [paint(theme, 'muted', '(no issue selected)')];
     if (entry.status === 'error') return [paint(theme, 'error', `unreadable: ${entry.error}`)];
     const issue = entry.issue || row;
-    // S9 (T10): while the detail read is still in flight the pane shows what the
+    // While the detail read is still in flight the pane shows what the
     // row already carries — number, title, state, labels, assignees, author —
-    // through the ONE pending rendering `lib/issue-preview.js` owns, with the read
+    // through the ONE pending rendering `lib/issues/issue-preview.ts` owns, with the read
     // named at the end. Only the body and its counters wait for that answer. A
     // bare `loading…` pane was the defect: the rail had already handed the panel
     // every one of those facts for the issue the human clicked.
@@ -1597,11 +1569,11 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       paint: (role, text) => paint(theme, role, text),
       emphasis: (text) => emphasize(theme, text),
       wrap: detailWrap(markdownBodySources(issue, comments), width),
-      // S6: the formatter reports one click range per linked PR number it
+      // The formatter reports one click range per linked PR number it
       // printed, against the rows it returned (the pane's own scroll window is
       // applied by `handleMouse`).
       ranges,
-      // S6: the hovered number is that same formatter's target, so the painted
+      // The hovered number is that same formatter's target, so the painted
       // highlight and the clickable cell are one answer.
       hover,
     });
@@ -1613,7 +1585,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     if (state.scroll < 0) state.scroll = 0;
   }
 
-  // S6: one wheel notch moves the pane one line, clamped against the lines the
+  // One wheel notch moves the pane one line, clamped against the lines the
   // last frame painted, and answers whether the reader can see the difference —
   // so a notch at either end asks for no repaint.
   function scrollPreview(step) {
@@ -1623,7 +1595,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return state.scroll !== before;
   }
 
-  // S16: permissions come from the issue detail once it is established. While
+  // Permissions come from the issue detail once it is established. While
   // it loads, and whenever no detail seam exists to confirm them, nothing is
   // confirmed. This lookup never starts a fetch, so painting the footer
   // cannot change what is in flight.
@@ -1636,7 +1608,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return NO_PERMISSIONS;
   }
 
-  // S11: the five hints that act on the selected issue need an issue that is
+  // The five hints that act on the selected issue need an issue that is
   // both focused and loaded. The detail read is that proof: with no row under
   // the cursor, while its read is still in flight and after it failed, there is
   // nothing those keys could act on. A view with no detail seam holds only the
@@ -1650,13 +1622,12 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return Boolean(entry && entry.status === 'ready');
   }
 
-  // S10: the sub-mode row while an editor holds the keyboard, null otherwise,
+  // The sub-mode row while an editor holds the keyboard, null otherwise,
   // so the one footer slot carries whichever interaction is live. A `needsCreate`
   // entry follows the same WRITE capability the editor's own create row does.
   function subModeKeys() {
-    // S11: an editor whose list is in flight accepts nothing but the exit, so
-    // the footer offers nothing but that key. S10: a nested sub-mode carries its
-    // own keys in the same slot.
+    // An editor whose list is in flight accepts nothing but the exit, so the footer offers
+    // nothing but that key. A nested sub-mode carries its own keys in the same slot.
     if (state.mode === 'labels') {
       if (labelsLoading) return BACK_KEYS;
       if (state.labelCreating) return LABEL_CREATE_KEYS;
@@ -1670,7 +1641,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
 
   function render(width) {
     const w = typeof width === 'number' && Number.isFinite(width) ? Math.floor(width) : 0;
-    // S6: every frame replaces the click geometry; a frame that paints no pane
+    // Every frame replaces the click geometry; a frame that paints no pane
     // leaves none, so a stale mapping can never open a link that is not there.
     pointerFrame = null;
     if (w <= 0) return [];
@@ -1681,11 +1652,11 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     }
     if (state.page >= pages.length) state.page = 0;
     clampSelection();
-    // CARD_PADDING covers the frame's own `│ ` and ` │` cells, so this inner
-    // width fills the terminal exactly: the right border belongs in the last
-    // cell (S27 — no trailing slack, corners and edges stay aligned).
+    // CARD_PADDING covers the frame's own `│ ` and ` │` cells, so this inner width fills
+    // the terminal exactly — no trailing slack, corners and edges stay aligned — so the
+    // right border belongs in the last cell.
     const inner = Math.max(1, w - CARD_PADDING);
-    // S3: the issues reader takes the SMALLER 30/70 share from view-layout, so
+    // The issues reader takes the SMALLER 30/70 share from view-layout, so
     // the reading pane gets the room and no 34/36-column cap survives.
     const panes = layout.paneWidths(inner, { listShare: layout.READER_LIST_SHARE });
     const listWidth = panes.left;
@@ -1694,19 +1665,19 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     bodyRows = Math.max(1, height - 6);
     const border = (text) => paint(theme, 'border', text);
     const divider = border('│');
-    // S13: the legend names the interaction the keyboard is in — the search
+    // The legend names the interaction the keyboard is in — the search
     // keys while the box is open, the reading keys otherwise — on this ONE
-    // row, and no hint is repeated on the row that already owns it. S16: an
+    // row, and no hint is repeated on the row that already owns it. An
     // editor whose capability is not confirmed true has no hint at all.
     const permissions = permissionsFor(selected());
-    // S14: the shared scroll binding answers several hints for the ONE document
+    // The shared scroll binding answers several hints for the ONE document
     // pane — its page pair, the half-page pair, the printable fallback. The
     // legend spends a single token on the target instead of listing every
     // alias; the keys themselves resolve through the same helper, so a hint
     // leaving the row never drops a binding.
     const documentScroll = palette.scrollHint(scrollKeys.previewScrollKeys(), 'scroll');
-    // S10: a sub-mode replaces the whole reading legend with its own keys in
-    // the same slot; S11: the five issue tokens leave the reading legend
+    // A sub-mode replaces the whole reading legend with its own keys in
+    // the same slot; the five issue tokens leave the reading legend
     // whenever the issue they act on is not there to act on.
     const subMode = state.searching ? null : subModeKeys();
     const issueAvailable = issueReady(selected());
@@ -1719,20 +1690,20 @@ function createIssuesView(options: IssuesViewOptions = {}) {
         .map((entry) => (entry.shortcut === true ? shortcutHint(insideLazyView()) : entry));
     const footerCell = () => `${border('│')} ${pad(helpers, palette.legendRow(theme, footerKeys, inner, (text) => measure(helpers, text)), inner)} ${border('│')}`;
     const lines = [];
-    // S11/S13: the frame title takes `customMessageLabel` (the Pi Agents view's own
+    // The frame title takes `customMessageLabel` (the Pi Agents view's own
     // title role) through
     // the shared palette, so the header reads as a title while the footer keys
     // keep the primary accent a button owns.
     const topLeft = `${border('╭─')} ${palette.title(theme, title)} `;
-    // S27: no top-right `esc` text (the /changes frame has none) — the corner
+    // No top-right `esc` text (the /changes frame has none) — the corner
     // and the right border stay in the terminal's last cell.
     const topRight = border('─╮');
     lines.push(`${topLeft}${border('─'.repeat(Math.max(0, w - measure(helpers, topLeft) - measure(helpers, topRight))))}${topRight}`);
-    // S26/S13: the search/filter widget owns the row directly below the title
+    // The search/filter widget owns the row directly below the title
     // and carries the query only — it is the single place `T` is named, and
-    // the keys that leave the box are named once, by the footer. S3: the pager
-    // and its position marker are gone, so the query display gets the row. The
-    // widget paints its own label/value split (S11).
+    // and carries the query only — it is the single place `T` is named, and the keys that
+    // leave the box are named once, by the footer. The query display gets the row. The
+    // widget paints its own label/value split.
     const searchLine = () => `${border('│')} ${pad(helpers, searchWidget(inner), inner)} ${border('│')}`;
 
     // The gh-unavailable and load-error states replace the panes, never with fake rows.
@@ -1766,11 +1737,11 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     }
 
     lines.push(searchLine());
-    // S11/S13: the tabs keep one palette too — the active tab's LABEL is a
+    // The tabs keep one palette too — the active tab's LABEL is a
     // TITLE (`customMessageLabel`, with its `▸` mark, so focus
     // survives a monochrome theme) while every COUNT is muted, active or not,
     // and an unvisited tab's label is muted.
-    // S1/D1: the scoped tabs — or ONLY the lazy view while the reader is in it,
+    // The scoped tabs — or ONLY the lazy view while the reader is in it,
     // because it is one view of its own. The count of each visible bucket rides
     // the tab, so a filtered list is never painted beside an unfiltered number.
     const barIndices = insideLazyView() ? [lazyPageIndex()] : tabPageIndices();
@@ -1784,15 +1755,15 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     }).join(paint(theme, 'border', ' │ '));
     lines.push(`${border('│')} ${pad(helpers, tabs, inner)} ${border('│')}`);
 
-    // S26/S13: failures and notices share this visible row, so typing a query
+    // Failures and notices share this visible row, so typing a query
     // never hides one — and it carries no state indicator and no repeated
-    // count (S10a/S13). S10: a write in flight owns the row until it settles,
+    // count. A write in flight owns the row until it settles,
     // so the reader never has to guess whether the save landed.
     const savingNote = state.saving ? paint(theme, 'accent', saveLabel(state.saving)) : '';
     const errorNote = savingNote || (actionError ? paint(theme, 'error', actionError)
       : (loadError ? paint(theme, 'error', String(loadError)) : ''));
-    // S9: a scheduled remote search names itself instead of looking frozen.
-    // S5: in the lazy view the same row also says which read is on screen; it is
+    // A scheduled remote search names itself instead of looking frozen.
+    // In the lazy view the same row also says which read is on screen; it is
     // last, so a save, a failure, a notice or a read in flight always wins it.
     const note = errorNote || (notice ? paint(theme, 'accent', notice) : '')
       || (state.searchPending ? paint(theme, 'muted', 'searching…') : '')
@@ -1803,7 +1774,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     const list = filteredIssues();
     const focused = selected();
     if (focused) ensureDetail(focused);
-    // S3: the list is ONE continuous window — capacity follows the wrapped row
+    // The list is ONE continuous window — capacity follows the wrapped row
     // heights against the real body budget, and the window follows the focused
     // row instead of snapping to a page boundary. A bucket keeps its own
     // window and focus so a tab switch restores the reader's place.
@@ -1825,7 +1796,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     }
 
     let rightSource;
-    // S6: the click ranges of the relation row this frame paints, collected
+    // The click ranges of the relation row this frame paints, collected
     // through the preview formatter's own seam. Only the plain reading pane has
     // one; every editor replaces that pane and carries no link.
     let linkRanges = null;
@@ -1839,7 +1810,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       rightSource = confirmLines(rightWidth);
     } else if (list.length === 0) {
       // A search the reader is still waiting on has no result to report yet, so
-      // the pane never claims an empty match for it (S9).
+      // the pane never claims an empty match for it.
       if (state.searchPending || state.loading) {
         rightSource = [paint(theme, 'muted', 'loading issues…')];
       } else if (state.query) {
@@ -1855,7 +1826,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     paneLines = rightSource.length;
     clampScroll(paneLines);
     const visible = rightSource.slice(state.scroll, state.scroll + bodyRows);
-    // S6: remember the geometry this frame paints, so a click maps through the
+    // Remember the geometry this frame paints, so a click maps through the
     // SAME window and scroll offset the reader is looking at: body row `n`
     // shows pane line `state.scroll + n`, and the right pane starts after the
     // left pane, its two spaces and the divider (`5 + listWidth`).
@@ -1864,8 +1835,8 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       height,
       bodyTop: BODY_TOP,
       bodyRows,
-      // S6: the list's own columns, so a wheel notch over it walks the list
-      // while the same notch over the pane scrolls the pane (`/files` S5, S38).
+      // The list's own columns, so a wheel notch over it walks the list
+      // while the same notch over the pane scrolls the pane, as in `/files`.
       listStart: 2,
       listEnd: 2 + listWidth,
       paneStart: listWidth + 5,
@@ -1910,7 +1881,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     if (!row) return;
     const permissions = permissionsFor(row);
     if (!permissions.canEditLabels) {
-      // S16: the key is refused outright — no editor, no loader, no write —
+      // The key is refused outright — no editor, no loader, no write —
       // and the refusal names what is missing instead of guessing.
       actionError = 'labels cannot be edited: this repository permission is missing';
       repaint();
@@ -1921,7 +1892,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       selected: new Set(currentLabelState()),
       created: [],
       original: new Set(currentLabelState()),
-      // S16: creating a label is a WRITE capability, distinct from the triage
+      // Creating a label is a WRITE capability, distinct from the triage
       // permission that only applies labels that already exist.
       createAllowed: permissions.canCreateLabels,
     };
@@ -1936,7 +1907,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   }
 
   function labelEditorLines(width) {
-    // S10: the title is the sub-mode's name alone; its keys ride the footer row.
+    // The title is the sub-mode's name alone; its keys ride the footer row.
     const out = [emphasize(theme, 'Labels')];
     if (!labelDraft) return out;
     if (labelsLoading) {
@@ -1945,7 +1916,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     }
     if (labelsError) out.push(paint(theme, 'error', `labels unreadable: ${labelsError}`));
     const names = repoLabels.map((l) => l.name);
-    // S16: without canCreateLabels the list ends at the existing labels —
+    // Without canCreateLabels the list ends at the existing labels —
     // there is no create row to reach.
     const rows = labelDraft.createAllowed ? [...names, '+ create new…'] : names.slice();
     rows.forEach((name, at) => {
@@ -1953,7 +1924,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       const on = !isCreate && labelDraft.selected.has(name);
       const cursor = at === state.labelIndex ? '▸ ' : '  ';
       if (isCreate && state.labelCreating) {
-        // S10 (T14): the field alone; `enter add` / `esc cancel` ride the footer.
+        // The field alone; `enter add` / `esc cancel` ride the footer.
         out.push(...wrapText(`${cursor}new: ${state.createName}█`, width));
       } else {
         out.push(...wrapText(`${cursor}[${on ? 'x' : ' '}] ${name}`, width));
@@ -1965,12 +1936,12 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   }
 
   function commentLines(width) {
-    // S10: the title is the sub-mode's name alone; its keys ride the footer row.
+    // The title is the sub-mode's name alone; its keys ride the footer row.
     const out = [emphasize(theme, 'Leave a comment…')];
     // The discard ask names what is at stake; the draft stays visible
-    // below it until `y` throws it away. S10 (T14): its keys ride the footer.
+    // below it until `y` throws it away. Its keys ride the footer.
     if (state.discardAsk) out.push(paint(theme, 'error', 'Discard this draft?'));
-    // S11: the caret sits at the real insertion point — after the last typed
+    // The caret sits at the real insertion point — after the last typed
     // character, on the line typing would continue on — so the editor shows
     // where the text goes instead of a marker detached from it. The wrapped
     // rows ARE that line: `wrapText` already keeps the empty row a trailing
@@ -2017,7 +1988,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   function moveSelection(step) {
     const total = filteredIssues().length;
     if (total === 0) return;
-    // S3: the selection walks the whole loaded list; the painted window follows
+    // The selection walks the whole loaded list; the painted window follows
     // it, so a row below the window is never fetched a second time to be seen.
     state.index = (state.index + step + total) % total;
     state.scroll = 0;
@@ -2029,12 +2000,12 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     repaint();
   }
 
-    // D3: tab selects the bucket. S10: `←`/`→` are the SAME bucket switch — a
-    // scroll on those keys made no sense in a tabbed reader — and the list keeps
-    // its own scroll keys (`]`/`[`). S13: a bucket that already answered for the
-    // current query paints again — its rows, its scroll window and its focused
-    // row, no request and no loading flash — while a bucket that was never read
-    // (or whose rows a write invalidated) is read once. `r` stays the explicit
+    // Tab selects the bucket. `←`/`→` are the SAME bucket switch — scrolling that list
+    // with the arrows is not a thing the reader does — and the list keeps its own scroll
+    // keys (`]`/`[`). A bucket that already answered for the current query paints again —
+    // its rows, its scroll window and its focused row, no request and no loading flash —
+    // while a bucket that was never read (or whose rows a write invalidated) is read once.
+    // `r` stays the explicit refresh.
     // refresh.
   function activatePage(index) {
     if (pages.length === 0) return;
@@ -2050,7 +2021,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       state.loadError = null;
       if (rt.query === String(state.query || '') && (rt.loaded || rt.loading)) {
         state.loading = rt.loading;
-        // The tab remembers where the reader left it (S3), so returning restores
+        // The tab remembers where the reader left it, so returning restores
         // the window instead of jumping back to the first row.
         state.listStart = Math.max(0, Math.floor(Number(rt.start) || 0));
         state.index = Math.max(0, Math.floor(Number(rt.index) || 0));
@@ -2066,7 +2037,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     repaint();
   }
 
-  // S1: tab (and `←`/`→`) cycle the SCOPED buckets and nothing else. The lazy
+  // Tab (and `←`/`→`) cycle the SCOPED buckets and nothing else. The lazy
   // view has one view of its own, so the cycling keys do nothing there.
   function switchPage(step) {
     if (pages.length === 0) return;
@@ -2076,7 +2047,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     activatePage(tabs[(at + step + tabs.length) % tabs.length]);
   }
 
-  // S1/D2: the shortcut key enters the lazy view and, pressed again, returns to
+  // The shortcut key enters the lazy view and, pressed again, returns to
   // the tab the reader came from — never “always the first one”.
   function toggleLazyView() {
     const lazyAt = lazyPageIndex();
@@ -2092,9 +2063,9 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     activatePage(lazyAt);
   }
 
-  // S3: `]`/`[` scroll the ACTIVE list a screenful (S10 moved the arrows to the
-  // bucket switch). There is no page to move to and
-  // no boundary to record: the window moves over the one list, the focused row
+  // `]`/`[` scroll the ACTIVE list a screenful; the arrows belong to the bucket switch.
+  // There is no page to move to and no boundary to record: the window moves over the one
+  // list, the focused row
   // follows into the new screen when it scrolled out of view, and reaching the
   // bottom of the loaded rows is what asks the server seam for the next page.
   function scrollList(step) {
@@ -2134,7 +2105,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     });
   }
 
-  // S10: the one-line description of the write in flight.
+  // The one-line description of the write in flight.
   const SAVE_LABELS = {
     labels: 'saving labels…',
     assignees: 'saving assignees…',
@@ -2146,7 +2117,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return SAVE_LABELS[kind] || 'saving…';
   }
 
-  // S10: a write owns the view from its key until its answer. The state is
+  // A write owns the view from its key until its answer. The state is
   // recorded and painted BEFORE the injected action is invoked, so the very
   // first frame after the key already says what is in flight, and `handleInput`
   // ignores every key meanwhile — a second save, a navigation or typing can
@@ -2181,7 +2152,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     const add = [...labelDraft.selected].filter((name) => !labelDraft.original.has(name));
     const remove = [...labelDraft.original].filter((name) => !labelDraft.selected.has(name));
     const number = labelDraft.number;
-    // E18 (S4): the draft names one row, and only that row may be written.
+    // E18: the draft names one row, and only that row may be written.
     if (refuseUnprovenTarget(number)) return;
     beginSave('labels');
     let result = null;
@@ -2207,7 +2178,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     });
   }
 
-  // S16: assignees are a toggle list too — the draft starts from the issue's
+  // Assignees are a toggle list too — the draft starts from the issue's
   // current assignees, so applying it sends only the add/remove delta.
   let assigneeDraft = null;
 
@@ -2271,7 +2242,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   }
 
   function assigneeEditorLines(width) {
-    // S10: the title is the sub-mode's name alone; its keys ride the footer row.
+    // The title is the sub-mode's name alone; its keys ride the footer row.
     const out = [emphasize(theme, 'Assignees')];
     if (!assigneeDraft) return out;
     if (assigneesLoading) {
@@ -2303,7 +2274,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     const add = [...assigneeDraft.selected].filter((login) => !assigneeDraft.original.has(login));
     const remove = [...assigneeDraft.original].filter((login) => !assigneeDraft.selected.has(login));
     const number = assigneeDraft.number;
-    // E18 (S4): same rule as the label draft above.
+    // E18: same rule as the label draft above.
     if (refuseUnprovenTarget(number)) return;
     beginSave('assignees');
     let result = null;
@@ -2313,7 +2284,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       result = { ok: false, error: (err && err.message) || 'action failed' };
     }
     settleSave(result, (answer) => {
-      // S21 (T17): the answer's own `self` (see `lib/gh-issues.js`) says whether
+      // The answer's own `self` (see `lib/issues/gh-issues.ts`) says whether
       // this delta was the viewer's assignment; the outer `result` may be the
       // pending promise this seam exists to await.
       const self = answer !== null && typeof answer === 'object' && answer.self === true;
@@ -2323,13 +2294,13 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       state.mode = 'list';
       actionError = null;
       invalidateLoadedPages();
-      // S21 (T17): the write's own answer decides whether the viewer's own
+      // The write's own answer decides whether the viewer's own
       // `assigned` bucket changed, and that page is read again now.
       if (self) refreshSelfAssignment();
       refetchDetail(number);
       repaint();
     }, (error) => {
-      // S16: a rejected save keeps the draft — and therefore every local
+      // A rejected save keeps the draft — and therefore every local
       // toggle — exactly as it was, and shows why the server refused.
       actionError = error;
       repaint();
@@ -2395,7 +2366,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     if (state.saving !== null) return;
     const text = state.commentText;
     const number = numOf(row);
-    // E18 (S4): `c` then `ctrl+s` is the verifier's exact scenario — the comment
+    // E18: `c` then `ctrl+s` is the verifier's exact scenario — the comment
     // may only reach the row the numbered open asked for.
     if (refuseUnprovenTarget(number)) return;
     beginSave('comment');
@@ -2410,7 +2381,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       state.commentText = '';
       state.discardAsk = false;
       actionError = null;
-      // S6: the posted comment is only visible once the detail is read again —
+      // The posted comment is only visible once the detail is read again —
       // page rows carry no comments. A failed refresh paints its own error, so
       // the result is never presented as updated data.
       notice = 'comment posted';
@@ -2442,7 +2413,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     }
     if (state.saving !== null) return;
     const number = numOf(row);
-    // E18 (S4): a close is a mutation of one row too.
+    // E18: a close is a mutation of one row too.
     if (refuseUnprovenTarget(number)) return;
     beginSave('close');
     let result = null;
@@ -2452,7 +2423,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       result = { ok: false, error: (err && err.message) || 'action failed' };
     }
     settleSave(result, () => {
-      // S10a: the list is open-only, so a closed issue leaves EVERY bucket that
+      // The list is open-only, so a closed issue leaves EVERY bucket that
       // lists it at once — not only the one on screen. The row keeps its new
       // state where it is stored, and the open-only filter and every count
       // follow it.
@@ -2471,10 +2442,10 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     });
   }
 
-  // S9: the remote search read is scheduled, not issued. One live callback at
+  // The remote search read is scheduled, not issued. One live callback at
   // a time: scheduling a new query cancels the previous one, so a burst of
   // typing never accumulates timers, and the read that finally goes out is the
-  // one every scoped tab needs (S3).
+  // one every scoped tab needs.
   function scheduleQueryRead(query) {
     cancelScheduledQuery();
     state.searchPending = true;
@@ -2500,9 +2471,9 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     repaint();
   }
 
-  // S3/S4: a settled filter is what every scoped tab shows, so every scoped tab
+  // A settled filter is what every scoped tab shows, so every scoped tab
   // reads it — not only the one on screen — and the lazy view reads it too when
-  // it is the one on screen (its filtered read is a search, S5). This is the one
+  // it is the one on screen (its filtered read is a search). This is the one
   // place a settled query turns into requests.
   function readSettledQuery() {
     if (!serverMode) return;
@@ -2527,7 +2498,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
   // a query nobody has read yet must not wait for a timer the reader can no
   // longer see, and must not fire it a second time afterwards: page one of the
   // current query is the only honest page, and the flushed call IS that read —
-  // for every scoped tab (S3).
+  // for every scoped tab.
   function flushScheduledQuery() {
     if (scheduledQuery === null) return false;
     const { query } = scheduledQuery;
@@ -2538,7 +2509,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return true;
   }
 
-  // S9: a query edit is a new dataset read on the server seam — the request
+  // A query edit is a new dataset read on the server seam — the request
   // carries `query`, so it searches the COMPLETE bucket rather than the loaded
   // page. The query and the caret apply at once; the read is debounced. Static
   // and `loadPages` callers keep filtering the rows they already hold, at once.
@@ -2549,7 +2520,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     state.scroll = 0;
     if (serverMode) {
       const current = pages[state.page] || null;
-      // S3/D3: EVERY bucket's rows answer the previous query, so every bucket's
+      // EVERY bucket's rows answer the previous query, so every bucket's
       // loaded page is invalidated at once — a slow earlier answer can never
       // paint inside this query's debounce window, and no count from the old
       // filter survives beside the filtered list. The lazy page's ROWS are
@@ -2587,7 +2558,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       state.index = 0;
       state.listStart = 0;
       state.scroll = 0;
-      // S9: leaving the box applies the filter NOW instead of waiting for a
+      // Leaving the box applies the filter NOW instead of waiting for a
       // debounce the reader can no longer see.
       if (!flushScheduledQuery()) repaint();
       return true;
@@ -2599,7 +2570,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       if (!flushScheduledQuery()) repaint();
       return true;
     }
-    // S4: Delete clears the WHOLE query; Backspace stays character deletion.
+    // Delete clears the WHOLE query; Backspace stays character deletion.
     if (keyMatches(helpers, data, ['delete'])) {
       setQuery('');
       return true;
@@ -2768,13 +2739,13 @@ function createIssuesView(options: IssuesViewOptions = {}) {
 
   function handleInput(data) {
     if (isKeyRelease(helpers, data)) return;
-    // S10: a pending write owns the keyboard. No second save, no page or tab
+    // A pending write owns the keyboard. No second save, no page or tab
     // move, no typing and no close until the server answers, so the visible
     // busy state is always the truth about what is happening.
     if (state.saving !== null) return;
     // A finished action's notice lives until the next key.
     notice = null;
-    // S7: the reader has the keyboard now; the opening selection is spent.
+    // The reader has the keyboard now; the opening selection is spent.
     disarmInitialSelection();
     if (state.searching) {
       if (handleSearchInput(data)) return;
@@ -2810,8 +2781,8 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       close();
       return;
     }
-    // D3/S10: tab and the arrows select the bucket; `]`/`[` scroll the list it
-    // shows. S9: a query still inside its debounce window is settled by the
+    // Tab and the arrows select the bucket; `]`/`[` scroll the list it
+    // shows. A query still inside its debounce window is settled by the
     // operation the reader asked for — the new bucket is read with that query,
     // and a list scroll can only scroll the query that was actually read, so it
     // flushes that read instead of firing an old-cursor request later.
@@ -2862,7 +2833,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       return;
     }
     if (keyMatches(helpers, data, ['end'])) {
-      // S8 assigns home/end to first/last issue in the list: the same
+      // Assigns home/end to first/last issue in the list: the same
       // behaviour as moving the selection (reset the new issue to its top).
       // Preview paging is independent from selecting the first/last issue.
       const total = filteredIssues().length;
@@ -2870,7 +2841,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
         state.index = total - 1;
         state.scroll = 0;
         ensureDetail(selected());
-        // S3: the last LOADED row is the end of what is known; asking for the
+        // The last LOADED row is the end of what is known; asking for the
         // page after it keeps `end` meaningful on a long server list.
         loadMoreRows();
       }
@@ -2893,8 +2864,8 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       repaint();
       return;
     }
-    // S1/D1: `All` is a shortcut, not a tab: `g` enters the lazy view and the
-    // same key returns to the tab it came from (D2). A filter still inside its
+    // `All` is a shortcut, not a tab: `g` enters the lazy view and the
+    // same key returns to the tab it came from. A filter still inside its
     // debounce window is settled first, exactly like any other view change, so
     // the view the reader lands on reads the query it shows. No other key moves.
     if (keyMatches(helpers, data, ['g'])) {
@@ -2906,7 +2877,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       openLabelEditor();
       return;
     }
-    // S16: `a` opens the assignee toggle editor. Both the key and its footer
+    // `a` opens the assignee toggle editor. Both the key and its footer
     // hint require canEditAssignees, so an unpermitted viewer has neither.
     if (keyMatches(helpers, data, ['a'])) {
       openAssigneeEditor();
@@ -2921,14 +2892,14 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       repaint();
       return;
     }
-    // x/X both close the issue (S10a: the list is open-only, so there is no
-    // reopen path), each after the host's own confirm — and only for a viewer
-    // whose repository permission is confirmed. Only `x` rides the legend.
+    // x/X both close the issue (the list is open-only, so there is no reopen path), each
+    // after the host's own confirm — and only for a viewer whose repository permission is
+    // confirmed. Only `x` rides the legend.
     if (keyMatches(helpers, data, ['x', 'X'])) {
       openCloseConfirm();
       return;
     }
-    // S7 (prs): `enter` in list mode inserts the selected issue into the chat
+    // `enter` in list mode inserts the selected issue into the chat
     // input and closes the panel. The search box, the editors and the close
     // confirmation above keep the meaning this key always had there.
     if (keyMatches(helpers, data, ['enter'])) {
@@ -2938,7 +2909,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     if (keyMatches(helpers, data, ['o'])) {
       const open = actions && typeof actions.openBrowser === 'function' ? actions.openBrowser : null;
       const row = selected();
-      // E18 (S4): `o web` opens ONE issue, so it is the same wrong-row question
+      // E18: `o web` opens ONE issue, so it is the same wrong-row question
       // as a write; a number the numbered open has not proven is not opened.
       if (typeof open === 'function' && row && !refuseUnprovenTarget(numOf(row))) {
         try {
@@ -2949,16 +2920,16 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       }
       return;
     }
-    // S7: Copy is gone, so `y`/`Y` are inert here. The comment discard ask and
+    // Copy is gone, so `y`/`Y` are inert here. The comment discard ask and
     // the close confirmation keep their own `y` inside their own modes.
     if (keyMatches(helpers, data, ['r'])) {
       const reload = actions && typeof actions.reload === 'function' ? actions.reload : null;
       if (serverMode) {
-        // S5/S10: refresh re-reads the list freshly, and the preview with it, so
+        // Refresh re-reads the list freshly, and the preview with it, so
         // an edit or comment can never hide behind cached rows — even when the
-        // fresh read carries the same issues. S9: a query nobody has read yet IS
+        // fresh read carries the same issues. A query nobody has read yet IS
         // this refresh — flushing it reads the first page of that query once,
-        // and never a second time from the cancelled timer. S3: the rows the
+        // and never a second time from the cancelled timer. The rows the
         // reader already scrolled past are read again from the head, so a
         // refresh never leaves a half-list behind.
         if (flushScheduledQuery()) return;
@@ -2998,7 +2969,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     hoverIssue = null;
   }
 
-  // S7 (prs): `enter` in list mode is the insert key. It formats the selected
+  // `enter` in list mode is the insert key. It formats the selected
   // issue as `ISSUE #N` and hands it to the host's own insertion seam, then
   // closes the panel. It is not a mutation, so no repository capability gates
   // it, and a host without the seam is a no-op that keeps the panel open.
@@ -3017,7 +2988,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     close();
   }
 
-  // S6 (prs): the ONE hit test both the click and the hover answer with. The
+  // The ONE hit test both the click and the hover answer with. The
   // geometry is the frame `render` last composed — the pane's columns, the body
   // row, and the scroll offset that decides which pane line that row shows — so
   // a scrolled pane maps correctly, and a number can never be hoverable without
@@ -3038,14 +3009,14 @@ function createIssuesView(options: IssuesViewOptions = {}) {
       && column >= candidate.start && column < candidate.end) || null;
   }
 
-  // S6 (prs): a wheel notch belongs to the pane under the pointer — over the
+  // A wheel notch belongs to the pane under the pointer — over the
   // list it walks the selection, over the preview it scrolls that pane, which is
   // the pair `/files` publishes. It answers from the frame `render` last
   // composed, and a notch on the frame's border, on a divider cell, on another
   // frame's geometry, or one carrying no delta stays unhandled so the host keeps
   // its own mouse behaviour.
   function handleWheel(event) {
-    // S6: the wheel acts only where the reader's own scroll and movement keys do
+    // The wheel acts only where the reader's own scroll and movement keys do
     // — the plain list, with no write in flight, no search box and no step of
     // its own holding the keyboard.
     if (state.saving !== null || state.searching || state.mode !== 'list') return undefined;
@@ -3068,7 +3039,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return undefined;
   }
 
-  // S6 (prs): a left click on ONE linked PR number opens exactly that pull
+  // A left click on ONE linked PR number opens exactly that pull
   // request in the PR panel, and a `move` over one highlights it (a move that
   // lands nowhere clears it, repainting only when the target changes).
   // Everything else stays unhandled (the host keeps its own mouse behaviour):
@@ -3103,7 +3074,7 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     return { handled: true, render: false };
   }
 
-  // E18 (S4): a seeded page is rows, so the opening selection matches them too —
+  // E18: a seeded page is rows, so the opening selection matches them too —
   // `/issues 22` over a cache holding #22 focuses it in the FIRST frame instead
   // of waiting for a read, which is what the cache exists for. It proves nothing
   // (the seed is the cache's word, not an answer): the proof above stays open and
@@ -3131,11 +3102,11 @@ function createIssuesView(options: IssuesViewOptions = {}) {
     // been fetched, and every switch then refetched. The reads are independent
     // and the visible one never waits for the rest; the row limit already comes
     // from the real body height (listBodyRows), and further pages are appended
-    // only when the reader scrolls to them (S3). A caller that drives the view
+    // only when the reader scrolls to them. A caller that drives the view
     // one bucket at a time keeps the lazy default.
     if (prefetchBuckets) {
       pages.forEach((page, index) => {
-        // S2: the lazy page is not prefetched — it is read the first time the
+        // The lazy page is not prefetched — it is read the first time the
         // shortcut enters it, which is what keeps opening `/issues` at three
         // reads. The visible bucket is already read above, and a bucket that
         // answered eagerly is left alone.

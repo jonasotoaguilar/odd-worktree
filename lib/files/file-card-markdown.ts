@@ -1,21 +1,21 @@
 'use strict';
-// T3 (S3/S5): the file card's document body, drawn by Pi's OWN Markdown renderer.
+// The file card's document body, drawn by Pi's OWN Markdown renderer.
 //
 // A Markdown document is a document, not a set of rows: this module hands the source
 // to `Markdown` from `@earendil-works/pi-tui` — the same component the transcript uses —
 // with a theme table mapping every Markdown element onto a THEME ROLE, so a heading, a
 // bullet, an inline code span, a fence, a quote and a rule all wear the theme's own
-// colours instead of one body colour painted over the whole block. The table is the
-// reference PR's (`lib/skill-odd-card.ts:fileCardMarkdownTheme`, gentle-shell #3061),
-// and the roles are the host's own (`theme-tokens.ts`: `mdHeading`, `mdLink`,
+// colours instead of one body colour painted over the whole block. The table is
+// `fileCardMarkdownTheme`'s (`lib/cards/skill-odd-card.ts`), and the roles are the host's
+// own (`theme-tokens.ts`: `mdHeading`, `mdLink`,
 // `mdLinkUrl`, `mdCode`, `mdCodeBlock`, `mdCodeBlockBorder`, `mdQuote`,
 // `mdQuoteBorder`, `mdHr`, `mdListBullet`).
 //
 // The rows it returns are ALREADY PAINTED. That is the point of using Pi's renderer —
 // and it is why the substrate places them with an ANSI-aware width instead of a plain
-// codepoint count (`cardPaintedRows`, `lib/shell-card.js`), never re-painting them with
-// a body role of ours. This is the second painted input invariant 17 allows: a line may
-// arrive painted and still be MEASURED, as Pi's own `keyHint` is, but nothing painted is
+// codepoint count (`cardPaintedRows`, `lib/cards/shell-card.ts`), never re-painting them with
+// a body role of ours. This is the second painted input allowed: a line may arrive painted
+// and still be MEASURED, as Pi's own `keyHint` is, but nothing painted is
 // ever painted a second time — and the measurement is the host's ANSI-aware width, never
 // a codepoint count that would cut through an escape sequence.
 //

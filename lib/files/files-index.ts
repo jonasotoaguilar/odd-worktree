@@ -1,36 +1,36 @@
 'use strict';
-// The file picker's data source (files-picker S6, S13, S16): the repository
+// The file picker's data source: the repository
 // listing Git answers, each file's working-tree state with its age, and one
 // bounded preview read.
 //
-// Read-only by construction (S16): every Git read is ONE fixed argv array —
+// Read-only by construction: every Git read is ONE fixed argv array —
 // never a shell string — handed to the injected async runner
 // `run(args, opts) -> { status, stdout, stderr }`, the exact shape
-// lib/worktree-git.js `runArgvAsync` resolves, with a bounded timeout on every
+// lib/worktree/worktree-git.ts `runArgvAsync` resolves, with a bounded timeout on every
 // call. Nothing here stages, writes, opens a socket or prunes a worktree, and
 // `git status` runs with `--no-optional-locks` so even the stat-cache refresh
 // it would normally write back is skipped. The preview half spawns nothing at
-// all: it is one `open` and a chunked read of the WHOLE file (S2), stopped early
+// all: it is one `open` and a chunked read of the WHOLE file, stopped early
 // only when a chunk shows the file is binary.
 //
-// The list is Git's, not a directory walk (S13): `git ls-files --cached
+// The list is Git's, not a directory walk: `git ls-files --cached
 // --others --exclude-standard` is exactly the tracked files plus the untracked
 // files Git does not ignore, so `.gitignore` is respected without this module
 // ever parsing it. Outside a repository the listing fails and the failure is a
 // sentence a panel can paint, never an empty success.
 //
-// Change state (S6) comes from two reads, one per scope kind. The principal
+// Change state comes from two reads, one per scope kind. The principal
 // checkout is marked from a single `git status --porcelain=v1 -z
 // --untracked-files=all`: `??` is `new` (untracked), any other record is
 // `modified` (tracked and dirty), and a file the status does not name is
-// `clean`. A worktree is marked from its own work instead (S2): one
+// `clean`. A worktree is marked from its own work instead: one
 // `git diff --name-status -z -M <principal>...HEAD` names every path the branch
 // changed ahead of the principal branch, with its net state — `A` when the
 // merge-base does not have the path, `M` when it does — so committing a
-// worktree no longer erases the badges. The two sets are unioned (S4): a path
+// worktree no longer erases the badges. The two sets are unioned: a path
 // the commits already named keeps that state, and the worktree's uncommitted
 // work still marks the rest. A path the commits deleted is dropped, because a
-// file that is gone has no row to paint (S5).
+// file that is gone has no row to paint.
 //
 // Change state carries no time, so the ages come from a stat under the
 // repository root Git reports — `git rev-parse --show-toplevel`, never
@@ -38,7 +38,7 @@
 // process happens to sit in. An unreadable root or file leaves the timestamp
 // out rather than failing the whole listing.
 //
-// The LINES a change adds (S5) come from the same comparison the badges are
+// The LINES a change adds come from the same comparison the badges are
 // measured against: `git merge-base refs/heads/<comparison> HEAD` once per open,
 // then one `git diff --unified=0 <mergeBase> -- <path>` per changed path against
 // the working tree, parsed into the new-side ranges a preview paints. Both are the
@@ -64,7 +64,7 @@ const LIST_ARGS = Object.freeze(['ls-files', '-z', '--cached', '--others', '--ex
 // One call decides every state: `-z` for the same reason as above,
 // `--untracked-files=all` so an untracked file is listed instead of its
 // directory, and `--no-optional-locks` so the refresh Git would write back into
-// `.git/index` is skipped (S16).
+// `.git/index` is skipped.
 const STATUS_ARGS = Object.freeze([
   '--no-optional-locks',
   'status',
@@ -77,11 +77,11 @@ const STATUS_ARGS = Object.freeze([
 // cwd because the picker can browse another checkout.
 const ROOT_ARGS = Object.freeze(['rev-parse', '--show-toplevel']);
 
-// S2: a worktree's own work is the record of what its branch changed ahead of
+// A worktree's own work is the record of what its branch changed ahead of
 // the principal branch. Three dots compare against the merge-base, so a `main`
 // that moved on since the fork is never read as this branch's work, and a path
 // named by several commits arrives once, already deduplicated, with its net
-// state (S3). `-z` for the same reason as every other read.
+// state. `-z` for the same reason as every other read.
 //
 // The ref is spelled out as `refs/heads/<branch>` on purpose: a bare `main` is
 // ambiguous the moment a tag or a remote of that name exists, and a checkout
@@ -100,7 +100,7 @@ const commitArgs = (comparison) => [
   '--',
 ];
 
-// S5: the panel's comparison is resolved to a merge base ONCE per open, so every
+// The panel's comparison is resolved to a merge base ONCE per open, so every
 // line the preview paints is measured from one fixed point even when the branch
 // moves under the review. Two spellings, in this order: `refs/heads/<comparison>` is
 // the branch itself, so a tag or a remote of that name can never shadow it; a scope
@@ -111,7 +111,7 @@ const commitArgs = (comparison) => [
 const mergeBaseRefs = (comparison) => [`refs/heads/${comparison}`, comparison];
 const mergeBaseArgs = (ref) => ['merge-base', ref, 'HEAD'];
 
-// S5: the new-side lines the comparison added to ONE path, read against the
+// The new-side lines the comparison added to ONE path, read against the
 // WORKING TREE (no commit on the right side of the diff), so uncommitted work
 // counts exactly as it does for the badge. The answer is parsed here, so an
 // external diff driver and a colour-forced config must not rewrite it.
@@ -158,7 +158,7 @@ function notRepositoryMessage(cwd) {
 }
 
 // The first line Git said, then a spawn error, then the exit status: the same
-// priority as lib/worktree-git.js `gitFailureReason`, so the sentence names the
+// priority as lib/worktree/worktree-git.ts `gitFailureReason`, so the sentence names the
 // real cause instead of "exit 128".
 function failureReason(result) {
   const stderr = result && typeof result.stderr === 'string' ? result.stderr.trim() : '';
@@ -272,7 +272,7 @@ function parseStatus(stdout) {
   return states;
 }
 
-// S3: `<letter>\0<path>\0` records, NUL terminated. `--no-renames` means the
+// `<letter>\0<path>\0` records, NUL terminated. `--no-renames` means the
 // read produces `A`/`M`/`D`/`T` only, so a rename arrives as its two halves; a
 // rename or copy record is still parsed (`<status>\0<original>\0<path>\0`, the
 // original first) in case a caller ever turns detection back on, and the path the
@@ -298,7 +298,7 @@ function parseNameStatus(stdout) {
   return states;
 }
 
-// The worktree half of the change read (S2, S5): the one name-status diff, with
+// The worktree half of the change read: the one name-status diff, with
 // every deleted path dropped. Never throws; a failure comes back as
 // `{ok:false}` so the caller paints one sentence instead of half a listing.
 async function listCommitChanges(run, cwd, comparison) {
@@ -342,7 +342,7 @@ function parseHunkRanges(patch) {
 }
 
 /**
- * S5: the reader one open keeps for as long as it is alive. The merge base is
+ * The reader one open keeps for as long as it is alive. The merge base is
  * resolved lazily, on the first path asked for, and reused — one comparison read
  * per open, then one zero-context diff per changed path, all against the working
  * tree. It never throws and never answers half a patch: a missing runner, an
@@ -405,7 +405,7 @@ function byRecency(left, right) {
   return byCodePoint(left.path, right.path);
 }
 
-// The age is fixed when the panel opens (S6): the caller passes `now`, and this
+// The age is fixed when the panel opens: the caller passes `now`, and this
 // module never reads the clock on its own once it has one.
 function clockMs(now) {
   if (typeof now === 'number' && Number.isFinite(now)) return now;
@@ -418,7 +418,7 @@ function clockMs(now) {
  * first and newest first, then untouched files by path. Each changed row carries
  * its state, its mtime and the age label computed from the injected `now`.
  *
- * `comparison` selects how the states are read (S2, S4): omitted or empty, the
+ * `comparison` selects how the states are read: omitted or empty, the
  * principal checkout's own `git status`; the name of the principal BRANCH, the
  * branch's net diff against the merge-base with it (`refs/heads/<branch>`),
  * unioned with the status so uncommitted work is still marked. The commit state
@@ -464,7 +464,7 @@ async function listRepositoryEntries(input: GitReadInput = {}) {
   return { ok: true, entries: [...changed, ...clean] };
 }
 
-/** A coarse label for one elapsed age; the caller computes it once at open (S6). */
+/** A coarse label for one elapsed age; the caller computes it once at open. */
 function formatAge(mtimeMs, nowMs) {
   const elapsed = Number(nowMs) - Number(mtimeMs);
   if (!Number.isFinite(elapsed)) return '0s';
@@ -474,7 +474,7 @@ function formatAge(mtimeMs, nowMs) {
   return `${Math.floor(elapsed / DAY)}d`;
 }
 
-// A preview is the file (S2): no byte budget and no line budget, so the pane can
+// A preview is the file: no byte budget and no line budget, so the pane can
 // reach every line of it like an IDE. The one bound left is per LINE, not per
 // file: a minified line is clipped so one enormous string cannot flood the
 // renderer. maxLineWidth counts characters, not terminal cells — the pane wraps,
@@ -501,7 +501,7 @@ function previewLimits(opts) {
 // chunk that carries its first NUL instead of being read to the end.
 const PREVIEW_READ_CHUNK = 64 * 1024;
 
-// The whole file, chunk by chunk. A text file comes back complete (S2); a file
+// The whole file, chunk by chunk. A text file comes back complete; a file
 // holding a NUL is binary and stops the read there, so no bytes of it are
 // returned and none of it is decoded.
 function readWhole(fd) {
@@ -568,7 +568,7 @@ function readPreview(root, relativePath, opts) {
   const split = read.bytes.toString('utf8').replace(/\r\n?/g, '\n').split('\n');
   if (split[split.length - 1] === '') split.pop();
   // A clipped line is not a dropped line: the file was read whole and the clip is
-  // visible in that line's own mark (S2).
+  // visible in that line's own mark.
   const lines = split.map((line) => (
     line.length <= limits.maxLineWidth ? line : `${line.slice(0, limits.maxLineWidth - 1)}${ELLIPSIS}`
   ));
@@ -576,7 +576,7 @@ function readPreview(root, relativePath, opts) {
 }
 
 /**
- * One preview of `root/relativePath`: every text line of the file (S2), a notice
+ * One preview of `root/relativePath`: every text line of the file, a notice
  * for a binary file, or a sentence naming why the file could not be read.
  * Filesystem only, and it never throws.
  */

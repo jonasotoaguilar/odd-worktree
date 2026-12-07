@@ -1,11 +1,11 @@
 'use strict';
-// Odd viewer component (odd-viewer S3,S4,S6).
+// Odd viewer component.
 //
-// S3: the left pane takes the smaller 30% list share and its documents are ONE
+// The left pane takes the smaller 30% list share and its documents are ONE
 // continuously scrolling window — `←`/`→` move it a screenful and the focused
 // document always stays inside it; there is no pager and no page marker.
 //
-// S12: the list opens in the loader's own sequence — most recently modified
+// The list opens in the loader's own sequence — most recently modified
 // document first — and ONE shortcut (`s`) alternates it with a case-insensitive
 // alphabetical order. The focused document survives the toggle, the visible
 // window re-anchors on its new position, and the footer names both the key and
@@ -19,17 +19,17 @@
 // during render: the document is read once per view and scrolling only
 // moves the window.
 //
-// S10b: the view is read-only with respect to the checkout↔document
+// The view is read-only with respect to the checkout↔document
 // association. The `assigned`, `saveAssignment` and `assignmentEnabled`
 // options the existing callers still pass are accepted and ignored — no
 // mark, no toggle, no save — and the association lives in the worktree
 // detail instead.
 //
-// S10/S11 (T9) → S6 (odd-dedupe T4): the list is ONE flat listing. The caller
+// The list is ONE flat listing. The caller
 // owns the model — it hands over `groups`, one entry per checkout carrying the
 // documents that checkout holds, already elected so an ODD NAME appears once —
 // and this view never runs git: it flattens the model through
-// lib/odd-listing.js, the module the degraded menu reads too, so a row's label and
+// lib/odd/odd-listing.ts, the module the degraded menu reads too, so a row's label and
 // the listing's order are decided once for both surfaces. Each row carries at its
 // RIGHT where its copy lives — `main` or the worktree's own name, in the muted
 // right-hand style the `ODD` rail uses for its metadata — and the rows are ordered
@@ -53,12 +53,12 @@
 const { renderOddMarkdown, stripAnsi } = require('./odd-markdown.ts');
 const layout = require('../shared/view-layout.ts');
 const scrollKeys = require('../shared/preview-scroll-keys.ts');
-// S6 (T4): the ONE flat listing, shared with the degraded `/odd` menu. The panel
+// The ONE flat listing, shared with the degraded `/odd` menu. The panel
 // hands this module its grouped model and draws the entries it answers — labels,
 // checkout names and the mtime order all come from here, so the two surfaces can
 // never disagree about what a row is called, where it lives or which comes first.
 const oddListing = require('./odd-listing.ts');
-// S11: the ONE palette both readers share. Every footer key, footer
+// The ONE palette both readers share. Every footer key, footer
 // description, frame title, count, label and live search value paints through
 // it, so a shortcut key is always distinguishable from the words beside it and
 // this view keeps no second copy of the hostile-theme guards.
@@ -73,7 +73,7 @@ const MIN_WIDTH = 24;
 const DEFAULT_LIST_WIDTH = layout.paneWidths(layout.innerWidth(80), { listShare: layout.READER_LIST_SHARE }).left;
 const EMPTY_LIST = 'no odd documents';
 const EMPTY_HINT = 'create one under odd/tasks/';
-// S6 (T4): the two cells between a document's name and the checkout that holds it
+// The two cells between a document's name and the checkout that holds it
 // at the pane's right edge — the fixed gap, and the name room below which the name
 // stops wrapping. The checkout cell is RESERVED: `main` or the worktree's own name
 // is drawn on every row at every width this list draws in, and the NAME is what
@@ -81,29 +81,25 @@ const EMPTY_HINT = 'create one under odd/tasks/';
 // it does not.
 const ROW_META_GAP = 2;
 const ROW_META_ROOM = 8;
-// S2: ONE legend, ONE terminal row — every key rides the same row instead of
+// ONE legend, ONE terminal row — every key rides the same row instead of
 // a second footer row. `text` is the full token, `short` the compact form used
 // when the full one does not fit, and `priority` decides what a
 // still-too-wide legend drops first (lowest first), so `esc close` outlives
 // every other hint.
 //
-// S4 supersedes the earlier split: ALL hints belong to the footer, including
+// Supersedes the earlier split: ALL hints belong to the footer, including
 // the search key, so the search row above carries the query alone.
 //
-// S1: the preview scroll hints are NOT listed here. They come from the shared
+// The preview scroll hints are NOT listed here. They come from the shared
 // binding helper and are spliced after the selection hint in `contentKeys()`,
 // so this legend and that handler can never disagree about the pair.
 //
-// S14: every scroll hint names the pane it moves, so the list and the document
-// can never be read as the same binding («alguna key generidad como el page o
-// half estan demas»).
+// Every scroll hint names the pane it moves, so the list and the document
+// can never be read as the same binding: a generic paging key is not offered twice.
 //
-// S8 («salen flecha izq/der ... esta bien el atajo pero demas marcarlo»): the
-// list scroll pair keeps its BINDING and leaves this legend. `←`/`→` already
-// read as movement, the document token beside them names its own target, and
-// `[`/`]` were always undocumented alternates — so the extra `←/→ list` token
-// only spent cells on a key the reader could simply try. Only the HINT is gone:
-// the handler below still resolves `←`/`→` and `[`/`]`.
+// The list scroll pair keeps its BINDING but no legend token: `←`/`→` already read as
+// movement, the document token beside them names its own target, and `[`/`]` are
+// undocumented alternates. The handler below still resolves `←`/`→` and `[`/`]`.
 const CONTENT_KEYS = [
   { key: '↑↓', text: '↑↓ select', short: '↑↓', priority: 60 },
   // The legend spells the lowercase search key; `T` keeps opening the box.
@@ -112,26 +108,26 @@ const CONTENT_KEYS = [
   { key: 'esc', text: 'esc close', short: 'esc close', priority: 70 },
 ];
 
-// S12: the two list orders and the ONE key that alternates them. `recent` is
-// the loader's own sequence (lib/odd-docs.js already sorts by modification
+// The two list orders and the ONE key that alternates them. `recent` is
+// the loader's own sequence (lib/odd/odd-docs.ts already sorts by modification
 // time, newest first), so this view never re-sorts it; `name` is a sorted COPY
 // of the same documents. `s` is free — no other binding in this view uses it —
 // and a single token keeps the one-row legend cheap.
 type OddOrder = 'recent' | 'name';
 const ORDER: { readonly RECENT: OddOrder; readonly NAME: OddOrder } = Object.freeze({ RECENT: 'recent', NAME: 'name' });
 const ORDER_KEY = 's';
-// S9: the reload key, the outcome state its footer token reports ('idle' keeps
+// The reload key, the outcome state its footer token reports ('idle' keeps
 // the plain `r reload` hint) and where that token sits when the compact legend
 // has to give a hint up.
 const RELOAD_KEY = 'r';
-// S9: the outcome needs a few cells more than the idle `r`, and the reported
+// The outcome needs a few cells more than the idle `r`, and the reported
 // terminal is one where the idle token fits but the row is otherwise full. Placing
 // the reload token just above the external-open hint (40) makes the legend give
 // up `o open` for the answer instead of pruning the answer itself; it stays below
 // `t search` (45) and `s sort` (50), so a live action hint is still preferred over
 // a spent reload message on a still-narrower row.
 const RELOAD_PRIORITY = 41;
-// D2 (T6): the answer a reload seam resolves when its request was SUPERSEDED.
+// The answer a reload seam resolves when its request was SUPERSEDED.
 // "No stale result may land" means this view must do NOTHING at all with it: no
 // listing, no re-read, no scroll reset, no footer token, no repaint — the frame on
 // screen belongs to a LATER request and stays exactly as the reader left it.
@@ -140,7 +136,7 @@ const RELOAD_PRIORITY = 41;
 // of the key string.
 const RELOAD_SUPERSEDED = Symbol.for('odd-view.reload-superseded');
 
-// S11 (T9) → S6 (T4): the listing key that alternates this session's checkouts
+// The listing key that alternates this session's checkouts
 // with every worktree. `a` is free — `t`, `o`, `s` and `r` are taken — and the mode
 // it names belongs to this view while the GROUPS belong to the caller, which is why
 // the key only reports the new value and reloads nothing itself. Since the panel is
@@ -153,29 +149,29 @@ const ALL_PRIORITY = 44;
 
 // While the filter box holds the keyboard the footer names THAT interaction
 // once: enter keeps the filter, Delete clears the whole query and Backspace
-// edits one character (S4). Each is a single token so the extra keys never
-// inflate the ONE legend row (S2).
+// edits one character. Each is a single token so the extra keys never
+// inflate the ONE legend row.
 const SEARCH_KEYS = [
   { key: 'type', text: 'type to filter', short: 'type', priority: 40 },
   { key: 'del', text: 'del clear', short: 'del', priority: 50 },
   { key: 'bksp', text: 'bksp edit', short: 'bksp', priority: 20 },
-  // S4 (T8): a row names ONE key per action and `enter` is the base one. `esc`
+  // A row names ONE key per action and `enter` is the base one. `esc`
   // keeps the filter as well, but only as a compatibility alternate for other
   // terminals: it still works and is never printed.
   { key: 'enter', text: 'enter keep', short: 'enter', priority: 60 },
 ];
 
-// S1: `J`/`K` are the preview paging keys now (the shared binding helper
+// `J`/`K` are the preview paging keys now (the shared binding helper
 // resolves them before any list key), so a loose case fallback must never let
 // them answer for the `j`/`k` selection bindings — and never the reverse.
 const SHIFTED_TWINS = new Set(['j', 'k']);
 
 // Raw terminal bytes per key id, mirroring the installed pi-tui keys.js
-// legacy sequences — the same convention lib/warp-create-picker.js uses.
+// legacy sequences — the same convention lib/worktree/warp-create-picker.ts uses.
 // Bounded to the keys this view binds, so the preview stays drivable when
 // the host helper module is absent (a scroll key that reads as frozen is
 // worse than a redundant fallback). The preview scroll keys are not here:
-// lib/preview-scroll-keys.js owns them, so the handler and the legend can
+// lib/shared/preview-scroll-keys.ts owns them, so the handler and the legend can
 // never disagree about which pair is live.
 const RAW_KEY_BYTES = {
   escape: ['\x1b'],
@@ -226,7 +222,7 @@ function measure(helpers, text) {
   return [...stripAnsi(text)].length;
 }
 
-// S23: every paint re-wraps every listed document name — once to measure the
+// Every paint re-wraps every listed document name — once to measure the
 // rows it costs for paging, once to paint the rows actually shown — so a long
 // list paid its whole wrap per keystroke. This memo is owned by ONE view
 // instance and keyed by the EXACT name text, the list width and both row
@@ -281,9 +277,9 @@ function pad(helpers, text, width) {
 }
 
 // A row that carries its main text on the left and a value on the right edge
-// (S13: the scroll position shares the search row). The value is dropped
+// (the scroll position shares the search row). The value is dropped
 // rather than allowed to crowd the left text out when the row is too narrow —
-// S14 outranks it, so the Search widget and its page marker always survive.
+// Outranks it, so the Search widget and its page marker always survive.
 function withRight(helpers, left, right, width) {
   if (right === '') return pad(helpers, left, width);
   const room = width - measure(helpers, right) - 2;
@@ -294,12 +290,12 @@ function withRight(helpers, left, right, width) {
   return `${head}${' '.repeat(gap)}${right}`;
 }
 
-// S2: a key legend stays on ONE row. The full text is used while it fits;
+// A key legend stays on ONE row. The full text is used while it fits;
 // otherwise the legend compacts to its short tokens and then drops its
 // lowest-priority keys (display order never changes, and no token carries a
 // newline), so it never wraps onto a second row. The caller still pads, which
 // keeps the row cell-exact if a single token is wider than the pane. The
-// compaction and the role painting live in lib/tui-paint.js (S11), so the
+// compaction and the role painting live in lib/shared/tui-paint.ts, so the
 // painted row and the measured one can never disagree.
 
 function keyMatches(helpers, data, names) {
@@ -353,7 +349,7 @@ function isKeyRelease(helpers, data) {
   return false;
 }
 
-// S12: case-insensitive alphabetical order by display name, with the raw name
+// Case-insensitive alphabetical order by display name, with the raw name
 // as the deterministic tie-break for names that differ only in case. Plain
 // code-unit comparison, never `localeCompare`: the painted order must not
 // change with the host locale.
@@ -367,8 +363,8 @@ function compareByName(left, right) {
   return a < b ? -1 : 1;
 }
 
-// S10 (T9): the grouped model's own vocabulary. A document names its absolute
-// location `docPath` (the shape lib/odd-group.js returns) or `path` (the shape
+// The grouped model's own vocabulary. A document names its absolute
+// location `docPath` (the shape lib/odd/odd-group.ts returns) or `path` (the shape
 // every existing caller and this view already used), so ONE accessor reads
 // either and identity is always that location — only two same-named documents
 // from different checkouts are told apart by it.
@@ -468,21 +464,21 @@ function createOddView(options: OddViewOptions = {}) {
     reloadDocs = null,
     openExternal = null,
   } = options;
-  // S10b: `options.assigned`, `options.saveAssignment` and
+  // `options.assigned`, `options.saveAssignment` and
   // `options.assignmentEnabled` are deliberately not read: the association
   // belongs to the worktree detail, and this view stays read-only.
-  // S10/S11 (T9): the grouped model belongs to the caller, the mode belongs to
+  // The grouped model belongs to the caller, the mode belongs to
   // this view, and the two meet ONE way — `onToggleAll` reports a mode change so
   // the caller can reload the groups (this view never runs git).
   let groups = normalizeGroups(options.groups);
-  // S11 (T12): TWO modes, and they are not the same value while a reload is in
+  // TWO modes, and they are not the same value while a reload is in
   // flight. `requestedAll` is the mode the reader asked for — every `a` press
   // flips it, so the second press returns to where the first started, and a press
   // whose load FAILS returns it to the value it held before that press — while
   // `allMode` is the mode of the data last APPLIED, which is the only thing the
   // footer may name: while a git read is pending the frame still draws the older
   // listing, so a hint describing the request would describe the wrong rows.
-  // S11 (T15): the request is also readable (`requestedAll()` on the returned
+  // The request is also readable (`requestedAll()` on the returned
   // surface) so the caller reloads `r` in the scope the reader is really in — one
   // owner for the request, one for the applied mode, no third copy to drift.
   let allMode = false;
@@ -499,20 +495,20 @@ function createOddView(options: OddViewOptions = {}) {
     order: ORDER.RECENT,
   };
   let openError = null;
-  // S9: 'idle' | 'reloaded' | 'failed' — the outcome of the last `r` press.
+  // 'idle' | 'reloaded' | 'failed' — the outcome of the last `r` press.
   let reloadState = 'idle';
   let bodyRows = 1;
-  // S23: the per-instance document-name memo (see createLabelRows).
+  // The per-instance document-name memo (see createLabelRows).
   const labelRows = createLabelRows(helpers);
   // The list pane width of the last frame, so a key press pages against the
   // layout the reader is actually looking at.
   let listWidthCache = DEFAULT_LIST_WIDTH;
 
-  // S24/S25: the title is the viewer and the count, nothing more. The
+  // The title is the viewer and the count, nothing more. The
   // checkout/branch identity is not repeated here (it is the session's own
   // checkout) and neither is the selected document — that rides the status
   // row next to the preview. `checkoutName` stays accepted for the existing
-  // callers but is deliberately not rendered. S11/S13: the two parts are
+// callers but is deliberately not rendered. The two parts are
   // separate tokens so the header can paint the viewer with the theme's
   // secondary title role and the count muted; `titleText` joins them for the
   // plain fallback line.
@@ -527,14 +523,14 @@ function createOddView(options: OddViewOptions = {}) {
     return `${parts.name} · ${parts.count}`;
   }
 
-  // S6 (T4): the number the frame reports — every document the flat listing draws,
+  // The number the frame reports — every document the flat listing draws,
   // which IS the number of rows. A live query narrows the ROWS, never this count.
   function documentCount() {
     return allRows().length;
   }
 
-  // S6 (T4): the ONE flat listing the panel draws, or null without a grouped model.
-  // The caller's elected groups are handed to `lib/odd-listing.js` — the same module
+  // The ONE flat listing the panel draws, or null without a grouped model.
+  // The caller's elected groups are handed to `lib/odd/odd-listing.ts` — the same module
   // the degraded `/odd` menu reads — so every row keeps the label it derives, tells
   // which checkout holds it (`checkout`) and is ordered by the module's ONE
   // comparator: the most recently created or modified document first, then the name,
@@ -563,7 +559,7 @@ function createOddView(options: OddViewOptions = {}) {
 
   // The visible list: the filter narrows by document name
   // (case-insensitive substring), exactly like the issues viewer keeps its
-  // query after leaving the box — selection indexes into this list. S12: the
+// query after leaving the box — selection indexes into this list. The
   // ACTIVE order decides the sequence of the filtered rows; the recency order
   // is whatever the loader returned, so this view only ever sorts a copy.
   function filterAndOrder(list) {
@@ -579,7 +575,7 @@ function createOddView(options: OddViewOptions = {}) {
     return filterAndOrder(allRows());
   }
 
-  // S6 (T4): the cells one row gives its NAME, and the checkout cell that is
+  // The cells one row gives its NAME, and the checkout cell that is
   // reserved at its right edge. `main` or the worktree's own name reads there,
   // muted — the `ODD` rail's own metadata style. The cell is never the part that
   // gives way: the name is, down to the pane's own ellipsis (see rowLines), and a
@@ -592,7 +588,7 @@ function createOddView(options: OddViewOptions = {}) {
     return { width: Math.max(0, nameWidth), meta };
   }
 
-  // S6 (T4): the rows one document paints in the cells its checkout cell leaves. A
+  // The rows one document paints in the cells its checkout cell leaves. A
   // pane with room wraps the name as it always has; a pane without room cuts it to
   // ONE row with the pane's ellipsis, because the cell outranks the name and a
   // wrapped name at those widths would bury the cell under its own continuation.
@@ -603,16 +599,16 @@ function createOddView(options: OddViewOptions = {}) {
     return labelRows(rowLabel(docEntry), cells.width, first, '  ');
   }
 
-  // S6 (T4): one painted row — the name fills the cells `rowCells` reserved for it,
+  // One painted row — the name fills the cells `rowCells` reserved for it,
   // then the fixed gap, then the checkout cell. The cell is reserved rather than
   // offered what is left, so it lands on the pane's last cells at every width.
   function withCheckout(left, meta, width) {
     return `${pad(helpers, left, width)}${' '.repeat(ROW_META_GAP)}${meta}`;
   }
 
-  // S6 (T4): what a document's row paints. It reads the name without extension or
+  // What a document's row paints. It reads the name without extension or
   // path, exactly as the flat listing always has — unless the listing handed a LABEL
-  // over with it, in which case that label is what the row reads. `lib/odd-listing.js`
+  // over with it, in which case that label is what the row reads. `lib/odd/odd-listing.ts`
   // derives those labels once, for the panel and the menu alike, so the two surfaces
   // can never disagree about what a document is called.
   function rowLabel(docEntry) {
@@ -621,7 +617,7 @@ function createOddView(options: OddViewOptions = {}) {
     return String((docEntry && docEntry.name) || '');
   }
 
-  // S6 (T4): find a document in the listing by its absolute location first and by
+  // Find a document in the listing by its absolute location first and by
   // the name the list paints second.
   function locateDocument(request) {
     if (typeof request !== 'string' || request.length === 0) return null;
@@ -637,7 +633,7 @@ function createOddView(options: OddViewOptions = {}) {
     return shown().findIndex((docEntry) => documentKey(docEntry) === key);
   }
 
-  // S6 (T4): the requested document becomes the selection inside the ONE flat
+  // The requested document becomes the selection inside the ONE flat
   // listing, before the mount load, so the first frame carries its body and its
   // highlighted row. With no request (or an unknown one) the newest row is the
   // selection.
@@ -652,7 +648,7 @@ function createOddView(options: OddViewOptions = {}) {
 
   // The host's row budget. `render` is the ONLY caller: one sample per frame, so
   // the body it paints and the scroll it clamps both measure the same viewport
-  // even when the source answers differently twice in a row (D2).
+  // even when the source answers differently twice in a row.
   function availableRows() {
     try {
       if (typeof rowsAvailable === 'function') {
@@ -739,7 +735,7 @@ function createOddView(options: OddViewOptions = {}) {
   // The budget is the body this view PAINTED (`bodyRows`), never a second live
   // read of the host's row source: that source can answer differently twice inside
   // one frame, so a second sample would clamp the reader against a viewport no
-  // frame ever drew and hide the end of the document (D2). `render` sets bodyRows
+  // frame ever drew and hide the end of the document. `render` sets bodyRows
   // from its own single sample before clamping, so a key press that lands before
   // the first frame or after a resize still clamps against the viewport on screen.
   function clampScroll() {
@@ -773,7 +769,7 @@ function createOddView(options: OddViewOptions = {}) {
     return { handled: true, render: true };
   }
 
-  // S3: the list is ONE continuous window whose capacity follows the rows each
+  // The list is ONE continuous window whose capacity follows the rows each
   // wrapped name actually needs, never a fixed document count. (The older "para
   // odd igual, si son muchas igual se pagina" page marker went with the pager.)
   function listCosts() {
@@ -793,7 +789,7 @@ function createOddView(options: OddViewOptions = {}) {
     });
   }
 
-  // S12: the order token names the ACTIVE order, so the ONE footer row says
+  // The order token names the ACTIVE order, so the ONE footer row says
   // which sequence the list is in as well as which key flips it. It is built
   // per frame (the order changes) and keeps the key/description split the rest
   // of the palette uses: `s` is the key run, ` sort: …` its description.
@@ -806,7 +802,7 @@ function createOddView(options: OddViewOptions = {}) {
     };
   }
 
-  // S11: the mode token names the ACTION the key would perform — the listing it
+  // The mode token names the ACTION the key would perform — the listing it
   // would show next — so `a all worktrees` and `a session only` can never be read
   // as the same binding. `allMode` is the APPLIED mode (see above), so the token
   // always describes the rows on screen and never a load still in flight.
@@ -822,17 +818,17 @@ function createOddView(options: OddViewOptions = {}) {
     };
   }
 
-  // S1: the reader legend is the static keys plus the scroll hints the shared
+  // The reader legend is the static keys plus the scroll hints the shared
   // binding helper says this terminal can actually deliver.
   //
-  // S14: the document pane's hints — the page pair, the half-page pair and the
+  // The document pane's hints — the page pair, the half-page pair and the
   // printable fallback — all scroll the SAME target, so they collapse into the
   // ONE token that says so ("ctrl+j/k scroll"). Only the HINT collapses: the
   // handler keeps resolving every one of those keys, so no binding is lost with
   // its alias.
   function contentKeys() {
     const documentScroll = palette.scrollHint(scrollKeys.previewScrollKeys(), 'scroll');
-    // S12 and S9 splice their live-state tokens in beside the actions: the
+// They splice their live-state tokens in beside the actions: the
     // order toggle next to the search hint, the reload outcome where `r` sits.
     const [selectKey, searchKey, ...actionKeys] = CONTENT_KEYS;
     return [
@@ -846,7 +842,7 @@ function createOddView(options: OddViewOptions = {}) {
     ].filter((entry) => entry !== null && entry !== undefined);
   }
 
-  // S9 («el r en odd no hace nada pareceria»): a reload that finds the same
+  // A reload that finds the same
   // directory changes no row, so the only way the key can report that it ran is
   // its own token. Like `s sort: …` it names live state — the outcome of the
   // LAST reload — and it never claims a success the reload did not report.
@@ -868,7 +864,7 @@ function createOddView(options: OddViewOptions = {}) {
     return { key: RELOAD_KEY, text, short, priority: RELOAD_PRIORITY };
   }
 
-  // S3: ←/→ scroll the list a screenful. There is no page to move to, so the
+  // ←/→ scroll the list a screenful. There is no page to move to, so the
   // window simply moves over the one list and the focused document follows it
   // into the new screen when it scrolled out of view.
   function scrollList(step) {
@@ -888,7 +884,7 @@ function createOddView(options: OddViewOptions = {}) {
     repaint();
   }
 
-  // S6/S12 (T9, T4): the focused document is remembered by IDENTITY and re-found in
+  // The focused document is remembered by IDENTITY and re-found in
   // the listing that replaced the old one, so a reload can never silently drop the
   // document being read. The window re-anchors on its new position.
   function reanchor(focusedKey) {
@@ -903,7 +899,7 @@ function createOddView(options: OddViewOptions = {}) {
     ensureEntry(current());
   }
 
-  // S12: `s` alternates the loader's recency order with a case-insensitive
+  // `s` alternates the loader's recency order with a case-insensitive
   // alphabetical one. The focused document is remembered by identity and
   // re-found in the new sequence, so the reader keeps reading the SAME document
   // instead of whatever lands at the old index; the document's own reading
@@ -928,17 +924,17 @@ function createOddView(options: OddViewOptions = {}) {
     }
     const rows = shown();
     if (state.index >= rows.length) state.index = Math.max(0, rows.length - 1);
-    // S3: the shared 30/70 reader rule owns this geometry, so ODD matches the
+    // The shared 30/70 reader rule owns this geometry, so ODD matches the
     // issues reader with the smaller list index and the larger reading pane.
     // CARD_PADDING covers the frame's own `│ ` and ` │` cells, so this inner
     // width fills the terminal exactly: the right border belongs in the last
-    // cell (S24/S27 — no trailing slack, corners and edges stay aligned).
+// cell — no trailing slack, corners and edges stay aligned.
     const inner = layout.innerWidth(w);
     const panes = layout.paneWidths(inner, { listShare: layout.READER_LIST_SHARE });
     const listWidth = panes.left;
     listWidthCache = listWidth;
     const rightWidth = panes.right;
-    // S8: the fixed chrome is reserved FIRST — top rule, search row, the ONE
+    // The fixed chrome is reserved FIRST — top rule, search row, the ONE
     // footer legend and the bottom rule — and whatever rows remain is the
     // body, so page capacity is the real viewport height, not a guessed 20.
     bodyRows = Math.max(1, height - 4);
@@ -954,30 +950,29 @@ function createOddView(options: OddViewOptions = {}) {
     const border = (text) => paint(theme, 'border', text);
     const divider = border('│');
     const lines = [];
-    // S11/S13: the header uses the palette — the title takes the theme's
+    // The header uses the palette — the title takes the theme's
     // `dim` title role (bold), the `·` separator is the dim label role —
     // while the COUNT alone is muted, so a number never competes with the title
     // for attention and the title never competes with the accent a button owns.
     const parts = titleParts();
     const topLeft = `${border('╭─')} ${palette.title(theme, parts.name)}${palette.label(theme, ' · ')}${palette.count(theme, parts.count)} `;
-    // S27: no top-right `esc` text (the /changes frame has none) — the corner
+    // No top-right `esc` text (the /changes frame has none) — the corner
     // and the right border stay in the terminal's last cell.
     const topRight = border('─╮');
     lines.push(`${topLeft}${border('─'.repeat(Math.max(0, w - measure(helpers, topLeft) - measure(helpers, topRight))))}${topRight}`);
 
-    // S13/S26: one row carries the search widget and the reading position. S4:
-    // the key that opens the box lives in the footer now, never in this row, and
-    // S3 removed the page marker with the pager. S11: the `›` prompt and the
-    // idle `Search` label paint the dim LABEL role while a live query is the
-    // VALUE role, in and out of the box.
+    // One row carries the search widget and the reading position. The key that opens the box
+    // lives in the footer, never in this row, and the row has no page marker: the `›` prompt
+    // and the idle `Search` label paint the dim LABEL role while a live query is the VALUE
+    // role, in and out of the box.
     const searchText = state.searching
       ? `${palette.label(theme, '› ')}${palette.value(theme, `${state.query}█`)}`
       : (state.query
         ? `${palette.label(theme, '› ')}${palette.value(theme, state.query)}`
         : `${palette.label(theme, '› ')}${palette.label(theme, 'Search')}`);
-    // S14: the reading position of an open document keeps the right edge.
+    // The reading position of an open document keeps the right edge.
     //
-    // S10 («pagina/linea ... sale el 1-, esta demas»): the position names how
+    // The position names how
     // far this screen reaches against the document total. The old
     // `start-end/total` range restated the window's first line — always the line
     // just above the pane, and `1` at the top — so the useful number is kept and
@@ -994,7 +989,7 @@ function createOddView(options: OddViewOptions = {}) {
     } else if (rows.length === 0) {
       listLines.push(paint(theme, 'muted', '(no matches)'));
     } else {
-      // S3/S5/S17: each row wraps over the rows it needs — at spaces and at its
+      // Each row wraps over the rows it needs — at spaces and at its
       // own hyphens — and the ONE window paints the rows whose wrapped lines fit
       // the body budget, keeping the focused row inside it.
       const win = listWindow();
@@ -1003,7 +998,7 @@ function createOddView(options: OddViewOptions = {}) {
         const docEntry = rows[at];
         if (!docEntry) continue;
         const focused = at === state.index;
-        // S6 (T4): the name wraps in the cells the checkout cell leaves, and that
+        // The name wraps in the cells the checkout cell leaves, and that
         // cell rides the row's RIGHT edge, muted — the same right-hand metadata
         // style the `ODD` rail paints. A wrapped name carries it on its first line
         // only, so the continuation lines stay the name's own text.
@@ -1059,7 +1054,7 @@ function createOddView(options: OddViewOptions = {}) {
     repaint();
   }
 
-  // The `T`/`/` name filter (key-consistency K3/S5, same behaviour as
+// The `T`/`/` name filter (same behaviour as
   // the wizard's search box and the issues viewer): typing narrows the
   // list live, Backspace edits, Enter/Esc leaves the box with the filter
   // kept. Anything else is ignored while filtering.
@@ -1087,7 +1082,7 @@ function createOddView(options: OddViewOptions = {}) {
       repaint();
       return true;
     }
-    // S4: Delete clears the WHOLE query while the search input is active;
+    // Delete clears the WHOLE query while the search input is active;
     // Backspace above keeps deleting one character. The box stays open so a
     // new query needs no extra keypress.
     if (keyMatches(helpers, data, ['delete'])) {
@@ -1126,7 +1121,7 @@ function createOddView(options: OddViewOptions = {}) {
       if (handleSearchInput(data)) return;
       return;
     }
-    // S1: the shared binding helper owns the preview scroll keys, so this
+    // The shared binding helper owns the preview scroll keys, so this
     // handler and the footer legend can never disagree about which pair is
     // live. ctrl+j/k page wherever the host reports them apart from Enter,
     // ctrl+shift+j/k and the printable J/K are working alternates, ctrl+d/u
@@ -1141,7 +1136,7 @@ function createOddView(options: OddViewOptions = {}) {
       scrollBy(down ? step : -step);
       return;
     }
-    // S6 (T4): Enter on a document is today's no-op — a document opens by being
+    // Enter on a document is today's no-op — a document opens by being
     // selected, and the list has no group to fold any more.
     if (keyMatches(helpers, data, ['enter', 'return'])) {
       return;
@@ -1156,26 +1151,26 @@ function createOddView(options: OddViewOptions = {}) {
       repaint();
       return;
     }
-    // S12: `s` alternates the list order (recency ↔ alphabetical). The filter
+    // `s` alternates the list order (recency ↔ alphabetical). The filter
     // box returns above, so the letter stays a query character while it is
     // open — the order never flips under someone typing.
     if (keyMatches(helpers, data, [ORDER_KEY])) {
       toggleOrder();
       return;
     }
-    // S11 (T9): `a` alternates this session's checkouts with every worktree. The
+    // `a` alternates this session's checkouts with every worktree. The
     // MODE lives here; the groups belong to the caller, which is told once with
     // the new value and reloads them (this view never runs git). The document
     // being read is re-applied when the reloaded listing still carries it.
     //
-    // T12: the hint follows the data, so the ANSWER decides when it may flip. A
+    // The hint follows the data, so the ANSWER decides when it may flip. A
     // caller that reloads asynchronously (a real git read) hands back a promise
     // and the new mode is recorded when that load is APPLIED through
     // `applyGroups(list, { all })` — or never, if it is dropped as stale. A
     // caller with the listing already in hand answers synchronously and the hint
     // flips at once, exactly as it always has. Either way `a` makes ONE call.
     //
-    // T13/S11: a promise that resolves `false`, or rejects, is a FAILED load. The
+    // A promise that resolves `false`, or rejects, is a FAILED load. The
     // rows and the applied mode stay and the toggle is rolled back to the value it
     // held BEFORE this press, so the next press asks again for the scope this one
     // asked for instead of flipping to the opposite one — in every order, even
@@ -1249,7 +1244,7 @@ function createOddView(options: OddViewOptions = {}) {
       selectNext(-1);
       return;
     }
-    // D3: left/right scroll the ACTIVE list and nothing else (S3: a screenful of
+    // Left/right scroll the ACTIVE list and nothing else (a screenful of
     // the one list, never a page); Tab never touches a single-dataset reader.
     if (keyMatches(helpers, data, ['right', ']'])) {
       scrollList(1);
@@ -1270,16 +1265,16 @@ function createOddView(options: OddViewOptions = {}) {
       repaint();
       return;
     }
-    // S9: `r` re-lists AND re-reads. The listing is refreshed from disk, every
+    // `r` re-lists AND re-reads. The listing is refreshed from disk, every
     // cached document is dropped so the open one is read again (an edit cannot
     // hide behind a cached body), and the outcome rides the footer token so a
     // reload that changes no row is still visible. A reload that cannot re-read
     // the directory keeps the documents it already has and reports the failure
-    // instead of appearing to do nothing. S21: `reloadDocs` may answer a
+    // instead of appearing to do nothing. `reloadDocs` may answer a
     // PROMISE — the interactive caller re-lists through the awaited Git reader,
     // so a slow history walk is never a blocking read inside this key handler
     // (the view keeps painting and the outcome lands when the listing does).
-    // D2 (T6): the seam may instead resolve RELOAD_SUPERSEDED, which means its
+    // The seam may instead resolve RELOAD_SUPERSEDED, which means its
     // answer lost the race and the view does nothing with it — no row, no scroll,
     // no footer token (see `settle` below).
     if (keyMatches(helpers, data, [RELOAD_KEY])) {
@@ -1293,7 +1288,7 @@ function createOddView(options: OddViewOptions = {}) {
         return;
       }
       const settle = (next) => {
-        // D2: a superseded answer is inert — not even a footer token moves,
+        // A superseded answer is inert — not even a footer token moves,
         // because what is painted belongs to a later reload than this one.
         if (next === RELOAD_SUPERSEDED) return;
         if (!next || next.ok !== true || !Array.isArray(next.docs)) {
@@ -1325,7 +1320,7 @@ function createOddView(options: OddViewOptions = {}) {
 
   function invalidate() {}
 
-  // S21: the list can be handed to an OPEN view a second time — the command
+  // The list can be handed to an OPEN view a second time — the command
   // paints the cheap local scan at once and applies the git-ranked order when
   // the checkout's history walk answers, so the viewer never waits on git to
   // appear and a slow walk never freezes it. This behaves like the `s` order
@@ -1337,7 +1332,7 @@ function createOddView(options: OddViewOptions = {}) {
   // difference the settled order never claimed). An answer that is not a list
   // leaves the open view exactly as it is.
   //
-  // S10 (T9): this seam carries the FLAT listing. A grouped panel is reloaded
+  // This seam carries the FLAT listing. A grouped panel is reloaded
   // through `applyGroups` below, which is the same discipline over the model that
   // replaced it.
   function applyDocs(next) {
@@ -1349,14 +1344,14 @@ function createOddView(options: OddViewOptions = {}) {
     repaint();
   }
 
-  // S11/S13 (T9): the caller owns the grouped model — git is never run here — so
+  // The caller owns the grouped model — git is never run here — so
   // an `a` toggle is answered by handing the NEW grouping back. The reader's
-  // document is re-applied when the reloaded listing still has it (S11), the fold
+  // document is re-applied when the reloaded listing still has it, the fold
   // state is kept per checkout for the groups that survive, and an answer that is
   // not a list leaves the open panel exactly as it is — the same discipline
   // `applyDocs` keeps for the flat listing.
   //
-  // T12: `applied.all` names the scope this listing was read in, so the footer's
+  // `applied.all` names the scope this listing was read in, so the footer's
   // hint moves WITH the data it describes. A reload that keeps the mode (the `r`
   // key, the startup ranking) omits it and the applied mode stands.
   function applyGroups(next, applied: { all?: boolean } = {}) {
@@ -1370,7 +1365,7 @@ function createOddView(options: OddViewOptions = {}) {
     repaint();
   }
 
-  // S6 (T4): the requested document becomes the selection BEFORE the mount load,
+  // The requested document becomes the selection BEFORE the mount load,
   // so the very first frame carries its body and its highlighted row — no key press
   // is needed to see the ODD the caller opened.
   state.index = mountIndex(options.initialDoc);
@@ -1380,7 +1375,7 @@ function createOddView(options: OddViewOptions = {}) {
   // placeholder.
   ensureEntry(current());
 
-  // S11 (T15): the scope the READER is asking for — the mode every `a` press asks
+  // The scope the READER is asking for — the mode every `a` press asks
   // the caller to load, returned to the value it held before a press whose load
   // failed. The caller reloads `r` in it, so a pending request and a failed one
   // both land on the scope the reader is really in, and the view stays the only

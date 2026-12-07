@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T5 (S6, S7, S10, D5): the board's view of Pi sessions.
+// The board's view of Pi sessions.
 //
 // `createSessionIndex` turns the host's session list into the two answers the
 // board needs: what to call a stored id (`sessionOf`: `{ id, name? }`, or `null`

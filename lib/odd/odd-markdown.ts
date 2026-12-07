@@ -1,5 +1,5 @@
 'use strict';
-// Odd document markdown renderer (odd-viewer S5).
+// Odd document markdown renderer.
 //
 // Pure text in, styled lines out: no host API, no theme implementation and
 // no filesystem access live here, so the renderer runs headless in tests.

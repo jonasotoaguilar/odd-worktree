@@ -1,9 +1,9 @@
 'use strict';
-// Pull request viewer component (prs-panel T2, S1-S3, S6-S7): the `/issues`
+// Pull request viewer component: the `/issues`
 // reader cloned for pull requests — a framed full-screen overlay with three
 // scoped tabs (`My Pull Request` / `Needs My Review` / `Involved`), a live
 // search box, ONE continuously scrolling list, a scrolling pull request pane,
-// and the actions S2 asks for (comment, labels, assignees as a toggle, close,
+// and the actions on a pull request (comment, labels, assignees as a toggle, close,
 // merge with its own confirmation step, the Development relation as a
 // linked-issues editor, open on the web, insert).
 //
@@ -17,7 +17,7 @@
 // { render(width), handleInput(data), handleMouse(event), invalidate() } plus
 // `state`.
 //
-// S2 capability policy, cloned from issues and fail-closed: the pull request
+// Capability policy, cloned from issues and fail-closed: the pull request
 // detail carries `permissions: {canEditLabels, canCreateLabels,
 // canEditAssignees, canClosePullRequests, canMerge, canEditLinkedIssues}` and
 // anything but a literal `true` is false — no footer hint, no editor, no write.
@@ -30,31 +30,31 @@
 // successful one refetches the detail through `loadPullRequest(number,
 // {refresh:true})` instead of trusting the cache.
 //
-// S1: the three scoped buckets are the tabs; `all` is a SHORTCUT, not a fourth
+// The three scoped buckets are the tabs; `all` is a SHORTCUT, not a fourth
 // tab — `g` reads it the first time it is entered (the repository connection)
 // and the same key returns to the tab the reader came from, reusing the rows and
 // the scroll place that tab already had.
 //
-// S3: search is a SERVER search. Every page request carries `query`, a settled
+// Search is a SERVER search. Every page request carries `query`, a settled
 // query is read after a short injected debounce, and the answer is never
 // re-filtered as literal title text. The pane scrolls with the shared preview
-// bindings (`lib/preview-scroll-keys.js`) and every key hint paints through
-// `lib/tui-paint.js`.
+// bindings (`lib/shared/preview-scroll-keys.ts`) and every key hint paints through
+// `lib/shared/tui-paint.ts`.
 //
-// S6: the pane publishes the cell range of every linked issue number
-// (`lib/pr-preview.js` `options.links`), and a click inside one calls
+// The pane publishes the cell range of every linked issue number
+// (`lib/issues/pr-preview.ts` `options.links`), and a click inside one calls
 // `actions.openLinked({kind: 'issue', number})` for exactly that number — never
 // for the whole line.
 //
-// S7: `Enter` in list mode is INSERT: it calls `actions.insert('PR #N')` and
+// `Enter` in list mode is INSERT: it calls `actions.insert('PR #N')` and
 // closes the panel. Inside the search box, the editors and the confirm steps the
 // same key keeps the meaning it has there.
 //
-// S10 (issues, kept): every write records and paints its busy state BEFORE the
+// Every write records and paints its busy state BEFORE the
 // action is invoked and ignores every key until it settles, so a second save,
 // a navigation or typing can never race it.
 //
-// T20: the linked-issues editor names every issue by NUMBER AND TITLE. `i` opens
+// The linked-issues editor names every issue by NUMBER AND TITLE. `i` opens
 // the pull request's current links as `[x] #61 TEMP: rail check 1` toggles, and
 // `n` opens a LIST of the repository's open issues instead of a bare number
 // field: the links already in the draft first (checked, real titles), then the
@@ -67,7 +67,7 @@
 // seam cannot answer leaves the row as `#N` instead of blocking the editor, and a
 // failed read paints its error while the toggles stay.
 //
-// D27 stays the write rule: the applied add/remove delta still goes through the
+// The write rule: the applied add/remove delta still goes through the
 // ONE existing linked-issues save (marker-only body edit, byte-exact own line,
 // re-read with state), and a number the pull request already links is never
 // added twice.
@@ -82,17 +82,17 @@ const { pullRequestDetailLines, defaultWrapCache } = require('./pr-preview.ts');
 
 const CARD_PADDING = layout.CARD_PADDING;
 const MIN_WIDTH = 24;
-// S3: a remote search is debounced, so a burst of typing costs ONE server read
+// A remote search is debounced, so a burst of typing costs ONE server read
 // for the query it settles on. The clock is injected (`scheduleQuery` /
 // `cancelSchedule`), so no expectation depends on wall-clock timing.
 const QUERY_DEBOUNCE_MS = 180;
-// S1: the opening selection reads at most this many pages of its bucket, so a
+// The opening selection reads at most this many pages of its bucket, so a
 // bucket with thousands of rows can never loop the panel's open.
 const INITIAL_SELECTION_PAGE_LIMIT = 5;
 // The frame's fixed chrome: top rule, search row, tab row, note row. The body
 // starts below it, which is also where a click's `y` lands.
 const BODY_TOP = 4;
-// S2 (D22): the shortest frame a confirmation may act on. Below this the chrome
+// The shortest frame a confirmation may act on. Below this the chrome
 // (top rule, search, tabs, note), one body row, the footer and the bottom rule
 // do not fit, so the step's own line cannot be given a row at all.
 const MIN_STEP_ROWS = BODY_TOP + 3;
@@ -101,7 +101,7 @@ const PANE_LEFT = 5;
 
 // The buckets the server seam reads from unless the caller passes its own
 // `pages` metadata. `all` keeps its slot in `state.page` but never in the tab
-// bar: it is the lazy view the `g` shortcut owns (S1).
+// bar: it is the lazy view the `g` shortcut owns.
 const DEFAULT_BUCKETS = [
   { id: 'mine', label: 'My Pull Request' },
   { id: 'review', label: 'Needs My Review' },
@@ -109,7 +109,7 @@ const DEFAULT_BUCKETS = [
   { id: 'all', label: 'All', lazy: true },
 ];
 
-// S1/D1: `g` teaches itself in the ONE legend row. Outside the lazy view it
+// `g` teaches itself in the ONE legend row. Outside the lazy view it
 // reads `all prs`; inside it, the same key reads `related prs`, because there it
 // goes back.
 const SHORTCUT_HINT = {
@@ -129,7 +129,7 @@ function shortcutHint(insideLazy) {
   };
 }
 
-// S2/S16: an entry that carries `requires` leaves the row whenever that
+// An entry that carries `requires` leaves the row whenever that
 // capability is not confirmed true, and `needsIssue` leaves it whenever no
 // loaded pull request is under the cursor — so a hint can never advertise a key
 // the handler refuses.
@@ -143,27 +143,27 @@ const FOOTER_KEYS = [
   { key: 'x', text: 'x close', short: 'x', priority: 40, requires: 'canClosePullRequests', needsIssue: true },
   { key: 'm', text: 'm merge', short: 'm', priority: 42, requires: 'canMerge', needsIssue: true },
   { key: 'o', text: 'o web', short: 'o', priority: 20, needsIssue: true },
-  // S7: Enter is INSERT here, and the legend says so.
+  // Enter is INSERT here, and the legend says so.
   { key: 'enter', text: 'enter insert', short: 'enter', priority: 36, needsIssue: true },
   { key: 't', text: 't search', short: 't', priority: 35 },
   SHORTCUT_HINT,
   { key: 'esc', text: 'esc close', short: 'esc close', priority: 100 },
 ];
 
-// S13: while the search box holds the keyboard the footer names THAT
+// While the search box holds the keyboard the footer names THAT
 // interaction once, in the same slot.
 const SEARCH_KEYS = [
   { key: 'type', text: 'type to filter', short: 'type', priority: 30 },
   { key: 'bksp', text: 'bksp edit', short: 'bksp', priority: 20 },
   { key: 'del', text: 'del clear', short: 'del', priority: 50 },
-  // S4 (T8): a row names ONE key per action and `enter` is the base one. `esc`
+  // A row names ONE key per action and `enter` is the base one. `esc`
   // keeps the filter as well, but only as a compatibility alternate for other
   // terminals: it still works and is never printed.
   { key: 'enter', text: 'enter keep', short: 'enter', priority: 60 },
 ];
 
-// S10: a sub-mode's keys live on the ONE footer row while it holds the
-// keyboard, and its pane title carries the sub-mode's name alone. S1: `enter`
+// A sub-mode's keys live on the ONE footer row while it holds the
+// keyboard, and its pane title carries the sub-mode's name alone. `enter`
 // is the printed save key; `ctrl+s` still saves but is never printed.
 const LABEL_EDITOR_KEYS = [
   { key: 'space', text: 'space toggle', short: 'space', priority: 70 },
@@ -191,14 +191,14 @@ const LABEL_CREATE_KEYS = [
 
 const COMMENT_DISCARD_KEYS = [
   { key: 'y', text: 'y discard', short: 'y', priority: 60 },
-  // S4 (T8): a row names ONE key per action and `n` is the base one. `esc`
+  // A row names ONE key per action and `n` is the base one. `esc`
   // keeps editing as well, but only as a compatibility alternate for other
   // terminals: it still works and is never printed.
   { key: 'n', text: 'n keep editing', short: 'n', priority: 70 },
 ];
 
-// S2: the merge step. Only the allowed methods are ever offered, so its keys
-// talk about the FIELD the reader is on and the one commit. S1: `enter` is the
+// The merge step. Only the allowed methods are ever offered, so its keys
+// talk about the FIELD the reader is on and the one commit. `enter` is the
 // printed merge key; `ctrl+s` still merges but is never printed.
 const MERGE_KEYS = [
   { key: '↑↓', text: '↑↓ field', short: '↑↓', priority: 80 },
@@ -207,16 +207,16 @@ const MERGE_KEYS = [
   { key: 'esc', text: 'esc cancel', short: 'esc cancel', priority: 100 },
 ];
 
-// S2/S3: the close confirmation holds the keyboard, so its keys take the ONE
+// The close confirmation holds the keyboard, so its keys take the ONE
 // footer row instead of the reading legend.
 const CONFIRM_KEYS = [
   { key: 'enter', text: 'enter confirm', short: 'enter', priority: 90 },
   { key: 'esc', text: 'esc cancel', short: 'esc cancel', priority: 100 },
 ];
 
-// S2: the Development relation editor. GitHub has no mutation for that panel,
+// The Development relation editor. GitHub has no mutation for that panel,
 // so the client rewrites the `Closes #N` lines of the body; this step only
-// collects the delta. T20: `n` opens the candidate list instead of a number
+// collects the delta. `n` opens the candidate list instead of a number
 // field.
 const LINKED_EDITOR_KEYS = [
   { key: 'space', text: 'space toggle', short: 'space', priority: 70 },
@@ -225,7 +225,7 @@ const LINKED_EDITOR_KEYS = [
   { key: 'esc', text: 'esc back', short: 'esc back', priority: 100 },
 ];
 
-// T20: the candidate list `n` opens. Its scroll keys are the panel's own
+// The candidate list `n` opens. Its scroll keys are the panel's own
 // preview bindings, so the list pages exactly like the pane; `enter` keeps the
 // selection and `esc` discards it.
 const LINKED_CANDIDATE_KEYS = [
@@ -235,7 +235,7 @@ const LINKED_CANDIDATE_KEYS = [
   { key: 'esc', text: 'esc discard', short: 'esc discard', priority: 100 },
 ];
 
-// S11: while an editor's own list is still in flight its handlers accept ONE
+// While an editor's own list is still in flight its handlers accept ONE
 // key — the exit — so that is the only key the footer may offer then.
 const BACK_KEYS = [
   { key: 'esc', text: 'esc back', short: 'esc back', priority: 100 },
@@ -248,7 +248,7 @@ const SHIFTED_TWINS = new Set(['j', 'k']);
 // method the repository did not allow never appears and is never sent.
 const MERGE_METHODS = ['merge', 'squash', 'rebase'];
 
-// S2: one capability contract for every editor and both write keys. Only a
+// One capability contract for every editor and both write keys. Only a
 // literal `true` confirms a permission, so a missing field, an unknown string
 // or a truthy non-boolean all read as "not permitted" (GitHub stays the final
 // authority).
@@ -451,7 +451,7 @@ function normalizeDetail(result) {
   return { ok: false, error: 'pull request unreadable' };
 }
 
-// T20: one candidate page from `loadIssueCandidates`. The list only ever shows
+// One candidate page from `loadIssueCandidates`. The list only ever shows
 // OPEN issues by number and title, so a row without a usable number is dropped
 // instead of painted, and a page that claims more without a cursor is honestly
 // the end (a cursorless `hasMore` could never advance).
@@ -471,14 +471,14 @@ function normalizeIssueCandidatePage(result) {
   return { ok: true, rows, hasMore: result.hasMore === true && cursor !== null, cursor };
 }
 
-// T20: one issue row, always `#<number>` and the title when the seam answered
+// One issue row, always `#<number>` and the title when the seam answered
 // one — never a bare number in either the toggles or the candidate list.
 function issueRowText(number, title) {
   const text = typeof title === 'string' ? title.trim() : '';
   return text === '' ? `#${number}` : `#${number} ${text}`;
 }
 
-// S2: the methods the repository actually allows, in the order the merge step
+// The methods the repository actually allows, in the order the merge step
 // offers them. Anything but a literal `true` allows nothing.
 function allowedMergeMethods(pullRequest) {
   const raw = pullRequest && typeof pullRequest.mergeMethods === 'object' && pullRequest.mergeMethods
@@ -487,7 +487,7 @@ function allowedMergeMethods(pullRequest) {
   return MERGE_METHODS.filter((method) => raw[method] === true);
 }
 
-// S2: GitHub's own proposal for each allowed method, which the confirmation
+// GitHub's own proposal for each allowed method, which the confirmation
 // starts from and the reader may edit. A rebase merge carries neither field.
 function mergeTextDefaults(pullRequest) {
   const out = {};
@@ -513,7 +513,7 @@ function capabilityMap(pullRequest, fromResult, viewWide) {
     || (viewWide && typeof viewWide === 'object' ? viewWide : null);
   const confirmed = (name) => Boolean(raw && raw[name] === true);
   const methods = allowedMergeMethods(pullRequest);
-  // S5/S6 (D7): a pull request outside `open` — merged, closed — is READ ONLY
+  // A pull request outside `open` — merged, closed — is READ ONLY
   // here. GitHub's state is final for the panel's writes, so a numbered open of
   // one shows it with its state and offers no editor, close or merge at all.
   const open = !pullRequest || typeof pullRequest !== 'object'
@@ -523,7 +523,7 @@ function capabilityMap(pullRequest, fromResult, viewWide) {
     canCreateLabels: open && confirmed('canCreateLabels'),
     canEditAssignees: open && confirmed('canEditAssignees'),
     canClosePullRequests: open && confirmed('canClosePullRequests'),
-    // S2: merging is the one capability with preconditions GitHub enforces on
+    // Merging is the one capability with preconditions GitHub enforces on
     // top of the repository role, so both are required here as well.
     canMerge: open && confirmed('canMerge') && Boolean(pullRequest && typeof pullRequest === 'object')
       && pullRequest.isDraft !== true && methods.length > 0,
@@ -615,19 +615,19 @@ function createPrsView(options: PrsViewOptions = {}) {
     ? 0
     : Math.max(0, pages.findIndex((page) => page.id === initialBucketId));
 
-  // S1: one shot. The pending selection exists only for the OPENING read of the
-  // bucket the reader was opened on; it clears when it lands, misses, reaches
-  // its bound, or the reader presses a key.
+  // The pending selection is one shot: it exists only for the OPENING read of the
+  // bucket the reader was opened on, and clears when it lands, misses, reaches its
+  // bound, or the reader presses a key.
   let pendingSelection = initialNumber !== null && initialBucketFound
     ? { number: initialNumber, bucketIndex: initialPageIndex, pagesRead: 0, triedFallback: false }
     : null;
-  // S5/S6 (D7): the number a numbered open had to fetch outside every bucket.
+  // The number a numbered open had to fetch outside every bucket.
   let pinnedNumber = null;
 
   const state = {
     page: initialPageIndex,
     index: 0,
-    // S1: while the reader is in the lazy view, the tab they came from.
+    // While the reader is in the lazy view, the tab they came from.
     allFrom: null,
     listStart: 0,
     scroll: 0,
@@ -641,26 +641,26 @@ function createPrsView(options: PrsViewOptions = {}) {
     createName: '',
     assigneeIndex: 0,
     commentText: '',
-    // S2 (D11): the pull request the composer was opened on, captured like the
+    // The pull request the composer was opened on, captured like the
     // confirmations capture theirs.
     commentNumber: null,
     confirm: null,
     discardAsk: false,
-    // S2: the field the merge confirmation has the focus on.
+    // The field the merge confirmation has the focus on.
     mergeField: 0,
     saving: null,
     searchPending: false,
   };
   let bodyRows = 1;
-  // S6: how many lines the pane holds, recorded by the frame that painted them,
+  // How many lines the pane holds, recorded by the frame that painted them,
   // so a wheel notch is clamped against what the pane can actually show.
   let paneLines = 0;
-  // T20: the painted pane width, so the candidate list can measure the wrapped
+  // The painted pane width, so the candidate list can measure the wrapped
   // height of a row from a key handler and keep its focus inside the window.
   let rightWidthCache = 20;
   const prefetchBuckets = options.prefetchBuckets === true;
   const details = new Map();
-  // S2/D25: how many detail reads each number has seen. Only the NEWEST read
+  // How many detail reads each number has seen. Only the NEWEST read
   // for a number may install its answer, and a save-time gate only decides on
   // the newest one — an older positive answer can never revive a permission a
   // later read revoked.
@@ -685,7 +685,7 @@ function createPrsView(options: PrsViewOptions = {}) {
   let assigneesError = null;
   let mergeDraft = null;
   let linkedDraft = null;
-  // S6: the last painted frame — its body rows, both pane columns and the click
+  // The last painted frame — its body rows, both pane columns and the click
   // ranges it published — so a mouse event is answered against what the reader
   // actually sees. Before the first frame every region is empty, which claims
   // nothing: a wheel notch and a click both stay unhandled then.
@@ -703,7 +703,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     };
   }
   let frame = emptyFrame();
-  // S6: the linked issue number the pointer is over, if any. It is set from the
+  // The linked issue number the pointer is over, if any. It is set from the
   // SAME hit test a click uses, so the pane can never highlight a cell it would
   // not open, and it is cleared by a move that lands nowhere. `hoverPullRequest`
   // is the item that pane painted, so navigating to another pull request cannot
@@ -737,7 +737,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     if (typeof done === 'function') done(null);
   }
 
-  // S10a (issues, kept): the list is open-only. GitHub reports `OPEN` from the
+  // The list is open-only. GitHub reports `OPEN` from the
   // connection and `open` from the search, so the comparison is case-folded and
   // a merged pull request leaves the list like a closed one.
   function rowState(row) {
@@ -752,7 +752,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return [];
   }
 
-  // S5/S6 (D7): a numbered open may name a pull request no bucket carries — a
+  // A numbered open may name a pull request no bucket carries — a
   // merged one, or an open one of another author. The detail seam answers for
   // exactly that number, and the row it answers with is PINNED into the list so
   // the reader sees the pull request they asked for (and its state), never
@@ -767,7 +767,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return { number: pinnedNumber, title: `#${pinnedNumber}`, state: 'open' };
   }
 
-  // S3/D3: the ONE fact that decides whether a bucket's held rows answer the
+  // The ONE fact that decides whether a bucket's held rows answer the
   // query on screen: the query those rows were READ for.
   function rowsAnswerCurrentQuery(page) {
     const rt = page && page.rt ? page.rt : null;
@@ -820,7 +820,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return Math.max(1, availableRows() - 6);
   }
 
-  // S2 (D22): whether the frame can hold a step's own line at all.
+  // Whether the frame can hold a step's own line at all.
   function stepRoomAvailable() {
     return availableRows() >= MIN_STEP_ROWS;
   }
@@ -839,7 +839,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return `${palette.label(theme, prefix)}${palette.value(theme, shown)}`;
   }
 
-  // One bucket's continuous-read state (S3):
+  // One bucket's continuous-read state:
   // - `loaded` — its rows were read for `query`, so returning to the tab paints
   //   them instead of refetching;
   // - `hasMore`/`nextCursor` — the read continues after the loaded rows;
@@ -910,10 +910,10 @@ function createPrsView(options: PrsViewOptions = {}) {
     };
   }
 
-  // S3: ONE list, read continuously. A HEAD read replaces the bucket's rows with
+  // ONE list, read continuously. A HEAD read replaces the bucket's rows with
   // the first page of the current query and returns the reader to its top; an
   // APPEND read continues after the last loaded row. Every read carries `query`,
-  // and only the newest answer for a bucket may paint (D1).
+  // and only the newest answer for a bucket may paint.
   function requestBucketPage(bucketIndex, requestOptions: BucketPageOptions = {}) {
     const bucket = pages[bucketIndex];
     if (!bucket || !pageLoaderFn) return null;
@@ -1011,7 +1011,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return requestBucketPage(state.page, { append: true });
   }
 
-  // S9/S10: a successful write changes the repository, so every bucket's loaded
+  // A successful write changes the repository, so every bucket's loaded
   // page is stale. The rows stay painted; the next visit reads the page again.
   function invalidateLoadedPages() {
     if (!serverMode) return;
@@ -1020,13 +1020,11 @@ function createPrsView(options: PrsViewOptions = {}) {
     });
   }
 
-  // S10a (cross-bucket): every bucket stores its OWN copy of a row, so a close
-  // GitHub accepted closed the pull request in every bucket that lists it.
-  // Marking only the bucket on screen left the others painting the pre-write row
-  // — and the pre-write count that row honored — until the reader happened to
-  // visit them. The row keeps its new state where each bucket stores it, so the
-  // open-only filter and every count follow it at once, and
-  // `invalidateLoadedPages` still makes the next visit read GitHub's answer.
+  // Every bucket stores its OWN copy of a row, so a close GitHub accepted has to be
+  // written into the copy of every bucket that lists the pull request, not only the
+  // one on screen: that copy carries the state the open-only filter and every count
+  // read, and `invalidateLoadedPages` still makes the next visit read GitHub's
+  // answer.
   function markPullRequestStateEverywhere(number, nextState) {
     pages.forEach((page) => {
       if (!Array.isArray(page.rows)) return;
@@ -1044,7 +1042,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return layout.rowCost(helpers, listTitle(row), width, { first: '▸ ' });
   }
 
-  // S1: the two buckets a numbered open searches before it reports a miss. The
+  // The two buckets a numbered open searches before it reports a miss. The
   // rail already knows which bucket a linked pull request came from, so this pair
   // only covers a cold caller that named one of the two scoped review buckets.
   const INITIAL_FALLBACK_BUCKET = { mine: 'review', review: 'mine' };
@@ -1097,7 +1095,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       }
     }
     pendingSelection = null;
-    // S5/S6 (D7): the buckets cannot carry a merged pull request or another
+    // The buckets cannot carry a merged pull request or another
     // author's open one, so the ONE detail seam is asked for exactly this
     // number instead of the pane settling on a row the reader never named.
     if (typeof loadPullRequest === 'function' && openByNumber(pending.number)) return;
@@ -1105,7 +1103,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     notice = `#${pending.number} is not in ${label}`;
   }
 
-  // S5/S6 (D7): pin one number at the top of the list and read it through the
+  // Pin one number at the top of the list and read it through the
   // detail seam. A read that fails leaves the honest "not in …" notice.
   function openByNumber(number) {
     if (!Number.isFinite(number)) return false;
@@ -1154,7 +1152,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       return entry;
     }
     const settle = (result) => {
-      // S2/D25: a superseded read never installs its answer.
+      // A superseded read never installs its answer.
       if (detailSeq.get(number) !== seq) return;
       const normalized = normalizeDetail(result);
       if (normalized.ok) {
@@ -1182,7 +1180,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return entry;
   }
 
-  // S2 (D20): the pull request a captured number names, whatever the list holds
+  // The pull request a captured number names, whatever the list holds
   // now — its own row, the row a numbered open pinned, or the detail already
   // read for it. Null when nothing knows it any more.
   function rowForNumber(number) {
@@ -1194,7 +1192,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return entry && entry.pullRequest ? entry.pullRequest : null;
   }
 
-  // S2 (D20, D25): the captured number's OWN detail is re-read before its
+  // The captured number's OWN detail is re-read before its
   // confirmation or its save proceeds, so a reload that reordered or removed the
   // row can never make it write with the capability — or the state — of whichever
   // pull request holds the focus now. The answer this gate decides on is the
@@ -1215,7 +1213,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return Promise.resolve(newest());
   }
 
-  // S2 (D20, D26): the two gates a captured write must pass on its FRESH detail. A
+  // The two gates a captured write must pass on its FRESH detail. A
   // pull request that is no longer open, or whose detail could not be read, is
   // refused with the sentence the step names; so is one whose capability is no
   // longer confirmed. Both refusals leave the write seam untouched. The fresh
@@ -1244,7 +1242,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     }
   }
 
-  // S2 (D20): a save that stops on its own fresh gate EXITS the step it belongs
+  // A save that stops on its own fresh gate EXITS the step it belongs
   // to and names why; a write that fails keeps the step open like any other.
   function settleCaptured(pending, onOk, exit) {
     const finish = (result) => {
@@ -1275,14 +1273,14 @@ function createPrsView(options: PrsViewOptions = {}) {
     repaint();
   }
 
-  // S2: the capability a key needs comes from the established detail, so a
+  // The capability a key needs comes from the established detail, so a
   // permission is never a stale guess and painting the footer starts no fetch.
   function permissionsFor(row) {
     if (!row) return NO_PERMISSIONS;
     return permissionsOf(numOf(row));
   }
 
-  // S2 (D1, D3): the capability of ONE number — the pull request a confirmation
+  // The capability of ONE number — the pull request a confirmation
   // showed, or the draft an editor is holding — whatever row holds the focus by
   // the time the key is pressed.
   function permissionsOf(number) {
@@ -1296,7 +1294,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return NO_PERMISSIONS;
   }
 
-  // S11: the hints that act on the selected pull request need one that is both
+  // The hints that act on the selected pull request need one that is both
   // focused and loaded. The detail read is that proof; a view with no detail
   // seam holds only the row, so there the row is what "loaded" means.
   function pullRequestReady(row) {
@@ -1327,7 +1325,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     if (state.scroll < 0) state.scroll = 0;
   }
 
-  // S6: one wheel notch moves the pane one line, clamped against the lines the
+  // One wheel notch moves the pane one line, clamped against the lines the
   // last frame painted, and answers whether the reader can see the difference —
   // so a notch at either end asks for no repaint.
   function scrollPreview(step) {
@@ -1341,7 +1339,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return (text) => defaultWrapCache.wrap(String(text ?? ''), width);
   }
 
-  // S6: the published ranges are the preview's own, so the click targets are the
+  // The published ranges are the preview's own, so the click targets are the
   // numbers it painted — never a search of the rendered text.
   function detailLines(row, width, links, hover = null) {
     const entry = ensurePullRequest(row);
@@ -1368,7 +1366,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       wrap,
       links,
       measure: (text) => measure(helpers, text),
-      // S6: the hovered number is the same formatter's target, so the painted
+      // The hovered number is the same formatter's target, so the painted
       // highlight and the clickable cell are one answer.
       hover,
     });
@@ -1392,7 +1390,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return null;
   }
 
-  // S2/D22: the pane line that names the pull request a step captured. It is
+  // The pane line that names the pull request a step captured. It is
   // reserved a body row, because it is the one line that says WHERE the write
   // goes.
   function anchorLineIndex(lines) {
@@ -1422,7 +1420,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     listWidthCache = listWidth;
     rightWidthCache = rightWidth;
     bodyRows = Math.max(1, height - 6);
-    // S6: the geometry this frame paints, recorded with the rows and columns it
+    // The geometry this frame paints, recorded with the rows and columns it
     // paints them in: row `BODY_TOP` is the first body row, the list starts
     // after the border's own cell, and the pane's text starts after the list,
     // its space and the divider (`PANE_LEFT`).
@@ -1509,7 +1507,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     const focused = selected();
     if (focused) ensurePullRequest(focused);
     const costs = list.map((row) => listRowCost(row, listWidth));
-    // S2 (D12, D17, D18): a confirmation and the composer each name ONE pull
+    // A confirmation and the composer each name ONE pull
     // request, so that row — not whatever a reload left under the cursor — is
     // the one the list highlights, and the window follows it when a reload moved
     // it out of sight. A row the list no longer holds cannot be highlighted; the
@@ -1566,7 +1564,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     paneLines = rightSource.length;
     clampScroll(paneLines);
     const visible = rightSource.slice(state.scroll, state.scroll + bodyRows);
-    // S2/D22: the captured target's own line is RESERVED a row that no scroll
+    // The captured target's own line is RESERVED a row that no scroll
     // window can clip: when the window would leave it out, it takes the first
     // row (anchor above the window) or the last one (anchor below it).
     const anchor = anchorLineIndex(rightSource);
@@ -1576,7 +1574,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       if (anchor < first) visible[0] = rightSource[anchor];
       else if (anchor > last) visible[visible.length - 1] = rightSource[anchor];
     }
-    // S6: only the ranges that are actually painted can be clicked, mapped from
+    // Only the ranges that are actually painted can be clicked, mapped from
     // the pane's own line index to this frame's row and column.
     for (const link of paneLinks) {
       const rowIndex = link.line - state.scroll;
@@ -1598,7 +1596,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return lines.map((line) => pad(helpers, line, w));
   }
 
-  // S3/D3: the count a tab names. Row-derived counts are marked inexact exactly
+  // The count a tab names. Row-derived counts are marked inexact exactly
   // like issues; a bucket nobody has read is UNKNOWN, never an invented zero.
   function tabCount(page) {
     const rows = Array.isArray(page.rows) ? page.rows : null;
@@ -1617,7 +1615,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return `${count}${inexact ? '+' : ''}`;
   }
 
-  // S5: the lazy view says which read is on screen — the exact connection or a
+  // The lazy view says which read is on screen — the exact connection or a
   // capped search — on the note row the frame already paints.
   function lazyReadNote() {
     const lazyAt = lazyPageIndex();
@@ -1626,7 +1624,6 @@ function createPrsView(options: PrsViewOptions = {}) {
     return paint(theme, 'muted', hasFilter(rt.rowsQuery) ? 'via search (total capped)' : 'via connection (exact total)');
   }
 
-  // ---- sub-modes ---------------------------------------------------------
 
   function openLabelEditor() {
     const row = selected();
@@ -1796,7 +1793,7 @@ function createPrsView(options: PrsViewOptions = {}) {
   }
 
   function commentLines(width) {
-    // S2/D18: the composer names the number it will comment on, so what the
+    // The composer names the number it will comment on, so what the
     // reader sees is where the comment goes.
     const number = Number.isFinite(state.commentNumber) ? state.commentNumber : null;
     const out = [emphasize(theme, number === null ? 'Comment' : `Comment on #${number}`)];
@@ -1840,7 +1837,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     const marker = (field) => (state.mergeField === field ? '▸ ' : '  ');
     const typeRow = mergeDraft.methods.length > 1 ? `◂ ${method} ▸` : method;
     out.push(...wrapText(`${marker(0)}Type: ${typeRow}`, width));
-    // S2/D12: a rebase merge rewrites the commits it replays, so it takes neither
+    // A rebase merge rewrites the commits it replays, so it takes neither
     // a subject nor a description and neither field is offered at all.
     if (offered.includes(1)) {
       out.push(`${marker(1)}Commit message:`);
@@ -1850,7 +1847,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       out.push(`${marker(2)}Description:`);
       out.push(...fieldRows(texts.body, state.mergeField === 2, width));
     }
-    // S2/D12: the confirmation names the pull request it will merge, exactly like
+    // The confirmation names the pull request it will merge, exactly like
     // the close confirmation names its own.
     out.push(`${marker(3)}Confirm merge #${mergeDraft.number}`);
     out.push(`${marker(4)}Cancel`);
@@ -1872,7 +1869,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     state.mergeField = offered[(from + step + offered.length) % offered.length];
   }
 
-  // T20: the candidate rows, in the ONE order the list paints: the numbers the
+  // The candidate rows, in the ONE order the list paints: the numbers the
   // draft already holds first (ascending, so the pull request's own links keep
   // their familiar order), then every other page row in the seam's own
   // hottest-updated order. A number that is already listed is never repeated.
@@ -1894,7 +1891,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return rows;
   }
 
-  // T20: the candidate pane, built once for painting AND for the focus window so
+  // The candidate pane, built once for painting AND for the focus window so
   // the two can never disagree about how many lines a wrapped title costs.
   function linkedCandidateView(width) {
     const box = { lines: [], starts: [], heights: [] };
@@ -1936,7 +1933,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return out;
   }
 
-  // T20: ONE cursor page of the repository's open issues through the injected
+  // ONE cursor page of the repository's open issues through the injected
   // seam, read once when the editor opens (for the titles of the links it
   // already holds) and again, appended, as the candidate list scrolls. Only the
   // newest read for the draft may paint. A page is the pane's row budget,
@@ -2054,7 +2051,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       index: 0,
       selected: new Set(numbers),
       original: new Set(numbers),
-      // T20: the number→title answers the seam already gave, so the toggles and
+      // The number→title answers the seam already gave, so the toggles and
       // the candidate list name every issue the same way.
       titles: new Map(),
       view: 'toggles',
@@ -2071,13 +2068,13 @@ function createPrsView(options: PrsViewOptions = {}) {
     state.mode = 'linkedIssues';
     actionError = null;
     state.scroll = 0;
-    // T20: the links' titles are read ONCE, through the same candidate seam; a
+    // The links' titles are read ONCE, through the same candidate seam; a
     // failure paints its error and leaves the toggles exactly as they are.
     requestIssueCandidates(linkedDraft);
     repaint();
   }
 
-  // S2: closing is a repository capability, resolved BEFORE the confirmation
+  // Closing is a repository capability, resolved BEFORE the confirmation
   // opens, so an unpermitted viewer never reaches the write.
   function openCloseConfirm() {
     const row = selected();
@@ -2088,7 +2085,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       return;
     }
     state.mode = 'confirm';
-    // S2 (D1): the confirmation names the pull request it showed, and the write
+    // The confirmation names the pull request it showed, and the write
     // acts on THAT number however a reload rearranged the rows behind it.
     state.confirm = { action: 'close', number: numOf(row) };
     actionError = null;
@@ -2115,7 +2112,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     state.scroll = 0;
     state.searching = false;
     actionError = null;
-    // S5/S6 (D7): the pinned numbered open belongs to the bucket it opened in;
+    // The pinned numbered open belongs to the bucket it opened in;
     // a tab the reader chose paints that bucket alone.
     pinnedNumber = null;
     if (serverMode) {
@@ -2145,7 +2142,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     activatePage(tabs[(at + step + tabs.length) % tabs.length]);
   }
 
-  // S1: the shortcut enters the lazy view and, pressed again, returns to the tab
+  // The shortcut enters the lazy view and, pressed again, returns to the tab
   // the reader came from.
   function toggleLazyView() {
     const lazyAt = lazyPageIndex();
@@ -2185,7 +2182,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     repaint();
   }
 
-  // S10: the one-line description of the write in flight.
+  // The one-line description of the write in flight.
   const SAVE_LABELS = {
     labels: 'saving labels…',
     assignees: 'saving assignees…',
@@ -2232,7 +2229,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     const remove = [...draft.original].filter((name) => !draft.selected.has(name));
     const created = draft.created.slice();
     beginSave('labels');
-    // S2 (D3, D14, D26): the capability is re-read for the draft's own number at
+    // The capability is re-read for the draft's own number at
     // save time — the NEWEST answer for it wins — so a permission the reload
     // revoked never reaches the write seam. Creating a repository label is its
     // own capability, decided on the same fresh read.
@@ -2276,7 +2273,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     const add = [...draft.selected].filter((login) => !draft.original.has(login));
     const remove = [...draft.original].filter((login) => !draft.selected.has(login));
     beginSave('assignees');
-    // S2 (D3, D26): re-read for the draft's own number, exactly like the labels,
+    // Re-read for the draft's own number, exactly like the labels,
     // so an editor save never writes with a permission the reload revoked.
     const gate = freshGate(number, 'canEditAssignees', {
       refusal: 'assignees cannot be edited: this repository permission is missing',
@@ -2297,7 +2294,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     });
   }
 
-  // S2 (D11): the composer captures the number it was opened for, exactly like
+  // The composer captures the number it was opened for, exactly like
   // the close and merge confirmations capture theirs. Commenting needs no
   // capability beyond read access, in every pull request state.
   function openCommentEditor() {
@@ -2322,7 +2319,7 @@ function createPrsView(options: PrsViewOptions = {}) {
 
   function postComment() {
     const post = actionFor(['commentPullRequest', 'postComment']);
-    // S2/D11: the composer posts to the number it was opened on, never to
+    // The composer posts to the number it was opened on, never to
     // whatever row a reload left under the cursor.
     const number = Number.isFinite(state.commentNumber) ? state.commentNumber : NaN;
     if (post === null || !Number.isFinite(number)) {
@@ -2331,7 +2328,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       return;
     }
     if (state.saving !== null) return;
-    // S2/D22: a frame too short to hold `Comment on #N` refuses too.
+    // A frame too short to hold `Comment on #N` refuses too.
     if (!stepRoomAvailable()) {
       actionError = STEP_TOO_SHORT;
       repaint();
@@ -2371,14 +2368,14 @@ function createPrsView(options: PrsViewOptions = {}) {
       return;
     }
     if (state.saving !== null) return;
-    // S2/D22: a frame too short to hold `Confirm close #N` refuses instead of
+    // A frame too short to hold `Confirm close #N` refuses instead of
     // acting on a line the reader cannot see.
     if (!stepRoomAvailable()) {
       actionError = STEP_TOO_SHORT;
       repaint();
       return;
     }
-    // S2 (D1, D20): the write acts on the number the confirmation showed, and
+    // The write acts on the number the confirmation showed, and
     // that number's OWN detail — capability and state together — is re-read
     // before anything is sent, so a reload that substituted or removed the row
     // can neither redirect the close nor revive a lapsed permission.
@@ -2389,7 +2386,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       notOpen: `pull request #${number} is not open; it cannot be closed`,
     });
     settleCaptured(gate.then((verdict) => (verdict.ok === true ? runSeam(closePull, number) : verdict)), () => {
-      // S10a: a closed pull request leaves EVERY bucket that lists it at once,
+      // A closed pull request leaves EVERY bucket that lists it at once,
       // not only the one on screen.
       markPullRequestStateEverywhere(number, 'closed');
       const cached = details.get(number);
@@ -2415,7 +2412,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       return;
     }
     if (state.saving !== null) return;
-    // S2/D22: the same frame rule as the close confirmation.
+    // The same frame rule as the close confirmation.
     if (!stepRoomAvailable()) {
       actionError = STEP_TOO_SHORT;
       repaint();
@@ -2425,10 +2422,10 @@ function createPrsView(options: PrsViewOptions = {}) {
     const number = draft.number;
     const method = draft.methods[draft.methodIndex];
     const texts = draft.texts[method] || { subject: '', body: '' };
-    // S2: a rebase merge takes neither a subject nor a body, so neither is sent.
+    // A rebase merge takes neither a subject nor a body, so neither is sent.
     const payload = method === 'rebase' ? { method } : { method, subject: texts.subject, body: texts.body };
     beginSave('merge');
-    // S2 (D1, D20, D30): the step's own number is re-read before it merges, and
+    // The step's own number is re-read before it merges, and
     // the method the form is holding has to be one the repository STILL allows,
     // so a method revoked while the form was open never reaches the seam.
     const gate = freshGate(number, 'canMerge', {
@@ -2446,7 +2443,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       }
       return runSeam(merge, number, payload);
     }), () => {
-      // S10a: a merged pull request is a closed one, so it leaves every bucket
+      // A merged pull request is a closed one, so it leaves every bucket
       // that lists it — the same cross-bucket rule the close follows.
       markPullRequestStateEverywhere(number, 'closed');
       mergeDraft = null;
@@ -2474,7 +2471,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     const remove = [...linkedDraft.original].filter((number) => !linkedDraft.selected.has(number));
     const number = linkedDraft.number;
     beginSave('linkedIssues');
-    // S2 (D3, D20): the draft's own number is re-read before the body edit, so a
+    // The draft's own number is re-read before the body edit, so a
     // lapsed capability — or a pull request that is no longer open — writes
     // nothing at all.
     const gate = freshGate(number, 'canEditLinkedIssues', {
@@ -2501,7 +2498,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     );
   }
 
-  // T20: the candidate list `n` opens. The draft's own links keep their place and
+  // The candidate list `n` opens. The draft's own links keep their place and
   // their checked state at the top, and `esc` restores this exact snapshot.
   function openCandidateList() {
     if (!linkedDraft || linkedDraft.view === 'candidates') return;
@@ -2616,7 +2613,6 @@ function createPrsView(options: PrsViewOptions = {}) {
     repaint();
   }
 
-  // ---- search ------------------------------------------------------------
 
   function scheduleQueryRead(query) {
     cancelScheduledQuery();
@@ -2642,7 +2638,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     repaint();
   }
 
-  // S3/S4: a settled filter is what every scoped tab shows, so every scoped tab
+  // A settled filter is what every scoped tab shows, so every scoped tab
   // reads it — not only the one on screen — and the lazy view reads it too when
   // it is the one on screen.
   function readSettledQuery() {
@@ -2903,7 +2899,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       closeCommentEditor();
       return true;
     }
-    // S1: `alt+enter` is the printed newline and `ctrl+j` the silent one.
+    // `alt+enter` is the printed newline and `ctrl+j` the silent one.
     if (keyMatches(helpers, data, ['alt+enter', 'ctrl+j'])) {
       state.commentText += '\n';
       repaint();
@@ -2935,9 +2931,9 @@ function createPrsView(options: PrsViewOptions = {}) {
       cancelMerge();
       return true;
     }
-    // S2/D6: while a text field holds the focus every printable letter is TEXT,
+    // While a text field holds the focus every printable letter is TEXT,
     // so `j`/`k` never navigate the form mid-sentence; the arrows and tab alone
-    // move between fields. S2/D12: a field the method does not take is not one of
+    // move between fields. A field the method does not take is not one of
     // the rows the focus can land on.
     const textField = state.mergeField === 1 || state.mergeField === 2;
     if (keyMatches(helpers, data, textField ? ['up'] : ['up', 'k'])) {
@@ -2990,7 +2986,7 @@ function createPrsView(options: PrsViewOptions = {}) {
     return true;
   }
 
-  // T20: the candidate list's own keys — the panel's scroll bindings, `space` on
+  // The candidate list's own keys — the panel's scroll bindings, `space` on
   // the focused row, `enter` to keep the selection and `esc` to discard it.
   function handleCandidateInput(data) {
     if (linkedDraft.candidatesLoading && linkedCandidateRows().length === 0) {
@@ -3077,10 +3073,10 @@ function createPrsView(options: PrsViewOptions = {}) {
 
   function handleInput(data) {
     if (isKeyRelease(helpers, data)) return;
-    // S10: a pending write owns the keyboard.
+    // A pending write owns the keyboard.
     if (state.saving !== null) return;
     notice = null;
-    // S1: the reader has the keyboard now; the opening selection is spent.
+    // The reader has the keyboard now; the opening selection is spent.
     pendingSelection = null;
     if (state.searching) {
       if (handleSearchInput(data)) return;
@@ -3124,7 +3120,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       close();
       return;
     }
-    // D3/S10: tab and the arrows select the bucket; `]`/`[` scroll the list.
+    // Tab and the arrows select the bucket; `]`/`[` scroll the list.
     if (keyMatches(helpers, data, ['tab'])) {
       flushScheduledQuery();
       switchPage(1);
@@ -3241,7 +3237,7 @@ function createPrsView(options: PrsViewOptions = {}) {
       }
       return;
     }
-    // S7: Enter is INSERT in list mode — the focused pull request goes to the
+    // Enter is INSERT in list mode — the focused pull request goes to the
     // chat input as `PR #N` and the panel closes behind it.
     if (keyMatches(helpers, data, ['enter', 'return'])) {
       const row = selected();
@@ -3290,11 +3286,11 @@ function createPrsView(options: PrsViewOptions = {}) {
     }
   }
 
-  // S6: a click inside one published range opens exactly that linked issue in
+  // A click inside one published range opens exactly that linked issue in
   // the other panel. Anything else — a press, a cell between two numbers, a
   // click on the frame's own border — stays unhandled, so the host keeps its
   // own mouse behavior.
-  // S6: the ONE hit test both the click and the hover answer with, mapped
+  // The ONE hit test both the click and the hover answer with, mapped
   // against the frame the reader last painted (its columns, rows and scroll
   // offset included), so a number can never be hoverable without being
   // clickable — or the other way round.
@@ -3310,13 +3306,13 @@ function createPrsView(options: PrsViewOptions = {}) {
     return frame.ranges.find((range) => range.y === y && x >= range.startX && x < range.endX) || null;
   }
 
-  // S6: a wheel notch belongs to the pane under the pointer — over the list it
+  // A wheel notch belongs to the pane under the pointer — over the list it
   // walks the selection, over the preview it scrolls that pane, which is the
-  // pair `/files` publishes (S5, S38 there). A notch on the frame's border, on
+  // pair `/files` publishes. A notch on the frame's border, on
   // a divider cell, on another frame's geometry, or one carrying no delta stays
   // unhandled, so the host keeps its own mouse behavior.
   function handleWheel(event) {
-    // S6: the wheel acts only where the reader's own scroll and movement keys do
+    // The wheel acts only where the reader's own scroll and movement keys do
     // — the plain list, with no write in flight, no search box and no step of
     // its own holding the keyboard.
     if (state.saving !== null || state.searching || state.mode !== 'list') return undefined;

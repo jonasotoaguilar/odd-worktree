@@ -1,114 +1,98 @@
 'use strict';
-// T6 (files-picker S1-S6, S14, S15): the file picker overlay `/files` opens on
-// one checkout. It is a COMPOSITION, never a second copy of the rules it paints:
+// The file picker overlay `/files` opens on one checkout. It is a COMPOSITION, never a
+// second copy of the rules it paints:
 //
-//   - the listing, its change state and its ages come from `lib/files-index.js`
-//     through the injected `loadEntries` / `loadPreview` seams (T1);
-//   - the three orders, their foldable trees and the per-order fold state come
-//     from `lib/files-orders.js` (T4): this view only owns the fold SETS and
-//     hands them in;
-//   - the preview pane, its own box, the `line/total` position, the gutter and
-//     the ANSI-aware wrap come from `lib/files-preview.js` (T5): this view paints
-//     the cells it returns and never builds one itself;
-//   - the frame, the tones and the row chrome come from `lib/shell-card.js`, the
-//     key/label vocabulary from `lib/tui-paint.js`, and the measurement and the
-//     list window from `lib/view-layout.js`.
+//   - the listing, its change state and its ages come from `lib/files/files-index.ts`
+//     through the injected `loadEntries` / `loadPreview` seams;
+//   - the three orders, their foldable trees and the per-order fold state come from
+//     `lib/files/files-orders.ts`: this view only owns the fold SETS and hands them in;
+//   - the preview pane, its own box, the `line/total` position, the gutter and the
+//     ANSI-aware wrap come from `lib/files/files-preview.ts`: this view paints the
+//     cells it returns and never builds one itself;
+//   - the frame, the tones and the row chrome come from `lib/cards/shell-card.ts`, the
+//     key/label vocabulary from `lib/shared/tui-paint.ts`, and the measurement and the
+//     list window from `lib/shared/view-layout.ts`.
 //
-// PAINT LAST (AGENTS.md invariant 17): every row is composed, clipped and padded
-// as PLAIN text and only then painted in its roles, so the injected helpers never
-// measure an escape sequence this repo composed. The four pieces of state a key
-// changes — the query, the order, the per-order folds and the Tab selection — are
-// the picker's own; everything else is read from the modules above.
+// PAINT LAST: every row is composed, clipped and padded as PLAIN text and only then
+// painted in its roles, so the injected helpers never measure an escape sequence this
+// repo composed. The four pieces of state a key changes — the query, the order, the
+// per-order folds and the Tab selection — are the picker's own; everything else is read
+// from the modules above. The geometry is computed once per render and both the paint
+// and the hit map read it.
 //
-// Round L9 (S22, S24, S25, S26) reshaped the body around the same seams: an info
-// row between the search row and the list, the preview box riding that row and
-// closing on the list's last row, a rule under the body and a mark bar painted in a
-// theme role. Its "a cursor only rests on file rows" rule is superseded by S38: the
-// cursor takes every row, while S24's mark, insert and open refusals for a group row
-// stand. The geometry is computed once per render and both the paint and the hit map
-// read it.
+// The body has an info row between the search row and the list, the preview box riding
+// that row and closing on the list's last row, a rule under the body and a mark bar
+// painted in a theme role. The cursor takes EVERY row: a group row refuses mark, insert
+// and open instead.
 //
-// Round L11 (S29-S34) is the trees' round, and it owns no rule the order module
-// does not already answer: both trees open folded with a `▾`/`▸` chevron in the
-// marker column (S29), an order change replaces that order's fold set with `foldsFor`
-// so only the highlighted file's own groups are open (S30), group rows paint in
-// the grey role (S31), and the flat order is `files`, where neither fold key is
-// named or has any effect (S32, S33). This view still only owns the fold SETS and
-// hands them in.
+// Both trees open folded, with a `▾`/`▸` chevron in the marker column; an order change
+// replaces that order's fold set with `foldsFor`, so only the highlighted file's own
+// groups are open; group rows paint in the grey role; the flat order is `files`, where
+// neither fold key is named or has any effect.
 //
-// Round L12 (S37-S40) moves the title's two ends and the cursor: the listing path
-// rides the panel's own title at the left, elided from its own left so the tail
-// identifying the checkout survives (S37), `esc` keeps the far-right corner alone,
-// every row of a tree order takes the cursor while `tab` stays inert there (S38),
-// `shift+space` is one toggle over every group with the cursor left on the group
-// that held the file (S39), and the footer legend names the action it performs
-// (S40).
+// The listing path rides the panel's own title at the left, elided from its own left so
+// the tail identifying the checkout survives, and `esc` keeps the far-right corner
+// alone. Every row of a tree order takes the cursor while `tab` stays inert there, and
+// `shift+space` is one toggle over every group with the cursor left on the group that
+// held the file.
 //
-// Round L22 (S43) gives `enter` back to inserting alone: it is the whole payload
-// rule of S7 on a file row, and on a group row — never inserted, S24 and S38 stand —
-// the Tab selection alone, so with no mark it sends nothing and the panel stays
-// open. Folding belongs to `space` (S10, S32), `shift+space` (S39) and the click
-// (S38) only, which is what the footer's `enter insert` has always said.
+// `enter` inserts alone on a file row; on a group row it sends the Tab selection alone —
+// a group's own path is never inserted — so with no mark it sends nothing and the panel
+// stays open. Folding belongs to `space`, `shift+space` and the click only, which is what
+// the footer's `enter insert` says.
 //
-// T2 (code-fragments S2, S3, S4, S5, S6, S9, S11) adds a SECOND focus. `→` moves it
-// into the focused file's preview and lands it on a LINE; there `↑`/`↓` move that line
-// focus, `tab` chooses a fragment and asks for its comment, and typing edits that
-// draft — every list binding, the query included, is inert in that focus. What the
-// reader stores there (the fragments, their comments and S6's whole-file comment) is
-// EPHEMERAL state of this closure: it paints a mark in the list, in
-// `FRAGMENT_MARK_ROLE`, and the pane's own margin and comment rows through
-// `lib/files-preview.js`, and it leaves only through the send payload (S9). That send
-// is ONE object — `{ paths, notes }` (C-C) — where `paths` is today's file set plus
-// every path that holds a note and `notes` lists the fragments and comments in that
-// same order; a send with no note carries an empty list, which is what keeps today's
-// `@path @path` insertion exactly (D3).
+// A SECOND focus exists. `→` moves it into the focused file's preview and lands it on a
+// LINE; there `↑`/`↓` move that line focus, `tab` chooses a fragment and asks for its
+// comment, and typing edits that draft — every list binding, the query included, is
+// inert in that focus. The fragments, their comments and the whole-file comment are
+// EPHEMERAL state of this closure: they paint a mark in the list, in `FRAGMENT_MARK_ROLE`,
+// and the pane's own margin and comment rows through `lib/files/files-preview.ts`, and
+// they leave only through the send payload. That send is ONE object — `{ paths, notes }` —
+// where `paths` is the file set plus every path that holds a note, and `notes` lists the
+// fragments and comments in that same order; a send with no note carries an empty list,
+// which is what keeps the plain `@path @path` insertion.
 //
-// T2 (files-fragments-selection S3, S4, S5, S6, S10) answers the STORED fragment in
-// the preview focus. `tab` inside one ASKS once before it deletes it — the pane names
-// the fragment and the footer offers `enter delete` and `esc cancel` — so its legend
-// reads `tab deselect` there and `tab select` everywhere else. `c` edits the comment
-// that fragment carries, seeded with it, and a comment that trims to nothing is
-// refused. While the end line of a new range is chosen the line focus never enters a
-// stored fragment, and a range that would cross one is never stored (S10), so no
+// The preview focus answers the STORED fragment. `tab` inside one ASKS once before it
+// deletes it — the pane names the fragment and the footer offers `enter delete` and
+// `esc cancel` — so its legend reads `tab deselect` there and `tab select` everywhere
+// else. `c` edits the comment that fragment carries, seeded with it, and a comment that
+// trims to nothing is refused. While the end line of a new range is chosen the line focus
+// never enters a stored fragment, and a range that would cross one is never stored, so no
 // fragment is ever created inside, on top of or across another.
 //
-// T5 (files-fragments-selection S12, S13) paints a comment as a BLOCK. The pane hands
-// this view a body wrapped inside a rounded box in the theme's light border role, its
-// cells marked `italic`; the view paints that style onto the whole cell before the
-// role (so the role's reset cannot cut it) through the guarded theme's `italic`, and a
-// theme that cannot do it leaves the comment's plain text — never a broken row. The
-// draft refuses the character past the comment cap and the same cap is what a stored
-// comment holds, so typing, painting and the send can never disagree about its length.
+// A comment paints as a BLOCK. The pane hands this view a body wrapped inside a rounded
+// box in the theme's light border role, its cells marked `italic`; the view paints that
+// style onto the whole cell before the role (so the role's reset cannot cut it) through
+// the guarded theme's `italic`, and a theme that cannot do it leaves the comment's plain
+// text — never a broken row. The draft refuses the character past the comment cap, and
+// the same cap is what a stored comment holds, so typing, painting and the send can never
+// disagree about its length.
 //
-// T1 (files-tasks-polish S1, S2, S3, S5, S7) is the LIST's round. The footer names its
-// keys in the order the reader walks them: navigation first with `→ preview` second,
-// because the preview is the other place the focus goes, then the keys that change what
-// the list SHOWS, then the keys that act on a row, then the send and the exit. `enter
-// insert` is named only while the send would carry something, because `enter` pastes
-// the selection alone and never the file that merely holds the focus (S7). The info
-// row's parenthesis counts the FILES the send carries — wholly marked or holding at
-// least one fragment, once each (S2) — while the `· N notes` suffix keeps counting
+// The footer names its keys in the order the reader walks them: navigation first with
+// `→ preview` second, because the preview is the other place the focus goes, then the
+// keys that change what the list SHOWS, then the keys that act on a row, then the send
+// and the exit. `enter insert` is named only while the send would carry something,
+// because `enter` pastes the selection alone and never the file that merely holds the
+// focus. The info row's parenthesis counts the FILES the send carries — wholly marked or
+// holding at least one fragment, once each — while the `· N notes` suffix keeps counting
 // fragments and comments. `tab` on a fragments-only row ASKS before every fragment it
-// holds goes (S3), in the same one-row legend style as the preview's own confirmation
-// and painted in the same confirm row, and `esc` keeps every fragment with its comment;
-// a wholly selected row still deselects at once. `c comment` is named in the preview
-// footer only with the focus inside a stored fragment (S5), the one place the key opens
-// that comment.
+// holds goes, in the same one-row legend style as the preview's own confirmation and
+// painted in the same confirm row, and `esc` keeps every fragment with its comment; a
+// wholly selected row still deselects at once. `c comment` is named in the preview footer
+// only with the focus inside a stored fragment, the one place the key opens that comment.
 //
-// The shapes it consumes are the module contracts in `odd/tasks/files-picker.md`:
-// `loadEntries()` resolves `{ ok: true, entries } | { ok: false, message }` with
-// entries already changed-first; `loadPreview(path)` resolves one
-// `lib/files-index.js` preview object; `loadAddedRanges(path)` resolves the
-// `{ ok: true, ranges } | { ok: false }` answer `createAddedLineRanges` gives for
-// the lines the comparison added (S5); `buildRows(entries, { order, folded,
-// query })` answers the rows; `previewRows(preview, { width, height, scroll,
-// highlight, languageForPath, path, metrics, addedRanges, fragments, focus,
-// draftComment })` answers exact-width cells.
+// The shapes it consumes: `loadEntries()` resolves `{ ok: true, entries } | { ok: false,
+// message }` with entries already changed-first; `loadPreview(path)` resolves one
+// `lib/files/files-index.ts` preview object; `loadAddedRanges(path)` resolves the
+// `{ ok: true, ranges } | { ok: false }` answer `createAddedLineRanges` gives for the
+// lines the comparison added; `buildRows(entries, { order, folded, query })` answers the
+// rows; `previewRows(preview, { width, height, scroll, highlight, languageForPath, path,
+// metrics, addedRanges, fragments, focus, draftComment })` answers exact-width cells.
 //
-// Nothing here reads a file, spawns a process, paints a card into the transcript
-// or decides which overlay the session is in: the wiring (T7) resolves the scope,
-// reads the listing, formats the inserted references and stops the terminal for
-// the editor. This module answers keys, hits and rows.
+// Nothing here reads a file, spawns a process, paints a card into the transcript or
+// decides which overlay the session is in: the wiring resolves the scope, reads the
+// listing, formats the inserted references and stops the terminal for the editor. This
+// module answers keys, hits and rows.
 
 const { CARD_GLYPH, CARD_TONE, cardBottom, cardInnerWidth, cardTop } = require('../cards/shell-card.ts');
 const {
@@ -126,7 +110,7 @@ const { formatAge } = require('./files-index.ts');
 
 const TITLE = 'Files';
 // The tone every informational card uses; its frame role is the theme's plain
-// `border` (lib/shell-card.js FRAME_ROLE), which is why the side cells and the
+// `border` (lib/cards/shell-card.ts FRAME_ROLE), which is why the side cells and the
 // pane rule below are painted with that one role.
 const TONE = CARD_TONE.INFO;
 const FRAME_ROLE = 'border';
@@ -134,19 +118,19 @@ const FRAME_SIDE = '\u2502'; // │
 const PANE_RULE = '\u2502'; // │
 // The ` │ ` between the two panes: one blank cell, the rule, one blank cell.
 const PANE_RULE_COLUMNS = 3;
-// The list pane's share of the card content width and its cap (S15), so longer
+// The list pane's share of the card content width and its cap, so longer
 // names and paths fit while the preview keeps the rest.
 const LIST_SHARE = 0.45;
 const LIST_MAX_WIDTH = 64;
-// The card takes the room the terminal offers instead of a short fixed card (S15).
+// The card takes the room the terminal offers instead of a short fixed card.
 const HEIGHT_RATIO = 0.85;
 // The rows the card spends on chrome: the top rule, the search row, the info row
-// (S22), the footer and the bottom rule. The rule that closes the body under both
-// columns is counted apart, so the body keeps its own row budget (S25).
+// the footer and the bottom rule. The rule that closes the body under both
+// columns is counted apart, so the body keeps its own row budget.
 const CHROME_ROWS = 5;
 // The columns `cardTop` spends around a heading: the corner, the lead, the space
 // before the filling rule, the space after it and the far corner. The ` esc ` hint
-// costs five more and the heading's own ` · ` separator three (S37).
+// costs five more and the heading's own ` · ` separator three.
 const TOP_CHROME_COLUMNS = 5;
 const CLOSE_HINT = 'esc';
 const HINT_COLUMNS = CLOSE_HINT.length + 2;
@@ -158,64 +142,64 @@ const MIN_WIDTH = 20;
 // 0-based row of the first body row: the top rule, the search row and the info row.
 const BODY_TOP = 3;
 // The row the info row paints, which is also where the preview's box top border
-// and the unboxed fallback's position row ride (S25).
+// and the unboxed fallback's position row ride.
 const INFO_TOP = BODY_TOP - 1;
-// The rule that closes the body under both columns, on its own row (S25).
+// The rule that closes the body under both columns, on its own row.
 const BODY_RULE = '\u2500'; // ─
 // The cursor cell, the Tab selection cell and the space before the name. It is
-// the same in every row state, so marking a row never moves it (S7).
+// the same in every row state, so marking a row never moves it.
 const MARKER_WIDTH = 3;
 const CURSOR_MARK = '\u25b8'; // ▸
 const SELECTION_MARK = '\u258f'; // ▏
-// S29: the fold state a group row shows, in the marker column's Tab cell — the one
-// cell a group row never fills, because a group is never marked (S24). The column
+// The fold state a group row shows, in the marker column's Tab cell — the one
+// cell a group row never fills, because a group is never marked. The column
 // keeps its three cells, so a group name and a file name start in the same one.
 const GROUP_EXPANDED_MARK = '\u25be'; // ▾
 const GROUP_COLLAPSED_MARK = '\u25b8'; // ▸
-// The flat order's id (S33): the listing without groups, so `space` has nothing to
-// fold there and the footer never names it (S32).
+// The flat order's id: the listing without groups, so `space` has nothing to
+// fold there and the footer never names it.
 const FLAT_ORDER = ORDERS[0];
 // One level of the `tree` order's nesting.
 const GROUP_INDENT = 2;
 const SEARCH_PROMPT = '\u203a'; // ›
 const SEARCH_PLACEHOLDER = 'Search';
 // The row a pending or absent body paints, so the card never claims a listing it
-// does not have (S13).
+// does not have.
 const LOADING_FILES = 'Loading files \u2026';
 const LOADING_PREVIEW = 'Loading preview \u2026';
 const NO_FILES = 'No files in this repository.';
 const UNTRACKED_BADGE = 'U';
 const MODIFIED_BADGE = 'M';
 const ADDED_BADGE = 'A';
-// S44: the title's ahead field — the scope step's own glyph, and the separator the
+// The title's ahead field — the scope step's own glyph, and the separator the
 // card's heading uses between its name and its detail.
 const AHEAD_MARK = '\u2191';
 const DETAIL_SEPARATOR = ' \u00b7 ';
-// S5: the whole vocabulary — the listing's states map to exactly these letters,
+// The whole vocabulary — the listing's states map to exactly these letters,
 // and an unknown state still reads as a change instead of vanishing silently.
 const BADGES = Object.freeze({ added: ADDED_BADGE, modified: MODIFIED_BADGE, new: UNTRACKED_BADGE });
-// S38: a group row is a row the cursor rests on and it holds no file, so the preview
-// keeps its box and says so — in the one notice shape T5 gives a preview with no
-// numbered lines — instead of claiming a `line/total` position or blanking the pane.
+// A group row is a row the cursor rests on and it holds no file, so the preview
+// keeps its box and says so — in the one notice shape a preview with no
+// numbered lines uses — instead of claiming a `line/total` position or blanking the pane.
 const NO_FILE_SELECTED = 'No file selected.';
 
-// A preview that has not landed yet paints as the notice shape T5 already knows:
+// A preview that has not landed yet paints as the same notice shape:
 // one message, no line number and no `line/total` position to claim.
 const PENDING_PREVIEW = Object.freeze({ kind: 'binary', message: LOADING_PREVIEW });
-// S38: the same shape for a row that holds no file at all.
+// The same shape for a row that holds no file at all.
 const NO_FILE_PREVIEW = Object.freeze({ kind: 'binary', message: NO_FILE_SELECTED });
-// S5: a file `added` or `new` against the comparison is added whole, so every line
-// of it is a band and no diff is read for it. The `null` count is T5's `to the end
+// A file `added` or `new` against the comparison is added whole, so every line
+// of it is a band and no diff is read for it. The `null` count means `to the end
 // of the file`.
 const WHOLE_FILE_RANGES = Object.freeze([Object.freeze({ start: 1, count: null })]);
-// S5: the states that are added whole.
+// The states that are added whole.
 const ADDED_STATES = Object.freeze(['added', 'new']);
 
-// The footer (S4): ONE option per key even when several work. `ctrl+c` closes and
+// The footer: ONE option per key even when several work. `ctrl+c` closes and
 // `ctrl+shift+j`/`ctrl+shift+k` scroll, `home`/`end` jump and `ctrl+home`/
 // `ctrl+end` reach the preview's edges, but no key hint names them.
 //
-// S9/S7: the `tab` token states the action it has on the focused row, and the
+// The `tab` token states the action it has on the focused row, and the
 // `ctrl+n` note key is named only while a fully selected file holds the focus, so
 // both are resolved per paint from the constants below instead of living in the
 // static legend.
@@ -223,7 +207,7 @@ const TAB_SELECT_ENTRY = Object.freeze({ key: 'tab', text: 'tab select', short: 
 const TAB_DESELECT_ENTRY = Object.freeze({ key: 'tab', text: 'tab deselect', short: 'tab', priority: 80 });
 const CTRL_N_ENTRY = Object.freeze({ key: 'ctrl+n', text: 'ctrl+n note', short: 'ctrl+n', priority: 55 });
 const ENTER_INSERT_ENTRY = Object.freeze({ key: 'enter', text: 'enter insert', short: 'enter', priority: 95 });
-// S1 (files-tasks-polish): the legend's order is the reader's route through the panel
+// The legend's order is the reader's route through the panel
 // — navigation first, with `→ preview` second because it is the other place the focus
 // can go, then the keys that change what the list SHOWS, then the keys that act on a
 // row, then the send and the exit. Display order is what `legendRow` paints; the
@@ -241,10 +225,10 @@ const FOOTER_ENTRIES = Object.freeze([
   { key: 'esc', text: 'esc close', short: 'esc', priority: 100 },
 ]);
 
-// The two fold keys a TREE order adds (S32), after `ctrl+o order` where S4 placed
-// `space fold`. The flat `files` order paints no group, so it names neither.
+// The two fold keys a TREE order adds, spliced in after `ctrl+o order`. The flat
+// `files` order paints no group, so it names neither.
 const SPACE_FOLD_ENTRY = Object.freeze({ key: 'space', text: 'space fold', short: 'space', priority: 50 });
-// S40: the shift+space entry states the action the key would perform now, so the
+// The shift+space entry states the action the key would perform now, so the
 // legend answers "what happens if I press it" instead of repeating the chord.
 const SHIFT_EXPAND_ENTRY = Object.freeze({
   key: 'shift+space',
@@ -260,11 +244,11 @@ const SHIFT_COLLAPSE_ENTRY = Object.freeze({
 });
 // The legend position the fold keys occupy: after move, preview, scroll and order —
 // beside `ctrl+o order`, because a fold changes what the list shows just as the order
-// does (S1).
+// does.
 const FOLD_FOOTER_AT = 4;
-// A tree legend: the list's own entries with the two fold keys spliced in where S4
-// placed `space fold` (S40). The `tab` and `ctrl+n` entries are resolved per paint
-// (S7, S9), so the tree legend is composed from that list.
+// A tree legend: the list's own entries with the two fold keys spliced in at
+// `FOLD_FOOTER_AT`. The `tab` and `ctrl+n` entries are resolved per paint, so
+// the tree legend is composed from that list.
 function treeLegend(list, shiftEntry) {
   return Object.freeze([
     ...list.slice(0, FOLD_FOOTER_AT),
@@ -274,12 +258,12 @@ function treeLegend(list, shiftEntry) {
   ]);
 }
 
-// S2/S3: the PREVIEW focus has its own bindings and none of the list's, so its legend
+// The PREVIEW focus has its own bindings and none of the list's, so its legend
 // names only what those keys do there: `esc back` pops one level, and the comment
 // being typed swaps the whole legend for the save and its cancel — the only state
-// where `enter` does anything in this focus (S4).
+// where `enter` does anything in this focus.
 //
-// S3/S5: the `tab` token states the action it has from the line focus — `deselect`
+// The `tab` token states the action it has from the line focus — `deselect`
 // inside a stored fragment, `select` anywhere else — and the confirmation that asks
 // before that fragment goes swaps the legend for `enter delete` and `esc cancel`, so
 // the reader never has to guess which of the two a key means now.
@@ -291,7 +275,7 @@ const PREVIEW_MOVE_ENTRY = Object.freeze({
 });
 const PREVIEW_TAB_SELECT_ENTRY = Object.freeze({ key: 'tab', text: 'tab select', short: 'tab', priority: 80 });
 const PREVIEW_TAB_DESELECT_ENTRY = Object.freeze({ key: 'tab', text: 'tab deselect', short: 'tab', priority: 80 });
-// S5 (files-tasks-polish): `c` opens the comment of the fragment the line focus rests
+// `c` opens the comment of the fragment the line focus rests
 // in, so it is named only while that focus IS inside a stored fragment — outside one,
 // and outside a draft, the key does nothing at all.
 const PREVIEW_COMMENT_ENTRY = Object.freeze({ key: 'c', text: 'c comment', short: 'c', priority: 85 });
@@ -311,14 +295,14 @@ const PREVIEW_DELETE_LEGEND = Object.freeze([
   { key: 'enter', text: 'enter delete', short: 'enter', priority: 95 },
   { key: 'esc', text: 'esc cancel', short: 'esc', priority: 100 },
 ]);
-// S3 (files-tasks-polish): the question a fragments-only list row asks in the same
+// The question a fragments-only list row asks in the same
 // one-row style, answered by the same two keys.
 const LIST_DROP_LEGEND = Object.freeze([
   { key: 'enter', text: 'enter deselect', short: 'enter', priority: 95 },
   { key: 'esc', text: 'esc cancel', short: 'esc', priority: 100 },
 ]);
 
-// S12: the most characters a fragment's comment can hold. The draft refuses the one
+// The most characters a fragment's comment can hold. The draft refuses the one
 // past it and a stored comment is clipped to the same cap, so the pane and the send
 // can never disagree about how long a comment is.
 const COMMENT_MAX_LENGTH = 600;
@@ -340,7 +324,7 @@ const KEY_SEQUENCES = Object.freeze({
   ' ': 'space',
   '\x1b[A': 'up',
   '\x1b[B': 'down',
-  // S2: the two horizontal arrows, in the shapes a terminal delivers them.
+  // The two horizontal arrows, in the shapes a terminal delivers them.
   '\x1b[C': 'right',
   '\x1bOC': 'right',
   '\x1b[D': 'left',
@@ -357,14 +341,14 @@ const KEY_SEQUENCES = Object.freeze({
   '\x1b[7;5~': 'ctrl+home',
   '\x1b[1;5F': 'ctrl+end',
   '\x1b[8;5~': 'ctrl+end',
-  // The page moves are compatibility bindings S4 never names, like home/end (S38).
+// The page moves are compatibility bindings the footer never names, like home/end.
   '\x1b[5~': 'pageup',
   '\x1b[6~': 'pagedown',
   '\x1b[106;6u': 'ctrl+shift+j',
   '\x1b[107;6u': 'ctrl+shift+k',
   '\x1b[106;5u': 'ctrl+j',
   '\x1b[107;5u': 'ctrl+k',
-  // S39's key, in the two shapes a terminal actually delivers: Kitty CSI-u
+// `shift+space`, in the two shapes a terminal actually delivers: Kitty CSI-u
   // (codepoint 32, modifier value 2 = shift) and xterm modifyOtherKeys. The host's
   // own `matchesKey(data, 'shift+space')` accepts both; a legacy terminal cannot
   // tell the chord from a plain space, so it stays the `space fold` key there.
@@ -375,8 +359,8 @@ const KEY_SEQUENCES = Object.freeze({
 // The card substrate and the palette both call the injected theme directly, and
 // only the palette guards a throwing one. The view wraps it once here, so a
 // missing, partial or hostile theme leaves the text plain instead of breaking a
-// render — the same guarantee `lib/tui-paint.js` gives on its own. `italic` is the
-// one style the palette has no helper for and a comment's body needs (S13): a theme
+// render — the same guarantee `lib/shared/tui-paint.ts` gives on its own. `italic` is the
+// one style the palette has no helper for and a comment's body needs: a theme
 // that cannot do it answers the plain text, so the row keeps its role and its width.
 function guardedTheme(theme) {
   const source = theme !== null && typeof theme === 'object' ? theme : {};
@@ -415,7 +399,7 @@ function errorMessage(error) {
 }
 
 // One sentence a panel can paint, with exactly one full stop — the same rule
-// lib/files-index.js uses for the messages it hands this view.
+// lib/files/files-index.ts uses for the messages it hands this view.
 function sentence(text) {
   const trimmed = String(text === undefined || text === null ? '' : text).trim();
   if (trimmed.length === 0) return '';
@@ -423,7 +407,7 @@ function sentence(text) {
 }
 
 // One single Basic-Multilingual-Plane printable character: a paste is never a
-// keystroke, so it never lands in the query (S3).
+// keystroke, so it never lands in the query.
 function isSinglePrintable(data) {
   if (typeof data !== 'string' || data.length !== 1) return false;
   const code = data.charCodeAt(0);
@@ -456,18 +440,18 @@ interface FilesPickerOptions {
 }
 
 /**
- * Mount the file picker (S1-S6, S14, S15).
+ * Mount the file picker.
  *
  * @param {object} options
  * @param {object} [options.theme] the host theme; a missing or hostile one leaves text plain.
  * @param {object} [options.helpers] `visibleWidth`/`truncateToWidth`/`wrapTextWithAnsi`/`matchesKey`/`isKeyRelease`, injected.
  * @param {number|Function} [options.rowsAvailable] the terminal rows the host offers, or a reader for them.
- * @param {{root: string, kind: 'main'|'worktree', label: string}} [options.scope] the checkout being listed; its `root` rides the title at the left (S37).
+ * @param {{root: string, kind: 'main'|'worktree', label: string}} [options.scope] the checkout being listed; its `root` rides the title at the left.
  * @param {string} [options.cwd] the session cwd; the picker emits relative paths, so it only documents the scope.
- * @param {Function} options.loadEntries `() -> Promise<{ok: true, entries} | {ok: false, message}>` (lib/files-index.js).
- * @param {Function} options.loadPreview `(relativePath) -> Promise<preview>` (lib/files-index.js shape).
+ * @param {Function} options.loadEntries `() -> Promise<{ok: true, entries} | {ok: false, message}>` (lib/files/files-index.ts).
+ * @param {Function} options.loadPreview `(relativePath) -> Promise<preview>` (lib/files/files-index.ts shape).
  * @param {Function} [options.loadAddedRanges] `(relativePath) -> Promise<{ok: true, ranges} | {ok: false}>`:
- *   the lines the file adds against the scope's comparison (lib/files-index.js `createAddedLineRanges`).
+ *   the lines the file adds against the scope's comparison (lib/files/files-index.ts `createAddedLineRanges`).
  * @param {Function} [options.highlight] `(code, language) -> string[]` (the host's `highlightCode`).
  * @param {Function} [options.languageForPath] `(path) -> string|undefined` (the host's `getLanguageFromPath`).
  * @param {number} [options.now] the clock a row age falls back to; defaults to `Date.now()`, read once.
@@ -493,7 +477,7 @@ function createFilesPickerView(options = {}) {
   const onOpen = typeof opts.onOpen === 'function' ? opts.onOpen : null;
   const onClose = typeof opts.onClose === 'function' ? opts.onClose : null;
   const requestRender = typeof opts.requestRender === 'function' ? opts.requestRender : null;
-  // The ages are computed once when the panel opens and never refreshed live (S6).
+  // The ages are computed once when the panel opens and never refreshed live.
   const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
   const titleHeadWidth = measure(helpers, `${CARD_GLYPH} ${TITLE}`);
 
@@ -511,30 +495,30 @@ function createFilesPickerView(options = {}) {
   let loaded = false;
   let listingError;
   const foldedByOrder = new Map();
-  // Tab multi-select (S7): the paths, in the order the reader marked them.
+  // Tab multi-select: the paths, in the order the reader marked them.
   const selection = new Set();
-  // S2/S3/S4: the SECOND focus — where the keys act, the 1-based line the preview
+  // The SECOND focus — where the keys act, the 1-based line the preview
   // focus rests on, the range being chosen there and the comment being typed for it.
-  // They live in this closure and nowhere else, so closing the panel drops them (S9).
+  // They live in this closure and nowhere else, so closing the panel drops them.
   let focus = 'list';
   let lineFocus = 1;
-  // S2: whether the pane follows the line focus — set by a line move or by entering
+  // Whether the pane follows the line focus — set by a line move or by entering
   // the focus, and dropped the moment the reader scrolls the pane themselves, so the
   // wheel keeps where it put the window.
   let keepLineVisible = false;
   let pending;
   let draft;
-  // S5: the stored fragment the reader asked to delete, waiting for `enter` or `esc`.
+  // The stored fragment the reader asked to delete, waiting for `enter` or `esc`.
   // Like everything else here it is this closure's own state, so nothing is deleted
-  // until the reader answers and closing the panel forgets the question (S9).
+  // until the reader answers and closing the panel forgets the question.
   let confirm;
-  // S3 (files-tasks-polish): the fragments-only LIST row whose fragments the reader
+  // The fragments-only LIST row whose fragments the reader
   // asked to drop — the file and how many go — waiting for the same two keys.
   let dropConfirm;
-  // S5/S11: the notes this panel holds, keyed by path — the fragments stored for a
-  // file and its whole-file comment (S6). Ephemeral like everything above: nothing is
+  // The notes this panel holds, keyed by path — the fragments stored for a
+  // file and its whole-file comment. Ephemeral like everything above: nothing is
   // written to disk, to session state or to any sink, and only the send carries them
-  // out (S9).
+  // out.
   const notes = new Map();
   // One preview per path, read once; a failed read keeps its own sentence.
   const previews = new Map();
@@ -643,7 +627,7 @@ function createFilesPickerView(options = {}) {
     if (!Number.isFinite(value)) return 0;
     const rows = Math.max(0, Math.floor(value));
     // The overlay hands the picker the whole terminal, so the card takes its
-    // share of it and never more than it was given (S15).
+    // share of it and never more than it was given.
     return Math.min(rows, Math.max(MIN_CARD_HEIGHT, Math.floor(rows * HEIGHT_RATIO)));
   }
 
@@ -653,13 +637,12 @@ function createFilesPickerView(options = {}) {
     return { listWidth, previewWidth };
   }
 
-  // ---- the listing, the rows and the fold state -----------------------------
 
   function currentFolds() {
     let folded = foldedByOrder.get(order);
     if (!folded) {
-      // S29: an order that has not been chosen yet opens with every group folded.
-      // Choosing one runs `foldsFor` with the highlighted path instead (S30).
+      // An order that has not been chosen yet opens with every group folded.
+      // Choosing one runs `foldsFor` with the highlighted path instead.
       folded = foldsFor(entries, order, undefined);
       foldedByOrder.set(order, folded);
     }
@@ -682,18 +665,18 @@ function createFilesPickerView(options = {}) {
   }
 
   // A file row is the only row that can be previewed, marked, inserted or opened —
-  // S24's refusals for a group row stand — while the cursor itself takes every row
-  // of a tree order (S38).
+// a group row is refused — while the cursor itself takes every row
+  // of a tree order.
   function isFileRow(row) {
     return row !== undefined && row.kind === 'file';
   }
 
-  // The last row of the list (S38): `end` stops there, group row or file row.
+  // The last row of the list: `end` stops there, group row or file row.
   function lastRow() {
     return Math.max(0, rows().length - 1);
   }
 
-  /** An index clamped into the list: every row of a tree order takes the cursor (S38). */
+  /** An index clamped into the list: every row of a tree order takes the cursor. */
   function clampRow(list, index) {
     if (list.length === 0) return 0;
     return Math.max(0, Math.min(list.length - 1, Number.isFinite(index) ? Math.trunc(index) : 0));
@@ -711,7 +694,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * One arrow, wheel or page step (S5, S38). Every row is a row the cursor may rest
+   * One arrow, wheel or page step. Every row is a row the cursor may rest
    * on, a folder or extension group included, and a step past either end changes
    * nothing.
    */
@@ -728,7 +711,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S1/S2/S7/S8: whether the marks a file carries are FRAGMENTS — a stored range.
+   * Whether the marks a file carries are FRAGMENTS — a stored range.
    * A whole-file comment is not a fragment and never makes the row fragments-only.
    */
   function holdsFragments(path) {
@@ -737,9 +720,9 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S7/S8/S9: `tab` on the focused file row. A fully selected file is deselected at
-   * once; a fragments-only file ASKS before every fragment it holds goes (S3 of
-   * files-tasks-polish) and changes nothing until the reader answers; anything else
+   * `tab` on the focused file row. A fully selected file is deselected at
+   * once; a fragments-only file ASKS before every fragment it holds goes and
+   * changes nothing until the reader answers; anything else
    * becomes a whole-file mark. So the footer's `tab` token states exactly one of
    * those two actions.
    */
@@ -751,7 +734,7 @@ function createFilesPickerView(options = {}) {
       return true;
     }
     if (holdsFragments(path)) {
-      // S3: the fragments ARE the file's mark, so dropping them all is a question —
+      // The fragments ARE the file's mark, so dropping them all is a question —
       // the list row asks it in the footer, the pane paints it under the last one.
       dropConfirm = { path, count: notes.get(path).ranges.length };
       return true;
@@ -761,7 +744,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S3 (files-tasks-polish): `enter` on that question drops every fragment the file
+   * `enter` on that question drops every fragment the file
    * holds, with the comments they carry. A file left with nothing holds no note at
    * all, exactly as the preview's own deletion leaves it.
    */
@@ -777,14 +760,14 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * space folds a group (S10, S32). The cursor rests on a group row — every row of a
-   * tree order takes it (S38) — so the row folds itself; on a file row the group
+   * space folds a group. The cursor rests on a group row — every row of a
+   * tree order takes it — so the row folds itself; on a file row the group
    * folded is the one HOLDING that file, its folder in `tree` and its extension group
    * in `ext`. The toggled group row is then the row the cursor keeps, which is the IDE
    * behaviour the reader asked for and a row that always paints. A file at the
    * repository root has no folder to fold, a non-empty query holds every group open,
    * and the flat `files` order paints no group at all, so the key is inert in all
-   * three cases. `enter` never folds (S43).
+   * three cases. `enter` never folds.
    */
   function toggleFocusedGroup() {
     if (order === FLAT_ORDER || query.length > 0) return false;
@@ -803,7 +786,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * shift+space (S39): ONE toggle over every group of the active order, through the
+   * shift+space: ONE toggle over every group of the active order, through the
    * order module's own rule. A tree with any group still expanded collapses them all
    * — the ones holding the highlighted file included, so no group is held open — and
    * a tree whose groups are all collapsed expands them all instead.
@@ -841,12 +824,12 @@ function createFilesPickerView(options = {}) {
     return true;
   }
 
-  /** ctrl+o: the next order, with the highlight following the same FILE (S10). */
+  /** ctrl+o: the next order, with the highlight following the same FILE. */
   function cycleOrder() {
     const previous = selectedPath();
     order = nextOrder(order);
-    // S30: the order is chosen, not remembered — it opens with exactly the groups
-    // holding the highlighted file and every other group collapsed (S29, S30).
+    // The order is chosen, not remembered — it opens with exactly the groups
+    // holding the highlighted file and every other group collapsed.
     foldedByOrder.set(order, foldsFor(entries, order, previous));
     const list = rows();
     const moved = previous === undefined
@@ -858,7 +841,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S5/S7: the stored notes this panel holds — every fragment and every whole-file
+   * The stored notes this panel holds — every fragment and every whole-file
    * comment, in one count.
    */
   function noteCount() {
@@ -871,7 +854,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S2 (files-tasks-polish): the files the send carries — the Tab selection plus EVERY
+   * The files the send carries — the Tab selection plus EVERY
    * file a note is stored for, which is exactly the set `insertionPaths()` returns. A
    * file whose only note is a whole-file comment keeps travelling after its mark goes,
    * so the counter counts it too, once each: the two can never disagree about how many
@@ -884,11 +867,11 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * Enter's payload (S7, C-C): the selected files in LIST order, then any selection or
+   * Enter's payload: the selected files in LIST order, then any selection or
    * noted file a query hides in its own order. A file that only HOLDS A NOTE is listed
    * too — it is here for its fragments, not for a Tab mark — and no file is emitted
-   * twice. The file that merely holds the list focus is never added (S7 of
-   * files-tasks-polish): `enter` sends what is selected and nothing else.
+   * twice. The file that merely holds the list focus is never added: `enter` sends
+   * what is selected and nothing else.
    */
   function insertionPaths() {
     const paths = [];
@@ -912,7 +895,7 @@ function createFilesPickerView(options = {}) {
    * C-C: the notes of the paths a send carries, ascending by list order and then by
    * start line — a file's own whole-file comment first, then its fragments, and two
    * fragments sharing a start line by their end, so the order is total — so the listing
-   * `lib/files-insert.js` formats reads in the same order as the panel. A fragment with
+   * `lib/files/files-insert.ts` formats reads in the same order as the panel. A fragment with
    * no comment carries no `comment`, and still lists its range.
    */
   function notesPayload(paths) {
@@ -933,7 +916,6 @@ function createFilesPickerView(options = {}) {
     return payload;
   }
 
-  // ---- the preview focus and the notes (S2, S3, S4, S5) --------------------
 
   /**
    * The line total of the highlighted file, read from the preview this panel already
@@ -958,8 +940,8 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S3/S6/S10: the stored fragment of `path` whose range holds the 1-based `line`, or
-   * `undefined`. Ranges never intersect (S10), so there is at most one — which is what
+   * The stored fragment of `path` whose range holds the 1-based `line`, or
+   * `undefined`. Ranges never intersect, so there is at most one — which is what
    * makes the line focus name exactly one fragment to deselect or to comment.
    */
   function fragmentAt(path, line) {
@@ -969,7 +951,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S10: whether the inclusive range `start`..`end` shares a line with a fragment the
+   * Whether the inclusive range `start`..`end` shares a line with a fragment the
    * path already stores — so a range that would cross one is refused instead of stored.
    */
   function rangeTouchesFragment(path, start, end) {
@@ -978,20 +960,20 @@ function createFilesPickerView(options = {}) {
     return note.ranges.some((range) => range.start <= end && range.end >= start);
   }
 
-  /** S5: the sentence the confirmation paints — which fragment is going. */
+  /** The sentence the confirmation paints — which fragment is going. */
   function deleteText(fragment) {
     return fragment.start === fragment.end
       ? `delete line ${fragment.start}`
       : `delete lines ${fragment.start}-${fragment.end}`;
   }
 
-  /** S3 (files-tasks-polish): the question the list row asks — every fragment of it goes. */
+  /** The question the list row asks — every fragment of it goes. */
   function dropText(path, count) {
     return `deselect all ${count} fragment${count === 1 ? '' : 's'} of ${path}`;
   }
 
   /**
-   * S3/S5: the confirmation this pane paints, as the fixed block the preview pane holds
+   * The confirmation this pane paints, as the fixed block the preview pane holds
    * in its own chrome — the stored fragment the preview asked to delete, or the whole
    * set of fragments the list row asked to drop for this file. It carries the words and
    * nothing positional: the pane paints it at the top, never under a line.
@@ -1007,17 +989,17 @@ function createFilesPickerView(options = {}) {
     return undefined;
   }
 
-  /** S5/S11: the stored fragments and whole-file comment of one path, as C-A takes them. */
+  /** The stored fragments and whole-file comment of one path. */
   function storedFragments(path) {
     const note = notes.get(path);
     if (note === undefined) return undefined;
     const list = note.ranges.slice();
-    // S6: a whole-file comment carries no range, so the pane anchors it above line 1.
+    // A whole-file comment carries no range, so the pane anchors it above line 1.
     if (typeof note.whole === 'string') list.push({ comment: note.whole });
     return list;
   }
 
-  /** S2: `→` moves the focus into the focused file's preview, landing on line 1. */
+  /** `→` moves the focus into the focused file's preview, landing on line 1. */
   function enterPreviewFocus() {
     if (selectedPath() === undefined) return false;
     focus = 'preview';
@@ -1040,11 +1022,11 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S2/S3/S4: one line step in the preview focus, clamped to `[1, lineTotal]`. While a
+   * One line step in the preview focus, clamped to `[1, lineTotal]`. While a
    * range is being chosen the SAME step moves its other end, which is what makes the
    * whole range follow the reader — and a step that would enter a stored fragment is
-   * refused, so the end line stops on the line before it (S4) and no fragment is ever
-   * created inside another (S10).
+   * refused, so the end line stops on the line before it and no fragment is ever
+   * created inside another.
    */
   function moveLineFocus(delta) {
     const step = Number(delta);
@@ -1062,13 +1044,13 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S3/S4: `tab` twice is one fragment. The first press starts the range on the
+   * `tab` twice is one fragment. The first press starts the range on the
    * focused line, the arrows move its end, and the second press confirms it and
    * opens the comment input the range's last line earns. The range stays `pending`
    * while the comment is typed, so the pane keeps painting it as the focus band and
    * `esc` can pop exactly one level at a time.
    *
-   * S5: a line focus INSIDE a stored fragment starts no range at all: there `tab`
+   * A line focus INSIDE a stored fragment starts no range at all: there `tab`
    * asks to delete that fragment instead, so one `tab` never means two things.
    */
   function chooseRangeEnd() {
@@ -1077,7 +1059,7 @@ function createFilesPickerView(options = {}) {
     if (pending !== undefined) {
       const start = Math.min(pending.from, pending.to);
       const end = Math.max(pending.from, pending.to);
-      // S10: a range that would contain, overlap or touch a stored fragment is
+      // A range that would contain, overlap or touch a stored fragment is
       // refused rather than stored, so no fragment ever lands inside another.
       if (rangeTouchesFragment(selectedPath(), start, end)) {
         pending = undefined;
@@ -1093,9 +1075,9 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S3/S5: `tab` in the preview focus, one action at a time. Inside a stored fragment
+   * `tab` in the preview focus, one action at a time. Inside a stored fragment
    * it opens ONE confirmation for that fragment — the range already stored is what
-   * would go, never a new one — and everywhere else it chooses the range (S4).
+   * would go, never a new one — and everywhere else it chooses the range.
    */
   function chooseRangeOrDelete() {
     const path = selectedPath();
@@ -1110,9 +1092,9 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S5: `enter` on the confirmation removes the range AND its comment. A file left
+   * `enter` on the confirmation removes the range AND its comment. A file left
    * with no fragment and no whole-file comment holds no note at all, exactly as `tab`
-   * on a fragments-only list row leaves it (S8).
+   * on a fragments-only list row leaves it.
    */
   function deleteConfirmedFragment() {
     const asked = confirm;
@@ -1128,7 +1110,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S6: `c` opens the comment of the fragment the line focus rests in, seeded with the
+   * `c` opens the comment of the fragment the line focus rests in, seeded with the
    * text it already carries, through the same draft input every other comment uses. A
    * line outside a stored fragment, and a range still being chosen, have no comment to
    * edit and the key is inert there.
@@ -1151,39 +1133,39 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S4: `enter` stores what the reader typed. A fragment keeps its range and its
+   * `enter` stores what the reader typed. A fragment keeps its range and its
    * comment — an EMPTY one stores the range with no comment, which still lists — and
    * the reader stays in the preview focus on the fragment's last line, free to pick
-   * another. A whole-file comment with nothing in it saves nothing at all (S6).
+   * another. A whole-file comment with nothing in it saves nothing at all.
    *
-   * S2/S8: the first stored fragment REPLACES the whole-file mark, so the row
+   * The first stored fragment REPLACES the whole-file mark, so the row
    * switches to the fragment role on that same paint and `tab` on it now drops the
    * fragments instead of the file mark.
    *
-   * S11: a file holds ONE selection mode, so that first fragment also drops the
+   * A file holds ONE selection mode, so that first fragment also drops the
    * whole-file note TOGETHER with the comment it carried — a file is never both.
    */
   function commitDraft() {
     const current = draft;
     if (current === undefined) return false;
     draft = undefined;
-    // S12: the cap the draft enforces is what a stored comment can hold, whatever
+    // The cap the draft enforces is what a stored comment can hold, whatever
     // seeded this input — the one place a comment is ever written clips it.
     const comment = current.text.trim().slice(0, COMMENT_MAX_LENGTH);
-    // S6: editing a stored fragment's comment rewrites that same range, and a
+    // Editing a stored fragment's comment rewrites that same range, and a
     // comment that trims to nothing is refused: nothing is stored and the fragment
     // keeps the one it had.
     if (current.target !== undefined) {
       if (comment.length > 0) current.target.comment = comment;
       return true;
     }
-    // S6: an EMPTY whole-file comment saves nothing and the draft just closes; the
+    // An EMPTY whole-file comment saves nothing and the draft just closes; the
     // fragment below keeps its range whether or not a comment came with it.
     if (current.end === undefined) {
       if (comment.length > 0) noteOf(current.path).whole = comment;
       return true;
     }
-    // S11: the file moves to the fragments mode as a whole, so the whole-file note
+    // The file moves to the fragments mode as a whole, so the whole-file note
     // and the comment it carried go with the mark this fragment replaces.
     const note = noteOf(current.path);
     delete note.whole;
@@ -1195,10 +1177,10 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S6: `ctrl+n` comments the WHOLE-FILE mark under the cursor, so it is inert on a
+   * `ctrl+n` comments the WHOLE-FILE mark under the cursor, so it is inert on a
    * group row, on a file the Tab selection does not hold and on a fragments-only
    * file — a fragment is the only way to comment part of a file, and the file's own
-   * fragments carry their comments already (S7). The input is a note above the first
+   * fragments carry their comments already. The input is a note above the first
    * line, and the focus moves into it, exactly as the range's comment input does.
    */
   function openWholeFileDraft() {
@@ -1212,7 +1194,7 @@ function createFilesPickerView(options = {}) {
     return true;
   }
 
-  /** S2/S4/S5: `esc` pops ONE level — the confirmation, the draft, the range, then the focus. */
+  /** `esc` pops ONE level — the confirmation, the draft, the range, then the focus. */
   function popPreviewLevel() {
     if (confirm !== undefined) {
       confirm = undefined;
@@ -1229,12 +1211,11 @@ function createFilesPickerView(options = {}) {
     return leavePreviewFocus();
   }
 
-  // ---- the preview ----------------------------------------------------------
 
   /**
-   * One highlighter call per preview, kept for that path: T5 decides WHEN to
-   * highlight, this seam makes sure a repaint cannot pay for it twice (S12 — the
-   * highlight runs once per preview load, never per repaint).
+   * One highlighter call per preview, kept for that path: the preview module decides
+   * WHEN to highlight; this seam makes sure a repaint cannot pay for it twice — the
+   * highlight runs once per preview load, never per repaint.
    */
   function highlightOnce() {
     if (highlighter === undefined) return undefined;
@@ -1261,7 +1242,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S5: the lines the focused file ADDS against the comparison this panel already
+   * The lines the focused file ADDS against the comparison this panel already
    * counts — the same read the badges and the footer use, never the last `edit` the
    * session saw. A file `added`/`new` against it is added whole, so nothing is
    * diffed for it; a `clean` one adds nothing; and with no comparison to read there
@@ -1290,12 +1271,12 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * Read the highlighted file's preview once per open (S3), and never inside the
+   * Read the highlighted file's preview once per open, and never inside the
    * paint: the frame that asks for the file is handed back FIRST, so the pane's own
    * `Loading preview …` row is what the reader sees while a whole-file read of a
    * long file runs. A short file lands on the next repaint and the row is never
    * seen. The map is the cache — a repaint, or coming back to a path already read,
-   * costs no second read, and no other file is ever read. The band's ranges (S5)
+   * costs no second read, and no other file is ever read. The band's ranges
    * are asked for in the same place and cached on the same entry, so neither a
    * repaint nor a scroll can read either one again.
    */
@@ -1340,7 +1321,7 @@ function createFilesPickerView(options = {}) {
     const wanted = Math.max(0, Math.min(previewScrollLimit, Math.trunc(next)));
     if (wanted === previewScroll) return false;
     previewScroll = wanted;
-    // S2: a scroll the reader asked for wins over the line focus's own ask — the
+    // A scroll the reader asked for wins over the line focus's own ask — the
     // pane keeps where they put it, and the focused line may leave the window.
     keepLineVisible = false;
     return true;
@@ -1351,7 +1332,6 @@ function createFilesPickerView(options = {}) {
     return setPreviewScroll(previewScroll + delta);
   }
 
-  // ---- the listing load -----------------------------------------------------
 
   function settleListing(result) {
     if (disposed || completed) return;
@@ -1365,7 +1345,7 @@ function createFilesPickerView(options = {}) {
       entries = Array.isArray(result.entries) ? result.entries : [];
       listingError = undefined;
     }
-    // S29: the listing is what the group keys are made of, so the trees' fold sets
+    // The listing is what the group keys are made of, so the trees' fold sets
     // are seeded from it — every group folded — the moment it lands.
     foldedByOrder.clear();
     for (const target of ORDERS) {
@@ -1394,10 +1374,9 @@ function createFilesPickerView(options = {}) {
     });
   }
 
-  // ---- painting -------------------------------------------------------------
 
   /**
-   * S44/S5: the branch this scope is measured against, from the scope's own detail —
+   * The branch this scope is measured against, from the scope's own detail —
    * the footer's `↑n main` and the preview's band read the same field, so one panel
    * never measures two things at once.
    */
@@ -1408,7 +1387,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S44: the commits this checkout has that its comparison does not — ` · ↑3 main`
+   * The commits this checkout has that its comparison does not — ` · ↑3 main`
    * — read from the scope's own detail, so the title names what the badges are
    * measured against with no extra Git read. Only AHEAD is painted: a worktree is
    * almost always behind its principal branch, and `↑1 · ↓310` reads as a
@@ -1426,13 +1405,13 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S37: the checkout's path rides the panel's OWN title — `Files · <path>` — so it
+   * The checkout's path rides the panel's OWN title — `Files · <path>` — so it
    * reads beside the panel's name and elides from its own left, which is what keeps
    * the tail that identifies the checkout. `cardTop` clips a heading's detail from
    * its RIGHT, so the path is elided here first, at exactly the columns the heading
    * leaves it, and the substrate is handed one that already fits.
    *
-   * S44 adds the ahead field at the tail of that detail, and the field never gives
+   * Adds the ahead field at the tail of that detail, and the field never gives
    * way: the path elides first, and when not even `MIN_DETAIL_COLUMNS` is left for a
    * path worth painting, the field keeps the row alone.
    */
@@ -1453,13 +1432,13 @@ function createFilesPickerView(options = {}) {
   }
 
   // The card the top rule draws: the panel's name, and the path as its detail when
-  // the card has the room for one (S37).
+  // the card has the room for one.
   function cardFor(width) {
     const detail = titleDetail(width);
     return detail === undefined ? CARD : { title: TITLE, tone: TONE, subtitle: detail };
   }
 
-  // The right corner holds `esc` and nothing else (S37). A card too narrow for the
+  // The right corner holds `esc` and nothing else. A card too narrow for the
   // hint paints no hint at all, exactly as before.
   function titleHint(width) {
     // cardTop spends five cells on the chrome and two around the hint it shows.
@@ -1467,7 +1446,7 @@ function createFilesPickerView(options = {}) {
     return room >= CLOSE_HINT.length ? CLOSE_HINT : undefined;
   }
 
-  // S25: the search row is the LIST pane's width, its right column left blank, so
+  // The search row is the LIST pane's width, its right column left blank, so
   // the query reads as the list's own field and the preview owns the body beside
   // it.
   function searchRow(pane, inner) {
@@ -1488,7 +1467,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S22: the files the active query lists, counted through the row builder so the
+   * The files the active query lists, counted through the row builder so the
    * number and the list can never disagree about what a query matches. Folding is
    * not a filter, so the flat `files` rows answer it.
    */
@@ -1497,7 +1476,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * The info row's list cell (S22): `listed/total (selected)`, then a `─` fill and
+   * The info row's list cell: `listed/total (selected)`, then a `─` fill and
    * the active order right-aligned at the list pane's edge. It is the one place the
    * order is named: too narrow for it, the counts keep the column and the order gives
    * way, which only happens in a list pane under about 17 columns.
@@ -1527,14 +1506,14 @@ function createFilesPickerView(options = {}) {
   }
 
   // The info row: the counts inside the list column, the pane rule, and the
-  // preview's first row — its box top — riding the same row (S22, S25).
+  // preview's first row — its box top — riding the same row.
   function infoRow(pane, previewTopItem) {
     const side = frameSide();
     const rule = paint(theme, FRAME_ROLE, PANE_RULE);
     return `${side} ${padItem(infoItem(pane.listWidth), pane.listWidth)} ${rule} ${padItem(previewTopItem, pane.previewWidth)} ${side}`;
   }
 
-  // S25: the rule that closes the body under both columns, on its own row.
+  // The rule that closes the body under both columns, on its own row.
   function bodyRuleRow(inner) {
     return frameRow(paint(theme, FRAME_ROLE, BODY_RULE.repeat(Math.max(0, inner))));
   }
@@ -1556,7 +1535,7 @@ function createFilesPickerView(options = {}) {
 
   // The trailing badge and age, plain: `/changes` own letters — `A` for a file
   // the branch added, `M` for one it modified or that is dirty, `U` for one Git
-  // does not track yet (S5). A clean row paints neither.
+  // does not track yet. A clean row paints neither.
   function suffixOf(entry) {
     if (entry.state === 'clean') return '';
     const badge = BADGES[entry.state] ?? MODIFIED_BADGE;
@@ -1570,7 +1549,7 @@ function createFilesPickerView(options = {}) {
     return rest.length === 0 ? paintedBadge : `${paintedBadge} ${paint(theme, 'muted', rest.join(' '))}`;
   }
 
-  // S2/S3: the label a file row paints. `files` and `ext` lead with the parent
+  // The label a file row paints. `files` and `ext` lead with the parent
   // directory and its `/` — the row reads `ruta/archivo` — and the name follows;
   // the `tree` order already places the file, so its label is the name alone.
   // `offset` is where the label starts inside the whole path, which is what the
@@ -1586,10 +1565,10 @@ function createFilesPickerView(options = {}) {
     return { directory, name, text: `${directory}${name}`, offset: 0 };
   }
 
-  // S3: one label painted per role — the directory in `dim`, the name in its own
+  // One label painted per role — the directory in `dim`, the name in its own
   // role, and every character the matcher hit in the accent role (the palette's
   // `key`). The roles
-  // are resolved over the CLIPPED plain text (invariant 17), so the painting never
+  // are resolved over the CLIPPED plain text, so the painting never
   // moves a cell, and consecutive characters of one role are one painted run.
   function paintedLabel(label, shown, matchedIndices, nameRole, dimDirectory = true) {
     const limit = shown.endsWith('\u2026') && shown.length < label.text.length ? shown.length - 1 : shown.length;
@@ -1621,24 +1600,24 @@ function createFilesPickerView(options = {}) {
     return parts.join('');
   }
 
-  // A group row's marker column (S29): the cursor mark stays in the cell it always
+  // A group row's marker column: the cursor mark stays in the cell it always
   // occupies, and the chevron takes the Tab cell — which a group row never fills,
-  // because a group is never marked (S24), even though the row itself is focusable
-  // (S38). The column keeps its three cells, so a group name and a file name still
+  // because a group is never marked, even though the row itself is focusable.
+  // The column keeps its three cells, so a group name and a file name still
   // start in the same one.
   function groupMarkerPlain(cursor, folded) {
     return `${cursor ? CURSOR_MARK : ' '}${folded ? GROUP_COLLAPSED_MARK : GROUP_EXPANDED_MARK} `;
   }
 
-  // S5/S11: the marker column keeps its three cells and carries a theme role in
-  // EVERY state — the focused row included, which used to flatten the whole row into
+  // The marker column keeps its three cells and carries a theme role in
+  // EVERY state — the focused row included, which a band would flatten into its own colour.
   // its band. A Tab-marked row's bar wears the accent `keyText`; a file holding a
   // stored fragment wears the SAME glyph in `FRAGMENT_MARK_ROLE` — the pane's margin
   // role, never a second string — so the two kinds of mark are one cell apart in
   // colour, and the same cell there is one mark. A file that was whole-marked and
-  // then took its first fragment is fragments-only (S2), so its bar is the fragment
+  // then took its first fragment is fragments-only, so its bar is the fragment
   // one and the note alone counts. The cursor mark owns the first cell, so painting
-  // the second one never moves it (S7).
+  // the second one never moves it.
   function markerCell(cursor, marked, noted) {
     const lead = cursor ? CURSOR_MARK : ' ';
     if (marked) return `${lead}${keyText(theme, SELECTION_MARK)} `;
@@ -1651,7 +1630,7 @@ function createFilesPickerView(options = {}) {
   function listRowItem(row, index, focusedIndex, listWidth) {
     const cursor = index === focusedIndex;
     const mark = row.kind === 'file' && selection.has(row.entry.path);
-    // S5: the file holds at least one stored fragment or comment.
+    // The file holds at least one stored fragment or comment.
     const noted = row.kind === 'file' && notes.has(row.entry.path);
     const indent = ' '.repeat(Math.max(0, row.depth) * GROUP_INDENT);
     const indentWidth = Math.max(0, row.depth) * GROUP_INDENT;
@@ -1660,7 +1639,7 @@ function createFilesPickerView(options = {}) {
       const room = Math.max(0, listWidth - MARKER_WIDTH - indentWidth);
       const shown = clipPlain(row.label, room);
       const padding = ' '.repeat(Math.max(0, listWidth - MARKER_WIDTH - indentWidth - measure(helpers, shown)));
-      // S31: a group row reads in the neutral grey role, never the file row's text
+      // A group row reads in the neutral grey role, never the file row's text
       // tone, focused row included — the focus band stays the focus cue, and the
       // theme's `bg`/`fg` resets do not cancel each other, so the grey survives it.
       const hoveredRow = !cursor && index === hovered;
@@ -1671,7 +1650,7 @@ function createFilesPickerView(options = {}) {
     }
 
     const entry = row.entry;
-    // S1/S2: the row a fragments-only file paints — marker, name and trailing path —
+    // The row a fragments-only file paints — marker, name and trailing path —
     // reads in the fragment role, the way a whole-marked row reads in the key role.
     const fragmentsOnly = holdsFragments(entry.path) && !mark;
     const suffix = suffixOf(entry);
@@ -1689,7 +1668,7 @@ function createFilesPickerView(options = {}) {
     const paintedSuffix = showsSuffix ? paintSuffix(suffix) : '';
     const hoveredRow = !cursor && index === hovered;
     const nameRole = fragmentsOnly ? 'fragment' : mark || hoveredRow ? 'marked' : 'text';
-    // S2/S3: the label keeps its roles inside the focus band too, so the one row a
+    // The label keeps its roles inside the focus band too, so the one row a
     // query narrows the list to still shows its dim directory, its name and the
     // characters that matched. A marked or fragment row already paints its name in
     // the accent family, so the match there is the same accent WITHOUT that row's
@@ -1734,13 +1713,13 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S4: one preview cell painted: its own role first, then the band a painted row
+   * One preview cell painted: its own role first, then the band a painted row
    * carries as a BACKGROUND, so the glyphs keep the paint they already had. It is
-   * as defensive as `lib/file-card.js`'s `paintBackground` — a theme with no `bg`,
+   * as defensive as `lib/files/file-card.ts`'s `paintBackground` — a theme with no `bg`,
    * one that throws, or one that hands back something that is not the cell's text
    * leaves the plain paint, never a throw.
    *
-   * S13: a cell the pane marked `italic` is a comment's body, so the style is applied
+   * A cell the pane marked `italic` is a comment's body, so the style is applied
    * to the whole cell BEFORE its role: the role's own reset then cannot cut the
    * italic run short, and a theme without the style leaves the cell plain.
    */
@@ -1760,12 +1739,12 @@ function createFilesPickerView(options = {}) {
    * The preview column, one row taller than the body: its FIRST row is what rides
    * the info row — the box's top border with the `line/total` position, or the
    * unboxed fallback's own position row — and the body rows follow it, so the box
-   * closes on the list's last body row (S25).
+   * closes on the list's last body row.
    */
   function previewColumn(pane, bodyRows) {
     const blank = { top: BLANK_ITEM, rows: new Array(Math.max(0, bodyRows)).fill(BLANK_ITEM) };
     if (pane.previewWidth <= 0) return blank;
-    // S38: the cursor can rest on a group row, which holds no file to read — the pane
+    // The cursor can rest on a group row, which holds no file to read — the pane
     // then keeps its box and paints its own notice, so the column never collapses and
     // no position is claimed for a file that is not there.
     const path = selectedPath();
@@ -1778,13 +1757,13 @@ function createFilesPickerView(options = {}) {
       languageForPath,
       path,
       metrics,
-      // S4/S5: the lines the comparison added, read with the preview and cached
+      // The lines the comparison added, read with the preview and cached
       // with it — the paint itself reads nothing.
       addedRanges: entry === undefined ? undefined : entry.ranges,
-      // S5/S8/S11: the fragments and comments this panel stored for the file, so the
+      // The fragments and comments this panel stored for the file, so the
       // pane marks their lines and paints their comments inline.
       fragments: path === undefined ? undefined : storedFragments(path),
-      // S2/S3/S4: the line focus and the range being chosen, banded by the pane; the
+      // The line focus and the range being chosen, banded by the pane; the
       // window follows a line focus that just moved, so the reader never moves it out
       // of sight.
       focus: focus === 'preview' && path !== undefined
@@ -1794,15 +1773,15 @@ function createFilesPickerView(options = {}) {
           keepVisible: keepLineVisible,
         }
         : undefined,
-      // S4/S6: the comment being typed, painted after the range's last line — or above
+      // The comment being typed, painted after the range's last line — or above
       // the first one when it is a whole-file note (C-A's `after: 0`).
       draftComment: draft !== undefined && draft.path === path
         ? { after: draft.end === undefined ? 0 : draft.end, text: draft.text }
         : undefined,
-      // S5: the confirmation the reader is asked, painted as the pane's fixed first
+      // The confirmation the reader is asked, painted as the pane's fixed first
       // block in the same chrome a comment row uses, so it stays in sight and states
       // which fragment goes before `enter` removes it — or, for the list row's
-      // question, which file loses every fragment it holds (S3).
+      // question, which file loses every fragment it holds.
       confirmBlock: confirmBlock(path),
     });
     // The painted window is what a scroll is clamped against, so the last page is
@@ -1823,20 +1802,20 @@ function createFilesPickerView(options = {}) {
   }
 
   // The legend entries the active focus earns. The preview focus has bindings of its
-  // own and none of the list's (S2, S3), so it paints its own legend — the draft one
+  // own and none of the list's, so it paints its own legend — the draft one
   // only while a comment is being typed, the delete one only while the confirmation
-  // holds the keyboard, because `enter` is inert otherwise (S4, S5).
+  // holds the keyboard, because `enter` is inert otherwise.
   //
-  // S7/S9: in the list focus, `tab` states the action it has on the FOCUSED row —
+  // In the list focus, `tab` states the action it has on the FOCUSED row —
   // `deselect` on a whole-file mark and on a fragments-only row, `select` anywhere
   // else — and `ctrl+n note` is named only while a fully selected file holds the
   // focus, because a fragments-only file carries its comments in its fragments and
   // every other row has no whole file to comment.
   //
-  // S3: in the preview focus the same key names its own action — `deselect` while the
+  // In the preview focus the same key names its own action — `deselect` while the
   // line focus is inside a stored fragment, `select` everywhere else.
   //
-  // S1/S3/S7 (files-tasks-polish): in the list focus the legend is the ORDERED list
+  // In the list focus the legend is the ORDERED list
   // above; `tab` states the action it has on the FOCUSED row, `ctrl+n note` is named
   // only while a fully selected file holds the focus (a fragments-only file carries its
   // comments in its fragments), `enter insert` only while the send would carry
@@ -1865,13 +1844,13 @@ function createFilesPickerView(options = {}) {
       } else legend.push(entry);
     }
     if (order === FLAT_ORDER) return legend;
-    // A non-empty query holds every group open (S10), so the legend can never claim it
+    // A non-empty query holds every group open, so the legend can never claim it
     // would expand them then.
     const collapsed = query.length === 0 && everyGroupFolded(entries, order, currentFolds());
     return treeLegend(legend, collapsed ? SHIFT_EXPAND_ENTRY : SHIFT_COLLAPSE_ENTRY);
   }
 
-  // The footer (S4, S10): the legend names ONE option per key and nothing else. The
+  // The footer: the legend names ONE option per key and nothing else. The
   // active order is named once, on the info row under the search row, so the footer
   // never repeats it and the legend keeps the whole row.
   function footerRow(inner) {
@@ -1899,7 +1878,7 @@ function createFilesPickerView(options = {}) {
     }
     const inner = cardInnerWidth(w);
     const bodyRows = Math.max(0, height - CHROME_ROWS - BODY_RULE_ROWS);
-    // A page move crosses what the reader can see (S38).
+    // A page move crosses what the reader can see.
     pageRows = Math.max(1, bodyRows);
     const pane = paneLayout(inner);
     ensurePreview();
@@ -1907,8 +1886,8 @@ function createFilesPickerView(options = {}) {
     const hits = [];
     const state = stateLine();
     // The preview is asked for the body plus the row it rides, so the box's top
-    // border lands on the info row and its bottom border on the last body row
-    // (S25). A state line has no file to preview, so its right column stays blank.
+    // border lands on the info row and its bottom border on the last body row.
+    // A state line has no file to preview, so its right column stays blank.
     const preview = state === undefined ? previewColumn(pane, bodyRows) : undefined;
     const lines = [
       cardTop(cardFor(w), theme, w, titleHint(w), metrics),
@@ -1917,7 +1896,7 @@ function createFilesPickerView(options = {}) {
     ];
     if (state !== undefined) {
       // The empty, pending and failed lines are unchanged: one full-width row, the
-      // rest of the body blank (S13).
+      // rest of the body blank.
       if (bodyRows > 0) {
         const shown = clipPlain(state.text, inner);
         const padding = ' '.repeat(Math.max(0, inner - measure(helpers, shown)));
@@ -1944,7 +1923,7 @@ function createFilesPickerView(options = {}) {
       bodyTop: BODY_TOP,
       bodyRows,
       // The box's top border rides the info row, so that row is part of the
-      // preview for the pointer (S25).
+      // preview for the pointer.
       previewTop: INFO_TOP,
       listStart: 2,
       listEnd: 2 + pane.listWidth,
@@ -1955,7 +1934,6 @@ function createFilesPickerView(options = {}) {
     return lines;
   }
 
-  // ---- input ----------------------------------------------------------------
 
   function keyMatches(data, names) {
     for (const name of names) {
@@ -1987,10 +1965,10 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * Settle the panel (S14). Nothing repaints here: the host owns the frame the
+   * Settle the panel. Nothing repaints here: the host owns the frame the
    * panel leaves behind. `onClose` is the extension's single close path, and it
    * settles the overlay and then forces one full repaint while the terminal is
-   * still the session's (S27) — the editor handoff only starts after that, from
+   * still the session's — the editor handoff only starts after that, from
    * the resolved overlay, so nothing here has to choose between the two.
    */
   function finish(action) {
@@ -2027,7 +2005,7 @@ function createFilesPickerView(options = {}) {
   }
 
   /**
-   * S2/S3/S4/S5/S6: the preview focus's own keymap, and NONE of the list's. `esc` pops
+   * The preview focus's own keymap, and NONE of the list's. `esc` pops
    * one level and never closes the panel from here; the confirmation that asks before
    * a stored fragment goes holds the keyboard until it is answered; with a draft open
    * only `enter`, `backspace` and the printable characters do anything, and they edit
@@ -2039,7 +2017,7 @@ function createFilesPickerView(options = {}) {
       if (popPreviewLevel()) repaint();
       return;
     }
-    // S5: `enter` deletes the fragment the confirmation names and every other key is
+    // `enter` deletes the fragment the confirmation names and every other key is
     // inert, so a held key can never delete something the reader did not read.
     if (confirm !== undefined) {
       if (keyMatches(data, ['enter']) && deleteConfirmedFragment()) repaint();
@@ -2058,7 +2036,7 @@ function createFilesPickerView(options = {}) {
         return;
       }
       if (isSinglePrintable(data)) {
-        // S12: the comment is capped, so the character past the cap never lands in the
+        // The comment is capped, so the character past the cap never lands in the
         // draft — and `backspace` still frees a cell of it.
         if (draft.text.length < COMMENT_MAX_LENGTH) {
           draft.text += data;
@@ -2079,7 +2057,7 @@ function createFilesPickerView(options = {}) {
       if (moveLineFocus(1)) repaint();
       return;
     }
-    // S6: `c` edits the comment of the fragment the line focus rests in.
+    // `c` edits the comment of the fragment the line focus rests in.
     if (keyMatches(data, ['c'])) {
       if (editFragmentComment()) repaint();
       return;
@@ -2089,13 +2067,13 @@ function createFilesPickerView(options = {}) {
       return;
     }
     // Everything else — `enter`, the list's keys and the bare characters — is inert
-    // here: a character never edits the query from this focus (S3).
+    // here: a character never edits the query from this focus.
   }
 
   function handleInput(data) {
     if (completed || disposed || isRelease(data)) return;
     touch();
-    // ctrl+c quits the panel from either focus; the footer never names it (S4).
+    // ctrl+c quits the panel from either focus; the footer never names it.
     if (keyMatches(data, ['ctrl+c'])) {
       finish('close');
       return;
@@ -2104,7 +2082,7 @@ function createFilesPickerView(options = {}) {
       handlePreviewInput(data);
       return;
     }
-    // S3 (files-tasks-polish): the question a fragments-only `tab` asked holds the
+    // The question a fragments-only `tab` asked holds the
     // keyboard until it is answered — `enter` drops them, `esc` keeps every one of
     // them — exactly as the preview's own confirmation does.
     if (dropConfirm !== undefined) {
@@ -2117,7 +2095,7 @@ function createFilesPickerView(options = {}) {
       return;
     }
     // ctrl+j/k scroll the preview and the ctrl+shift forms are the same action
-    // for terminals where they are the deliverable shape (S4). A bare line feed
+    // for terminals where they are the deliverable shape. A bare line feed
     // is ctrl+j here, so it scrolls instead of inserting.
     if (keyMatches(data, ['ctrl+shift+j', 'ctrl+j'])) {
       if (scrollPreview(1)) repaint();
@@ -2128,7 +2106,7 @@ function createFilesPickerView(options = {}) {
       return;
     }
     // ctrl+home/ctrl+end and home/end are compatibility bindings: they work and
-    // the footer never names them (S4).
+    // the footer never names them.
     if (keyMatches(data, ['ctrl+home'])) {
       if (setPreviewScroll(0)) repaint();
       return;
@@ -2145,14 +2123,14 @@ function createFilesPickerView(options = {}) {
       if (moveSelection(1)) repaint();
       return;
     }
-    // S2: right moves the focus into the focused file's preview, landing on line 1.
+    // Right moves the focus into the focused file's preview, landing on line 1.
     // `left` is the preview's way back, so it is inert in the list focus.
     if (keyMatches(data, ['right'])) {
       if (enterPreviewFocus()) repaint();
       return;
     }
     // The page moves cross the rows the last paint showed. They are compatibility
-    // bindings S4 never names, exactly as home/end are (S38).
+    // bindings the footer never names, exactly as home/end are.
     if (keyMatches(data, ['pageup', 'pageUp'])) {
       if (moveSelection(-Math.max(1, pageRows))) repaint();
       return;
@@ -2173,20 +2151,20 @@ function createFilesPickerView(options = {}) {
       if (toggleSelection()) repaint();
       return;
     }
-    // shift+space toggles every group of the active order in one press (S39), and
+    // shift+space toggles every group of the active order in one press, and
     // only where the order paints groups.
     if (keyMatches(data, ['shift+space'])) {
       if (toggleEveryGroup()) repaint();
       return;
     }
-    // S6: ctrl+n comments the whole-file mark under the cursor. Inert on a group row
+    // Ctrl+n comments the whole-file mark under the cursor. Inert on a group row
     // and on a file the Tab selection does not hold.
     if (keyMatches(data, ['ctrl+n'])) {
       if (openWholeFileDraft()) repaint();
       return;
     }
-    // space folds the focused group row and never reaches the query (S3, S10); in
-    // the flat `files` order it does nothing at all (S32).
+    // space folds the focused group row and never reaches the query; in
+    // the flat `files` order it does nothing at all.
     if (keyMatches(data, ['space'])) {
       if (toggleFocusedGroup()) repaint();
       return;
@@ -2200,12 +2178,12 @@ function createFilesPickerView(options = {}) {
       return;
     }
     if (keyMatches(data, ['enter'])) {
-      // S43: enter is ONLY the insert key, in every order. On a file row the payload is
-      // the Tab marks plus every path that holds a note (S7); on a group row it is the
+      // Enter is ONLY the insert key, in every order. On a file row the payload is
+      // the Tab marks plus every path that holds a note; on a group row it is the
       // Tab marks alone. `finish('insert')` sends nothing — and keeps the panel open —
       // while there is no mark to carry, so the focused file is never pasted merely
-      // because it holds the focus. The panel never folds here — folding stays on space
-      // (S10, S32), shift+space (S39) and the click (S38).
+      // because it holds the focus. The panel never folds here — folding stays on space,
+      // shift+space and the click.
       finish('insert');
       return;
     }
@@ -2233,10 +2211,10 @@ function createFilesPickerView(options = {}) {
     }
   }
 
-  /** Mouse events are local to the last painted card, including its borders (S5). */
+  /** Mouse events are local to the last painted card, including its borders. */
   function handleMouse(event) {
     if (completed || disposed || event === null || typeof event !== 'object') return undefined;
-    // S3 (files-tasks-polish): the question a fragments-only `tab` asked holds the
+    // The question a fragments-only `tab` asked holds the
     // pointer too, so the row it names is still the focused one when it is answered.
     if (dropConfirm !== undefined) return { handled: true, render: false };
     const moving = event.type === 'move' && event.button === 'none';
@@ -2261,7 +2239,7 @@ function createFilesPickerView(options = {}) {
     if (event.type === 'wheel' && event.wheelDelta) {
       const delta = Math.sign(Number(event.wheelDelta));
       if (inList) {
-        // S2: the list's actions belong to the list focus, so a wheel over it moves
+        // The list's actions belong to the list focus, so a wheel over it moves
         // no selection while the preview holds the focus.
         if (focus === 'preview') return { handled: true, render: false };
         const changed = moveSelection(delta);
@@ -2279,16 +2257,16 @@ function createFilesPickerView(options = {}) {
     // A preview click never breaks the panel and never changes the selection.
     if (inPreview) return { handled: true, render: false };
     if (!inList) return undefined;
-    // S2: the preview focus takes none of the list's actions, the pointer's included.
+    // The preview focus takes none of the list's actions, the pointer's included.
     if (focus === 'preview') return { handled: true, render: false };
     if (event.type === 'press') return { handled: true, render: false };
     if (event.type !== 'click' || hit === undefined) return undefined;
     const list = rows();
     const row = list[hit.index];
     if (row !== undefined && row.kind === 'group') {
-      // S38: a click parks the cursor on the group row exactly as on a file row, and
-      // S10's fold still happens with it, so the reader lands on the row it clicked
-      // and `space` then has that row (S43 leaves `enter` to insert). A query holds
+      // A click parks the cursor on the group row exactly as on a file row, and the
+      // fold still happens with it, so the reader lands on the row it clicked and
+      // `space` then has that row — `enter` is left to insert. A query holds
       // every group open, so only the focus moves then.
       const focused = selectRow(hit.index);
       if (query.length > 0) {

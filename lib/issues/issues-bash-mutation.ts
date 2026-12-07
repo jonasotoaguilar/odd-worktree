@@ -1,14 +1,11 @@
 'use strict';
-// T9 (S10): does one `bash` command string mutate a GitHub issue or pull
-// request?
+// Does one `bash` command string mutate a GitHub issue or pull request?
 //
-// The rail re-reads on its own floor (S10/T8, 20 s), and the user's own words
-// were "y que de tool solo revise tools bash, si uso algun comando git bash de
-// creacion/update de alguna issue o pr, luego de terminar la tool ahi si podria
-// forzar un refrezco porque sabemos que algo cambios". This module is that
-// question and nothing else: a `bash` command in, a boolean out.
+// The rail re-reads on its own floor (20 s), and a finished `bash` call that mutated an
+// issue or a pull request is worth a forced refresh. This module is that question and
+// nothing else: a `bash` command in, a boolean out.
 //
-// TEXT ONLY, exactly like lib/worktree-guard.js: the command is split into
+// TEXT ONLY, exactly like `lib/worktree/worktree-guard.ts`: the command is split into
 // segments on `&&`, `||`, `|`, `&`, `;` and newlines, each segment is tokenized
 // with one simple quote pair per token (nothing else about the text is
 // interpreted), and a segment counts only when its COMMAND position names the
@@ -73,7 +70,7 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 /**
  * Split one command string into segments of `{ text, quoted }` tokens. Separators end a segment,
  * one simple quote pair per token is stripped, and no escape is interpreted — the same reading
- * lib/worktree-guard.js does, without its substitution walk: what a segment's command position
+ * lib/worktree/worktree-guard.ts does, without its substitution walk: what a segment's command position
  * names is the whole question here. `quoted` says the token BEGAN inside a quoted span, which is
  * what tells an option the program receives apart from the same text inside an argument.
  */

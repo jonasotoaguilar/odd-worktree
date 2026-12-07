@@ -1,7 +1,7 @@
 'use strict';
-// S4 (issues-startup-performance T3): the DISK half of the issues read cache.
+// The DISK half of the issues read cache.
 //
-// `lib/related-issues-cache.js` stays PURE — no imports, no child process, no
+// `lib/issues/related-issues-cache.ts` stays PURE — no imports, no child process, no
 // disk — and owns what a read MEANS (the plan, the merge, the count invariant).
 // This module owns only where an entry sleeps between processes: ONE small
 // versioned JSON document under `$XDG_CACHE_HOME/odd-worktree/` (falling back to

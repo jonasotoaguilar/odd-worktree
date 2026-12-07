@@ -1,5 +1,5 @@
 'use strict';
-// S9 (issues-sidebar, T14): the in-process cache of the three scoped issue
+// The in-process cache of the three scoped issue
 // views the rail's ONE combined read answers (`mine`, `assigned`, `involved`).
 //
 // Pure by contract: no imports, no child process and no clock but the one
@@ -19,24 +19,24 @@
 // whole is never held to a count it cannot store — and the truncation is
 // reported to the caller instead of being looped over.
 //
-// Two times are kept per entry (T15): `fullAt` moves only when a FULL apply
+// Two times are kept per entry: `fullAt` moves only when a FULL apply
 // replaces the buckets, and `syncedAt` moves on every apply and is what `get`
 // reports. `plan` compares `fullAt` with `fullTtlMs`, so a steady stream of
 // deltas can never postpone the ten-minute full re-read.
 //
-// `apply` also accepts the caller's start-ordered `sequence` (T15): a response
+// `apply` also accepts the caller's start-ordered `sequence`: a response
 // whose sequence is older than the last one applied for that identity is ignored
 // whole, so a full read that finishes after a newer one can never overwrite it.
 //
 // `get` hands out copies, so a consumer can never mutate the cache through a
 // frame it rendered. It reports the entry's own `truncated` and `inconsistent`
-// facts (T17): a consumer that reports a TOTAL must not claim an exact one from
+// facts: a consumer that reports a TOTAL must not claim an exact one from
 // an entry whose cached rows no longer match the count the response reported —
 // that is the same fact `plan` acts on. `apply` never throws: a failed or
 // malformed answer leaves the cached entry exactly as it was.
 
 const BUCKET_KEYS = ['mine', 'assigned', 'involved'];
-// The two read sizes S9 names: the first sync is the full one, every later one
+// The two read sizes: the first sync is the full one, every later one
 // is the newest 20 that can still change what the rail shows.
 const FULL_FIRST = 100;
 const DELTA_FIRST = 20;
@@ -131,7 +131,7 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
     const entry = entries.get(identity);
     if (!entry) return { full: true, first: FULL_FIRST };
     if (entry.inconsistent === true) return { full: true, first: FULL_FIRST };
-    // T15 (S9, defect 3): the ten-minute bound is measured from the last FULL
+    // The ten-minute bound is measured from the last FULL
     // read. Every delta stamps `syncedAt`, but only a full apply moves `fullAt`,
     // so a steady stream of deltas can never postpone the full re-read forever.
     const age = clock() - entry.fullAt;
@@ -147,7 +147,7 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
       return { consistent: false, truncated: { mine: false, assigned: false, involved: false } };
     }
     const full = Boolean(applyOptions && applyOptions.full === true);
-    // T15 (S9, defect 5): the caller numbers a read when it STARTS. An answer
+    // The caller numbers a read when it STARTS. An answer
     // older than the last one applied for this identity is ignored whole — a
     // full read that finishes after a newer one can never overwrite it.
     const sequence = Number.isFinite(applyOptions && applyOptions.sequence) ? applyOptions.sequence : null;

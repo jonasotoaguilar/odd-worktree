@@ -5267,7 +5267,7 @@ async function askCreatePendingChanges({ ctx, git, fromCheckout }) {
   // No helper means the pending set CANNOT be read, which is not the same as
   // "nothing pending": the caller refuses instead of creating blind.
   if (!changesLib || typeof changesLib.summarizeChanges !== 'function') {
-    return { error: 'the pending-changes helper is unavailable (lib/worktree-changes.js could not load)' };
+    return { error: 'the pending-changes helper is unavailable (lib/worktree/worktree-changes.ts could not load)' };
   }
   let summary;
   try {

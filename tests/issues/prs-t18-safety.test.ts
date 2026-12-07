@@ -24,13 +24,13 @@ const NOT_OPEN = 'pull request #87 is not open; its linked issues cannot be edit
 // The recorder: the role read and the body reads answer from the fixture, and
 // every OTHER child is a write this panel would have run. A refused edit
 // therefore proves on its own that no `pr edit` child left the client.
-function recorder(options = {}) {
+function recorder(options: any = {}) {
   const children = [];
   const writes = [];
   let reads = 0;
   // The injected issue client's own runner seam: `(argv, options)`, so every
   // child the client spawns is recorded here.
-  const run = async (argv, runOpts = {}) => {
+  const run = async (argv, runOpts: any = {}) => {
     children.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) } });
     const head = argv.slice(0, 2).join(' ');
     if (head === 'api graphql') {

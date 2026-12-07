@@ -18,10 +18,10 @@ const detail = (number=N, changes={}) => ({ok:true,pullRequest:{...row(number),i
 const page = rows => ({ok:true,rows,hasMore:false,totalCount:rows.length});
 const keys = (v,...inputs) => inputs.forEach(input=>v.handleInput(input));
 const frame = (v,w=148) => v.render(w).join('\n');
-function client(t, f={}) {
+function client(t, f: any={}) {
   const c=createPrsClient(f.delegates?{issues:issuesClient}:{});
   const calls=[],writes=[];
-  c.setGhRunner((_bin,argv,opts)=>{
+  c.setGhRunner((_bin,argv,opts: any)=>{
     const env=opts.env||{};
     const repo=env.GH_REPO||f.ambient?.()||publicScope;
     const apiHost=argv.includes('--hostname')?argv[argv.indexOf('--hostname')+1]:(env.GH_HOST||f.defaultApiHost||'github.com');
@@ -143,7 +143,7 @@ const tasks={
 async function panel(extra={}) {
   const reload=hold(),writes=[],reads=[];
   const others=Array.from({length:20},(_,i)=>row(N+i+1));
-  let mine=0,source=number=>detail(number),height=12;
+  let mine=0,source: any = number=>detail(number),height=12;
   const actions=Object.fromEntries(Object.values(tasks).map(task=>[task.seam,(...a)=>{writes.push([task.seam,...a]); return {ok:true};}]));
   const v=createPrsView({rowsAvailable:()=>height,loadPullRequestPage:({bucketId})=>bucketId==='mine'&&++mine===2?reload.promise:page([row(),...others]),loadPullRequest:(n,opt)=>{reads.push([n,opt]);return source(n,opt);},loadAssignees:()=>({ok:true,users:[{login:'lee'}]}),labels:[{name:'triage'}],actions,...extra});
   await tick();

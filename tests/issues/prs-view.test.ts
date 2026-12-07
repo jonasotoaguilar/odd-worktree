@@ -80,7 +80,7 @@ function pullRequest(number, overrides = {}) {
 
 // One page answer per bucket, as the `loadPullRequestPage` seam delivers it
 // (`{ok, rows, totalCount, hasMore, cursor}`). Every request is recorded.
-function pageSource(map, options = {}) {
+function pageSource(map, options: any = {}) {
   const calls = [];
   const cursorRows = options.cursorRows || null;
   const load = async (request) => {
@@ -105,7 +105,7 @@ function pageSource(map, options = {}) {
   return { load, calls };
 }
 
-function makeView(opts = {}) {
+function makeView(opts: any = {}) {
   const paints = [];
   let settled = 'pending';
   const actions = opts.actions || {};
@@ -158,7 +158,7 @@ function manualScheduler() {
 }
 
 function deferred() {
-  let resolve = () => {};
+  let resolve: any = () => {};
   const promise = new Promise((res) => { resolve = res; });
   return { promise, resolve };
 }
@@ -167,7 +167,7 @@ function deferred() {
 // with the rows it answers, the cursor that continues AFTER it, and whether the
 // repository has more; every request is recorded. A read request with `after`
 // continues from the page whose cursor it names.
-function candidateSource(pages, options = {}) {
+function candidateSource(pages, options: any = {}) {
   const calls = [];
   const load = async (request) => {
     calls.push(request);
@@ -242,7 +242,7 @@ function paneCell(view, width, needle, rows = 24) {
   throw new Error(`not painted in the pane: ${needle}`);
 }
 
-function click(view, cell, needle) {
+function click(view, cell, needle?: any) {
   return view.handleMouse({
     type: 'click',
     button: 'left',
@@ -899,7 +899,7 @@ describe('prs view merge mode (S2)', () => {
     });
     await tick();
     view.handleInput('m');
-    const visited = new Set();
+    const visited = new Set<any>();
     for (let at = 0; at < 5; at += 1) {
       visited.add(view.state.mergeField);
       view.handleInput('down');
@@ -951,7 +951,7 @@ describe('prs view writes (S2)', () => {
 
   test('c posts a comment and names the outcome; a failure keeps the draft', async () => {
     const posted = [];
-    let answer = { ok: true };
+    let answer: any = { ok: true };
     const source = pageSource({ mine: [pullRequest(5)], review: [], involved: [] });
     const { view } = makeView({
       loadPullRequestPage: source.load,
@@ -982,7 +982,7 @@ describe('prs view writes (S2)', () => {
   test('the comment editor posts the number it opened on, whatever a reload did', async () => {
     const posted = [];
     let reads = 0;
-    let finish = () => {};
+    let finish: any = () => {};
     const rows = [pullRequest(42), pullRequest(43)];
     const { view } = makeView({
       loadPullRequestPage: () => {
@@ -1008,7 +1008,7 @@ describe('prs view writes (S2)', () => {
 
   test('a refused comment keeps both the draft and the number it was opened on', async () => {
     const posted = [];
-    let answer = { ok: false, error: 'comment refused' };
+    let answer: any = { ok: false, error: 'comment refused' };
     const source = pageSource({ mine: [pullRequest(7), pullRequest(8)], review: [], involved: [] });
     const { view } = makeView({
       loadPullRequestPage: source.load,
@@ -1734,7 +1734,7 @@ describe('prs view confirmations keep their target (S2)', () => {
 // so a reload that revoked it writes nothing.
 // ---------------------------------------------------------------------------
 describe('prs view editors re-check their capability at save time (S2)', () => {
-  const EDITORS = [
+  const EDITORS: any = [
     ['l', 'canEditLabels', 'editLabels', ['space'],
       'labels cannot be edited: this repository permission is missing'],
     ['a', 'canEditAssignees', 'editAssignees', ['space'],
@@ -1748,7 +1748,7 @@ describe('prs view editors re-check their capability at save time (S2)', () => {
       const writes = [];
       let permission = true;
       let reads = 0;
-      let finish = () => {};
+      let finish: any = () => {};
       const rows = [pullRequest(87)];
       const { view } = makeView({
         loadPullRequestPage: () => {

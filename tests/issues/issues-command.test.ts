@@ -120,7 +120,7 @@ function fixture(name) {
 // `lib/issues/gh-issues.ts`, so a seam set here would not reach it). The load therefore
 // runs with a PATH that answers the way the case asked — present unless it passes
 // `{ gh: false }` — so the machine the suite runs on decides nothing.
-async function loadExtension(options = {}) {
+async function loadExtension(options: any = {}) {
   // S18 (T14): the extension registers nothing without the shell API, so
   // this file's own host publishes the shared fixture's shell API before the load.
   installDefaultShellApi();
@@ -209,11 +209,11 @@ function makeHostTui(rows = 24) {
   };
 }
 
-function makeCtx({ cwd, customImpl } = {}) {
+function makeCtx({ cwd, customImpl }: any = {}) {
   const notes = [];
   const customs = [];
   const selects = [];
-  const ctx = {
+  const ctx: any = {
     cwd,
     ui: {
       notify: recordNote(notes),
@@ -239,7 +239,7 @@ function openComponent(factory, host) {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-async function waitFor(predicate, timeoutMs = 2000) {
+async function waitFor(predicate, timeoutMs: any = 2000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (predicate()) return true;
@@ -424,7 +424,7 @@ function registryFile(root) {
 // Gate the extension through session_start with a scratch cwd (so the
 // unrelated worktree discovery never touches the fixture repo), then run the
 // command handler against the fixture checkout.
-async function openIssues(root, { runner, rows = 24, prepare, args = '' } = {}) {
+async function openIssues(root, { runner, rows = 24, prepare, args = '' }: any = {}) {
   const loaded = await loadExtension();
   // `prepare` receives the load that is about to run the command, so a test's fake
   // lands on the instance the command actually mounts.
@@ -450,7 +450,7 @@ async function openIssues(root, { runner, rows = 24, prepare, args = '' } = {}) 
 
 // The options the command mounts the real view with, over the real injected
 // `gh`, while every client call the extension makes stays real and injectable.
-async function capturedIssuesOptions(root, options = {}) {
+async function capturedIssuesOptions(root, options: any = {}) {
   const injected = options.runner
     ? { runner: options.runner, calls: options.calls || [] }
     : makeIssuesRunner(options);
@@ -674,9 +674,9 @@ describe('S5 (T8): the issues gate never delays session_start', () => {
   // A fake `gh` that answers the gate's two commands, records the checkout of
   // every `gh api user` it was asked for, and lets the test decide when that one
   // call answers.
-  function gateRunner({ user = () => Promise.resolve(USER_OK) } = {}) {
+  function gateRunner({ user = () => Promise.resolve(USER_OK) }: any = {}) {
     const gateCalls = [];
-    const runner = (_bin, argv, opts = {}) => {
+    const runner = (_bin, argv, opts: any = {}) => {
       if (argv[0] === 'api' && argv[1] === 'user') {
         gateCalls.push(opts.cwd);
         return user(opts.cwd);
@@ -2023,7 +2023,7 @@ describe('/issues opens from the rail cache (S8/T4)', () => {
     const runner = async (bin, argv, opts) => {
       calls.push({ bin, argv: argv.slice(), env: { ...((opts && opts.env) || {}) }, cwd: opts ? opts.cwd : undefined });
       if (holdDetail && argv[0] === 'issue' && argv[1] === 'view') {
-        const entry = { argv: argv.slice(), release: null };
+        const entry: any = { argv: argv.slice(), release: null };
         entry.answer = new Promise((resolve) => {
           entry.release = (row) => resolve({
             status: 0, stdout: JSON.stringify(fixtureIssue(row)), stderr: '', error: null,
@@ -2038,7 +2038,7 @@ describe('/issues opens from the rail cache (S8/T4)', () => {
           return { status: 0, stdout: JSON.stringify(related), stderr: '', error: null };
         }
         if (holdPages && query.includes('type: ISSUE')) {
-          const entry = { argv: argv.slice(), release: null };
+          const entry: any = { argv: argv.slice(), release: null };
           entry.answer = new Promise((resolve) => {
             entry.release = (rows) => resolve({
               status: 0, stdout: graphqlSearchPage(argv, rows), stderr: '', error: null,
@@ -2070,7 +2070,7 @@ describe('/issues opens from the rail cache (S8/T4)', () => {
   // published BEFORE the extension loads (that is when the section is
   // registered), `session_start` binds the checkout, and ONE drawn frame starts
   // the section's read.
-  async function warmRail(root, related, options = {}) {
+  async function warmRail(root, related, options: any = {}) {
     const registered = installShellApi();
     const loaded = await loadExtension();
     const gh = cacheRunner({
@@ -2244,7 +2244,7 @@ describe('/issues opens from the rail cache (S8/T4)', () => {
       if (argv[0] === 'api' && argv[1] === 'graphql') {
         const query = graphqlField(argv, 'query', '-f') || '';
         if (query.includes('type: ISSUE')) {
-          const entry = { argv: argv.slice(), release: null };
+          const entry: any = { argv: argv.slice(), release: null };
           entry.answer = new Promise((resolve) => {
             entry.release = (rows) => resolve({
               status: 0, stdout: graphqlSearchPage(argv, rows), stderr: '', error: null,
@@ -2557,7 +2557,7 @@ describe('/issues reflects a self-assignment on the panel and the rail (S21/T17)
   // The rail fills its cache exactly as a live session does: the shell API is
   // published BEFORE the extension loads, `session_start` binds the checkout,
   // and ONE drawn frame starts the read.
-  async function warmRail(root, state, options = {}) {
+  async function warmRail(root, state, options: any = {}) {
     const registered = [];
     globalThis[SHELL_SLOT] = {
       schema: 'odd-worktree/shell-api',

@@ -118,7 +118,7 @@ function issue(number, overrides = {}) {
   };
 }
 
-function pagesOf(lists) {
+function pagesOf(lists, ..._ignored) {
   const names = ['My issues', 'Assigned', 'Involved'];
   return lists.map((rows, at) => ({ id: `p${at}`, label: names[at], issues: rows, total: rows.length }));
 }
@@ -133,7 +133,7 @@ function cursorRow(cursor, row) {
   return { ...row, cursor };
 }
 
-function makeView(opts = {}) {
+function makeView(opts: any = {}) {
   const paints = [];
   let settled = 'pending';
   const actions = opts.actions || {};
@@ -191,8 +191,8 @@ function manualScheduler() {
 // A promise whose settlement the test owns, so no expectation depends on
 // wall-clock timing.
 function deferred() {
-  let resolve = () => {};
-  let reject = () => {};
+  let resolve: any = () => {};
+  let reject: any = () => {};
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 }
@@ -2934,7 +2934,7 @@ describe('issues All shortcut and the filter across the scoped tabs (S1/S2/S3/S4
     ));
   }
 
-  function serverView(overrides = {}) {
+  function serverView(overrides: any = {}) {
     const requests = [];
     const view = createIssuesView({
       helpers,
@@ -6003,7 +6003,7 @@ describe('S21: a self-assignment repaints the panel without reopening it', () =>
 // close confirmation the same key keeps the meaning it always had there. A host
 // without the `actions.insert` seam gets no effect and no close.
 describe('S7: enter inserts the selected issue', () => {
-  function insertView(opts = {}) {
+  function insertView(opts: any = {}) {
     const inserted = [];
     const listRows = Array.isArray(opts.listRows) ? opts.listRows : [issue(1), issue(2)];
     const calls = [];
@@ -6198,7 +6198,7 @@ describe('S6: each linked PR is its own click range', () => {
     });
   }
 
-  function linkedView(opts = {}) {
+  function linkedView(opts: any = {}) {
     const calls = [];
     const listRows = Array.isArray(opts.listRows) ? opts.listRows : [issue(7)];
     const { view } = makeView({

@@ -211,19 +211,19 @@ test('S2: a rebase-only repository offers no commit message and no description',
 test('S2: close reads the role and writes in one resolved scope', async () => {
   const resolved = [];
   const children = [];
-  const checkoutRepoScope = async () => {
+  const checkoutRepoScope = async (_options?: any) => {
     resolved.push(`github.com/octo/repo-${resolved.length + 1}`);
     return { ok: true, identity: resolved.at(-1), nameWithOwner: `octo/repo-${resolved.length}` };
   };
   // The injected module's own child seam, resolving a checkout exactly like
   // lib/issues/gh-issues.ts: an explicit pin wins, a checkout is resolved again.
-  const runGh = async (argv, opts = {}) => {
+  const runGh = async (argv, opts: any = {}) => {
     let identity = null;
     if (opts.scope !== undefined) {
       identity = opts.scope === null || opts.scope === '' ? null : String(opts.scope);
     } else if (typeof opts.cwd === 'string' && opts.cwd !== '') {
       const scope = await checkoutRepoScope({ ...opts, fresh: opts.freshScope === true });
-      if (scope.ok !== true) return { status: null, stdout: '', stderr: '', error: scope.error };
+      if (scope.ok !== true) return { status: null, stdout: '', stderr: '', error: (scope as any).error };
       identity = scope.identity;
     }
     children.push({ argv: argv.slice(), identity });

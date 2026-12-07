@@ -1,12 +1,12 @@
 'use strict';
-// T10 (S8, S13 — video-generation): the effective option of a section, and `preflight`.
+// The effective option of a section, and `preflight`.
 //
 // `effectiveOption` is the one shared resolution every tool uses: the option STORED for the section
 // (project over global, already merged by `settings.readVideoSettings`) or `undefined`. A stored
 // value that is not an option of that section counts as no choice at all, because a settings
 // document is not a place to guess at.
 //
-// `preflight` is the check the skill and both tools run before any work (S13). Readiness is
+// `preflight` is the check the skill and both tools run before any work. Readiness is
 // INJECTED as `probe(optionId)`, which answers `ready`, `no key`, `not installed` or
 // `unconfigured`, so this module needs no host, no binary, no key and no network of its own, and a
 // test needs none either. The rules:

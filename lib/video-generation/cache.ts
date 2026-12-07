@@ -1,5 +1,5 @@
 'use strict';
-// T14 (S10, S6 — video-generation): the shared, content-addressed asset cache.
+// The shared, content-addressed asset cache.
 //
 // WHERE the cache lives is NOT decided by this module: the ROOT is an injected parameter of
 // `createCache`, so the caller passes the agent directory's `video/cache` and this module names no
@@ -9,7 +9,7 @@
 //   <root>/<first two hex>/<sha256>        the bytes, named by their digest
 //   <root>/<first two hex>/<sha256>.json   the sidecar: digest, size, source, licence
 //
-// An entry is content-addressed, so a rerun resolves the same file instead of trusting a URL (S6).
+// An entry is content-addressed, so a rerun resolves the same file instead of trusting a URL.
 //
 // Writing is atomic and never replaces a good entry. The bytes are staged in a temporary file in
 // the same directory, hashed through `sha256File`, then renamed into place: a reader never sees a
@@ -28,7 +28,7 @@
 // for. A refusal removes only the temporary file this call created.
 //
 // `materialize` copies a verified entry into a caller-named workspace `assets/` directory as a real
-// file under ONE path segment (the rule of T1), never a link.
+// file under ONE path segment, never a link.
 //
 // Every refusal is a `WorkspaceError` with one fixed sentence per code (`MESSAGES`).
 
@@ -541,7 +541,7 @@ async function ensureEntry(root, request) {
   return file;
 }
 
-// The one-segment file name rule of T1, with this module's own sentence: nothing a caller names can
+// A name is one path segment, with this module's own sentence: nothing a caller names can
 // climb out of the assets directory it materializes into.
 function checkedFileName(fileName) {
   try {

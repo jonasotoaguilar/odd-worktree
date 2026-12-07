@@ -1,5 +1,5 @@
 'use strict';
-// T22 (S12, S13, S26 — video-providers-local): the publication stage, the LAST phase of a production.
+// The publication stage, the LAST phase of a production.
 //
 // A video has a purpose and a target, and the target may be more than one. What changes from one
 // target to the next is asked at the plan phase and recorded in the `publish` artifact; this module

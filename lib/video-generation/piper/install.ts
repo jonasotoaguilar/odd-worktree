@@ -1,12 +1,12 @@
 'use strict';
-// T13 (S12 — video-generation): the local piper install, as ONE bounded sequence.
+// The local piper install, as ONE bounded sequence.
 //
 // What this module owns: the order. The catalog says what may be fetched, what its digest is, where
 // that digest came from and how it is packed; the transport moves the bytes; the store verifies and
 // promotes them — this module decides what happens in which order, and refuses the moment an order
 // would matter:
 //
-// 1. An unsupported platform is refused before a path or a request exists (S12's fixed sentence), a
+// 1. An unsupported platform is refused before a path or a request exists, in a fixed sentence, a
 //    macOS host in its own sentence (the publisher's macOS archive ships no library to load), and so
 //    is a supported platform the catalog pins no archive for.
 // 2. On a linux host the C library is checked BEFORE any download, with no child process: the
@@ -57,7 +57,7 @@
 // same text from `confirmationLine`, so a test states it without performing an install. A digest
 // this project measured is never described as published.
 //
-// `isReady(root, voice)` is the probe T10 asks: is this install usable right now, judged on the
+// `isReady(root, voice)` is the readiness probe: is this install usable right now, judged on the
 // files on disk and never on a download, a spawn or a network call.
 
 const fs = require('node:fs');
@@ -164,8 +164,6 @@ function checkedRow(shape, row) {
   return row;
 }
 
-// --- the C library of a linux host -----------------------------------------------------------
-
 // glibc, musl, or nothing this can tell (`unknown`). No child process and no shell: the runtime
 // version is Node's own report, and a musl host is recognized by the loader its libc installs when
 // the report cannot answer.
@@ -234,8 +232,6 @@ function assertCLibrary(hostPlatform, options = {}) {
   if (hostPlatform !== 'linux') return;
   if (cLibraryState(options) === 'musl') throw new InstallError('musl_unsupported');
 }
-
-// --- the tar runner --------------------------------------------------------------------------
 
 // The real tar, fixed argv, no shell, bounded timeout, bounded output. Any spawn failure and any
 // non-zero exit is the caller's refusal, mapped by `tarOutput`.
@@ -325,15 +321,15 @@ function archiveListingOf(asset, names, lines) {
   for (let index = 0; index < names.length; index += 1) {
     const name = names[index];
     const line = lines[index];
-    // Rule 1: every member lives under `piper/`, never absolute, never escaping.
+    // Every member lives under `piper/`, never absolute, never escaping.
     if (!isSafeMember(name)) throw new InstallError('archive_path_unsafe', asset);
     if (memberNameOf(name) === 'piper') continue;
-    // Rule 3: the declared exclusions are dropped before their type matters, and never extracted.
+    // The declared exclusions are dropped before their type matters, and never extracted.
     if (isExcluded(name)) {
       excluded.push(name);
       continue;
     }
-    // Rule 2: three member types, and a link only to another member of the same archive.
+    // Three member types, and a link only to another member of the same archive.
     const type = line.charAt(0);
     if (type === '-') {
       accepted.push(name);
@@ -365,8 +361,6 @@ function discard(target, options) {
     /* what the OS already removed needs no second removal */
   }
 }
-
-// --- the gzip tar ----------------------------------------------------------------------------
 
 async function tarListing(settings) {
   const { archivePath, row, run, timeoutMs } = settings;
@@ -406,8 +400,6 @@ async function extractTar(settings) {
   }
 }
 
-// --- the zip ---------------------------------------------------------------------------------
-//
 // Node builtins only. The archive is read whole (the catalog bounds it), the central directory says
 // what it holds, and each local header says where that entry's bytes start.
 
@@ -542,8 +534,6 @@ function extractZip(listing, dest) {
   }
 }
 
-// --- the shared unpack ------------------------------------------------------------------------
-
 // Steps 4 to 6 for one verified archive: read the listing, refuse what the catalog does not allow,
 // require every required member, unpack every permitted file and link, and hand the store a verified
 // tree.
@@ -558,8 +548,9 @@ async function unpackVerified(settings) {
     ? zipListing(archivePath, row.asset)
     : await tarListing({ archivePath, row, run, timeoutMs });
 
-  // Rule 1's other half: every REQUIRED member the row names must be there, exactly once. The rest of
-  // the archive is extracted as well: the data tree is the publisher's.
+  // The other half of the member rule is the required list: every REQUIRED member the row names
+  // must be there, exactly once. The rest of the archive is extracted as well: the data tree is the
+  // publisher's.
   for (const member of row.requiredMembers) {
     const wanted = memberNameOf(member);
     // A zip lists every entry it holds; a tar lists the members the catalog accepted.
@@ -568,7 +559,7 @@ async function unpackVerified(settings) {
     if (found !== 1) throw new InstallError('archive_incomplete');
   }
 
-  // Rule 3: only the accepted members are unpacked, so an excluded tree is never written at all.
+  // Only the accepted members are unpacked, so an excluded tree is never written at all.
   if (row.format === 'zip') extractZip(listing, layout.extract);
   else await extractTar({ archivePath, listing, layout, row, run, timeoutMs });
 
@@ -617,7 +608,7 @@ function digestSentence(row) {
 }
 
 // The lines a person reads BEFORE an install: the asset's own name, its exact byte count, the
-// licence, and whose digest it is. T12 (S20): the shape is the ONE shared formatter's, so the
+// licence, and whose digest it is. The shape is the ONE shared formatter's, so the
 // measured-versus-published wording and the licence are stated in exactly one place for every
 // engine, and a caller that lists several files states them through that same formatter once.
 function confirmationLines(row) {
@@ -666,7 +657,7 @@ const PHASE_FINISHING = 'Finishing';
 
 // Progress is best effort and additive: the caller's renderer gets the component and the item being
 // worked on, the phase it is in, the byte total the catalog pins and the bytes received so far — and
-// `receivedBytes` keeps its original meaning, so a caller that only reads that one field still works.
+// `receivedBytes` is the bytes received so far, which is all a caller that reads that one field needs.
 // The catalog's own total always wins over a transport's content length: the row is what was pinned.
 function progressReporter(onProgress, base) {
   if (typeof onProgress !== 'function') return () => {};
@@ -685,7 +676,7 @@ function progressReporter(onProgress, base) {
   };
 }
 
-// S12: the piper binary for one platform, pinned by its archive digest, unpacked only after that
+// The piper binary for one platform, pinned by its archive digest, unpacked only after that
 // digest passes, installed runnable with its data tree beside it, and with everything it landed
 // recorded in `binary.json`.
 //
@@ -803,7 +794,7 @@ async function installBinary(options: InstallSeam = {}) {
   }
 }
 
-// S12: one voice as its complete pinned pair — the model and its config — verified together so a
+// One voice as its complete pinned pair — the model and its config — verified together so a
 // failure part way keeps nothing.
 type InstalledVoiceFile = { name: any; kind: any; bytes: any; sha256: any; digestSource: any; measuredOn?: any };
 
@@ -901,19 +892,19 @@ async function installVoice(options: InstallSeam = {}) {
   return result;
 }
 
-// The probe T10 asks for: is the local voice usable on this host right now? It reads the files on
+// The readiness probe: is the local voice usable on this host right now? It reads the files on
 // disk and nothing else — no download, no spawn, no network — and any doubt answers `false`, because
 // a readiness probe reports and never refuses.
 //
 // It is engine-aware through the `engine` seam: when the caller hands over an engine it resolved
 // (`options.engine`), that engine is what makes the install usable, and no binary this package
-// installed is required. When no engine seam is given the package's own install is what is read, so
-// every existing caller keeps its meaning. A named voice is asked about only when it is named.
+// installed is required. When no engine seam is given the package's own install is what is read. A
+// named voice is asked about only when it is named.
 function isReady(root, voice, options: ReadinessSeam = {}) {
   const settings: ReadinessSeam = isPlainObject(options) ? options : {};
   const platform = settings.platform === undefined ? currentPlatform() : settings.platform;
   if (settings.engine === undefined) {
-    // The legacy answer: this package's own install for a pinned platform.
+    // The package's own install for a pinned platform.
     if (typeof platform !== 'string' || !PLATFORMS.includes(platform)) return false;
     if (store.isInstalled(root, { platform }) === null) return false;
   } else if (settings.engine === null) {

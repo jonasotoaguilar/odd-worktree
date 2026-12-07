@@ -1,5 +1,5 @@
 'use strict';
-// T5 (S5, S6 — video-generation): the subtitle documents a cut is burned in with.
+// The subtitle documents a cut is burned in with.
 //
 // Two writers, both PURE: the same captions, style and size answer the same bytes on every run,
 // with no clock, no locale and no filesystem in the way. That is what the burn-in needs — the ASS

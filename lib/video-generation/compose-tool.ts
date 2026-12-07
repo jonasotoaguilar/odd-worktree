@@ -1,5 +1,5 @@
 'use strict';
-// T15 (S13 — video-generation): the ONE model-facing compose tool, `video_compose`.
+// The ONE model-facing compose tool, `video_compose`.
 //
 // What it is: two operations over one production workspace, and no third way to reach them.
 //   probe  {slug, file}   the duration and the picture size of ONE file inside the production's
@@ -41,7 +41,7 @@
 //                `quality` and `noContrast` when the render names them) into a scratch name when a
 //                mix follows, then the same mix and mux. Both options belong to that engine alone:
 //                they are handed on only when the caller names them, so a render that asks for
-//                neither is handed exactly what it was handed before they existed.
+//                neither adds anything to what the engine is handed.
 //
 // `render.json` is written last, `{engine, output, duration}`, replacing the previous one: it
 // describes the file that really landed. Nothing else survives a render — the scratch cut, its
@@ -50,8 +50,8 @@
 //
 // A HyperFrames failure is a RESULT, not a throw: the engine answers `{ok: false, step, sentence}`
 // and this tool hands that `step` and its fixed `sentence` to the caller with `isError`. There is
-// no fallback to ffmpeg anywhere in this module, because S5's whole point is that a missing
-// runtime is refused instead of being papered over.
+// no fallback to ffmpeg anywhere in this module: a missing runtime is refused instead of being
+// papered over.
 //
 // Everything the tool reaches is injected by `createVideoComposeTool(deps)` and defaults to the
 // real seam, which is what lets the suite run with no binary at all:
@@ -59,7 +59,7 @@
 //   renderVideo, mixAudio, muxAudio, renderHyperframes
 // `probe` answers a section option's readiness and feeds the preflight; a media duration is read
 // here from `run` with the fixed ffprobe argv the compose bundle is handed, through the same
-// fixed-argv runner as everything else in this package (invariant 9).
+// fixed-argv runner as everything else in this package.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -102,7 +102,7 @@ const INFO_ENTRIES = 'stream=codec_type,width,height:format=duration';
 const durationArgv = (file) => ['-v', 'error', '-show_entries', DURATION_ENTRIES, '-of', 'default=nw=1:nk=1', file];
 const infoArgv = (file) => ['-v', 'error', '-show_entries', INFO_ENTRIES, '-of', 'default=nw=1', file];
 
-// Determinism is declared on every render (S6): the same timeline and the same verified bytes
+// Determinism is declared on every render: the same timeline and the same verified bytes
 // answer the same file through ffmpeg, and a browser render does not.
 const DETERMINISM = Object.freeze({
   ffmpeg: 'guaranteed',
@@ -179,8 +179,6 @@ function seconds(value) {
   return Number(value.toFixed(3));
 }
 
-// --- the declared surface -----------------------------------------------------------------
-
 const DESCRIPTION = [
   'Compose ONE production in the video workspace: `probe` reads the duration and the picture size of a file inside its `assets/` or `renders/` directory, and `render` turns its `timeline.json` into `renders/final.mp4` and `render.json`.',
   'There is no engine parameter: the render uses the engine this project configured in `/video-generation` — `ffmpeg`, which composes the timeline deterministically, or `hyperframes`, which renders a composition and does not guarantee the same bytes twice.',
@@ -249,8 +247,6 @@ function readRequest(params) {
   };
 }
 
-// --- the timeline audio block --------------------------------------------------------------
-
 // The narration clips and the optional music bed, validated in document order so the FIRST failing
 // field is the one reported. `null` is the whole block absent; an `audio` object that declares
 // neither is a valid timeline with nothing to mix, and the render stays silent.
@@ -313,8 +309,6 @@ function readTimelineAudio(audio) {
 
 // The mix spec `compose/audio.ts` takes, with every asset id resolved to the file the workspace
 // holds and the timeline's own length as the target duration.
-// The mix specification this module builds for `compose/audio.ts`: the target length and the
-// narration clips, plus the music block and the loudness target when the timeline names them.
 type AudioSpec = {
   target_duration: any;
   narration: any[];
@@ -337,8 +331,6 @@ function audioSpecFor({ audio, entryById, targetDuration }) {
   if (audio.loudnormTarget !== undefined) spec.loudnorm_target = audio.loudnormTarget;
   return spec;
 }
-
-// --- ffprobe ------------------------------------------------------------------------------
 
 // One child through the injected runner: the fixed argv, the bound, and never a retry. Success is
 // a resolved outcome with status 0 and no error, exactly as the compose bundle reads its own child.
@@ -391,8 +383,6 @@ async function readInfo(run, file) {
   }
   return { duration, width, height };
 }
-
-// --- the probe operation ------------------------------------------------------------------
 
 // ONE file inside the production: `assets/` first, then `renders/`. The name is already one path
 // segment, and the real path is checked again, because a link inside either directory may lead
@@ -450,8 +440,6 @@ function probeText(file, info) {
   return lines.join('\n');
 }
 
-// --- the render operation -----------------------------------------------------------------
-
 // The manifest entries the timeline really references — a segment by its `file`, the audio by its
 // asset `id` — each one VERIFIED against its recorded digest before an engine sees it. An entry the
 // manifest does not list is refused instead of being looked for on disk, so a render can never pick
@@ -490,8 +478,6 @@ function referencedAssets({ workspace, timeline, audio, assets }) {
   for (const entry of referenced) workspace.verifyAsset({ asset: entry });
   return { referenced, entryById };
 }
-
-// --- the preflight report and the early refusal -------------------------------------------
 
 // `resolve.preflight` reads each option's state SYNCHRONOUSLY, while the readiness probe of this
 // slice answers a promise. So one pass asks which options the report needs — answered
@@ -652,7 +638,7 @@ async function hyperframesRender({ workspace, timeline, audio, referenced, reque
     probe: seams.probeDuration,
   };
   // The two engine options are handed on ONLY when the caller names them, so a render that names
-  // neither reaches the engine with exactly the input it had before these options existed.
+  // neither adds anything to what the engine is handed.
   if (quality !== undefined) engineInput.quality = quality;
   if (noContrast !== undefined) engineInput.noContrast = noContrast;
 
@@ -684,8 +670,6 @@ async function hyperframesRender({ workspace, timeline, audio, referenced, reque
   }
   return { duration: isFiniteNumber(answer.duration) ? answer.duration : requested.duration };
 }
-
-// --- the answers --------------------------------------------------------------------------
 
 function failure(message, details?) {
   return { content: [{ type: 'text', text: message }], details: details ?? {}, isError: true };
@@ -725,8 +709,6 @@ function refusalMessage(error, operation) {
   if (error instanceof WorkspaceError) return error.message;
   return operation === 'probe' ? COMPOSE_MESSAGES.probe_failed : COMPOSE_MESSAGES.render_failed;
 }
-
-// --- the injected seams -------------------------------------------------------------------
 
 // A scratch name inside `renders/`: generated here, never a name an artifact declares, and the
 // only kind of file a render removes afterwards.
@@ -775,7 +757,7 @@ function realSeams({ deps, ctx }) {
     // tool of this slice uses, so ONE deps object wires both tools; `probe` is this tool's own.
     probe: readinessProbe({ deps, ctx, roots, run }),
     preflight: typeof deps.preflight === 'function' ? deps.preflight : resolvePreflight,
-    // The first-run default of S8: the section that had no stored choice keeps the option that was
+    // The first-run default: the section that had no stored choice keeps the option that was
     // found ready. It is `resolve.ts`'s write, with the host's own settings document behind it.
     writeDefault: typeof deps.writeDefault === 'function'
       ? deps.writeDefault
@@ -802,8 +784,6 @@ function readinessProbe({ deps, ctx, roots, run }) {
     run,
   }).probe;
 }
-
-// --- the tool -----------------------------------------------------------------------------
 
 async function executeVideoCompose({ deps, params, ctx }) {
   const request = readRequest(params);

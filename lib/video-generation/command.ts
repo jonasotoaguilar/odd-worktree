@@ -1,5 +1,5 @@
 'use strict';
-// T12 (S8 — video-generation): `/video-generation`, the ONE place this slice is configured.
+// `/video-generation`, the ONE place this slice is configured.
 //
 // What the person sees, in this order:
 //   1. the four sections of `sections.ts` — `video`, `tts`, `music`, `engine` — in catalog order,
@@ -17,22 +17,22 @@
 // goes BACK one level — from a section's options to the section list, and only from the section list
 // out of the panel — so each footer says what it does (`esc back`, `esc close`). An API option with
 // no key does not print an error: it hands off to Pi's own `/login` for THAT provider, the way
-// `/image-generation` does (S18), and says nothing about it (S26). A local option that is not
+// `/image-generation` does, and says nothing about it. A local option that is not
 // installed is installed after a confirmation stating its size and its licence; a local option with
 // no pinned catalog entry says so in ONE fixed sentence and installs nothing; a ready option needs
 // nothing, so `enter` on it is silent. A default that is not `ready` is refused with ONE fixed
 // sentence naming what to do first, and a project write is refused by `settings.ts` itself while Pi
 // does not trust the project — this command states that module's own sentence and writes nothing of
 // its own. Every refusal an `enter` raises is ALSO a line inside the panel, under the list, so it
-// cannot look like nothing happened (S22), and no notice or sentence repeats a fact the frame
-// already carries (S26).
+// cannot look like nothing happened, and no notice or sentence repeats a fact the frame
+// already carries.
 //
-// The first run (S8) is not a second rule: when a section has no stored choice, the FIRST ready
+// The first run is not a second rule: when a section has no stored choice, the FIRST ready
 // option in catalog order becomes the global default. That is `resolve.preflight`, run ONCE for
 // all four sections when the probe pass SETTLES, with the answers it already has and `writeSetting`
 // as its `writeDefault`. A render never writes and a repaint never re-runs the rule.
 //
-// The panel opens at once (S14): `runVideoGenerationCommand` mounts the picker without waiting for a
+// The panel opens at once: `runVideoGenerationCommand` mounts the picker without waiting for a
 // single readiness answer, and the FIRST call to the component's `render` schedules the probe pass —
 // one probe per option CONCURRENTLY, repainting each row as its own answer arrives. A component the
 // host never paints starts nothing, so no probe can spawn before the first frame. A row with no
@@ -44,9 +44,9 @@
 // never downloads the HyperFrames package. A host without the picker seam gets the whole pass before
 // its first `select`, because a `select` cannot repaint a list between two choices.
 //
-// The frame is the sibling `/image-generation` panel's (S14): the top rule with the painted title and
+// The frame is the sibling `/image-generation` panel's: the top rule with the painted title and
 // the `esc` hint, the header lines the sibling draws above every screen, one blank row, the rows in
-// `│ … │`, the painted legend and `╰───╯`. Every role comes from `lib/tui-paint.js` — never a colour
+// `│ … │`, the painted legend and `╰───╯`. Every role comes from `lib/shared/tui-paint.ts` — never a colour
 // named here — the focused row carries the `selectedBg` band AND the monochrome `▸` mark, and every
 // line is exactly the width it was given. Below the minimum frame width or row count the panel draws
 // the one enlargement line its sibling draws.
@@ -71,7 +71,7 @@
 // from the real modules of this slice. That is what lets a suite drive the whole command with no
 // host, no binary, no network and no key.
 //
-// Contracts a later task may rely on:
+// Contracts a caller may rely on:
 // - `readSettings()` answers `{global, effective, scope}`: the global document's own block, the merged
 //   block project over global that `settings.readVideoSettings` already resolves, and the document
 //   each key was stored in (`settings.readVideoSettingScopes`). A reader that answers no `scope`
@@ -154,13 +154,13 @@ const FOCUS_MARK = '▸ ';
 const IDLE_MARK = '  ';
 const SEPARATOR = ' · ';
 
-// The header lines above the list (S21). The section key and the stored option id are stated as the
+// The header lines above the list. The section key and the stored option id are stated as the
 // catalog spells them, so the header and a settings document agree word for word; the GPU line is
-// `describeGpu`'s own sentence (S7).
+// `describeGpu`'s own sentence.
 const NOT_CHOSEN = 'not chosen';
 const GPU_LABEL = 'gpu: ';
 
-// The one login hand-off (S18): Pi's own command, prefilled into the input slot and submitted.
+// The one login hand-off: Pi's own command, prefilled into the input slot and submitted.
 const LOGIN_COMMAND = '/login ';
 
 // The state a row paints itself with. Colour never carries the answer alone: the word is always
@@ -168,7 +168,7 @@ const LOGIN_COMMAND = '/login ';
 const STATE_ROLES = Object.freeze({ ready: 'success', 'no key': 'warning' });
 
 // The legend of each screen, exactly as the panel's own keys spell it. `priority` decides what a
-// narrow legend drops first, and `esc` always outlives the other tokens. S19: escape goes back ONE
+// narrow legend drops first, and `esc` always outlives the other tokens. Escape goes back ONE
 // level, so the option level advertises `esc back` and only the first level advertises `esc close`.
 const LEGENDS = Object.freeze({
   sections: Object.freeze([
@@ -198,7 +198,7 @@ const CANCEL = 'Cancel';
 // one key it answers. An engine install has no byte total of its own, so it shows its phase and the
 // command it runs and never a bar with an invented total.
 const ENGINE_PHASE = 'Installing the piper engine';
-// S22: the HyperFrames install is the same shape of run — one npx command, no byte total — under its
+// The HyperFrames install is the same shape of run — one npx command, no byte total — under its
 // own phase word.
 const HYPERFRAMES_PHASE = 'Installing HyperFrames';
 const ENGINE_INSTALL_TIMEOUT_MS = 600000;
@@ -207,7 +207,7 @@ const BAR_FILLED = '█';
 const BAR_EMPTY = '░';
 const PROGRESS_CANCEL = 'esc cancel';
 
-// S22: the ONE command that installs HyperFrames, as a fixed argv through the package's runner seam.
+// The ONE command that installs HyperFrames, as a fixed argv through the package's runner seam.
 // `npx` fetches the PINNED package into its own cache (never into this project), and the package's
 // `doctor` is the step that materializes it; the version comes from `compose/hyperframes.ts`, so this
 // command can never name a version the render would not run. Nothing here is interpolated from a
@@ -224,8 +224,8 @@ function hyperframesCommandText() {
   return `${HYPERFRAMES_NPX} ${HYPERFRAMES_ARGV.join(' ')}`;
 }
 
-// The confirmation of S22, short and complete: the package and version, the registry, the exact
-// command the install runs, what the runtime needs, and where the install writes. T12 (S20): the
+// The confirmation, short and complete: the package and version, the registry, the exact
+// command the install runs, what the runtime needs, and where the install writes. The
 // lines are the shared formatter's `extraLines`, because an engine install fetches no file of its
 // own — the sentence and the two requirements are what this dialog adds to that shape.
 function hyperframesConfirmationLines() {
@@ -239,7 +239,7 @@ function hyperframesConfirmationLines() {
 }
 
 // ONE fixed sentence per outcome. Nothing read from a file, a key or a host message is formatted
-// into any of these, and the two refusals name what they are about. S26: no sentence repeats a state
+// into any of these, and the two refusals name what they are about. No sentence repeats a state
 // a row already shows (`no key`, `not installed`, `ready`) and none describes an action the person
 // can see; a refusal names the cause or the next action instead.
 const MESSAGES = Object.freeze({
@@ -274,7 +274,7 @@ function isNonblankString(value) {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-// S26: a fact the picker already draws on screen is not stated again in chat. A host with only
+// A fact the picker already draws on screen is not stated again in chat. A host with only
 // `select` has no panel that keeps the fact on screen, so there the notice is its only carrier. A
 // failure, a refusal and a cancellation are not routed here: they must outlive the view either way.
 function notifyWithoutPanel(session, text, level?) {
@@ -306,8 +306,6 @@ function setStatus(ui, text) {
     // See `emit`.
   }
 }
-
-// --- state ---------------------------------------------------------------------------------
 
 function normalizeSettings(block) {
   const global = isPlainObject(block) && isPlainObject(block.global) ? block.global : {};
@@ -426,8 +424,6 @@ function stateRole(state) {
 // letters and have no binding of their own.
 const ACTIONS_ORDER = Object.freeze(['cancel', 'up', 'down', 'confirm', 'global', 'project']);
 
-// --- keys and measurement ----------------------------------------------------------------
-
 // The action the host's own manager names for this key, or `null` when it names none. An absent,
 // partial or throwing manager answers nothing here, and the raw bytes below still drive the panel.
 function boundAction(keybindings, data) {
@@ -543,9 +539,7 @@ function chosenOption(section, settingsBlock) {
   return section.options.find((option) => option.id === optionId) ?? null;
 }
 
-// --- rows ----------------------------------------------------------------------------------
-
-// The saved default of one section as the parts a HEADER line paints (S21): the section key, the
+// The saved default of one section as the parts a HEADER line paints: the section key, the
 // option id exactly as the catalog and a settings document spell it, and the document that holds it
 // (`video: pexels · project`). A section with nothing stored reads `video: not chosen`, and a host
 // that cannot say which document holds a value states the value alone — never a guessed scope.
@@ -600,7 +594,7 @@ function poolEntryOf(option) {
 
 // One option row: its label and its state, and — for a Wan pool entry — its download size and
 // whether it fits in the detected video memory (`wan/engine.ts`'s ESTIMATE, never a measurement).
-// The saved default and its scope ride the header, so no row carries a bracket default any more.
+// The saved default and its scope ride the header, so no row carries a bracket default.
 function optionRowParts(session, option) {
   const parts = [['value', option.label]];
   const entry = poolEntryOf(option);
@@ -635,8 +629,6 @@ function loginCommandOf(session, option) {
   return id === '' ? '' : `${LOGIN_COMMAND}${id}`;
 }
 
-// --- the actions -----------------------------------------------------------------------------
-
 // `d` and `s`. The write is the one `settings.writeVideoSetting` argument, so the section key, the
 // option validation and the untrusted-project refusal stay that module's; a refusal it raised is
 // shown with its own fixed sentence and nothing else is written.
@@ -653,7 +645,7 @@ async function saveDefault(session, section, option, documentName) {
     return false;
   }
   reloadSettings(session);
-  // S26: the header now reads the saved value and its scope, so the save is not also a chat line.
+  // The header reads the saved value and its scope, so the save is not also a chat line.
   notifyWithoutPanel(session, documentName === 'global'
     ? MESSAGES.global_saved(section.id, option.label)
     : MESSAGES.project_saved(section.id, option.label));
@@ -664,8 +656,6 @@ function confirmationLines(confirmation) {
   if (!isPlainObject(confirmation) || !Array.isArray(confirmation.lines)) return [];
   return confirmation.lines.filter((line) => typeof line === 'string' && line.trim() !== '');
 }
-
-// --- the install progress overlay -------------------------------------------------------------
 
 // The rendered monitor, and nothing else: these functions neither read the host nor write a byte, so
 // a suite asserts the lines a person would see without a terminal.
@@ -709,7 +699,7 @@ function progressLines(view) {
   return rows;
 }
 
-// The same facts as ONE status line, for a host without the overlay seam. It regresses nothing: the
+// The same facts as ONE status line, for a host without the overlay seam. The
 // status key is the one the command already used.
 function progressStatus(view) {
   const state = isPlainObject(view) ? view : {};
@@ -808,8 +798,8 @@ function createInstallProgress(session, initial) {
 // row repainted. A piper row with no engine, no pinned binary and no installer is stated in its own
 // sentence and nothing is asked, spawned or written. A cancel, a refusal and a failure all leave the
 // option as it was.
-// ONE refusal, in both places it is owed: the chat notice the panel has always posted AND the line
-// under the list, so a refusal from `enter` can never look like nothing happened (S22).
+// ONE refusal, in both places it is owed: the chat notice AND the line
+// under the list, so a refusal from `enter` can never look like nothing happened.
 function refuse(session, text) {
   session.refusal = text;
   session.notify(text, 'error');
@@ -869,7 +859,7 @@ async function installOption(session, option, repaint) {
     // on its own and a probe that never answers cannot leave the panel busy and deaf. Re-probing the
     // whole catalog instead would put a hung probe of an unrelated option in the key path.
     void askOption(session, option, repaint);
-    // S26: the row now says it is installed, so the chat states it only where no row is drawn.
+    // The row says it is installed, so the chat states it only where no row is drawn.
     notifyWithoutPanel(session, MESSAGES.installed(option.label));
     return true;
   } catch (error) {
@@ -885,14 +875,14 @@ async function installOption(session, option, repaint) {
   }
 }
 
-// S18: Pi 1.8 hands `/login` to its own terminal handler before any extension sees it and exposes no
+// Pi 1.8 hands `/login` to its own terminal handler before any extension sees it and exposes no
 // function that starts a login, so this hand-off writes Pi's own command into the editor AND submits
 // it, which is what opens the login panel without the person typing anything. The submit is ONE
 // synthetic Enter pushed into the terminal's input on the next tick — after the host restored the
 // editor the panel was mounted over — and it is sent only while the editor still holds exactly the
 // command written here, so a draft typed in the meantime is never submitted. This is the mechanism
 // `lib/image-generation/command.ts` ships; it is restated here because a video module may not require
-// the image slice (a rule `tools/video-sd-binding.test.js` pins), and it is ONE function, not one per
+// the image slice, and it is ONE function, not one per
 // option. No credential is read, written or stored here, and no Pi private module is called.
 function submitEditorText(holds) {
   try {
@@ -921,7 +911,7 @@ function canHandOffLogin(session) {
 
 // The hand-off itself: Pi's own `/login <provider id>` into the editor and the injected submit seam
 // (the real one is `submitEditorText` above). Returning true means a login was opened; nothing is
-// written, no key is read and, S26, nothing is said: the person sees the login panel open, and the
+// written, no key is read and nothing is said: the person sees the login panel open, and the
 // row they left already read `no key`.
 function handOffToLogin(session, option) {
   const command = loginCommandOf(session, option);
@@ -952,7 +942,7 @@ function handOffToLogin(session, option) {
 
 // `enter` on a row: what that row's state needs. A local option that is not installed is the only
 // action that installs; an API option with no key opens Pi's own `/login` for that provider; a ready
-// option needs nothing, so it is silent (S26: the row says ready and the footer lists d and s);
+// option needs nothing, so it is silent (the row says ready and the footer lists d and s);
 // anything else is refused with a sentence that names the missing answer.
 async function configureOption(session, section, option, repaint) {
   const state = stateOfOption(session, option);
@@ -961,8 +951,6 @@ async function configureOption(session, section, option, repaint) {
   if (state === 'ready') return false;
   return refuse(session, MESSAGES.not_configured(option.label));
 }
-
-// --- the overlay component --------------------------------------------------------------------
 
 function createPicker({ session, tui, theme, keybindings, done, rowsAvailable }) {
   const view = { screen: 'sections', section: 0, index: 0, busy: false, closed: false };
@@ -1014,7 +1002,6 @@ function createPicker({ session, tui, theme, keybindings, done, rowsAvailable })
     invalidate();
   }
 
-  // --- the frame -----------------------------------------------------------------------------
   // Every rule below computes its fill from the PLAIN text it is about to paint, so a painted line
   // is exactly as wide as the plain one and nothing is measured through an escape sequence.
 
@@ -1080,7 +1067,7 @@ function createPicker({ session, tui, theme, keybindings, done, rowsAvailable })
     return currentSection().options.map((option) => ({ parts: optionRowParts(session, option) }));
   }
 
-  // The header lines above the list (S21): one per section with its saved default and that default's
+  // The header lines above the list: one per section with its saved default and that default's
   // scope, plus the ONE read-only GPU line, or the section in hand for an option screen. They are
   // asked fresh on every frame, so a `d`/`s` write moves its own line and nothing else.
   function headerRows() {
@@ -1150,7 +1137,7 @@ function createPicker({ session, tui, theme, keybindings, done, rowsAvailable })
       return;
     }
     const option = currentOption();
-    // S18: the input slot the login command goes into lives BEHIND this panel, so the panel closes
+    // The input slot the login command goes into lives BEHIND this panel, so the panel closes
     // first and the hand-off is the last thing this key does. A host with no editor keeps the panel
     // and the shipped sentence instead.
     const leaving = stateOfOption(session, option) === 'no key' && canHandOffLogin(session);
@@ -1159,7 +1146,7 @@ function createPicker({ session, tui, theme, keybindings, done, rowsAvailable })
     act(() => configureOption(session, currentSection(), option, invalidate));
   }
 
-  // S19: `cancel` goes BACK one level — from a section's options to the section list, and only from
+  // `cancel` goes BACK one level — from a section's options to the section list, and only from
   // the section list out of the panel — so each footer advertises what its own level does. It is
   // answered BEFORE the busy guard: an action still in flight keeps running and reports its own
   // outcome through the session, so going back (or closing) is never a cancelled action. Every later
@@ -1205,8 +1192,6 @@ function createPicker({ session, tui, theme, keybindings, done, rowsAvailable })
   return { render, handleInput, invalidate };
 }
 
-// --- the fallback for a host with ui.select only ------------------------------------------------
-
 // One selection, answered as an index into `lines`, or `null` for a cancel, an unknown answer, a
 // host that throws or a closed prompt.
 async function selectLine(ui, title, lines) {
@@ -1227,7 +1212,7 @@ async function selectLine(ui, title, lines) {
 async function runSelectFallback(session) {
   const ui = session.ui;
   // A `select` has no header row, so each line carries the header's facts too: the section row states
-  // its saved default and the document it lives in (S21), and the option step's prompt states the
+  // its saved default and the document it lives in, and the option step's prompt states the
   // same sentence the option screen's header would.
   const sectionIndex = await selectLine(
     ui,
@@ -1252,8 +1237,6 @@ async function runSelectFallback(session) {
   return { ok: true, cancelled: false };
 }
 
-// --- the real dependencies ---------------------------------------------------------------------
-
 // The platform an install is decided for: the catalog's own key, or the Node platform on a host the
 // catalog does not name, so the sentences still distinguish Windows from the rest.
 function installPlatform() {
@@ -1263,7 +1246,7 @@ function installPlatform() {
 
 // Every file a Piper install fetches, in the order it fetches them (the binary first when one is
 // installed, then each voice's own pair), in the shared formatter's file shape. The formatter states
-// the licence and the digest policy ONCE, so seven files no longer print seven of each (S20).
+// the licence and the digest policy ONCE, so seven files do not print seven of each.
 function piperFilesOf(catalog) {
   const files = [];
   const voices = isPlainObject(catalog) && Array.isArray(catalog.voices) ? catalog.voices : [];
@@ -1315,9 +1298,9 @@ function pinnedRow(catalog, platform) {
 //    from the same detection, so the text cannot name a tool the code would not run. When neither uv
 //    nor pipx answers (pip on Windows) the command states that one sentence and runs nothing.
 //
-// T6 (S8, L8): the four local Wan pool entries are FOUR options of the `video` section and they
-// route to `wan/install.ts`, which owns their three layers. Nothing else changes: `piper` answers
-// exactly what it answered before and every other id still answers `null`.
+// The four local Wan pool entries are FOUR options of the `video` section and they
+// route to `wan/install.ts`, which owns their three layers. `piper` answers
+// them, and every other id answers `null`.
 //
 // Everything it runs is the fixed-argv machinery of `piper/install.ts` and the injected runner — the
 // tar runner and the bounded transport are its own, and only it owns the unpacking argv.
@@ -1388,7 +1371,7 @@ function createInstaller({ installRoot, catalog, fetchImpl, platform, resolveEng
     return detected;
   }
 
-  // S22: the one npx command, through the injected runner, bounded like the Piper engine install and
+  // The one npx command, through the injected runner, bounded like the Piper engine install and
   // wired to the caller's cancel signal. An exit code other than zero is the ONE fixed failure
   // sentence; cancel is read first, because an abort kills the child and looks like a failure.
   async function installHyperframes(options: InstallCallOptions) {
@@ -1437,7 +1420,7 @@ function createInstaller({ installRoot, catalog, fetchImpl, platform, resolveEng
 
   return {
     async confirmation(optionId) {
-      // S22: HyperFrames is reachable only through `npx`, so "installing" it is fetching the pinned
+      // HyperFrames is reachable only through `npx`, so "installing" it is fetching the pinned
       // package into the npx cache. Nothing is detected first: the command is fixed, and the doctor
       // it runs is what reports a missing Node or ffmpeg.
       if (optionId === 'hyperframes') {
@@ -1450,7 +1433,7 @@ function createInstaller({ installRoot, catalog, fetchImpl, platform, resolveEng
       }
       // Both paths continue into the voices, so both confirmations name every voice file that will
       // be downloaded, in ONE call: a confirmation that stopped at the engine would authorize less
-      // than it runs, and one call per file would repeat the licence and the digest (S20).
+      // than it runs, and one call per file would repeat the licence and the digest.
       const row = pinnedRow(catalog, hostPlatform);
       if (row !== null) {
         return { mode: 'native', lines: sharedConfirmationLines({ files: [piperRowFile(row), ...piperFilesOf(catalog)] }) };
@@ -1535,7 +1518,7 @@ function createVideoCommandDeps({ ctx, pi, env = process.env, resolveEngine }: C
     readSettings: () => ({
       global: settings.readVideoSettings({ ctx: globalOnly, env }),
       effective: settings.readVideoSettings({ pi, ctx: live, env }),
-      // S21: which document holds each key, read from the two documents on their own. The merge
+      // Which document holds each key, read from the two documents on their own. The merge
       // above is untouched, so this can only say where a value came from.
       scope: settings.readVideoSettingScopes({ ctx: live, env }),
     }),
@@ -1554,15 +1537,13 @@ function createVideoCommandDeps({ ctx, pi, env = process.env, resolveEngine }: C
       run,
     }),
     serviceNames: auth.SERVICES,
-    // S7/S9: the detected card, asked once by the pass (never before the first frame). It draws the
+    // The detected card, asked once by the pass (never before the first frame). It draws the
     // section header's one line and the pool rows' fit word.
     gpu: () => detectGpu(),
-    // S18: the ONE Enter the login hand-off pushes; a suite injects its own so no test typewrites.
+    // The ONE Enter the login hand-off pushes; a suite injects its own so no test typewrites.
     submitLogin: submitEditorText,
   };
 }
-
-// --- the command -------------------------------------------------------------------------------
 
 type CommandOptions = { args?: any; ctx?: any; pi?: any; env?: any; deps?: any };
 
@@ -1585,11 +1566,11 @@ async function runVideoGenerationCommand(options: CommandOptions = {}) {
     // reads no file and the header cannot claim a GPU nobody looked for.
     gpu: null,
     gpuLine: null,
-    // The last refusal an `enter` raised, drawn under the list (S22).
+    // The last refusal an `enter` raised, drawn under the list.
     refusal: null,
   };
 
-  // The panel is mounted FIRST (S14): nothing is probed, written or awaited before the person can read
+  // The panel is mounted FIRST: nothing is probed, written or awaited before the person can read
   // it, and a probe that never answers costs a row its word instead of costing the panel its frame.
   // The picker starts the pass itself, from its own mount.
   if (typeof ui.custom === 'function') {

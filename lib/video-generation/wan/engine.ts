@@ -1,5 +1,5 @@
 'use strict';
-// T6 (S8, S9 — video-providers-local): the engine layer of the local Wan option.
+// The engine layer of the local Wan option.
 //
 // What this module owns: three cheap questions a panel and a confirmation ask before anything is
 // installed, each answered from plain file reads and from `detectGpu`'s output — never from a native
@@ -16,7 +16,7 @@
 //    `present: false` with `version: null`, and a throwing file system is the same absent answer —
 //    never an exception.
 //    The prefix is NOT this package's own directory: it is shared with every extension the agent has
-//    installed (S24, measured: `<agent dir>/npm/package.json` is the agent's own `pi-extensions`
+//    installed (measured: `<agent dir>/npm/package.json` is the agent's own `pi-extensions`
 //    manifest, and the binding sits in that same `node_modules`). So detection also reports WHOSE
 //    manifest it found there — `own` (nothing there, or a manifest this package wrote), `shared`
 //    (someone else's) or `unreadable` (there, but it does not parse) — and never repairs, renames or
@@ -28,7 +28,7 @@
 //    sentence naming the missing piece and telling the person to install the Vulkan loader and the
 //    driver for this GPU from their distribution. It never names a package manager (`pacman`, `apt`,
 //    `dnf`, `brew`) and never offers to install a system package: this package installs none.
-// 3. `fitOf(entry, gpu)` — the ESTIMATE the picker draws (T9): `fits`, `may not fit`, or `not checked`
+// 3. `fitOf(entry, gpu)` — the ESTIMATE the picker draws: `fits`, `may not fit`, or `not checked`
 //    when the memory could not be read. It is the sum of the entry's three files against the detected
 //    video memory, and nothing else: it is NOT a measurement of what a generation really needs.
 //

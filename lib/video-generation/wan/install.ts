@@ -1,21 +1,21 @@
 'use strict';
-// T6 (S8, S20 — video-providers-local): the three install layers of the local Wan option.
+// The three install layers of the local Wan option.
 //
-// The order is S8's, and it is the piper option's own order: DETECT first, install only what is
+// The order is the piper option's own: DETECT first, install only what is
 // missing, and say what will be installed before doing it.
 //
 //   1. Vulkan: detect only. This package installs no system package and names no package manager, so
 //      a missing loader or driver is a REFUSAL with one fixed sentence (`engine.ts` owns the words),
 //      and the panel shows that sentence without asking anything.
 //   2. The binding, when it is missing: `npm` through the injected runner with the shared fixed argv
-//      (`lib/sd-binding.js`), bounded at 120 s and wired to the caller's cancel signal, after a
+//      (`lib/shared/sd-binding.ts`), bounded at 120 s and wired to the caller's cancel signal, after a
 //      confirmation that names the package, the version, the registry, the exact command and — on
 //      linux-x64 only, where it was measured — the unpacked size. The prefix is not this package's
-//      own directory: it is the agent's extension directory, shared with every extension (S24), and
+//      own directory: it is the agent's extension directory, shared with every extension, and
 //      the confirmation says so when the manifest there is not this package's. An exit code alone is
 //      not success: the binding must really be on disk afterwards, at the pinned version, with the
 //      directory's own manifest still parsing, or the install refuses and no model is fetched.
-//   3. The model, through the T5 downloader (`./download.ts`), which skips what is verified, checks
+//   3. The model, through `./download.ts`, which skips what is verified, checks
 //      the free disk, verifies each digest and forwards its progress. This layer adds no rule of its
 //      own and passes the caller's `onProgress` through unchanged.
 //
@@ -55,7 +55,7 @@ const MESSAGES = Object.freeze({
   prefix_missing: 'Refused: the agent directory is unknown, so the stable-diffusion binding cannot be installed.',
   binding_failed: (prefix) =>
     `The stable-diffusion binding could not be installed, so no Wan model was downloaded: run \`${manualCommand(prefix)}\` and try again.`,
-  // S24(b): npm said yes, so the binding must really be there now. Each case is ONE sentence naming
+  // npm said yes, so the binding must really be there now. Each case is ONE sentence naming
   // the directory and the command that can finish or repair it by hand; a manifest that no longer
   // parses is a refusal too, because the directory is shared with every extension the agent has.
   binding_still_missing: (prefix) =>
@@ -90,7 +90,7 @@ function unverified(code, prefix) {
  * The Wan installer: `confirmation(entryId)` and `install(entryId, { signal, onProgress })`.
  *
  * `detect` answers `{ gpu, binding }` and defaults to `detectGpu()` plus `detectBinding()`;
- * `installModels` defaults to the T5 downloader. `platform` picks `npm` or `npm.cmd` exactly as the
+ * `installModels` defaults to `./download.ts`. `platform` picks `npm` or `npm.cmd` exactly as the
  * image slice's own install does.
  */
 function createWanInstaller(options) {
@@ -147,7 +147,7 @@ function createWanInstaller(options) {
   // The ONE line about the binding: the package and the version, the registry it comes from, the
   // exact command the install runs, and the measured unpacked size where it was measured. When the
   // prefix's manifest is not this package's, the same line says that directory is the agent's own
-  // extension directory, where every other extension lives (S24a): a person deciding about an install
+  // extension directory, where every other extension lives: a person deciding about an install
   // into it must read that before saying yes.
   function bindingLine(binding) {
     const size = platform === 'linux' ? `; ${BINDING_UNPACKED_LINUX}` : '';
@@ -159,7 +159,7 @@ function createWanInstaller(options) {
   async function confirmation(entryId) {
     const entry = entryOf(entryId);
     const facts = factsOf();
-    // The Vulkan question is FIRST and it is asked before anything else is said (S8 layer 1).
+    // The Vulkan question is FIRST and it is asked before anything else is said.
     const vulkan = detectVulkan({ gpu: facts.gpu });
     if (!vulkan.ready) return { mode: 'refused', command: null, lines: [vulkan.sentence] };
     if (prefix === null) return { mode: 'refused', command: null, lines: [MESSAGES.prefix_missing] };
@@ -204,8 +204,8 @@ function createWanInstaller(options) {
       throw failed(prefix);
     }
     // npm's exit code is not the promise: the binding must really be there now, at the pinned version,
-    // and the directory's own manifest must still parse. That directory is the agent's extension one
-    // (S24), so a manifest this run broke is a refusal naming it, never a silent success; a shared
+    // and the directory's own manifest must still parse. That directory is the agent's extension one,
+    // so a manifest this run broke is a refusal naming it, never a silent success; a shared
     // manifest that still parses is exactly the healthy case and passes.
     const after = factsOf();
     const binding = isPlainObject(after.binding) ? after.binding : {};

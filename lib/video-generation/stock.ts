@@ -1,5 +1,5 @@
 'use strict';
-// T2 (S2, S6 — video-generation): stock retrieval from the two providers the video section offers.
+// Stock retrieval from the two providers the video section offers.
 //
 // WHERE the provider comes from is not decided here: `provider` is an ARGUMENT, chosen by the caller
 // from the `video` section (`sections.ts`), so this module never picks one and never guesses.
@@ -26,20 +26,20 @@
 //   Pixabay image. A tie is broken by the URL's own codepoints, so the pick never depends on the
 //   order the answer happened to list its files in.
 // - `stockFetch({provider, candidate, cache, getKey?, fetch, maxBytes})` — ONE bounded download of
-//   `candidate.downloadUrl` into the content-addressed cache of T14, and the entry
+//   `candidate.downloadUrl` into the content-addressed cache, and the entry
 //   `{digest, path, kind, source, licence, licenceUrl, author, width, height, duration?}`. The
 //   recorded `source` is the MEDIA URL, never an API URL, and the media request carries NO key and
 //   no header of its own: the download link needs none, so no key is resolved for it at all
 //   (`getKey` is accepted for the caller's uniform dependency object and never called).
 //
-// Determinism (S6). The candidate list is SORTED by provider, then id (numerically when both ids are
+// Determinism. The candidate list is SORTED by provider, then id (numerically when both ids are
 // digits) and then page URL, so a rerun over the same answer answers the same order; the provider's
 // own relevance ranking is not preserved, because it is not stable across calls. The limit is
 // bounded to 1..20 (Pixabay's own minimum page size of three is requested and then trimmed back).
 // The `maxBytes` download bound defaults to 64 MiB and the search answer is read under one bound of
 // its own. The digest the cache answers is a SHA-256 of the bytes, so a rerun resolves the same file.
 //
-// Credentials (S11). A key comes from the injected `getKey(service)` and NOWHERE else. A missing key
+// Credentials. A key comes from the injected `getKey(service)` and NOWHERE else. A missing key
 // refuses with ONE fixed sentence naming the provider and `/video-generation`. Pixabay's key travels
 // in the request URL's QUERY, so that URL is never logged, echoed, put in an error, recorded as a
 // source or written to a sidecar; the request URL is built, handed to `fetch` and then dropped.
@@ -143,7 +143,7 @@ const FALLBACK_SENTENCE = 'The stock request could not be completed.';
 // from anything a provider, a caller or a key says.
 const MESSAGES = Object.freeze({
   provider_invalid: 'A stock request needs the stock provider the video section chose.',
-  // T7 (S12): the stock direction of the section rule. One fixed sentence, naming the command that
+  // The stock direction of the section rule. One fixed sentence, naming the command that
   // changes the section, and never the caller's own words.
   needs_stock: 'The video section is set to a local Wan model, so stock footage cannot be used: choose Pexels or Pixabay with /video-generation.',
   kind_invalid: 'A stock search asks for video or image.',
@@ -198,9 +198,7 @@ function isNonblankString(value) {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-// --- the arguments ------------------------------------------------------------------------
-
-// Whether an option id is one of the two stock providers. The section rule of S12 reads this: a
+// Whether an option id is one of the two stock providers. The section rule reads this: a
 // stock operation under a local Wan model, and generation under a stock one, are the two directions
 // one configured option cannot satisfy at once.
 function isStockOption(optionId) {
@@ -257,8 +255,6 @@ function cacheOf(value) {
   return value;
 }
 
-// --- URLs ---------------------------------------------------------------------------------
-
 function parsedUrl(value) {
   if (!isNonblankString(value)) return null;
   try {
@@ -298,8 +294,6 @@ function checkedMediaUrl(provider, value) {
   if (!provider.mediaHosts.includes(url.hostname.toLowerCase())) throw refuse('host_refused', provider.label);
   return url;
 }
-
-// --- answers ------------------------------------------------------------------------------
 
 function declaredLengthOf(response) {
   const headers = response && response.headers;
@@ -436,8 +430,6 @@ function statusFailure(provider, status) {
   if (status >= 500 && status <= 599) return refuse('server_error', provider.label);
   return refuse('request_failed');
 }
-
-// --- candidates ---------------------------------------------------------------------------
 
 function idOf(value) {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
@@ -647,8 +639,6 @@ function compareCandidates(left, right) {
   return left.pageUrl > right.pageUrl ? 1 : 0;
 }
 
-// --- the search request --------------------------------------------------------------------
-
 function orientationParameter(provider, kind, orientation) {
   if (orientation === undefined) return null;
   if (provider.id === 'pixabay' && kind === 'video') return null;
@@ -782,8 +772,6 @@ async function stockSearch(options: StockSearchSeam = {}) {
   }
   return safe.slice(0, limit);
 }
-
-// --- the media download --------------------------------------------------------------------
 
 function checkedCandidate(provider, candidate) {
   if (!isObject(candidate)) throw refuse('candidate_invalid', provider.label);

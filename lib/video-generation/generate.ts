@@ -1,5 +1,5 @@
 'use strict';
-// T7 (S11, S12 — video-providers-local): the local Wan generation behind `video_generate`.
+// The local Wan generation behind `video_generate`.
 //
 // What this module owns: ONE clip, from the configured pool entry to an `.mp4` file the assets tool
 // records. It never picks the model (the `video` section's option is the model), never downloads,
@@ -7,14 +7,13 @@
 // loads the shared binding through a SEAM (`loadBinding`, never at module load), opens one context,
 // generates ONE answer, encodes it through the package's runner seam and answers the provenance.
 //
-// THE MODEL TAKES A FRAME COUNT, NOT SECONDS. S11: a `seconds` value is converted with the entry's
+// THE MODEL TAKES A FRAME COUNT, NOT SECONDS. A `seconds` value is converted with the entry's
 // own `fps` (`wan/catalog.ts`), snapped to the documented frame shape of `4k+1` (`framesFor`, with
 // the rule stated once there) and refused when it lands below five frames instead of being rounded
 // up. Width and height are snapped to multiples of 16 (`snappedSide`); the presets the catalog does
-// not own live here, one table per entry, because S11 defers them to the entry's own presets and the
-// catalog was fixed to gain only `fps`.
+// not own live here, one table per entry, and the catalog states only each entry's `fps`.
 //
-// UNVERIFIED, stated rather than pretended (S15; no model is installed on this machine, so every
+// UNVERIFIED, stated rather than pretended (no model is installed on this machine, so every
 // number below comes from the binding's own document or from expectation, never from a measured
 // run):
 //   - the frame rate per entry (`wan/catalog.ts` marks it);
@@ -24,7 +23,7 @@
 //   - the pixel format the binding reports per channel count (`PIXEL_FORMATS`);
 //   - the encode bound (`encodeTimeoutMs`: 60 s plus one second per frame, capped at one hour).
 // The context options ARE the binding's documented ones (`diffusionModelPath`, `vaePath`,
-// `t5xxlPath`, per L2 and `image-generation/local/runtime.ts`'s own role table), and no entry of the
+// `t5xxlPath`, matching `image-generation/local/runtime.ts`'s own role table), and no entry of the
 // pool is an A14B, so `highNoiseDiffusionModelPath` is never set.
 //
 // Cancellation is the caller's `signal`: the context's own `abort()` stops the run in flight, the
@@ -52,7 +51,7 @@ const { componentPath } = require('./wan/store.ts');
 // produced here, so the record claims nothing about where it may be used.
 const GENERATED_SOURCE = 'generated';
 
-// Determinism is declared on the answer, not implied (S11): the seed and the files the request names
+// Determinism is declared on the answer, not implied: the seed and the files the request names
 // ask for the same clip, and the bytes are NOT promised to be identical, because the driver, the
 // backend and the binding version are what decide the pixels. The word is `seeded`, never
 // `deterministic`, and the note is ONE sentence the confirmation and the answer share.
@@ -68,11 +67,11 @@ const FFMPEG = 'ffmpeg';
 const FFPROBE = 'ffprobe';
 
 // The frame shape the model accepts: a count of the form `4k+1`, and never fewer than five frames.
-// Source: S11 states the documented shape, and the upstream Wan requirement is that the frame count
+// The upstream Wan requirement is that the frame count
 // be one more than a multiple of four.
 const FRAME_STEP = 4;
 const MIN_FRAMES = 5;
-// A side is a multiple of 16 pixels: the documented shape S11 names for the frame size.
+// A side is a multiple of 16 pixels: the documented frame shape.
 const SIZE_STEP = 16;
 // The clip length a call that names no `seconds` gets. UNVERIFIED: five seconds is the length both
 // Wan families document, and their own frame caps land on the same 5 s at their own rate.
@@ -80,7 +79,7 @@ const DEFAULT_SECONDS = 5;
 // A Wan seed is 32-bit unsigned, the same range the image slice hands its runtime.
 const MIN_SEED = 0;
 const MAX_SEED = 4294967295;
-// The Wan sampling shift. UNVERIFIED option name and value, from the binding's API document (L2).
+// The Wan sampling shift. UNVERIFIED option name and value, from the binding's API document.
 const FLOW_SHIFT = 5;
 
 // The encode bound: a minute to start the encoder plus a second per frame, capped at the runner's own
@@ -155,11 +154,9 @@ function isAborted(signal) {
   return Boolean(signal) && signal.aborted === true;
 }
 
-// --- the rules ---------------------------------------------------------------------------
-
-// Whether a configured option is one of the pool entries. The generation direction of S12 reads it:
-// stock footage under a Wan model, and generation under stock, are the two directions one option
-// cannot satisfy at once.
+// Whether a configured option is one of the pool entries. The generation direction of the section
+// rule reads it: stock footage under a Wan model, and generation under stock, are the two directions
+// one option cannot satisfy at once.
 function isPoolOption(optionId) {
   return typeof optionId === 'string' && POOL.some((entry) => entry.id === optionId);
 }
@@ -172,7 +169,7 @@ function profileOf(entry) {
   return profile;
 }
 
-// The model takes a frame COUNT. The documented shape is `4k+1` (S11), so a raw `seconds * fps` is
+// The model takes a frame COUNT. The documented shape is `4k+1`, so a raw `seconds * fps` is
 // snapped to the nearest count of that shape, the closest legal value rather than a floor.
 function framesFor(seconds, fps) {
   const raw = seconds * fps;
@@ -180,7 +177,7 @@ function framesFor(seconds, fps) {
   return steps * FRAME_STEP + 1;
 }
 
-// A side of the frame is a multiple of 16 (S11), and never zero.
+// A side of the frame is a multiple of 16, and never zero.
 function snappedSide(value) {
   return Math.max(SIZE_STEP, Math.round(value / SIZE_STEP) * SIZE_STEP);
 }
@@ -224,8 +221,6 @@ function confirmationText(request) {
     determinismLine(),
   ].join('\n');
 }
-
-// --- the request -------------------------------------------------------------------------
 
 // The prompt, the seed, the frame count and the size the call asked for, validated BEFORE the binding
 // is touched. `seed: null` means the caller gave none and one is drawn later; a supplied 0 is
@@ -290,8 +285,6 @@ function readRequest(input) {
   };
 }
 
-// --- the binding -------------------------------------------------------------------------
-
 // The shape this build is aligned to: a module whose `StableDiffusionContext` answers an async
 // `create` (the published binding declares it as a class, and an object with the same static works
 // too), and a context that can generate video. Anything else is no binding, never a raw TypeError.
@@ -319,7 +312,7 @@ function loadBinding(options) {
 // only when every component file is on disk), so this module trusts it and turns a path it cannot
 // build into the same not-installed refusal instead of probing a second time.
 
-// The three component paths of the entry, in the order the catalog states them (S9): the diffusion
+// The three component paths of the entry, in the order the catalog states them: the diffusion
 // model, the umt5 text encoder and the VAE. No entry of the pool is an A14B, so no high-noise model
 // is named.
 function contextOptionsOf(entry, installRoot) {
@@ -388,8 +381,6 @@ function factsOf(detect, agentDir) {
     return {};
   }
 }
-
-// --- the frames and the encode ------------------------------------------------------------
 
 // The frames the binding answered, checked: an array of raw frames of the size and channel count the
 // request asked for, every one filled exactly. Anything else is no clip and gets the fixed sentence.
@@ -468,8 +459,6 @@ function removeDir(dir) {
   }
 }
 
-// --- the one generation -------------------------------------------------------------------
-
 /**
  * One clip, or the confirmation that asks for one.
  *
@@ -506,7 +495,7 @@ async function generateClip(options) {
     assetOf: input.assetOf,
   });
 
-  // The confirmation is the caller's own flag and no state is kept between calls (S11): the first
+  // The confirmation is the caller's own flag and no state is kept between calls: the first
   // call answers the fixed sentence and the second, with `confirm: true`, does the work.
   if (input.confirm !== true) {
     return {

@@ -1,19 +1,19 @@
 'use strict';
-// T7 (S5 — video-generation): HyperFrames, the OPTIONAL second render engine, reached through npx.
+// HyperFrames, the OPTIONAL second render engine, reached through npx.
 //
 // What this module owns: the pinned runtime, the doctor that says whether the runtime is there, the
 // workspace the engine is pointed at, the static refusal of a composition the engine may not run, and
 // the five-step pipeline that turns that workspace into one video file. It is NOT the base engine:
 // `ffmpeg` is (`compose/video.ts`), and this module has no ffmpeg render path at all, so a missing
 // runtime can only be refused. That refusal — a structured blocker naming the missing piece — is the
-// whole point of S5: nothing here ever switches engine silently.
+// whole point of the refusal: nothing here ever switches engine silently.
 //
 // THE VERSION IS PINNED. `HYPERFRAMES_VERSION` is the one version this package ships against, written
 // into a frozen constant so no caller can ask for `latest` and no rerun can pull a different package:
 // every child argv names `hyperframes@0.7.17` exactly. The package is reached as `npx --yes
 // hyperframes@0.7.17 <step> …`, needing Node >= 22 and ffmpeg, and each child gets a fixed argv array
 // and a bounded timeout through the injected `run(bin, argv, { timeoutMs, cwd? })` — the
-// `execFile`-shaped seam of invariant 9. `cwd` is optional and only carried when the caller names one:
+// `execFile`-shaped seam of a fixed argv. `cwd` is optional and only carried when the caller names one:
 // the engine's steps select their workspace through the working directory, so `renderHyperframes`
 // passes the workspace it just materialized.
 //
@@ -74,7 +74,7 @@
 // On success it reads the duration through the injected `probe(file)` — seconds or `{ duration }`, as
 // the rest of the compose phase reads one — and answers `{ ok: true, engine, output, duration }`.
 // Every result declares `determinism: 'not guaranteed'`, because a browser render is not
-// byte-reproducible (S6). `quality` is the closed set `draft | standard | high`, default `standard`,
+// byte-reproducible. `quality` is the closed set `draft | standard | high`, default `standard`,
 // exported as `QUALITIES` so a caller refuses with this module's own set instead of a second copy of
 // it; `fps` is required, because the frame rate is the caller's timeline and not a guess of this
 // module.
@@ -352,10 +352,6 @@ async function doctor({ run, cwd, offline }: DoctorSeam = {}) {
   });
 }
 
-// ---------------------------------------------------------------------------------------------
-// The static refusal of a composition the engine may not run.
-// ---------------------------------------------------------------------------------------------
-
 // `src`, `href` and `srcset` attribute values, in any quoting style. The lookbehind keeps a
 // `data-src` and an `xlink:href` out of the scan: only a bare attribute name is a reference the
 // browser loads on its own.
@@ -435,10 +431,6 @@ function checkHtml(html) {
   }
   return html;
 }
-
-// ---------------------------------------------------------------------------------------------
-// The workspace.
-// ---------------------------------------------------------------------------------------------
 
 // A key order that does not depend on the caller's insertion order, applied all the way down, so the
 // same metadata always answers the same bytes.
@@ -599,10 +591,6 @@ function materializeWorkspace(input: WorkspaceInput = {}) {
     assets: Object.freeze(files.map((file) => file.name)),
   });
 }
-
-// ---------------------------------------------------------------------------------------------
-// The pipeline.
-// ---------------------------------------------------------------------------------------------
 
 // The one place an engine argv is built: the pinned package, one step, and that step's own flags.
 function npxArgv(step, rest) {

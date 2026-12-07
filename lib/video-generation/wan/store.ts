@@ -1,5 +1,5 @@
 'use strict';
-// T5 (S9, S10 — video-providers-local): where the local Wan models live.
+// Where the local Wan models live.
 //
 // What this module owns: ONE root, injected by the caller and never chosen here (the caller passes
 // the video install root `videoRoots().installRoot`, `<agentDir>/video/models`, the same root the

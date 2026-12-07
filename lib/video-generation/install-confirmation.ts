@@ -1,10 +1,9 @@
 'use strict';
-// T12 (S20 — video-providers-local): the ONE formatter every install confirmation is built from.
+// The ONE formatter every install confirmation is built from.
 //
-// S20 was reported with a screenshot: the Piper dialog printed, for each of its seven files, a
-// `Download:` line, a `Licence: MIT` line and a `Digest:` line, so the same licence and the same
-// digest wording appeared seven times and the dialog filled the screen. The rule that every file is
-// NAMED stays; the facts the files share are said ONCE:
+// Every file the install concerns is NAMED, and the facts the files share are said ONCE: a
+// per-file licence and digest line would repeat the same wording for every file and fill the dialog,
+// which on the Piper install's seven files is most of the screen. The shape:
 //
 //   Download: <name>, <bytes>        one line per file still to download, name and size only
 //   Total: <bytes>                   one line, the bytes of THIS install

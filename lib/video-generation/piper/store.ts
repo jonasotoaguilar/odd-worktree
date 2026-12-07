@@ -1,5 +1,5 @@
 'use strict';
-// T13 (S12 — video-generation): the on-disk half of the piper install.
+// The on-disk half of the piper install.
 //
 // What this module owns: ONE root, injected by the caller and never chosen here (the caller passes
 // `<agentDir>/video/models`). Under it, two things and nothing else:
@@ -549,7 +549,7 @@ function installedVoice(base, voiceId) {
   return { id: record.id, path: dir, bytes, files, licence: record.licence };
 }
 
-// The one probe both `listInstalled` and the T10 readiness answer use: `{ platform }` or `{ voice }`,
+// The one probe both `listInstalled` and the readiness answer use: `{ platform }` or `{ voice }`,
 // answered with the real bytes on disk, or `null` when that component is not installed. It never
 // throws: a probe reports, and an unusable root is simply not an installed one.
 function isInstalled(root, spec) {

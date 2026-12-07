@@ -1,5 +1,5 @@
 'use strict';
-// T1 (S4 — video-generation): the `google` option of the `tts` section, Cloud Text-to-Speech.
+// The `google` option of the `tts` section, Cloud Text-to-Speech.
 //
 // What this module owns: ONE synchronous call, the voice families that carry a free monthly
 // allowance, the 5,000-byte input bound Google states, and the fixed sentences of a refusal. The
@@ -172,8 +172,6 @@ function confirmationLines({ key, voice, family, characters }) {
   return lines;
 }
 
-// --- the 5,000-byte split --------------------------------------------------------------------
-
 // A sentence ends at its terminal punctuation followed by a space or the end of the text, or at a
 // line break: the marks piper listens to, so a split never falls inside a word.
 const SENTENCE_END = /[.!?…]+(?=\s|$)|\n/gu;
@@ -216,8 +214,6 @@ function splitForLimit(text, limit = MAX_INPUT_BYTES) {
   if (current !== '') parts.push(current);
   return parts;
 }
-
-// --- the wire --------------------------------------------------------------------------------
 
 function statusRefusal(status) {
   if (status === 400) return refusal('bad_request');

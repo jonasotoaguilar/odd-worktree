@@ -1,21 +1,21 @@
 'use strict';
-// T10 (S8, S13 — video-generation): the CLOSED catalog of configuration sections and options.
+// The CLOSED catalog of configuration sections and options.
 //
 // `/video-generation` lists exactly these four sections, in this order: `video` (where the moving
 // pixels come from), `tts` (the narration), `music` and `engine` (the renderer). Each section holds
 // its options in a fixed order, and every option is one of two kinds:
 // - `kind: 'local'` — installed on this machine; a `service` key would name a credential it does
 //   not have, so a local option never carries one;
-// - `kind: 'api'` — reached through the API of `service`, whose key Pi holds (S11).
+// - `kind: 'api'` — reached through the API of `service`, whose key Pi holds.
 //
 // One local option needs neither an install nor a key: the cut-aligned synthesizer (`synth`), which
 // is `alwaysReady`. That is the only always-ready fact the catalog states, because every other
 // local option has a binary to install and every API option has a key to configure.
 //
 // The catalog is FROZEN all the way down, and this module exports lookups only: there is no
-// `registerSection`, no `addOption` and no mutable map, so no later task can widen what the command
-// offers. `SECTIONS` is the data a renderer walks; `sectionIds`, `optionsOf` and `isOption` are the
-// lookups every other module uses instead of hard-coding a name.
+// `registerSection`, no `addOption` and no mutable map, so nothing outside this file can widen
+// what the command offers. `SECTIONS` is the data a renderer walks; `sectionIds`, `optionsOf` and
+// `isOption` are the lookups every other module uses instead of hard-coding a name.
 //
 // `optionsOf` refuses a section outside the catalog with one fixed sentence; `isOption` answers a
 // boolean for a (section, option id) pair and is the only place that decides whether a stored value
@@ -36,7 +36,7 @@ function api(id, label, service) {
   return Object.freeze({ id, label, kind: 'api', service });
 }
 
-// T6 (S9, L8): the four pool entries are four options of the `video` section, in pool order, each
+// The four pool entries are four options of the `video` section, in pool order, each
 // with the entry id as its option id — so the stored value names the model and a person choosing a
 // row is choosing the model, with no new settings key and no second picker. The label names the
 // family and the quantization, which is what tells two rows of the same family apart.

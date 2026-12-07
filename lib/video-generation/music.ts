@@ -1,5 +1,5 @@
 'use strict';
-// T4 (S4, S6 — video-generation): the two music sources of `video_assets`, `music_search` and
+// The two music sources of `video_assets`, `music_search` and
 // `music_synthesize`.
 //
 // SOURCE ONE — `musicSearch`: royalty-free search through the OFFICIAL Freesound API.
@@ -38,7 +38,7 @@
 // - a master fade-out of `min(1.5, duration/4)` seconds at the tail;
 // - a SEEDED PRNG (mulberry32, one stream per channel) that is the only source of noise: never
 //   `Math.random`, never the clock, never a file, so the same inputs are byte-identical bytes and
-//   therefore the same SHA-256 (S6), and a different seed is different audio. The WAV header
+//   therefore the same SHA-256, and a different seed is different audio. The WAV header
 //   carries no timestamp.
 //
 // The bounds: `duration` 1..600 s (which is also the sample-count bound: the frame count is
@@ -46,7 +46,7 @@
 // 64 cuts, and cuts that must be finite numbers ascending inside `0..duration`. A refused input
 // writes nothing.
 //
-// STORAGE IS THE CALLER'S: both functions take the cache of T14 as an injected parameter and name
+// STORAGE IS THE CALLER'S: both functions take the shared cache as an injected parameter and name
 // no location. `musicSynthesize` stores the WAV with `cache.put` and answers the digest and the
 // verified path, with the seed, the mood and the tempo the render CONSUMED — the defaults included —
 // so the request can be repeated from the entry alone. `musicFetch` stores a download in the same
@@ -114,8 +114,6 @@ function isNumber(value) {
 function isObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
-
-// --- the Freesound search -----------------------------------------------------------------
 
 const SEARCH_ENDPOINT = 'https://freesound.org/apiv2/search/text/';
 // The one field list this client asks for. `tags` is read for nothing here: the candidate shape
@@ -408,8 +406,6 @@ async function musicSearch({
   return { candidates: safe };
 }
 
-// --- the one download ---------------------------------------------------------------------
-
 // The byte cap of one preview when the caller names none: a music preview is a few megabytes.
 const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
 
@@ -551,8 +547,6 @@ async function musicFetch({ candidate, cache, fetch: fetchImpl, maxBytes }: Musi
   const file = await store.resolve(digest);
   return fetchResult({ digest, file, checked, author });
 }
-
-// --- the synthesizer ----------------------------------------------------------------------
 
 const SAMPLE_RATE = 48000;
 const CHANNELS = 2;

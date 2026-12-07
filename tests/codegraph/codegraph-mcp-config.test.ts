@@ -19,7 +19,7 @@ const dir = () => {
 };
 after(() => scratch.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 
-const write = (agentDir, value, mode) => {
+const write = (agentDir, value, mode?) => {
   const file = path.join(agentDir, 'mcp.json');
   fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value, null, 2), mode === undefined ? {} : { mode });
   return file;

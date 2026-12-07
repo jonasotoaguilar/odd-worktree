@@ -212,8 +212,8 @@ async function sessionsAtOnce(dir, project, count) {
   const startAt = Date.now() + 800;
   const sessions = Array.from({ length: count }, () => {
     const child = spawn(process.execPath, [WORKER, dir, project, String(startAt), 'stdin', 'lock'], { stdio: ['pipe', 'pipe', 'ignore'] });
-    const closed = new Promise((resolve) => child.once('close', () => resolve()));
-    const result = new Promise((resolve) => {
+    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+    const result = new Promise<any>((resolve) => {
       let out = '';
       const done = () => {
         try {
@@ -253,7 +253,7 @@ test('S3: sessions that try at the very same instant: exactly one gets the lock,
 test('S3: a holder that is killed leaves a lock the next session recognises as stale', async () => {
   const { dir, project } = scratch();
   const child = spawn(process.execPath, [WORKER, dir, project, '0', '60000', 'lock'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  await new Promise((resolve) => child.stdout.once('data', () => resolve()));
+  await new Promise<void>((resolve) => child.stdout.once('data', () => resolve()));
   assert.equal(isInitLocked(project, { dir }), true);
   child.kill('SIGKILL');
   await new Promise((resolve) => child.once('close', resolve));
@@ -314,7 +314,7 @@ test('S3: the lock stays held while the init process lives, even when the sessio
 
 test('S3 real: a session that exits while its init process goes on leaves the lock held until that process ends', async () => {
   const { dir, project } = scratch();
-  const out = await new Promise((resolve) => {
+  const out = await new Promise<any>((resolve) => {
     const child = spawn(process.execPath, [WORKER, dir, project, '0', '30000', 'orphan'], { stdio: ['ignore', 'pipe', 'ignore'] });
     let text = '';
     child.stdout.on('data', (chunk) => (text += chunk));
@@ -425,7 +425,7 @@ test('S3: the kind of a holder survives adopting the process it started', () => 
 
 test('S3 real: the shell of a spawned init dies while the init goes on: the lock stays held and no session takes it over', async () => {
   const { dir, project } = scratch();
-  const out = await new Promise((resolve) => {
+  const out = await new Promise<any>((resolve) => {
     const child = spawn(process.execPath, [WORKER, dir, project, '0', '30000', 'shell'], { stdio: ['ignore', 'pipe', 'ignore'] });
     let text = '';
     child.stdout.on('data', (chunk) => (text += chunk));
@@ -520,7 +520,7 @@ function clockAt(runDir, offset) {
  * undefined) or is being replaced (an unreadable one). No case can pause another session inside that window, so it
  * recreates exactly what a reader sees there and lets the holder's own release be the next thing to touch it.
  */
-function takeoverWindow(state, record) {
+function takeoverWindow(state, record?) {
   const runDir = path.join(state, 'run');
   fs.rmSync(runDir, { recursive: true, force: true });
   fs.mkdirSync(runDir);
@@ -534,7 +534,7 @@ function takeoverWindow(state, record) {
  */
 async function holderBlockedInAttempt(dir, project, options = {}) {
   const coordinator = syncLease({ dir, pollMs: 5, requestWaitMs: 20_000, ...options });
-  let release = () => {};
+  let release: any = () => {};
   const blocked = new Promise((resolve) => {
     release = resolve;
   });
@@ -659,7 +659,7 @@ test('S3: a stale lease token never releases the lease the session that took it 
   const runs = [];
   // A's record speaks of a sync that started longer ago than any sync can last, so B rightly takes the lease over.
   const stale = syncLease({ dir, pollMs: 5, requestWaitMs: 20_000, now: () => Date.now() - SYNC_LEASE_MAX_AGE_MS - 60_000 });
-  let finishA = () => {};
+  let finishA: any = () => {};
   const aMayEnd = new Promise((resolve) => {
     finishA = resolve;
   });
@@ -797,8 +797,8 @@ function runWorker(dir, project, holdMs, mode = 'sync', startAt = 0) {
   const child = spawn(process.execPath, [WORKER, dir, project, String(startAt), String(holdMs), mode], { stdio: ['ignore', 'pipe', 'ignore'] });
   let out = '';
   let announced = false;
-  let announce = () => {};
-  const firstLine = new Promise((resolve) => {
+  let announce: any = () => {};
+  const firstLine = new Promise<any>((resolve) => {
     announce = resolve;
   });
   const read = () => {
@@ -814,7 +814,7 @@ function runWorker(dir, project, holdMs, mode = 'sync', startAt = 0) {
     out += chunk;
     read();
   });
-  const result = new Promise((resolve) => {
+  const result = new Promise<any>((resolve) => {
     child.on('close', () => {
       read();
       try {

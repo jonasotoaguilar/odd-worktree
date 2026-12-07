@@ -51,7 +51,7 @@ const echo = (message) => handshake(message) ?? (message.method === 'tools/call'
   ? { jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: `${message.params.name}:${message.params.arguments.query ?? message.params.arguments.symbol}` }] } }
   : undefined);
 
-function setup(overrides = {}) {
+function setup(overrides: any = {}) {
   const spawns = [];
   const children = [];
   const spawn = (command, options) => {

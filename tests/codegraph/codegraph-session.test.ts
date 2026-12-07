@@ -19,7 +19,7 @@ function fakePi() {
   };
 }
 
-function setup(overrides = {}) {
+function setup(overrides: any = {}) {
   const pi = fakePi();
   const calls = { agentTools: [], mcp: [], prepare: [], compaction: [], init: [], edit: [], card: [], native: [], nativeDispose: 0, dispose: 0, notices: [] };
   const impl = {
@@ -362,7 +362,7 @@ test('a search call that lands in another checkout gets no reminder text', async
 // answers `undefined` for every other tool and whenever nothing is in flight, and the promise it does answer
 // with is bounded and never rejects.
 
-const searchCall = (toolName = 'explore_code', input = { query: 'a' }) => ({ toolName, input, toolCallId: 'call-1' });
+const searchCall = (toolName = 'explore_code', input: any = { query: 'a' }) => ({ toolName, input, toolCallId: 'call-1' });
 
 function gateOf() {
   let release;

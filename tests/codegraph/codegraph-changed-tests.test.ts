@@ -21,7 +21,7 @@ const MONEY = impact([
 const TWO_CASES = "const { rate, unrelated } = require('../../lib/money.js');\ntest('rate case', () => {\n  rate();\n});\ntest('other case', () => {\n  unrelated();\n});\n";
 
 /** The three seams, answering by what the call asked for. */
-function stubs(plan = {}) {
+function stubs(plan: any = {}) {
   const git = [];
   const codegraph = [];
   const reads = [];

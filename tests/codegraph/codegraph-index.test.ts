@@ -106,7 +106,7 @@ function fakeLock(log, held) {
 }
 
 /** A coordinator that runs the attempt here and now, like a session that found the lease free. */
-const runsHere = (log) => ({
+const runsHere = (log?) => ({
   request: async (project, attempt) => {
     if (log !== undefined) log.push(`coordinate:${project}`);
     const result = await attempt(() => {});
@@ -1134,7 +1134,7 @@ test("S3: a foreign index created inside this session's creation window is never
       if (path.basename(target) === '.codegraph' && !fs.existsSync(target)) {
         fs.mkdirSync(target);
         fs.writeFileSync(foreignDb, foreign);
-        const error = new Error(`EEXIST: file already exists, mkdir '${target}'`);
+        const error: any = new Error(`EEXIST: file already exists, mkdir '${target}'`);
         error.code = 'EEXIST';
         throw error;
       }
@@ -1830,7 +1830,7 @@ test('S2: without the codegraph CLI a session prepares nothing, and the probe ha
  * A checkout that already has an index: the only state where the verdict is asked for. It is a git checkout by default,
  * because that is the only place a rebuild is ever allowed; `{ git: false }` builds the plain directory case.
  */
-function indexed(prefix, payload = 'old', options = {}) {
+function indexed(prefix, payload = 'old', options: any = {}) {
   const base = temp(prefix);
   if (options.git !== false) fs.mkdirSync(path.join(base, '.git'));
   fs.mkdirSync(path.join(base, '.codegraph'), { recursive: true });

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-// S4 (T10, L13): `/files` is its own extension now, and the two loaders a suite replaces are the one
-// piece of it its readers do not own. Pi loads each entry as its own module instances (jiti
-// `moduleCache: false`), so the loaders live on ONE process-wide slot instead of a module variable:
-// these tests import the seam TWICE under distinct URL suffixes — two module instances, exactly the
-// shape a second entry sees — and prove they read and write the same loaders.
+// The two loaders a suite replaces are the one piece of `/files` its readers do not own. Pi loads each
+// entry with its own module instance (jiti `moduleCache: false`), so the loaders live on ONE
+// process-wide slot instead of a module variable: these tests import the seam TWICE under distinct URL
+// suffixes — two module instances, exactly the shape a second entry sees — and prove they read and
+// write the same loaders.
 const SLOT = Symbol.for("odd-worktree/files-seams/v1");
 const SEAM = new URL("../../lib/extension-support/files-seams.ts", import.meta.url).href;
 

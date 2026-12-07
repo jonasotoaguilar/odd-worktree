@@ -1,9 +1,9 @@
 'use strict';
-// S4 (T10b): the four prompt blocks a session's system prompt carries, in the ONE order the monolith
-// appends them — the ODD worktrees rules, the CodeGraph section with the `bash` line, the
-// `## Code comments` rules and the user's own name.
+// The four prompt blocks a session's system prompt carries, in the ONE order they are appended — the
+// ODD worktrees rules, the CodeGraph section with the `bash` line, the `## Code comments` rules and the
+// user's own name.
 //
-// WHY THIS SUITE EXISTS. Two of the four are their own entries now (`extensions/comments.ts`,
+// WHY THIS SUITE EXISTS. Two of the four are contributed by other entries (`extensions/comments.ts`,
 // `extensions/identity.ts`), and Pi discovers entries with `readdirSync` and loads each one with its own
 // module instances, so nothing promises that either loaded before the core. An entry that registered
 // its own `before_agent_start` could therefore land its block in front of the worktree rules. The

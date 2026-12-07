@@ -1,15 +1,15 @@
 'use strict';
-// S4 (T10): the USAGE group's three moments — the widget binding and the two usage sources of
-// `session_start`, the row re-sync of `turn_end` and the teardown of `session_shutdown` — and WHERE
-// each one sits among the other owners' lines of the same host handler.
+// The USAGE group's three moments — the widget binding and the two usage sources of `session_start`, the
+// row re-sync of `turn_end` and the teardown of `session_shutdown` — and WHERE each one sits among the
+// other owners' lines of the same host handler.
 //
-// WHY THIS SUITE EXISTS. The group is the `extensions/usage.ts` entry now, and Pi discovers entries with
+// WHY THIS SUITE EXISTS. The group is contributed by `extensions/usage.ts`, and Pi discovers entries with
 // `readdirSync` and loads each one with its own module instances, so nothing promises that it loaded
 // before the core. An entry that registered its own `session_start`/`turn_end`/`session_shutdown` could
 // paint the peak row BEFORE the rail was re-registered at a session boundary, re-sync it after the warp
 // boundary had already decided, or tear the rows and the timer down after the skills machine of the
 // session was cleared. The mechanism is the core's: it keeps the ONE handler of each event and asks a
-// process-wide channel for that moment's pieces at the exact point the monolith ran them
+// process-wide channel for that moment's pieces at the exact point this handler already ran them
 // (`lib/extension-support/process-slot.ts`), so the entry only registers pieces. This suite is the
 // witness: the same two entries loaded in BOTH orders, against one host each, paint, re-sync and tear
 // down in the same place relative to the other owners.
@@ -153,7 +153,7 @@ async function scenario(order) {
     return perHook;
   };
   // A session boundary on a REPUBLISHED shell API: the boundary re-registers the rail on it, and that
-  // is the line the monolith's usage block sat after.
+  // is the line the usage block sits after.
   globalThis[SHELL_SLOT] = publishedShellApi(calls);
   const sessionStart = await run('session_start');
   const turnEnd = await run('turn_end');

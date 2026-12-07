@@ -1,10 +1,10 @@
 'use strict';
-// Invariant 22 and S4 (T10b): WHERE the skill observations sit is a contract, and extracting the
-// group into `extensions/skills.ts` must not be able to move it.
+// WHERE the skill observations sit is a contract, and contributing the group from
+// `extensions/skills.ts` must not move it.
 //
 // Pi discovers entries with `readdirSync` and loads each one with its own module instances, so the
 // order two entries register in is not something either can promise. The mechanism is therefore the
-// core's: it keeps one observation per event, at the point the monolith registered the group, and
+// core's: it keeps one observation per event, at the point it already held, and
 // runs the handlers the skills entry registered as pieces on a process-wide channel. This suite is
 // the witness, through the host calls only: the same entries loaded in BOTH orders dispatch a
 // `tool_call` in the same order, and the refusal a call that breaks two rules shows is the same one.
@@ -120,8 +120,8 @@ describe('the skills observations keep the monolith position whatever order the 
       assert.ok(skillAnswer.reason.includes('skills/x/SKILL.md'), `the reason names the file it read: ${skillAnswer.reason}`);
       assert.match(skillAnswer.reason, /read skill files with the `read` tool/, 'and the tool that replaces the reader');
 
-      // Invariant 22: the worktree refusal is the one shown, because its observation registered
-      // before the skills one — the same answer in both load orders.
+      // The worktree refusal is the one shown, because its observation registered before the skills
+      // one — the same answer in both load orders.
       const answer = await refuse(hooks, bash(BOTH), cwd);
       assert.equal(answer?.block, true, 'the call is refused');
       assert.match(answer.reason, /`worktree_create`/, `the worktree refusal is the one shown: ${answer.reason}`);

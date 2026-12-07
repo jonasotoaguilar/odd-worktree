@@ -1,15 +1,12 @@
 'use strict';
-// Shared loader for the standalone extension: the extension is plain JS under
-// a .ts name, so a test copies it to a scratch .mjs with the two Pi package
-// imports stubbed and imports it with a fake `pi` object. The lib override
-// points the copied module at this package's own lib/ directory.
+// Shared loader for the extensions: each entry is plain JS under a .ts name, so a test copies it to a
+// scratch .mjs with the Pi package imports stubbed and imports it with a fake `pi` object. The lib
+// override points the copied module at this package's own lib/ directory.
 //
-// S4 (T10): `extensions/` may hold SEVERAL entry points, and Pi discovers every
-// top-level `extensions/*.ts` and every `extensions/*.ts` as its own
-// extension loaded on its own. So the loader loads each of them, one scratch copy
-// per entry, all against the SAME fake `pi`, in alphabetical order of path, and
-// merges what they register in that load order. With one entry — today's tree — it
-// is the single copy it always was.
+// `extensions/` may hold SEVERAL entry points, and Pi discovers every top-level `extensions/*.ts` and
+// every `extensions/*/index.ts` as its own extension loaded on its own. So the loader loads each of
+// them, one scratch copy per entry, all against the SAME fake `pi`, in alphabetical order of path, and
+// merges what they register in that load order.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -42,7 +39,7 @@ const SRC = path.resolve(EXTENSIONS_DIR, 'odd-worktree-tools.ts');
 // it: the one published object, never an import.
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 
-// T3/L12 and S1: the native CodeGraph tool names the package registers. `expectedAgentTools(base)` is `base` plus those
+// The native CodeGraph tool names the package registers. `expectedAgentTools(base)` is `base` plus those
 // five, sorted, exactly when the CodeGraph CLI resolves on this process's PATH — the same probe the extension's own
 // registration gate and `settleInstall` below use — and `base` (sorted) otherwise. Every suite that asserts a literal
 // tool list reads it from here, so none of them can drift from that gate: the list is the package's own tools with the
@@ -67,10 +64,10 @@ const TYPE_STUB = [
   '};',
 ].join('\n');
 
-// S2/S3 (native-shell API T5): an entry statically imports the shell API from
+// An entry statically imports the shell API from
 // `../lib/shell-api/extension.ts` — odd-worktree's own code, which publishes the API slot at
 // module load and arms the shell surfaces. A plain-JS suite may import neither a `.ts` file nor
-// its TypeScript graph, so that import is stubbed here exactly like the two Pi package imports:
+// its TypeScript graph, so that import is stubbed here exactly like the Pi package imports:
 // the scratch `.mjs` gets a no-op factory and the slot is whatever the fixture publishes (see
 // `installDefaultShellApi`).
 const SHELL_API_IMPORT = 'import shellApiExtension from "../lib/shell-api/extension.ts";';
@@ -83,7 +80,7 @@ const IMPORTS_TO_STUB = [
   ['import { Type } from "@earendil-works/pi-ai";', TYPE_STUB],
   ['import { defineTool } from "@earendil-works/pi-coding-agent";', 'const defineTool = (def) => def;'],
   [SHELL_API_IMPORT, SHELL_API_STUB],
-  // S4 (T10): a grouped entry that gates on the published slot imports the shell API's own
+  // An entry that gates on the published slot imports the shell API's own
   // `lib/shell-api/api.ts` for the ONE thing that import does at module load — publish the object, so
   // the gate answers the same way whatever order the host picked. A plain-JS suite cannot import a
   // `.ts` graph, and the fixture publishes the slot itself unless a suite opted out
@@ -96,7 +93,7 @@ function stubOnce(source, needle, replacement) {
   return source.split(needle).join(replacement);
 }
 
-// S4 (T10): the entry points Pi would load from `extensions/`, in the order it loads them. A
+// The entry points Pi would load from `extensions/`, in the order it loads them. A
 // top-level `*.ts` is an extension; so is a directory's `index.ts`. Anything else there — a
 // helper module, a fixture — is not an entry, and a stray `.ts` would otherwise load as one.
 function entryPoints() {
@@ -118,7 +115,7 @@ function entryPoints() {
 // entry's imports — the shared `lib/extension-support/` seam among them — resolve wherever the copy
 // is written.
 //
-// S4 (T10): the URL carries a per-load id. The host loads each extension with jiti
+// The URL carries a per-load id. The host loads each extension with jiti
 // `moduleCache: false`, so no load ever shares in-memory module state with another — not with a
 // sibling entry, not with the next `/reload`. A real file URL is cached by Node per process, which
 // would hand every later load the FIRST load's module and hide exactly the reload behaviour the
@@ -139,11 +136,11 @@ function rewriteRelativeSpecifiers(source, entryPath, loadId) {
 }
 
 // The stubbed source is read once per entry per process; a test that asserts on the
-// source itself reads the file (`SRC` is the monolith's). With an argument it answers that ONE
+// source itself reads the file (`SRC` is the core entry's). With an argument it answers that ONE
 // entry — the module a single entry's own load would compile (`loadExtension` loads the whole
 // directory that way, one scratch module per entry). With no argument it answers every entry as ONE
-// module that registers them all in load order (see `composedSource`), which is what a suite written
-// when the package had a single entry means by "the extension".
+// module that registers them all in load order (see `composedSource`), which is the shape a suite that
+// says "the extension" means.
 // Each CALL is one load, so each call rewrites the relative imports against a fresh module graph.
 const stubbed = new Map();
 
@@ -167,13 +164,13 @@ function stubbedSource(entryPath) {
   return rewriteRelativeSpecifiers(source, entryPath, loadCount);
 }
 
-// S4 (T10): `extensions/` holds several entries, and a suite that says "the extension" means the
-// package. Those suites were written against ONE module with one default export, so the no-argument
-// form builds one: every entry's `import` declarations are merged into a single header (two entries
-// import the same seam, and a module binds a name once), each entry's default export becomes a named
-// function, and one default export calls them in the order Pi loads them. Every entry's text is
-// still in the result, so a suite that asserts on a string reads the whole package; a suite that
-// loads it still gets one factory, and the named exports of the entry that has them.
+// `extensions/` holds several entries, and a suite that says "the extension" means the package. Those
+// suites were written against ONE module with one default export, so the no-argument form builds one:
+// every entry's `import` declarations are merged into a single header (two entries import the same seam,
+// and a module binds a name once), each entry's default export becomes a named function, and one default
+// export calls them in the order Pi loads them. Every entry's text is still in the result, so a suite
+// that asserts on a string reads the whole package; a suite that loads it still gets one factory, and
+// the named exports of the entry that has them.
 //
 // Two consequences of composing rather than loading each entry as its own module (which is what
 // `loadExtension` and the host do): the entries share one module instance of what they both import,
@@ -314,10 +311,9 @@ function keepFirstDeclaration(text, declaration) {
   return text.slice(0, first + declaration.length) + rest;
 }
 
-// S18 (issues-startup-performance T14) as amended by native-shell API T2/T5: the shell API is
-// NATIVE (`lib/shell-api/`, stubbed out of this plain-JS copy), so a host double
-// that publishes nothing on the slot gets an extension that registers NOTHING — every suite
-// here would then be asserting nothing. The fake host therefore HAS the shell API:
+// The shell API is NATIVE (`lib/shell-api/`, stubbed out of this plain-JS copy), so a host double that
+// publishes nothing on the slot gets an extension that registers NOTHING — every suite here would then
+// be asserting nothing. The fake host therefore HAS the shell API:
 // `defaultShellApi()` is the published object with the schema and version the code validates
 // and the members the surfaces this package contributes actually use — the rail's
 // `registerSection`, the `Cards` rows' `registerRows`, the design's `registerToolDesign`, the
@@ -392,13 +388,11 @@ function installDefaultShellApi() {
   return shellApi;
 }
 
-// S13 (issues-startup-performance T11, corrected): the two issues surfaces are
-// registered ONLY when the local presence probe finds `gh`, so a suite that asserts
-// on a surface which exists must not depend on the machine it runs on. That probe
-// is the real one — a directory walk over `process.env.PATH`, no child — and the
-// extension compiles its own `lib/issues/gh-issues.ts` instance per load (it purges the
-// lib require cache), so a `setGhWhich` seam set here could never reach it: PATH is
-// the lever, exactly as it is in production.
+// The two issues surfaces are registered ONLY when the local presence probe finds `gh`, so a suite that
+// asserts on a surface which exists must not depend on the machine it runs on. That probe is the real
+// one — a directory walk over `process.env.PATH`, no child — and the extension compiles its own
+// `lib/issues/gh-issues.ts` instance per load (it purges the lib require cache), so a `setGhWhich`
+// seam set here could never reach it: PATH is the lever, exactly as it is in production.
 //
 // `ghPath(mode)` builds the directory that answers the probe — `present` writes an
 // executable `gh` stub, `absent` writes nothing — and `withGhPath` puts it on PATH
@@ -433,13 +427,13 @@ async function withGhPath(mode, run) {
 // Load the extension with the injected `pi` double. Returns the registered
 // commands and tools keyed by name, exactly as the host received them.
 //
-// S18 (T14): the slot is checked ONCE, in the factory, and the vendored shell API's own factory
-// is stubbed here (no `.ts` may be imported by a plain-JS suite), so the fixture publishes the
-// shell API BEFORE the factory runs. With no shell API the extension registers nothing at all, so a
-// suite that wants that passes `{ shellApi: false }`.
+// The slot is checked ONCE, in the factory, and the vendored shell API's own factory is stubbed here (no
+// `.ts` may be imported by a plain-JS suite), so the fixture publishes the shell API BEFORE the factory
+// runs. With no shell API the extension registers nothing at all, so a suite that wants that passes
+// `{ shellApi: false }`.
 //
-// S13 (T11): `gh` is present on PATH unless the suite passes `{ gh: false }`, for the
-// same reason — the issues surfaces do not exist without it.
+// `gh` is present on PATH unless the suite passes `{ gh: false }`, for the same reason — the issues
+// surfaces do not exist without it.
 async function loadExtension(pi, options = {}) {
   const opts = options && typeof options === 'object' ? options : {};
   if (opts.shellApi !== false) installDefaultShellApi();
@@ -457,7 +451,7 @@ function settleInstall() {
     fs.writeFileSync(tools, '{}');
     return;
   }
-  // T4: the settled state is what the package writes — no `codegraph` entry in `mcp.json`, because the native tools
+  // The settled state is what the package writes — no `codegraph` entry in `mcp.json`, because the native tools
   // replace it, and per agent only the native names its role uses, read from the one table the package itself uses.
   const { AGENT_NATIVE_TOOLS, CODEGRAPH_AGENTS } = require('../../lib/codegraph/codegraph-agent-tools.ts');
   fs.writeFileSync(mcp, JSON.stringify({ mcpServers: {} }));

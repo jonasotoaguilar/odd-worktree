@@ -65,7 +65,7 @@ function identityByCwd(cwd) {
 
 // A harness over the module's one entry point: every seam is a fake, and each call
 // counts its reads, so "read only when the rule needs it" is observable.
-function harness(options = {}) {
+function harness(options: any = {}) {
   const reads = { identity: 0, defaultBranch: 0, currentBranch: 0 };
   const identity = 'identity' in options ? options.identity : PRINCIPAL;
   const defaultBranch = 'defaultBranch' in options ? options.defaultBranch : 'main';

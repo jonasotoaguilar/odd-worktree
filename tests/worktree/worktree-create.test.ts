@@ -36,7 +36,7 @@ const SHORT_BASE = BASE_SHA.slice(0, 7);
  * `initDefaultBranch` answer the two configuration queries; `holder` is the worktree
  * Git already lists for a branch.
  */
-function gitStub(overrides = {}) {
+function gitStub(overrides: any = {}) {
 	const refs = overrides.refs ?? { 'refs/heads/main': BASE_SHA };
 	const calls = [];
 	const git = async (cwd, args) => {

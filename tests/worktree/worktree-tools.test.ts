@@ -104,7 +104,7 @@ const PRESENCE = path.join(AGENT_HOME, 'gentle-agents', 'presence');
 // carries its workspace (the shape upstream orchestrator-presence.ts writes).
 function publishSession({
   sessionId, label = 'Worker', workspace, heartbeat = Date.now(), incarnationIndex = 1, discovery = true,
-} = {}) {
+}: any = {}) {
   fs.mkdirSync(PRESENCE, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(PRESENCE, 0o700); } catch { /* explicit mode is best effort */ }
   const sessionHash = crypto.createHash('sha256').update(sessionId).digest('hex');

@@ -78,7 +78,7 @@ function realSeams(git) {
 	};
 }
 
-function hooksFixture(t, options = {}) {
+function hooksFixture(t, options: any = {}) {
 	const fixture = realpathSync(mkdtempSync(join(tmpdir(), 'worktree-hooks-')));
 	t.after(() => rmSync(fixture, { recursive: true, force: true }));
 	const empty = join(fixture, 'empty');
@@ -118,7 +118,7 @@ function hooksFixture(t, options = {}) {
 		worktree,
 		commonDir,
 		git,
-		async run(runOptions = {}) {
+		async run(runOptions: any = {}) {
 			const gitCalls = [];
 			const runner = async (cwd, args) => {
 				gitCalls.push({ cwd, args });
@@ -129,7 +129,7 @@ function hooksFixture(t, options = {}) {
 					return { code: failure.status ?? 1, stdout: typeof failure.stdout === 'string' ? failure.stdout : '' };
 				}
 			};
-			const input = {
+			const input: any = {
 				mainRoot: main,
 				// The checkout whose uncommitted delta a copy reads is the one the caller
 				// stands in, so the fixture names it explicitly and defaults to main.
@@ -157,7 +157,7 @@ function writeLocalHooks(fixture, value) {
 
 // ---- An injected seam for the cases no host can promise ----
 
-function fakeWorld(options = {}) {
+function fakeWorld(options: any = {}) {
 	const mainRoot = '/main';
 	const worktree = '/worktree';
 	const kinds = new Map();

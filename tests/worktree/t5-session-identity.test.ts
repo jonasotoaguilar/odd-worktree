@@ -61,7 +61,7 @@ const incarnation = (n) => `3000000${n}-0000-4000-8000-00000000000${n}`;
 
 function publishPresence(home, {
   sessionId, label = 'Worker', workspace = null, heartbeat = NOW, incarnationIndex = 1, discovery = true,
-} = {}) {
+}: any = {}) {
   const dir = path.join(home, 'gentle-agents', 'presence');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(dir, 0o700); } catch { /* best effort */ }
@@ -90,7 +90,7 @@ function publishPresence(home, {
   return sessionHash;
 }
 
-function publishTransport(home, { sessionId, token = TOKEN_A, createdAt = NOW - 1000, endpoint = null } = {}) {
+function publishTransport(home, { sessionId, token = TOKEN_A, createdAt = NOW - 1000, endpoint = null }: any = {}) {
   const base = path.join(home, 'gentle-agents');
   const dir = path.join(base, 'transport', 'presence');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

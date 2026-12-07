@@ -1,6 +1,6 @@
 name: CI
 
-# Three gates: `node --test tests/*/*.test.js` (package.json `test`) on every
+# Three gates: `npm test`, i.e. `node --test` over every `tests/<module>/*.test.js` and `*.test.ts` except shell-api on every
 # Node the range `engines` declares (^22.19.0 || >=23.6.0), the shell API's own
 # suite (`node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`,
 # package.json `test:shell-api`) on the same versions, and `pnpm typecheck`
@@ -45,7 +45,7 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - name: Run the test suite
-        run: node --test tests/*/*.test.js
+        run: npm test
 
       # native shell API T5: the shell API is this package's own code, so its
       # suite lives with the other tests (`tests/shell-api/`). It is TypeScript,

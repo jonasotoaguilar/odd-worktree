@@ -1,8 +1,8 @@
 'use strict';
 // T7 (S9, S14, S17) and T10 (S20, S27): the `/files` command driven through the
 // registered handler and the fake host. The interactive panels themselves have
-// their own suites (tools/files-picker-view.test.js,
-// tools/files-scope-view.test.js); what this file proves is the COMMAND: that it
+// their own suites (tests/files/files-picker-view.test.ts,
+// tests/files/files-scope-view.test.ts); what this file proves is the COMMAND: that it
 // is registered with the other four, that a host without an overlay gets one
 // honest line instead of a throw, and that it wires the landed modules — the two
 // scope lists from Git and the ownership rule, the picker with its
@@ -153,7 +153,7 @@ function mountHost({ rows = 40 } = {}) {
  * custom entry per registration, which is the only durable record of them
  * (S35), so the double carries the same shape instead of a seam of its own.
  */
-function ctxFor(repo, ui, options = {}) {
+function ctxFor(repo, ui, options: any = {}) {
   const sessionId = options.sessionId === undefined ? 'thread-1' : options.sessionId;
   const registeredRoots = Array.isArray(options.registeredRoots) ? options.registeredRoots : [];
   return {
@@ -235,7 +235,7 @@ const helpers = {
   matchesKey: (data, name) => {
     const RAW = {
       '\u001b[A': 'up', '\u001b[B': 'down', '\u001b[C': 'right', '\u001b[D': 'left',
-      '\r': 'enter', '\n': 'enter',
+      '\r': 'enter',
       '\u001b': 'escape', '\t': 'tab', '\u0005': 'ctrl+e', '\u000f': 'ctrl+o',
       '\u000e': 'ctrl+n',
       '\u0015': 'ctrl+u', '\u000a': 'ctrl+j',

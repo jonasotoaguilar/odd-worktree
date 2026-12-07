@@ -109,7 +109,7 @@ const UNREGISTERED = scope({
   detail: detail({ lastCommitSubject: 'an unrelated checkout', changedFiles: 1, lastModifiedMs: NOW - 60 * 60_000, ahead: 0, behind: 0, comparison: 'main' }),
 });
 
-function mount(options = {}) {
+function mount(options: any = {}) {
   const selected = [];
   const closes = [];
   let renders = 0;

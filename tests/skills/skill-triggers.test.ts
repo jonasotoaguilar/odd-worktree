@@ -23,7 +23,7 @@ after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 let sequence = 0;
 
 /** One fixture skill: its `SKILL.md` and, when `manifest` is given, its own `hooks/triggers.json`. */
-function writeSkill({ name, manifest, disableModelInvocation = false }) {
+function writeSkill({ name, manifest, disableModelInvocation = false }: any) {
   const baseDir = path.join(scratch, `${name}-${sequence++}`);
   fs.mkdirSync(path.join(baseDir, 'hooks'), { recursive: true });
   const filePath = path.join(baseDir, 'SKILL.md');

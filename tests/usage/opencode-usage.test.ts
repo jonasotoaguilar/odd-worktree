@@ -38,7 +38,7 @@ function payload() {
   };
 }
 
-function response(data = payload(), options = {}) {
+function response(data: any = payload(), options: any = {}) {
   return { ok: true, redirected: false, url: USAGE_URL, json: async () => data, ...options };
 }
 

@@ -66,7 +66,7 @@ function plainChunks(text, width) {
   return rows.length > 0 ? rows : [''];
 }
 
-function render(preview, options) {
+function render(preview, options?: any) {
   return previewRows(preview, {
     width: 16,
     height: 6,

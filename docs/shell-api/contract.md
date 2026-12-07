@@ -41,7 +41,7 @@ The package's public entry exports exactly `registerRows`, `registerSection`,
 `createStore`, `STORE_SCHEMA_VERSION`, `VERSION`, the runtime helpers `shellApi`, `isShellApi`,
 `onShellApi`, the announcement channel `SHELL_READY_EVENT` (§9), and the
 row/provider/section/store/API types.
-`tools/shell-api/e2e.test.ts` pins that exact set. `requestRepaint` is the one contract member with no named
+`tests/shell-api/e2e.test.ts` pins that exact set. `requestRepaint` is the one contract member with no named
 export: a plugin reaches it through the published object (`api.requestRepaint`, §9). `snapshotProviders`, `snapshotSections`,
 `publishShellApi`, `announceShellReady` and every `…ForTests` seam are **internal**: they exist so
 the shell API's own backends and tests can drive one process, and they are not part of this
@@ -198,7 +198,7 @@ use them rather than `ctx.ui.input`.
 ### Visibility
 
 `visible` is the one row field the shell API never reads. It is handed to the host as the same function
-reference — `tools/shell-api/button-rows.test.ts:185-212` asserts that identity and that no field is added,
+reference — `tests/shell-api/button-rows.test.ts:185-212` asserts that identity and that no field is added,
 dropped or renamed — so whether a row shows is the plugin's own live state, evaluated by the
 renderer, not a shell API setting. The contract on it is two sentences (`lib/shell-api/types.ts:87-88`): hidden
 when it returns `false`, and a throw fails closed, so the row is hidden.
@@ -212,7 +212,7 @@ notice buffer of §8 nor the API's failure record; what the host does with that 
 business, as §7 records.
 
 The fail-closed sentence is the row contract's, and the only evaluator of it in this repository is the
-suite's fake host (`tools/shell-api/fake-host.ts:86-92`: no `visible` means visible, a throw returns `false`),
+suite's fake host (`tests/shell-api/fake-host.ts:86-92`: no `visible` means visible, a throw returns `false`),
 which models the host's renderer instead of proving it. The renderer itself is not in this workspace,
 and no test here makes a `visible()` throw. Nothing beyond those two sentences is promised.
 
@@ -400,7 +400,7 @@ frame.
 failure, the rows a menu build refused by name, a section's placement and frame, the transforms'
 last outcome, a tool or message line's selection and conflicts, a store file that could not be used.
 It is internal plumbing: no command prints it, a user never sees it, and the package's own tests in
-`tools/shell-api/` are what read it. A plugin author reads the drawn result, the INTEGRATIONS row and
+`tests/shell-api/` are what read it. A plugin author reads the drawn result, the INTEGRATIONS row and
 the notice channel instead. Where a paragraph below says "the record keeps …", that is what it means.
 
 ### The plugin's INTEGRATIONS line
@@ -465,7 +465,7 @@ What that buffer does with a repeated failure:
   after the `hasUI` check and before anything is armed (`lib/shell-api/extension.ts:211-222`). A session
   without a UI delivers nothing and marks nothing, so the message waits for the next one; a `notify`
   that throws leaves its message pending instead of losing it (`lib/shell-api/notices.ts:108-118`,
-  `tools/shell-api/notices.test.ts:198-228`). A failure that happens DURING a session is therefore not a toast
+  `tests/shell-api/notices.test.ts:198-228`). A failure that happens DURING a session is therefore not a toast
   right away: it is kept in the notice buffer immediately and appears in the TUI at the next
   `session_start` (the events listed in §9).
 - **Kept afterwards.** Delivered entries stay in the buffer (`lib/shell-api/notices.ts:122-129`) and are kept
@@ -946,7 +946,7 @@ every object it is handed — the rail part, the Pi theme, the terminal's sideba
 
 - when it finds them, it draws with them, and the record says `section frame: host`;
 - otherwise it draws with a byte-identical port of the same algorithm (proved against the host's
-  code transcribed into `tools/shell-api/section-panel.test.ts`) and the record says `section frame: fallback` plus the gap, naming exactly what was looked for.
+  code transcribed into `tests/shell-api/section-panel.test.ts`) and the record says `section frame: fallback` plus the gap, naming exactly what was looked for.
 
 ## Width discipline on the rail (N17, N18)
 
@@ -977,7 +977,7 @@ indent)` is `fitPanelLine("  " + left, right, width)`, and `fitPanelLine` pads `
 HOST-measured width, which is the whole of N17. A plain string row stays unpadded, byte for byte
 (`§11`, N10).
 
-**N19 — proved by a test, not by prose.** `tools/shell-api/rail-width.test.ts` models the host's rail path
+**N19 — proved by a test, not by prose.** `tests/shell-api/rail-width.test.ts` models the host's rail path
 (the fixed `hstack` basis, the one-column padding at `:414`, the `active` gate) and asserts that a
 contributed section leaves the main column where the host put it and that no contributed row exceeds
 the given width under the host's own measure — a CJK body row, a row containing a TAB, and an emoji
@@ -2063,7 +2063,7 @@ argument (`extensions/gentle-shell.ts:3409-3412`) — which is why it never froz
 The other candidates were measured and NOT acted on, because the numbers refused them: reading the
 persisted selection costs 3.5 µs per card per frame (0.35 ms at 100 cards, ~1 ms at 300 — steady, and
 0.1% of the old switch), and adopting a card after construction costs ~0.02 ms and one local
-invalidate per card, once. See `tools/shell-api/tool-design-cost.test.ts`, which pins the result by COUNTING
+invalidate per card, once. See `tests/shell-api/tool-design-cost.test.ts`, which pins the result by COUNTING
 calls instead of timing them: a switch invalidates no component, re-parses no Markdown row, requests
 exactly one differential frame, and performs at most one persisted-selection read per card per frame,
 whatever the number of Markdown rows in the transcript.
@@ -2081,7 +2081,7 @@ toggle moves `sectionRailDigest`, which the host's rail memo already keys on.
 Median of 7, 600 children, one switch: `plain` 697 ms before / 420 ms after, a host style 306 / 19 ms,
 a rail section toggle 99 / 3 ms. The control that keeps the zeros honest: a host card whose frame key
 omits the style is the only case an invalidation repairs, and it would deserve a LOCAL invalidate on that
-card, never the tree. `tools/shell-api/surface-repaint-cost.test.ts` bounds it by call counts (zero tree
+card, never the tree. `tests/shell-api/surface-repaint-cost.test.ts` bounds it by call counts (zero tree
 invalidations, zero prose re-parses, zero card invalidations, one differential frame, at 3 and at 200
 Markdown rows).
 
@@ -2450,7 +2450,7 @@ Three limits belong to the contract, not to the implementation:
   `ToolExecutionComponent` carrying `toolName` and a writable `toolDefinition`, and reports the card
   as an `(adoption)` failure instead of throwing when it does not.
 - The sidebar surface has been proven against a fake host that models the real rail shape
-  (`tools/shell-api/fake-sidebar.ts`), not in a running TUI. In particular, whether the widget Pi hands
+  (`tests/shell-api/fake-sidebar.ts`), not in a running TUI. In particular, whether the widget Pi hands
   the `tui` through renders nothing visible is **unconfirmed** (see
   [architecture.md](architecture.md) §12).
 - `current()` must read live state and `action()` must persist before returning. This is a

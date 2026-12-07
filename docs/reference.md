@@ -304,7 +304,7 @@ is left to the host.
 
 Deleting a checkout is refused while a live Pi session is working in it. The
 removal is **`/warp`'s `ctrl+d`**: it runs the guard
-(`lib/worktree-session-guard.js`) before the pending-change question and again
+(`lib/worktree/worktree-session-guard.ts`) before the pending-change question and again
 immediately before the removal, so a session that starts working in the checkout
 while the question is open still refuses there. This session's own checkout is
 refused with "warp first"; another session's is refused naming its real session
@@ -875,8 +875,9 @@ a pull request in both buckets counts once.
   `Symbol.for("odd-worktree/shell-api/v1")` slot, after its schema and version gate
   — or from the one `odd-worktree:shell-ready` announcement when the API
   publishes later. That API is this package's own code: `lib/shell-api/`, imported by
-  the entry as `../lib/shell-api/extension.ts`, so it publishes the slot at module
-  load, there is no runtime dependency and no import by package name, and nothing has
+  the core entry as `../lib/shell-api/extension.ts` and by each of the others as
+  `../lib/shell-api/api.ts`, which publishes the same slot, so it publishes the object at
+  module load, there is no runtime dependency and no import by package name, and nothing has
   to be installed beside this package for the section to exist (invariant 32). An
   INCOMPATIBLE object already on the slot — another plugin published first —
   registers nothing of this package's surface, and the package says so once in its own
@@ -965,9 +966,9 @@ a pull request in both buckets counts once.
 - **One cache, two halves, per repository.** The three scoped views live in one
   cache keyed by the repository identity the read was proven against, so a session
   that moves between checkouts never shows one repository's rows under another's
-  name. The first half is in-process (`lib/related-issues-cache.js`: no imports,
+  name. The first half is in-process (`lib/issues/related-issues-cache.ts`: no imports,
   no child process, no disk) and owns what a read MEANS — the plan, the merge,
-  the count invariant. The second is on disk (`lib/issues-cache-store.js`): one
+  the count invariant. The second is on disk (`lib/issues/issues-cache-store.ts`): one
   versioned document, `issues-cache.json` under `$XDG_CACHE_HOME/odd-worktree/`
   (else `~/.cache/odd-worktree/`), one entry per identity under the same key,
   bounded to the eight most recent identities and written through a temp file and
@@ -1012,7 +1013,7 @@ a pull request in both buckets counts once.
   total derived from rows the rail itself does not trust is a number it refuses to
   report.
 - **The pull requests have their own document.** The rail's second read is
-  persisted the same way and by its own module (`lib/prs-rail-store.js`): one
+  persisted the same way and by its own module (`lib/issues/prs-rail-store.ts`): one
   versioned document, `prs-rail.json` under the same cache directory, one entry per
   repository identity, bounded to the eight most recent and written through a temp
   file and a rename. It stores the two bucket rows, each bucket's total and the
@@ -1213,7 +1214,7 @@ matches nothing paints `No files match "<query>"`.
 **The query matches like fzf, never like a substring search.** A query is a set of
 space-separated terms, and every term must appear in the WHOLE path as a
 SUBSEQUENCE — its characters in order, gaps allowed — so `odd worktrres` finds
-`tools/odd-worktrees-prompt.test.js` and `slu` finds `src/lib/util.ts`. The terms
+`tests/odd/odd-worktrees-prompt.test.js` and `slu` finds `src/lib/util.ts`. The terms
 are ANDed, each matched on its own, so one matching term is not enough. A term
 carrying an uppercase character is matched case-sensitively and every other term
 case-insensitively — smart case — so `readme` finds `README.md` and `ReAdMe` finds
@@ -1346,7 +1347,7 @@ nothing more: the panel closes, focus stays in the input and the message still
 waits for you. A group row adds no file of its own, so `enter` on a folder or
 extension row sends only what `tab` marked and what the notes name. A file below
 the session's cwd is inserted as `@` plus its path from that cwd (`@AGENTS.md`,
-`@lib/view-layout.js`); any other file — one of another checkout, or one outside
+`@lib/shared/view-layout.ts`); any other file — one of another checkout, or one outside
 the cwd — is inserted as its real absolute path, because `@` resolves against the
 current directory and would name the wrong file.
 
@@ -1359,8 +1360,8 @@ middle dot, space) before every comment.
 
 ```text
 - @AGENTS.md
-- @lib/files-preview.js:76-89 · the margin, the added number and the comment chrome
-- @lib/files-picker-view.js · the send carries the notes out, nothing else does
+- @lib/files/files-preview.ts:76-89 · the margin, the added number and the comment chrome
+- @lib/files/files-picker-view.ts · the send carries the notes out, nothing else does
 ```
 
 A file carries one mode at a time, so its lines are one or the other: a
@@ -1578,7 +1579,7 @@ the elapsed time are identical in both; only the chrome differs.
 ## The cards the `activity` design paints
 
 The cards are a **design**, not a renderer and not a preference of this package.
-`lib/bash-design.js` registers one design (`odd-worktree.bash-activity`, label
+`lib/bash/bash-design.ts` registers one design (`odd-worktree.bash-activity`, label
 `activity`) through the shell API's `registerToolDesign`. The shell API owns Pi's one
 tool-renderer resolver, builds the host's own card (whatever `Card style` and
 `Card content` are chosen), reads its line in `/gentle:customize` → `Cards`
@@ -1593,7 +1594,7 @@ asked about them; on an older shell API the same design is registered for `bash`
 artifact, by the file card). `write` and `edit` are on that line through a SCOPE rather than a bare
 claim (shell API `0.9.0` and later): the line claims those two tools' calls only when
 `args.path` is a skill or an ODD artifact, which is the file card's own rule (`fileCardIdentity`,
-`lib/skill-odd-card.js`), so the design being asked about a write or an edit is the file card's
+`lib/cards/skill-odd-card.ts`), so the design being asked about a write or an edit is the file card's
 question and never a row of this design's own. A shell API older than `0.9.0` takes the same line
 without the scope and without `edit`, exactly as it did before, because a scoped registration there
 is refused WHOLE and would cost the `activity` design altogether; a release string that cannot be
@@ -1611,7 +1612,7 @@ on screen as well as new ones, and does not depend on extension load order. With
 shell API, or one older than `registerToolDesign`, nothing is registered.
 
 What the design changes is one thing on the card's heading row: bash's `$` mark becomes
-the family the classifier (`lib/bash-activity.js`) names for the command —
+the family the classifier (`lib/bash/bash-activity.ts`) names for the command —
 `⌕ exploring`, `✓ checking`, `⚠ destructive`, and so on — and a read-only shell tool's own
 `<glyph> <tool>` (`⌕ grep`, `⌖ find`, `☷ ls`) becomes `⌕ exploring`, because those three
 only read and run no command at all. Nothing else is renamed: the arguments after the mark stay where the
@@ -1623,7 +1624,7 @@ paints nothing for it — a read of a skill or an ODD artifact is the file card'
 card draws its own heading, and a read of anything else keeps the host's own call row (the file
 card may still draw that read's output pane while `Card file` is `color`), whichever resolver runs
 first.
-The identity rule is the file card's own (`lib/skill-odd-card.js`), so the two surfaces
+The identity rule is the file card's own (`lib/cards/skill-odd-card.ts`), so the two surfaces
 cannot disagree about which paths those are, and so is the list of tools that card claims
 (`read`, `edit`, `write`): a `grep` or an `ls` that names a skill's path is no file card's
 row, so this design keeps heading and framing it as it always did.
@@ -1683,7 +1684,7 @@ of text it can follow:
 Colour is a theme role, never a palette (`ctx.theme`): the label wears its family's role
 (`exploring` `mdLink`, `checking` `mdHeading`, `formatting`/`implementing` `syntaxFunction`,
 `publishing` `success`, `versioning` `warning`, `destructive` `error`, generic `bashMode`),
-and the whole frame (`lib/bash-frame.js`) is repainted in ONE role so no row shows two
+and the whole frame (`lib/bash/bash-frame.ts`) is repainted in ONE role so no row shows two
 colours side by side. The call's state speaks first: a running call wears `warning` on the
 frame, a failed one `error`, an idle one the family's role; the label keeps its family
 colour in every state. A finished call's duration (`120ms`, `1.2s`, in `dim`) is written
@@ -1735,7 +1736,7 @@ that file rather than as a bare tool row: a **customized skill** — anything be
 artifact**, anything below an `odd` folder. The convention is the FOLDER and nothing
 else: the file's own name decides no identity, which is why
 `skills/x/references/commands.md` is that skill's and `docs/SKILL.md` is an ordinary
-file. The identity is the path's components (`lib/skill-odd-card.js`): both separators
+file. The identity is the path's components (`lib/cards/skill-odd-card.ts`): both separators
 are read, so a Windows path classifies like a POSIX one, and `lib/skillset/notes.md`
 and `docs/oddity.md` are ordinary files because the folder name is a component, never
 a substring. A path naming both kinds is decided by the marker closest to the file, so
@@ -1789,7 +1790,7 @@ is written last — and expanded it is the whole document. A call that failed sa
 why at either level and wears the `error` role. Markdown is the shape a document is
 written in, not a property of where it lives: a `read` of any `.md` file, a
 `write` to one, and an `edit` of one, are drawn by Pi's OWN renderer (`Markdown` from
-`@earendil-works/pi-tui`, `lib/file-card-markdown.js`) with a theme table that
+`@earendil-works/pi-tui`, `lib/files/file-card-markdown.ts`) with a theme table that
 gives every Markdown element a theme role — `heading`→`mdHeading`,
 `listBullet`→`mdListBullet`, `code`→`mdCode`, `codeBlock`→`mdCodeBlock`,
 `codeBlockBorder`→`mdCodeBlockBorder`, `quote`→`mdQuote`, `quoteBorder`→`mdQuoteBorder`,
@@ -1867,7 +1868,7 @@ ordinary file call looks exactly as it did before the card existed, and a read's
 
 `bash_background`, `monitor`, `job_stop` and `job_list` are registered by Gentle Shell with no renderer of their own, so
 Pi draws a plain box and the conversation's card style never reaches them. This package draws them on the card
-substrate (`lib/shell-card.js`) through the host's `registerToolRenderer` hook, in whichever style the shell has chosen.
+substrate (`lib/cards/shell-card.ts`) through the host's `registerToolRenderer` hook, in whichever style the shell has chosen.
 
 | Part | What it draws |
 | --- | --- |
@@ -1875,14 +1876,14 @@ substrate (`lib/shell-card.js`) through the host's `registerToolRenderer` hook, 
 | Result | the job's own answer: the first rows collapsed, everything expanded, closing the frame with the call's duration |
 
 - **The switch** is the shell API's `Card tool` line, read through its published reader `resolveToolDesignSelection`. The line
-  declares these four tools (`lib/bash-design.js`), and only the answer `design` carrying `odd-worktree.bash-activity`
+  declares these four tools (`lib/bash/bash-design.ts`), and only the answer `design` carrying `odd-worktree.bash-activity`
   paints. `native`, `not-covered`, `missing`, another plugin's design, no shell API, a shell API older than the reader, a reader
   that throws and an answer nothing can read all leave Pi's own box exactly as it was.
 - **When it is read.** On every paint, inside the component the host already mounted. Pi resolves a tool's renderers once
   (`interactive-mode.js` hands the resolved definition to `ToolExecutionComponent` at construction) and never asks again, so a
   gate read at resolver time could only reach the next card: the line is asked in the card's own `render(width)`, which is what
   makes flipping `Card tool` repaint the job cards already on screen, exactly as it does for `bash`.
-- **Off, it draws exactly the host's own row.** These four tools have no renderer of their own, so `lib/file-card.js` reproduces
+- **Off, it draws exactly the host's own row.** These four tools have no renderer of their own, so `lib/files/file-card.ts` reproduces
   what Pi draws for one: the host's box — `Box(outputPad, 1, bgFn)` in `toolPendingBg` while the call streams, `toolErrorBg`
   once it failed, `toolSuccessBg` otherwise — around the host's own fallback, `formatToolCallWithArgs` for the call and the
   result's text in `toolOutput` (ten rows collapsed, with the host's expand hint) for the result. Nothing of this card's is
@@ -1904,10 +1905,10 @@ substrate (`lib/shell-card.js`) through the host's `registerToolRenderer` hook, 
 ## The image card
 
 `image_generate` ships with no renderer of its own, so Pi draws a plain box and the conversation's card style
-never reaches it. This package draws it on the card substrate (`lib/shell-card.js`) through the host's
-`registerToolRenderer` hook: `lib/image-generation/card-resolver.js` claims the one tool and
-`lib/image-generation/card.js` draws its two slots, shaped like the jobs card and sharing its drawing helpers
-(`lib/file-card.js`, and `lib/codegraph-card-preview.js`'s `cardText` for plain text), so the cards read as one family in whichever style the shell has chosen.
+never reaches it. This package draws it on the card substrate (`lib/cards/shell-card.ts`) through the host's
+`registerToolRenderer` hook: `lib/image-generation/card-resolver.ts` claims the one tool and
+`lib/image-generation/card.ts` draws its two slots, shaped like the jobs card and sharing its drawing helpers
+(`lib/files/file-card.ts`, and `lib/codegraph/codegraph-card-preview.ts`'s `cardText` for plain text), so the cards read as one family in whichever style the shell has chosen.
 
 | Part | What it draws |
 | --- | --- |
@@ -1915,7 +1916,7 @@ never reaches it. This package draws it on the card substrate (`lib/shell-card.j
 | Result | the `saved:` path with the image size (`saved: <absolute path> · 1536000 bytes`), everything else the answer printed once expanded, closing the frame with the call's duration |
 
 - **The switch** is the shell API's `Card tool` line, read through its published reader `resolveToolDesignSelection`. The line
-  declares `image_generate` (`lib/bash-design.js`), and only the answer `design` carrying `odd-worktree.bash-activity`
+  declares `image_generate` (`lib/bash/bash-design.ts`), and only the answer `design` carrying `odd-worktree.bash-activity`
   paints. `native`, `not-covered`, `missing`, another plugin's design, no shell API, a shell API older than the reader, a reader
   that throws and an answer nothing can read all leave Pi's own box exactly as it was.
 - **When it is read.** On every paint, inside the component the host already mounted. Pi resolves a tool's renderers once
@@ -1928,7 +1929,7 @@ never reaches it. This package draws it on the card substrate (`lib/shell-card.j
   half through the one `context.state` cell the host shares between the two slots — the cell `markCardResult` writes — and the
   host builds the result component before it renders the pass, so the heading above carries the model on the same frame the
   answer first appears.
-- **Off, it draws exactly the host's own row.** `image_generate` has no renderer of its own, so `lib/file-card.js` reproduces
+- **Off, it draws exactly the host's own row.** `image_generate` has no renderer of its own, so `lib/files/file-card.ts` reproduces
   what Pi draws for one: the host's box — `Box(outputPad, 1, bgFn)` in `toolPendingBg` while the call streams, `toolErrorBg`
   once it failed, `toolSuccessBg` otherwise — around the host's own fallback, `formatToolCallWithArgs` for the call and the
   result's text read with `sanitizeBinaryOutput(stripAnsi(text))`. Nothing of this card's is drawn: no mark, no frame, no tone.
@@ -1947,7 +1948,7 @@ Three custom messages carry no renderer anywhere: `gentle-pi.exploration-budget`
 `gentle-pi.verifier-settle-reminder`, which Gentle Shell sends, and `odd-worktree.skill-trigger`, which this
 package sends. Pi draws all three in its default box — the custom type as the title — and the shell's
 card-style pass is positional, so none ever reaches `float` or `neon`. This package paints them through
-the shell API's message-design surface (`lib/message-card.js`), its one registration point
+the shell API's message-design surface (`lib/cards/message-card.ts`), its one registration point
 for a custom message's rows — the same kind of design as the `activity` and `color` tool designs, for a
 message instead of a tool.
 
@@ -1958,7 +1959,7 @@ message instead of a tool.
 | `odd-worktree.skill-trigger` | `✦ Skill trigger` in the `info` tone, with no detail at all: the reminder states no number of its own, and the skills it names are in the body |
 
 The three registrations are ungrouped (`customType` each) and all FOLLOW the switch this package already
-owns: `follows: { line: tags, id: odd-worktree.bash-activity }` — the `tags` line `lib/bash-design.js`
+owns: `follows: { line: tags, id: odd-worktree.bash-activity }` — the `tags` line `lib/bash/bash-design.ts`
 registers its tool design on, and the design id that line answers with (the value a user reads as
 `activity`). There is therefore **no second switch**: `activity` on `Card tool` paints all three, and
 nothing new appears in `/gentle:customize` → `Cards`, because a following design contributes no value of its
@@ -1976,8 +1977,8 @@ headed by its name alone — no invented detail, no empty separator.
   they are removed: the card's heading already names the alert, and the body starts at the message's first
   row. Everything the message states is kept, blank rows between paragraphs included.
 - **Style and measurement are the host's.** The card composes its heading, body and closing rule on the
-  substrate (`lib/shell-card.js`) and hands them to `floatRows`, which reads the shell's `float`/`neon`
-  choice once per paint (`lib/card-style.js`) and measures with the injected helpers. `ctx.cardStyle` is not
+  substrate (`lib/cards/shell-card.ts`) and hands them to `floatRows`, which reads the shell's `float`/`neon`
+  choice once per paint (`lib/cards/card-style.ts`) and measures with the injected helpers. `ctx.cardStyle` is not
   read for the palette: it is the shell API's own Card style selection, not the host's chrome. A mid-session
   flip repaints a message already on screen, because the design is asked again on every pass.
 - **The whole closed box wears one role.** All three cards are informational, and each names `accent` for the
@@ -2018,7 +2019,7 @@ headed by its name alone — no invented detail, no empty separator.
   too narrow for one body row (below 6 columns) hands the shell API's own rows straight back instead of
   painting a heading over nothing. The rows the design is handed are never mutated, and every row it
   answers is a string.
-- **Tests.** `tools/message-card.test.js` drives the public surface — the registration on a fake shell API, the
+- **Tests.** `tests/cards/message-card.test.js` drives the public surface — the registration on a fake shell API, the
   follow it carries, the two designs and the rows `apply` answers for a width — and asserts the exact heading
   bytes of both advisory cards, the whole body at `minimal`, the style flip repainting, the live `Card tool`
   flip on and off, the `0.12.0` gate and the tone roles.
@@ -2026,7 +2027,7 @@ headed by its name alone — no invented detail, no empty separator.
 ## The `Card message` switch
 
 `Cards` carries one line for the message card: **`Card message`**, with the values `default` and
-**`chat`**. It is a shell API tool-design line like `Card file` (`lib/card-message.js`,
+**`chat`**. It is a shell API tool-design line like `Card file` (`lib/cards/card-message.ts`,
 `registerToolDesign`): the shell API owns the row, its preview and the stored choice, and repaints on
 a change. A user prompt is no tool, so the one design names one coverage-only tool nobody calls
 (`odd-worktree.message-card`) — the way `read` and `write` are declared on `Card tool` for coverage
@@ -2065,7 +2066,7 @@ file cards, the jobs card, the image card, the CodeGraph card and the advisory m
 
 ## The user prompt card
 
-`lib/user-prompt-card.js` draws the message you sent as a card in the transcript — `✿ Jona · 14:32`,
+`lib/cards/user-prompt-card.ts` draws the message you sent as a card in the transcript — `✿ Jona · 14:32`,
 the name you stored with `/identity` (`You` while none is stored) and the whole frame in the accent
 role and the clock in `muted` beside it (the message's own
 `timestamp` when Pi restored it from a session entry, else the clock captured at the prompt's first
@@ -2083,7 +2084,7 @@ style switch repaints the prompts already on screen.
 Pi publishes no extension seam for a `role: "user"` transcript entry —
 `UserMessageComponent` is constructed inside interactive mode, and `registerMessageRenderer`
 is for custom types only — so this is one of the two host classes the package patches: its
-`render(width)` is wrapped once per process through `lib/host-render-shim.js` and this card's
+`render(width)` is wrapped once per process through `lib/shared/host-render-shim.ts` and this card's
 own `Symbol.for` slot, the class handed in by the extension's lazy `import()` (so nothing
 under `lib/` imports a Pi package, and a host without the export installs nothing), the live
 logic replaced rather than double-wrapped on a second evaluation or `/reload`, re-installed on
@@ -2127,22 +2128,22 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   path stays byte-identical, so click-to-jump and shell integration keep working.
 - **Cost.** An active card paint pays three live reads and nothing else: the gate (`Card message`,
   one reader call on the shell API's published object, which is what
-  makes the flip instant), the stored name (`lib/user-identity.js`, one synchronous `get` through
+  makes the flip instant), the stored name (`lib/shared/user-identity.ts`, one synchronous `get` through
   the same published store, made only once the gate has answered On and the width and the body can
-  draw, so a native frame pays none of it) and the shell's style (`lib/card-style.js`, the
+  draw, so a native frame pays none of it) and the shell's style (`lib/cards/card-style.ts`, the
   published slot, or `<home>/card-style.json` when no live slot is published — so a style picked by
   hand repaints too).
   Everything about the
   drawing itself is memoized per component on the width the frame really draws at, the
   resolved paint, the name and the rendered Markdown rows: a steady frame spends those reads and a
   few comparisons, recomposes nothing, and no error on this side ever reaches the host.
-- **Tests.** `tools/user-prompt-card.test.js` drives the public seam — the `Card message` gate and
+- **Tests.** `tests/cards/user-prompt-card.test.js` drives the public seam — the `Card message` gate and
   its live flip on one mounted instance, the byte-for-byte native answers, the accent cells in
   `float` and `neon`, the zone markers, the wrap-once and uninstall-by-reference claims.
 
 ## The Card file line
 
-A second design, `lib/diff-design.js`, registers on the line `file` through the same
+A second design, `lib/shared/diff-design.ts`, registers on the line `file` through the same
 `registerToolDesign` API, so `/gentle:customize` → `Cards` grows the row `Card file` over
 `write` and `edit` with the host's own card as `default` (stored `native`) and this package's
 `color` beside it. Nothing selects itself: on a first run the line reads `default` (stored
@@ -2214,10 +2215,10 @@ every other surface exactly as it was.
 ### A read outside skills and ODD
 
 The BODY of a `read` whose path names neither a skill nor an ODD artifact is drawn by the FILE CARD
-(`lib/file-card.js`) while `Card file` answers `color`, in the same layout as the other two: the
+(`lib/files/file-card.ts`) while `Card file` answers `color`, in the same layout as the other two: the
 `N │ code` gutter with the rule in `dim`, the code in the theme's syntax roles, and a long line cut
 with `…`. It is built from the rows the tool READ, with the very builders the `write` pane uses
-(`contentLines`, `codeRow`, `highlightLines`, `languageOf` in `lib/diff-design.js`), so the three
+(`contentLines`, `codeRow`, `highlightLines`, `languageOf` in `lib/shared/diff-design.ts`), so the three
 tools cannot drift apart. Its CALL is not the card's: Pi draws it exactly as before.
 
 * **Who draws it.** `Card file` — this line — supplies the SELECTION for that read's output pane;
@@ -2236,7 +2237,7 @@ heading, and on the pane's first numbered row for this one.
 the chain drew a frame; a row's own text never is. Gentle Shell's quiet tool card declares
 `renderShell: 'self'` and frames itself (the call is its top rule, the result its sides plus closing
 rule), so this card draws only the BODY — the pane — and hands it to the one placement both pane
-cards use (`inHostFrame`, `lib/diff-design.js`): the host's leading band row and its closing rule
+cards use (`inHostFrame`, `lib/shared/diff-design.ts`): the host's leading band row and its closing rule
 come back byte for byte, and every pane row reuses the host's own frame cells, so the host's tone
 paint, its background reset and its elapsed time stay exactly where it put them and no frame, band or
 rule of ours is painted beside or over its card. One card is painted in one colour. A
@@ -2403,7 +2404,7 @@ delegated child (`GENTLE_PI_AGENTS_CHILD=1`) reads no manifest, refuses no call 
 the orchestrator that launched it is what tells it to read a skill — by naming the document, the task and the specs.
 That is the same split the two worktree guards make, and for the same reason: a child is handed its work, never left
 to discover the rule. The state machine lives only in the session
-(`lib/skill-triggers.js`, a pure module over the parsed data), so a `/reload` or a new session starts with every
+(`lib/skills/skill-triggers.ts`, a pure module over the parsed data), so a `/reload` or a new session starts with every
 skill pending again.
 ## The OpenCode Go usage source and the peak rows above the editor
 
@@ -2415,7 +2416,7 @@ name and its `updated …` note, so the schedule rides there whether the window 
 the window rows keep their plain `go 5h` / `go week` / `go month` names.
 
 The peak rows above the editor are a different surface, and they belong to this package. One registry —
-`lib/peak-providers.js` — declares the windows, in display order:
+`lib/shared/peak-providers.ts` — declares the windows, in display order:
 
 | Provider | Window | What peak changes |
 | --- | --- | --- |
@@ -2517,7 +2518,7 @@ rejects the snapshot.
 
 The `plan` slot is the tier when the file offered one, then Claude's peak schedule — `max · peak 2hr`,
 `max · off-peak 1d 17hr`, or `peak 2hr` / `off-peak 1d 17hr` when no tier was offered. The schedule is the
-`claude` entry of `lib/peak-providers.js`, so no hours and no multiplier are copied here; the tier is
+`claude` entry of `lib/shared/peak-providers.ts`, so no hours and no multiplier are copied here; the tier is
 printed only when `subscriptionType` reads as a plain plan word, never guessed at.
 
 Failures resolve to no snapshot and report a fixed reason code only — `missing-key`, `timeout`, `network`,
@@ -2569,7 +2570,7 @@ can never disagree about a stored row.
 ODD touch records and the warp's fork/resume bookkeeping travel in the Pi session
 files the host already owns. The session name belongs to the host's session identity tool, with one
 narrow exception: the first ODD document a session writes names an UNNAMED session after that ODD,
-once, and never replaces a name that already exists (`lib/odd-auto-identity.js`). The setup logs
+once, and never replaces a name that already exists (`lib/odd/odd-auto-identity.ts`). The setup logs
 live under the system temp directory (`odd-worktree-setup-*`), one directory per create.
 
 One cache document lives outside the checkout and outside the host's session
@@ -2584,8 +2585,8 @@ section](#the-github-rail-section)).
 
 One document in the shell API's own store is a stored setting and not a cache: the
 user's name, kept by `/identity` as plugin id `odd-worktree` → document `identity`
-→ `{ schema: 1, name: "<name>" }`, in the same store `lib/modules.js` writes its
-`modules` document to and `lib/card-message.js` writes its `card-message`
+→ `{ schema: 1, name: "<name>" }`, in the same store `lib/shared/modules.ts` writes its
+`modules` document to and `lib/cards/card-message.ts` writes its `card-message`
 document to; no command touches another's key. `/identity`
 alone reports what is stored — `identity: Jona`, or `identity: not set · messages
 head with "You"` — and `/identity clear`, in any case and reserved, is what unsets
@@ -2697,7 +2698,7 @@ reaching them.
   copying, deleting or listing a branch changes no checkout — `git restore`,
   `git worktree remove|prune|move`, and every tool but `bash`.
 - **A skill is read with `read`, not bash.** A second refusal on the same path, decided in
-  `lib/skill-read-guard.js`: a `bash` call whose reader (`cat`, `head`, `tail`, `less`, `more`, `bat`,
+  `lib/skills/skill-read-guard.ts`: a `bash` call whose reader (`cat`, `head`, `tail`, `less`, `more`, `bat`,
   `batcat`, `nl`, `awk`, `sed` without `-i`, also behind `timeout`/`sudo`/`env`, and including a `< file` input redirect) takes a skill file — a path below a `skills` folder, the file
   card's own identity — is refused whole with: ``This bash call was not run: it reads the skill file
   <path> — read skill files with the `read` tool instead.`` Not refused: general `*.md` and `docs/**`, ODD
@@ -2786,7 +2787,7 @@ own description.
 It is **appended**, never substituted: the block rides
 `systemPromptOptions.appendSystemPrompt`, so whatever Gentle Shell (or any other
 extension) put there is preserved as it was and our text lands after it. It is injected
-only into the primary session, from one text read from `lib/worktree-prompt/odd-worktrees.md` at
+only into the primary session, from one text read from `assets/prompts/worktree/odd-worktrees.md` at
 load. A child gets nothing, and neither does a named agent: they work where the primary
 session's handoff put them (its `workspace_root`), so the rule is the primary session's to
 apply. `ODD_WORKTREE_PROMPT=0` suppresses it.
@@ -2805,7 +2806,7 @@ make sense without opening a reference. It targets excess and history-in-code, s
 about attribution markers, commented-out code or restating the line below it: this package's own
 comments were audited and have none of those.
 
-The block sits in its own file, `lib/comments-prompt/code-comments.md`, read once at load, so it can
+The block sits in its own file, `assets/prompts/comments/code-comments.md`, read once at load, so it can
 be reviewed as prose. It is **appended**, never substituted: it lands on
 `systemPromptOptions.appendSystemPrompt` after whatever text is already there — the `## ODD worktrees`
 and `## Code exploration` blocks included — and `event.systemPrompt` is never assigned. Every existing
@@ -2817,7 +2818,7 @@ already carries `## Code comments` is left alone, so the block appears at most o
 It reaches exactly two sessions. The primary session gets it, unless the event names an agent (a
 named-agent event carries the text of a session of its own). A child session (`GENTLE_PI_AGENTS_CHILD=1`)
 gets it only when its agent is `gentle-ai-worker`, read here from the child's own
-`process.argv` by `workerChildOf` in `lib/comments-prompt.js`: only the host's own prompt file counts —
+`process.argv` by `workerChildOf` in `lib/shared/comments-prompt.ts`: only the host's own prompt file counts —
 an absolute path with no whitespace, named `instructions.md`, inside a
 `gentle-pi-subagent-gentle-ai-worker-<random>` directory — so `gentle-ai-explore`, `gentle-ai-verify`,
 the judges, a `review-*` child, a `gentle-ai-worker-review` child and an argument that merely mentions
@@ -2827,7 +2828,7 @@ such a path get nothing. `Comments+` is the only control: this block does **not*
 ## The `## Code exploration` block in the system prompt
 
 A session holding `explore_code` gets the rule for its role, read from
-`lib/codegraph-prompt/<role>.md`, when its directory is inside an indexed project
+`assets/prompts/codegraph/<role>.md`, when its directory is inside an indexed project
 (`.codegraph/codegraph.db` at or above it) or a git checkout (looking upward; anywhere else the text
 would only cost context). A text never names a tool its session does not hold: a numbered step naming
 an absent native tool is dropped and the rest renumbered from 1, `explore_code` being
@@ -2877,14 +2878,14 @@ it: the `## User identity` heading, a blank line, and `The user's name is Jona.`
 no relation or instruction around it. With either missing, nothing is appended: the name is the
 first condition and `Card message` the second ([the card message switch](#the-card-message-switch)), and
 `/identity` keeps setting, reporting and clearing the name whatever that switch says. The text lives
-in its own Markdown file, `lib/identity-prompt/user-identity.md`, beside the worktree and CodeGraph
+in its own Markdown file, `assets/prompts/identity/user-identity.md`, beside the worktree and CodeGraph
 rule files, with `{{name}}` where the normalized name goes: a missing file, or one that does not open
 with the heading, falls back to the same text in code, so the block never disappears silently. It
 rides `systemPromptOptions.appendSystemPrompt` like the two blocks
 above: appended after whatever the host and the earlier blocks put there, and skipped when a
 line of it already IS its heading (prose that merely mentions the heading is not the block). The
 name is read from the shell API's store at every append
-(`lib/user-identity.js`), so setting or clearing it decides the NEXT append and never
+(`lib/shared/user-identity.ts`), so setting or clearing it decides the NEXT append and never
 rewrites text already sent. A `GENTLE_PI_AGENTS_CHILD=1` session and a named-agent event
 get nothing, because the line is the orchestrator's, and there is no environment switch:
 the stored name and the switch decide it, so `ODD_WORKTREE_PROMPT=0` does not touch this block.
@@ -2986,7 +2987,7 @@ which is what the suite uses so a scratch checkout never spawns the CLI.
 
 Gentle Shell's `tools.json` overlays an agent's own tools: the union by name of its `add` list with the
 agent's tools, minus its `remove` list.
-While `Codegraph+` is On and the CLI is installed, `lib/codegraph-agent-tools.js` puts the native names in the
+While `Codegraph+` is On and the CLI is installed, `lib/codegraph/codegraph-agent-tools.ts` puts the native names in the
 `add` list of the same six agents (`gentle-ai-explore`, `gentle-ai-verify`, `gentle-ai-worker`,
 `jd-fix-agent`, `jd-judge-a`, `jd-judge-b`): `explore_code`, `symbol_search`, `callers_of` and `impact_of` in
 `gentle-ai-explore` and `gentle-ai-worker`, the two whose texts search a name; `explore_code`, `callers_of`
@@ -3108,9 +3109,9 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 | `d` | a task, in any column | delete, after the confirmation — the same inline confirmation every manual move uses |
 | `esc` | always | close |
 
-**Creating and editing are a VIEW of the panel (S1, S3, S12).** `n` on backlog focus and `e` on a backlog card replace the panel's BODY — every row between the frame's title rule and the frame's own footer row, at the panel's inner width — with the create/edit view, titled `New task`, or `Edit task #<id>` with the task's text — a card that must create its own issue adds ` (creates the issue)` to either heading, so the mark is stated where the form is read. The frame `Tasks · <project> · <language>`, its footer row and its bottom rule stay the panel's, the rows fill the same body region the three columns fill, and there is no second frame, no centered box and no gap row. The view holds TWO fields, a single-line `Title` and a multi-line `Description`, each named by its label column, the focused one marked `›`, the description holding the caret `▏` at the index the arrows walk. A NEW task's `Description` opens with the shape of a proposal already IN the field — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, one bare heading per line, ONE blank line between sections, plus a last empty line — as REAL text: it is typed over, deleted, saved and edited like anything else in that field, so a task saved without touching it keeps the four headings, and `alt+c` is the one key that empties it (S2). Nothing is ever painted in the field's place, so no keystroke makes visible text vanish, and an EXISTING card keeps whatever its own description is (S2). Its footer is `tab field`, `enter newline` while the description is focused, `ctrl+s save`, `alt+c clear` while there is something to clear, `alt+i issue`, `alt+u unassign` where the form holds an issue or the create mark to clear, `esc cancel`, and `↑/↓ caret` only while the description holds more text than the view shows; the arrows walk the description's caret — `↑`/`↓` line by line, `←`/`→` inside the line — so a line is edited in the middle and a keystroke lands where the caret is; `tab`/`shift+tab` still switch the field; a footer entry names ONE key, so `shift+tab` still switches the field and is never printed (S4) — `enter` does NOTHING on the title, so it is never offered there (S5). The text it writes is the one format the board reads and writes: the title, a blank line and the description. `ctrl+s` from either field is the one save key, and it ASKS first (S6): the footer then reads `enter create` for a new task or `enter save #<id>` for an edit, the confirmed `enter` writes the task and the board repaints from the saved document, and any other key — `esc` included — cancels it and changes nothing, keeping the typed title and description in the view. `esc` on the view itself returns to the board and writes nothing. A keystroke reaches a field only as TEXT: a named key, a modified key (`ctrl+…`, `alt+…`, `meta+…`), a function key, or anything carrying a control character — the `ESC` that opens a terminal sequence, the `\x03` of `ctrl+c`, any C0/C1 byte — is never written, in the `Title` and in the `Description` alike, so an arrow the terminal spells as bytes can never land in a field (S1). `↓` on the `Title` hands the focus to the `Description`; `↑`, `←`, `→`, `home` and `end` do nothing there and are consumed (S1). A confirmed save whose title is empty writes NOTHING and does not close the view: it puts the focus back on the `Title` and paints the board's own sentence `a task needs a title` as one line under it, which goes away by itself once a title is typed — the one sentence `lib/tasks-board.js` exports, so a refusal is never described two ways (S2). While the view is open NO board key acts on the board — it consumes every key and typing goes into the focused field, at the caret the arrows walk — and the host's editor is never used, so nothing is ever drawn below the board. `n` is offered on backlog focus alone: in `In progress` or `Done` it does nothing.
+**Creating and editing are a VIEW of the panel (S1, S3, S12).** `n` on backlog focus and `e` on a backlog card replace the panel's BODY — every row between the frame's title rule and the frame's own footer row, at the panel's inner width — with the create/edit view, titled `New task`, or `Edit task #<id>` with the task's text — a card that must create its own issue adds ` (creates the issue)` to either heading, so the mark is stated where the form is read. The frame `Tasks · <project> · <language>`, its footer row and its bottom rule stay the panel's, the rows fill the same body region the three columns fill, and there is no second frame, no centered box and no gap row. The view holds TWO fields, a single-line `Title` and a multi-line `Description`, each named by its label column, the focused one marked `›`, the description holding the caret `▏` at the index the arrows walk. A NEW task's `Description` opens with the shape of a proposal already IN the field — `# Problem Statement`, `# Proposed Solution`, `# Alternatives Considered`, `# Additional Context`, one bare heading per line, ONE blank line between sections, plus a last empty line — as REAL text: it is typed over, deleted, saved and edited like anything else in that field, so a task saved without touching it keeps the four headings, and `alt+c` is the one key that empties it (S2). Nothing is ever painted in the field's place, so no keystroke makes visible text vanish, and an EXISTING card keeps whatever its own description is (S2). Its footer is `tab field`, `enter newline` while the description is focused, `ctrl+s save`, `alt+c clear` while there is something to clear, `alt+i issue`, `alt+u unassign` where the form holds an issue or the create mark to clear, `esc cancel`, and `↑/↓ caret` only while the description holds more text than the view shows; the arrows walk the description's caret — `↑`/`↓` line by line, `←`/`→` inside the line — so a line is edited in the middle and a keystroke lands where the caret is; `tab`/`shift+tab` still switch the field; a footer entry names ONE key, so `shift+tab` still switches the field and is never printed (S4) — `enter` does NOTHING on the title, so it is never offered there (S5). The text it writes is the one format the board reads and writes: the title, a blank line and the description. `ctrl+s` from either field is the one save key, and it ASKS first (S6): the footer then reads `enter create` for a new task or `enter save #<id>` for an edit, the confirmed `enter` writes the task and the board repaints from the saved document, and any other key — `esc` included — cancels it and changes nothing, keeping the typed title and description in the view. `esc` on the view itself returns to the board and writes nothing. A keystroke reaches a field only as TEXT: a named key, a modified key (`ctrl+…`, `alt+…`, `meta+…`), a function key, or anything carrying a control character — the `ESC` that opens a terminal sequence, the `\x03` of `ctrl+c`, any C0/C1 byte — is never written, in the `Title` and in the `Description` alike, so an arrow the terminal spells as bytes can never land in a field (S1). `↓` on the `Title` hands the focus to the `Description`; `↑`, `←`, `→`, `home` and `end` do nothing there and are consumed (S1). A confirmed save whose title is empty writes NOTHING and does not close the view: it puts the focus back on the `Title` and paints the board's own sentence `a task needs a title` as one line under it, which goes away by itself once a title is typed — the one sentence `lib/tasks/tasks-board.ts` exports, so a refusal is never described two ways (S2). While the view is open NO board key acts on the board — it consumes every key and typing goes into the focused field, at the caret the arrows walk — and the host's editor is never used, so nothing is ever drawn below the board. `n` is offered on backlog focus alone: in `In progress` or `Done` it does nothing.
 
-**The related issue (S10, S11).** A task may name ONE GitHub issue it is related to; the card then shows `#<n>` in its meta row. The field is `issue` — a positive issue number, `null` once it is cleared, and absent on every task written before it existed, so an older journal still reads — and it is NEVER part of the title-and-description text: that one format keeps exactly the shape it had, and the issue travels beside it, written by the same save. **The issue view** is the third VIEW of the same panel, opened with `alt+i` from the create view or from the edit view of any backlog card; it opens on MY open issues — the ones I created plus the ones assigned to me, merged and deduplicated by number — one per line as `#<n> <title>`, so a related issue is visible where the choice is made, with `↑/↓` (and the silent `ctrl+j`/`ctrl+k`) moving the highlight. `g` — the same key the `/issues` panel uses for its own all toggle — widens the list to every open issue, and both the heading (`my issues` or `all issues`) and the switch entry (`g all issues` while mine is shown, `g related issues` while every one is) say which of the two lists is shown (S7). The panel's own footer reads `↑/↓ scroll`, `enter assign`, `c copy` (create flow only), that same switch and `esc back`, plus `alt+u unassign` while the form holds an issue (S4, S12), and no issue another task of this board already holds is ever listed, in either list, whatever column that other task sits in (S11). `enter` ASSIGNS the highlighted issue and leaves the two fields exactly as they were, the number then showing in the form (`issue: #12`) and saved with the task. `c`, in the create flow, assigns the issue AND copies the issue's own title and body, verbatim, into the two fields, replacing what they held, then returns to the create view so the person confirms or discards it; the issue's number is related separately and is never composed into the title, so the title is the issue's own title. That copy is the one read that needs the issue's own body, so the view says `reading the issue…` while it arrives and, if it fails, keeps its error line and leaves the form exactly as it was. `esc` returns to the form and writes nothing; while the view is open no board key reaches the board and a click does nothing. The list is read once per open and once per switch of the list, on demand and bounded, on the PR view's own pattern (`{ loading, rows, error }`), by the panel — the view is synchronous and never touches `gh` — so without `gh` the view shows the error line, the form still closes with `esc`, and the board keeps working. **An edit replaces or clears the issue the card holds (S12).** In the edit view's list the issue the task already holds is the FIRST row, marked `current` — it leads both lists, even when the read in hand does not carry it, and it is never listed twice. Choosing any other row replaces it, and `enter` on that current row — like `alt+u` — unassigns it, closing back into the form so the confirmed save writes the task with no issue (`issue: null`); the same key is offered only while there is something to unassign. Clearing is offered wherever an issue can be held: the create flow — a pick made wrongly is undone by the same key — and the edit view of a backlog card; a card in progress or done is never edited, so neither offers an issue key. **A task may instead CREATE its issue (S3, S5, S7).** The issue view offers one more key wherever the mark can be written — the create flow, and the edit view of a backlog card — `alt+c` (`alt+c create`, or `alt+c unmark` while the mark is on), which TOGGLES the mark of a task that must create the issue it proposes instead of relating an existing one: setting it clears any related number and closes back into the form, whose heading then reads `New task (creates the issue)` or `Edit task #<id> (creates the issue)`, and pressing it again takes the mark away, so the key that made it is the key that undoes it and nothing of the mark answers to `ctrl+c`, which closes the panel. The mark is the task field `createIssue`, stored as `true` and ABSENT on a task that does not carry the instruction, and BOTH saves write it: a creation stores it, and an edit sets or clears the one its card holds — the edit form opens carrying that mark — so taking a mark away, or clearing the issue to set the mark instead, is saved rather than discarded. What the two fields may hold together is ONE decision, taken in `lib/tasks-board.js` and read by the creation, an edit and the automatic capture alike: the issue wins when both are named, a card that carries the mark relates none, and a journal entry an older build left holding both is normalized by the next edit — and the dispatch follows that same pair, so a card that relates a positive issue gets no create clause whatever an old journal says. `alt+u` clears the mark as it clears a related issue (its entry is offered while either is set), and assigning an issue with `enter` or with `c copy` clears it, because a task relates an existing issue or creates its own, never both. Both keys are ALT CHORDS because the fields take every letter: a bare `i` or `u` is a letter the person is typing and stays one.
+**The related issue (S10, S11).** A task may name ONE GitHub issue it is related to; the card then shows `#<n>` in its meta row. The field is `issue` — a positive issue number, `null` once it is cleared, and absent on every task written before it existed, so an older journal still reads — and it is NEVER part of the title-and-description text: that one format keeps exactly the shape it had, and the issue travels beside it, written by the same save. **The issue view** is the third VIEW of the same panel, opened with `alt+i` from the create view or from the edit view of any backlog card; it opens on MY open issues — the ones I created plus the ones assigned to me, merged and deduplicated by number — one per line as `#<n> <title>`, so a related issue is visible where the choice is made, with `↑/↓` (and the silent `ctrl+j`/`ctrl+k`) moving the highlight. `g` — the same key the `/issues` panel uses for its own all toggle — widens the list to every open issue, and both the heading (`my issues` or `all issues`) and the switch entry (`g all issues` while mine is shown, `g related issues` while every one is) say which of the two lists is shown (S7). The panel's own footer reads `↑/↓ scroll`, `enter assign`, `c copy` (create flow only), that same switch and `esc back`, plus `alt+u unassign` while the form holds an issue (S4, S12), and no issue another task of this board already holds is ever listed, in either list, whatever column that other task sits in (S11). `enter` ASSIGNS the highlighted issue and leaves the two fields exactly as they were, the number then showing in the form (`issue: #12`) and saved with the task. `c`, in the create flow, assigns the issue AND copies the issue's own title and body, verbatim, into the two fields, replacing what they held, then returns to the create view so the person confirms or discards it; the issue's number is related separately and is never composed into the title, so the title is the issue's own title. That copy is the one read that needs the issue's own body, so the view says `reading the issue…` while it arrives and, if it fails, keeps its error line and leaves the form exactly as it was. `esc` returns to the form and writes nothing; while the view is open no board key reaches the board and a click does nothing. The list is read once per open and once per switch of the list, on demand and bounded, on the PR view's own pattern (`{ loading, rows, error }`), by the panel — the view is synchronous and never touches `gh` — so without `gh` the view shows the error line, the form still closes with `esc`, and the board keeps working. **An edit replaces or clears the issue the card holds (S12).** In the edit view's list the issue the task already holds is the FIRST row, marked `current` — it leads both lists, even when the read in hand does not carry it, and it is never listed twice. Choosing any other row replaces it, and `enter` on that current row — like `alt+u` — unassigns it, closing back into the form so the confirmed save writes the task with no issue (`issue: null`); the same key is offered only while there is something to unassign. Clearing is offered wherever an issue can be held: the create flow — a pick made wrongly is undone by the same key — and the edit view of a backlog card; a card in progress or done is never edited, so neither offers an issue key. **A task may instead CREATE its issue (S3, S5, S7).** The issue view offers one more key wherever the mark can be written — the create flow, and the edit view of a backlog card — `alt+c` (`alt+c create`, or `alt+c unmark` while the mark is on), which TOGGLES the mark of a task that must create the issue it proposes instead of relating an existing one: setting it clears any related number and closes back into the form, whose heading then reads `New task (creates the issue)` or `Edit task #<id> (creates the issue)`, and pressing it again takes the mark away, so the key that made it is the key that undoes it and nothing of the mark answers to `ctrl+c`, which closes the panel. The mark is the task field `createIssue`, stored as `true` and ABSENT on a task that does not carry the instruction, and BOTH saves write it: a creation stores it, and an edit sets or clears the one its card holds — the edit form opens carrying that mark — so taking a mark away, or clearing the issue to set the mark instead, is saved rather than discarded. What the two fields may hold together is ONE decision, taken in `lib/tasks/tasks-board.ts` and read by the creation, an edit and the automatic capture alike: the issue wins when both are named, a card that carries the mark relates none, and a journal entry an older build left holding both is normalized by the next edit — and the dispatch follows that same pair, so a card that relates a positive issue gets no create clause whatever an old journal says. `alt+u` clears the mark as it clears a related issue (its entry is offered while either is set), and assigning an issue with `enter` or with `c copy` clears it, because a task relates an existing issue or creates its own, never both. Both keys are ALT CHORDS because the fields take every letter: a bare `i` or `u` is a letter the person is typing and stays one.
 
 **A created issue is linked exactly the way a created pull request is (S8).** A SUCCESSFUL `gh issue create` that is the last command of a bash call and prints the new issue's URL links that issue to the one card this session — or a session forked from it by `/warp` — has in progress, on the pull-request capture's own terms: creation only (a `gh issue view`, a comment, a close and an edit link nothing, and neither does a create the shell never ran last), the arrival snapshot read synchronously when the result lands, the repository confirmed by git before anything is written, and one line instead of an association when two cards were in progress or the claim changed meanwhile. It also has to be THIS checkout's repository, HOST included: a create that names another one (`-R owner/other`, `--repo`, `--repo=`) and a created URL whose `owner/repo` is not the origin's link nothing and announce nothing — `github.example/owner/local` is not `github.com/owner/local`, while a bare `owner/repo` compares on owner and name alone because gh resolves it against its default host — and only a whole, unquoted token is a flag, so a `--repo=` inside a quoted argument is that argument's own text and the create still counts; the origin is read beside the identity, and a checkout whose origin cannot be read compares nothing and keeps the number. A card that already holds an issue is left exactly as it was, so a created issue never replaces the one it was assigned, and the card is not completed: the task keeps working and keeps its owner, with the mark dropped by the same rule that lets the issue win. The lines it can post are `Issue #N linked to task "<title>"`, `Issue #N created, but this session has several tasks in progress: open /tasks to see them`, `Issue #N created, but the task it belonged to had changed, so nothing was linked` and, for a board this session cannot read, `Issue #N created, but this session could not read the tasks board`.
 
@@ -3120,7 +3121,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 **Done has exactly one move: `reopen` (S16).** Nothing else moves a done task — no `s` for `stop`, and no "remove the linked PR", that entry is gone — so a detail or a fix is a NEW task. `r` on a done card asks for confirmation and reopens it under the person's own word for the move: the card goes back to `Backlog` with its session, its start and its associated PR (`prNumber`) cleared, so it links nothing and belongs to nobody again. It KEEPS the original date record — `createdAt` and `doneAt` are never erased, and the detail keeps printing both — and adds ONE field of its own, `reopenedAt` (epoch ms, nullable like the other optional instants), replaced by the newest instant if a card is reopened twice; the detail shows a `Reopened` row with its exact date, and nothing at all while the field is absent. The journal record a reopen appends states its own `when` — the `done` card, its session, its PR and the `reopenedAt` it read — so two sessions reopening the same card end with one reopen: the second is refused instead of overwriting the first. **A done card takes no pull request (S9).** Once the task is closed its PR can no longer be assigned or changed: `p` is offered to NO session and opens nothing when pressed, no PR list is even read for it, and no closed pull request is asked for. A PR it already carries still opens with `o open pr`. `reopen` and those keys coexist on the same card. A card gets there by `p` or by the automatic capture: a SUCCESSFUL `gh pr create` that is the last command of a bash call closes the one card this session — or a session forked from it by `/warp` — has in progress, and the card then shows `PR #N`. The capture takes its SNAPSHOT the instant the command's RESULT arrives: it reads the journal synchronously, before its repository lookup awaits, and keeps the lineage's in-progress cards as `{ id, startedAt }`. None is silent; exactly one is the target, and it closes only while it is still that same claim (same card, still in progress, still this session's lineage, same `startedAt`) — a card returned and sent again during the lookup is a different claim and is refused with the same guidance; two or more are ambiguous and close NOTHING, whatever the board looks like when the lookup answers. If no single card was in progress then, the PR closes nothing and one line tells you so (`PR #N opened, but …: open /tasks and press p on the right one`); only a session with nothing in progress gets no line at all, and a board the capture cannot read is never guessed — the capture is skipped with `PR #N opened, but this session could not read the tasks board: open /tasks and press p on the right one`. The snapshot only decides WHAT the target is: the repository itself must be CONFIRMED by git before anything is written, so a directory git rejects (a real checkout whose `.git/HEAD` was moved aside, which a pure `fs` read of the leftover `.git` directory still accepts) and a confirmed checkout whose common dir resolves to a different directory are both that same skip, with no fallback to the snapshot's path and nothing written. A create the capture cannot prove ran last (piped, behind `||`, in the background, with `--help`, followed by another command, or in a command the shell reads as more than one uncommented line — an unquoted shell comment hides the rest of it, a heredoc or a newline outside quotes leaves a second command) closes nothing silently, and so does one that names another repository (`-R owner/other`, `--repo`, `--repo=`) or prints another repository's URL, because another repository's number would close this card with it — the HOST is part of it, so `github.example/owner/local` opens nothing here while a bare `owner/repo` compares on owner and name alone, and a `--repo=` inside a quoted argument is text, not an override: the origin is read beside the identity, and a checkout whose origin cannot be read compares nothing and keeps its number. Accepted: a swap you make DURING the `gh pr create` run itself, before its result arrives, cannot be detected — the capture decides from the board as read when the result arrives — so `p` stays the way to correct a card before it is closed, and `reopen` is what takes a closed card back.
 
-**Sending.** `x` moves the task to `In progress` under the current session and dispatches the deep brief with `sendUserMessage`, in one step; if the agent refuses it the task goes back to backlog. What it dispatches is NOT the bare card (S3-S6, S11): the claim tag, a blank line, the task's own text — the title, a blank line and the description, or the title alone when there is no description (S6) — byte for byte as `agentPrompt` renders it (its trim included), then one `---` rule and the deep brief `lib/tasks-brief.js` owns, taken from `pi-better`'s "Depth" prompt (Felix Rieseberg, *How to be more ambitious*). That instruction is deliberately SHORT — about a dozen lines — and says only what the receiving orchestrator does not already know. It ORDERS the exploration to be delegated, as the first action, to the read-only explorer subagent (S4); it hands that explorer Felix's four questions — what a top professional would do that the proposal does not ask for, the rawest material with `path:line` instead of the summary, the specific methods and tools, and what other than the agent or the person would show the result is right (S5) — and it closes in one sentence: settle the open questions with you, write the ODD of the proposal from what the exploration found, and start working on it — a card marked as one that must create its issue reads `…from what it found, create the related issue and start working on it.` there, and every other card dispatches its closing paragraph BYTE-IDENTICAL to the one it dispatched before the mark existed (S4). That prose is not code any more: it is TWO files on disk, one per language — `lib/tasks-prompt/tasks-brief.es.md`, the Spanish default, and `lib/tasks-prompt/tasks-brief.md` for English — each read at load the way the worktree and identity rules are, each with one `{{issue}}` placeholder (the comma the sentence always carried for an unmarked card, that language's clause for a marked one) and a short inline fallback in its own language that still orders the delegation when the file cannot be read (S5). Which one a send carries is decided AT the dispatch from the language document the title rule shows, so the panel's send and a later `/tasks <text>` can never speak two languages; a language the caller names wins, and a missing or unusable file never mixes the two (S10). It names no subagent, tool, path, ODD format, reason or plan, because the orchestrator already has its own rules for delegating, for how an ODD is shaped and where it lives, and for how work starts, and a sentence that restates one is padding a weaker model obeys literally (L16); the text also never calls the proposal a task. The card's issue never travels at all (S6, L3): the dispatched text has no issue section, no marker and no heading in front of the card's text — the tag above already names the card, and a heading that named it again would state the task twice — so the issue lives in the panel, the receiving session never reads it, and only the create mark S4 names changes a byte of the brief; it still belongs to a session that knows no board, no column and no card. The panel's own reason — `x` already moved the card to `In progress`, and an issue is assignable only in a BACKLOG card's edit form — stays HERE, in this document, and never reaches the prompt. Nothing about the claim changes: the tag is still the first line, and everything below it is free text. A task another session already took is never sent twice, because the write reads the fresh journal first. A BUSY agent is not supported (D22): `x` on a `Backlog` card while the agent is not idle does NOTHING to the board — no claim, no journal record, no queued follow-up, no editor access — and says one line, `tasks: the agent is busy; press x again when it finishes`. The card stays in `Backlog` with no owner, and the same key works once the agent finishes.
+**Sending.** `x` moves the task to `In progress` under the current session and dispatches the deep brief with `sendUserMessage`, in one step; if the agent refuses it the task goes back to backlog. What it dispatches is NOT the bare card (S3-S6, S11): the claim tag, a blank line, the task's own text — the title, a blank line and the description, or the title alone when there is no description (S6) — byte for byte as `agentPrompt` renders it (its trim included), then one `---` rule and the deep brief `lib/tasks/tasks-brief.ts` owns, taken from `pi-better`'s "Depth" prompt (Felix Rieseberg, *How to be more ambitious*). That instruction is deliberately SHORT — about a dozen lines — and says only what the receiving orchestrator does not already know. It ORDERS the exploration to be delegated, as the first action, to the read-only explorer subagent (S4); it hands that explorer Felix's four questions — what a top professional would do that the proposal does not ask for, the rawest material with `path:line` instead of the summary, the specific methods and tools, and what other than the agent or the person would show the result is right (S5) — and it closes in one sentence: settle the open questions with you, write the ODD of the proposal from what the exploration found, and start working on it — a card marked as one that must create its issue reads `…from what it found, create the related issue and start working on it.` there, and every other card dispatches its closing paragraph BYTE-IDENTICAL to the one it dispatched before the mark existed (S4). That prose is not code any more: it is TWO files on disk, one per language — `assets/prompts/tasks/tasks-brief.es.md`, the Spanish default, and `assets/prompts/tasks/tasks-brief.md` for English — each read at load the way the worktree and identity rules are, each with one `{{issue}}` placeholder (the comma the sentence always carried for an unmarked card, that language's clause for a marked one) and a short inline fallback in its own language that still orders the delegation when the file cannot be read (S5). Which one a send carries is decided AT the dispatch from the language document the title rule shows, so the panel's send and a later `/tasks <text>` can never speak two languages; a language the caller names wins, and a missing or unusable file never mixes the two (S10). It names no subagent, tool, path, ODD format, reason or plan, because the orchestrator already has its own rules for delegating, for how an ODD is shaped and where it lives, and for how work starts, and a sentence that restates one is padding a weaker model obeys literally (L16); the text also never calls the proposal a task. The card's issue never travels at all (S6, L3): the dispatched text has no issue section, no marker and no heading in front of the card's text — the tag above already names the card, and a heading that named it again would state the task twice — so the issue lives in the panel, the receiving session never reads it, and only the create mark S4 names changes a byte of the brief; it still belongs to a session that knows no board, no column and no card. The panel's own reason — `x` already moved the card to `In progress`, and an issue is assignable only in a BACKLOG card's edit form — stays HERE, in this document, and never reaches the prompt. Nothing about the claim changes: the tag is still the first line, and everything below it is free text. A task another session already took is never sent twice, because the write reads the fresh journal first. A BUSY agent is not supported (D22): `x` on a `Backlog` card while the agent is not idle does NOTHING to the board — no claim, no journal record, no queued follow-up, no editor access — and says one line, `tasks: the agent is busy; press x again when it finishes`. The card stays in `Backlog` with no owner, and the same key works once the agent finishes.
 
 **`/tasks <text>` is the command's second form (S9, L4).** It dispatches that text, one `---` rule and the same brief — the person's own words as they were given, trimmed once at their edges — and nothing of the board: no task is created, and the prompt carries no claim tag, no card number and no issue mark, so no journal record is written. It is the optimized instruction around a text that is not a card, in the language in effect at that instant, and its closing sentence carries the plain comma an unmarked card gets, because there is no card to mark.
 
@@ -3130,7 +3131,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 **A deleted session.** The panel reads the host's session list in the background — once, and only a successful, non-empty answer counts. A done task whose session no longer exists simply loses it (the PR stays). A task still in progress whose session is gone RETURNS TO `Backlog`, with its session and its start cleared, so nothing sits orphaned; a session that has not sent a message yet has no session file, so this waits five minutes after the task was started, and until then the card's session cell reads `ses: ⚠ no session`. Only the exact `{id, sessionId, status, startedAt}` a listing started from is touched, together with the instant that snapshot was read, so a slow answer never releases an owner, a column, or a send another session (or the same one) made meanwhile; the five minutes are judged on the snapshot's own start and instant, so a listing slower than the grace never ages a send it read fresh. A task owned by an ancestor is never re-pointed to the forked session on open, and the fork acts on that card's forward actions only: since S15 it may also move the card by hand (any session may, after the confirmation), but it never becomes its owner, and a paused sender's text is refused when it is consumed because the claim it names is no longer the card's.
 
-A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tools/tasks-*.test.js` pin them.
+A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tests/tasks/tasks-*.test.js` pin them.
 
 ## The image generation command: `/image-generation`
 
@@ -3141,7 +3142,7 @@ a name the agent can call, and what it changes about the image tool is WHICH pro
 dispatches through and which model each provider sends, never a new surface. It registers inside the
 shell API gate and outside every module switch, beside the login and the tool.
 
-**The panel is the one `/warp` draws (T27).** `lib/image-generation/picker-view.js` is a pure
+**The panel is the one `/warp` draws (T27).** `lib/image-generation/picker-view.ts` is a pure
 component — `state + key -> new state/effect`, `render(width) -> lines` — mounted through
 `ctx.ui.custom` in the INPUT SLOT, with no options object: a rounded frame whose bold title is the
 panel's name alone on the entry screen (`Image generation`) and counts only what its own list holds
@@ -3176,7 +3177,7 @@ entry the GLOBAL default provider and
 `s` the PROJECT one, each only when it is ready (external) or installed with the runtime binding
 present (local); `s` is no longer a model key. A successful `d`/`s` confirms with one line naming
 the scope — `Image provider: <id> · saved in Pi's global image settings.` or `... project ...`.
-Otherwise `lib/image-generation/selection.js`'s `canSelect` sentence is posted as ONE line in the
+Otherwise `lib/image-generation/selection.ts`'s `canSelect` sentence is posted as ONE line in the
 chat (`OpenAI is not connected or installed, so it cannot be the image provider.`, `Stable
 Diffusion 1.5 is not installed, so it cannot be the image provider.`) and nothing is written. An
 untrusted or unwritable project is its own fixed sentence — `This project is not trusted by Pi, so
@@ -3268,7 +3269,7 @@ selecting that provider until a newer key says otherwise. The old key is never r
 a read never writes, and the first new pick adds that provider's own key instead of replacing
 anything.
 
-**The local list is the catalog.** Every entry of `lib/image-generation/local/catalog.js`
+**The local list is the catalog.** Every entry of `lib/image-generation/local/catalog.ts`
 is a row, and the rows come in FOCUS RUNS (S9): the focus with the most entries first as one run,
 every other focus after it as its own run — a tie keeps the order the focuses first appear in — and
 the catalog's own order inside each run — so today's list is the three `general` models in catalog
@@ -3349,7 +3350,7 @@ POSIX, `npm.cmd` on Windows, and then `install --prefix <agent dir>/npm
 stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error --ignore-scripts` — bounded
 at 120 seconds, with its output captured and never printed — no raw npm output, no stack and no path
 of the child's ever reaches a person. That argv is not this module's own: it lives in
-`lib/sd-binding.js`, spelled once for the image slice and for the binding the local `video` options
+`lib/shared/sd-binding.ts`, spelled once for the image slice and for the binding the local `video` options
 install, and changing the prefix is the person's decision alone. `--ignore-scripts` is there
 because this pinned, prebuilt binding needs no lifecycle script, while an npm config that enforces
 an install-script allowlist (`strict-allow-scripts=true`) would otherwise refuse the install
@@ -3363,7 +3364,7 @@ again.** A cancelled confirmation installs neither the runtime nor the model, an
 binding already resolves never runs the installer at all.
 
 **The install is ONE HTTPS download per missing component, and it is the store's transport.**
-`lib/image-generation/local/download.js` moves the bytes into each component's `.partial` file — the
+`lib/image-generation/local/download.ts` moves the bytes into each component's `.partial` file — the
 registered command hands it the platform `fetch` unless a suite injects its own transport — and it
 makes ONE attempt per component, never a retry, asking with `Range: bytes=<size>-` from the bytes
 already on disk and APPENDING each chunk as it arrives, so a multi-gigabyte model is never held in
@@ -3385,7 +3386,7 @@ CDN: measured on the five original entries, all five answered 302 to `us.aws.cdn
 answer was 200 — or 206 for a resumed `Range` — and never a second redirect. A component whose own
 `source` is `https://huggingface.co` AND that states a pinned `sha256` may therefore reach at most
 TWO explicit redirects, each one an `https:` URL with no userinfo, no nondefault port and an EXACT
-hostname pinned in `download.js` from the publisher's own `https://huggingface.co/.well-known/
+hostname pinned in `lib/image-generation/local/download.ts` from the publisher's own `https://huggingface.co/.well-known/
 meta.json` (`cdnDomains` and `lfsDomains`, minus the two bare `s3.<region>.amazonaws.com` LFS
 buckets, whose hostnames every AWS customer shares). That list is copied, never fetched at runtime,
 no wildcard or sibling domain matches, and the redirect is followed by this module rather than by
@@ -3507,7 +3508,7 @@ save under Pi's generated-images directory, or name the directory to save in.**
 `background` and `outputFormat` override the settings block's keys of the same names — the per-call
 parameter wins, the stored value is used when the call omits it, and the default (`auto`, `png`) only
 when neither names one — and ONE capability table decides what each route may do with them:
-`lib/image-generation/providers/index.js`'s `ROUTE_CAPABILITIES` / `capabilitiesFor`.
+`lib/image-generation/providers/index.ts`'s `ROUTE_CAPABILITIES` / `capabilitiesFor`.
 
 | route | `transparent` | `opaque` / `auto` | `png` | `jpeg` | `webp` |
 | --- | --- | --- | --- | --- | --- |
@@ -3535,8 +3536,8 @@ whatever is asked), while on the subscription the two travel in the Responses `i
 declaration (`{ type, output_format, background }`) and on the openai wire as `output_format` /
 `background`.
 
-**The provider is resolved once per call, and the choice sticks (S15).** `lib/image-generation/
-selection.js` owns the rule, and it is pure over two injected inputs: the readiness of each external
+**The provider is resolved once per call, and the choice sticks (S15).**
+`lib/image-generation/selection.ts` owns the rule, and it is pure over two injected inputs: the readiness of each external
 provider, read LOCALLY from Pi's registry (`getProviderAuthStatus` plus the separate `isUsingOAuth`,
 never `getProviderAuth`), and the installed local models plus whether the runtime binding resolves. In order: the STORED provider
 while it is still ready or installed; otherwise the first READY external in roster order (`codex`,
@@ -3554,12 +3555,12 @@ provider.**, and **<model label> is not installed, so it cannot be the image pro
 entry.
 
 **Local models are among the resolved candidates, and only the ones this build can really run.**
-`lib/image-generation/local/runtime.js` owns ONE local generation through an INJECTED binding — the
+`lib/image-generation/local/runtime.ts` owns ONE local generation through an INJECTED binding — the
 N-API bindings of stable-diffusion.cpp, aligned to the npm package **`stable-diffusion-cpp-node-api`
 0.15.0**, whose name `BINDING_MODULE` holds and which is NEVER a dependency of `package.json`.
 `probeBinding()` is one `require` in a `try`, so a build without it has
 no local model at all: a `local:<id>` candidate exists only when that binding resolves AND
-`local/store.js` lists the model as installed, in catalog order, and a stored local provider that is
+`lib/image-generation/local/store.ts` lists the model as installed, in catalog order, and a stored local provider that is
 no longer installed is simply not a candidate. The
 binding's real shape, read from its published types rather than guessed, is
 `StableDiffusionContext.create({ modelPath, signal })` resolving a context (an asynchronous load, on a
@@ -3570,7 +3571,7 @@ so no loaded model outlives one call. Nothing else of it is read, and no native 
 reaches an answer.
 
 **Two things that binding cannot express are stated, not pretended.** It answers raw pixels and ships
-no encoder, so the PNG is encoded in `runtime.js` with Node's own `node:zlib` — eight-bit RGB or RGBA,
+no encoder, so the PNG is encoded in `lib/image-generation/local/runtime.ts` with Node's own `node:zlib` — eight-bit RGB or RGBA,
 filter 0 per scanline, default deflate level, no timestamp — which is what makes the file a function
 of the pixels alone. Its progress callback is PROCESS-GLOBAL (`setProgressCallback`), not a per-call
 argument, so a local generation reports no progress instead of taking over the host's callback. The
@@ -3748,7 +3749,7 @@ is generated — `image-<YYYYMMDD>T<HHMMSS>-<8 hex>.png` (`.jpg` or `.webp` when
 the file is never overwritten: a second request takes its own name in the same folder.
 
 **A requested transparency is answered by the saved header, never by the prompt (T32, S24).**
-`lib/image-generation/alpha.js` is pure, synchronous and dependency free, and reads only the HEADER of
+`lib/image-generation/alpha.ts` is pure, synchronous and dependency free, and reads only the HEADER of
 the bytes the tool saved: a PNG is `present` for colour type 4 or 6 or when a `tRNS` chunk precedes
 the pixel data, `absent` for colour type 0, 2 or 3 without it; a WebP is `present` when a `VP8X`
 chunk's alpha flag (0x10) is set or a lossless `VP8L` says `alpha_is_used`, `absent` for `VP8X`
@@ -3831,7 +3832,7 @@ game example and `art-bible.template-brand.json` the icon-family one; both valid
 ## The video command: `/video-generation`
 
 One command and FOUR sections, in this order, from the closed catalog of
-`lib/video-generation/sections.js` (invariant 3). It is a command and not a tool: what it changes is
+`lib/video-generation/sections.ts` (invariant 3). It is a command and not a tool: what it changes is
 the VALUE both video tools resolve, never a new operation, and it registers inside the shell API
 gate and outside every module switch, beside the tools. An option's ID is the stored value, so the
 row a person chooses IS what Pi's own settings document keeps.
@@ -3850,7 +3851,7 @@ row a person chooses IS what Pi's own settings document keeps.
 | the section list | `↑↓ move · enter open · esc close` |
 | a section | `↑↓ move · enter install/configure · d global · s project · esc back` |
 
-`esc` goes BACK one level and closes the panel only at the section list (`lib/video-generation/command.js`,
+`esc` goes BACK one level and closes the panel only at the section list (`lib/video-generation/command.ts`,
 the two `LEGENDS`).
 
 **The saved defaults are header lines above the list (S21).** Every section gets one, naming the
@@ -3901,7 +3902,7 @@ into `<cwd>/.pi/settings.json`, and only while Pi trusts the project — an untr
 refused and nothing is written. No default that is not `ready` is written: `d` or `s` on one answers
 one fixed sentence naming the option and its state. The block holds one key per section (`video`,
 `tts`, `music`, `engine`), and each write is the byte-preserving single-value splice of
-`lib/video-generation/settings.js`: neighbouring keys, indentation, escapes and line endings stay
+`lib/video-generation/settings.ts`: neighbouring keys, indentation, escapes and line endings stay
 byte-identical, and a document that cannot be spliced is refused instead of rewritten. `esc` closes
 with nothing written, and a save posts a notice only where there is no panel to move the header line.
 
@@ -3918,7 +3919,7 @@ outside the module switches, so they are there with `Worktrees+`, `Skills+` and 
 None of their operations takes a provider, an engine or an option: a caller that passes one is
 REFUSED by name, so a model can never pick a provider the person did not. The effective option of a
 section is the project's stored choice, else the global one, else the first ready one
-(`lib/video-generation/resolve.js`).
+(`lib/video-generation/resolve.ts`).
 
 **`video_assets` — thirteen operations.** `preflight`, `status`, `artifact_write`, `artifact_read`,
 `stock_search`, `stock_fetch`, `narrate`, `music_search`, `music_fetch`, `music_synthesize`,
@@ -3987,7 +3988,7 @@ model parameter: the `video` section's option IS the model, and the option id na
 **What is not verified, and says so where the figure appears.** The binding's own API document states
 no frame rate and no duration, so these are expectations and not measurements: the per-entry rate
 (`24` a second for the three 5B entries, `16` for the 1.3B one), the size presets and the frame caps
-`generate.js` carries, the 5-second default, `flowShift: 5`, and the option name an image-to-video
+`lib/video-generation/generate.ts` carries, the 5-second default, `flowShift: 5`, and the option name an image-to-video
 call sets for its first frame. No real generation has run here — no model is installed on this
 machine — so speed, quality and working memory are unmeasured and are never claimed, and a real
 clip is what would correct any of those figures. The macOS and Windows install paths are unverified
@@ -4018,7 +4019,7 @@ of a render survives except `renders/final.mp4` and the `render.json` that descr
 really landed.
 
 **Where the files go.** The project keeps what a person edits and ships, the agent directory keeps
-what is heavy and can be fetched again (`lib/video-generation/roots.js` is the one place these are
+what is heavy and can be fetched again (`lib/video-generation/roots.ts` is the one place these are
 decided):
 
 ```text
@@ -4065,7 +4066,7 @@ key is the section's own sentence naming `/video-generation` and nothing else ha
 
 **`google` is Cloud Text-to-Speech, and its voice check runs before a request is made.** One
 synchronous `POST https://texttospeech.googleapis.com/v1/text:synthesize` — the host is FIXED in
-`lib/video-generation/google-tts.js`, the key travels in the `x-goog-api-key` header and never in the
+`lib/video-generation/google-tts.ts`, the key travels in the `x-goog-api-key` header and never in the
 URL, and a redirect is refused instead of followed — with `{input: {text}, voice: {languageCode,
 name}, audioConfig: {audioEncoding: 'MP3'}}` and an answer whose `audioContent` is BASE64 audio bytes.
 MP3 is the one encoding the pipeline already accepts, and the pieces of a split section are joined by
@@ -4082,7 +4083,7 @@ byte concatenation, so ONE section stays the ONE cache entry the narration contr
   split at sentence boundaries in UTF-8 — never inside a word — and a single sentence past the limit
   is refused whole with its own sentence rather than cut.
 - The provenance records the voice, its family, the characters narrated and that family's allowance
-  note, and the voice and family travel through `redact.js` first because they are the caller's own
+  note, and the voice and family travel through `lib/video-generation/redact.ts` first because they are the caller's own
   text.
 - What the reference documents but this repository could not EXECUTE (no network and no service
   account here): the endpoint, the `x-goog-api-key` header, the `MP3`/`LINEAR16` encoding names and
@@ -4092,7 +4093,7 @@ byte concatenation, so ONE section stays the ONE cache entry the narration contr
 **The local `video` options are a pool of four Wan entries over nine files.** Each entry is three
 components — the diffusion model, the `umt5` text encoder and the VAE — and two entries that share a
 file share its row, so the encoder and the VAE are stored once whatever else is installed
-(`lib/video-generation/wan/catalog.js` is the data, `wan/store.js` the store):
+(`lib/video-generation/wan/catalog.ts` is the data, `lib/video-generation/wan/store.ts` the store):
 
 | Option id | Tasks | Components | Download |
 | --- | --- | --- | --- |
@@ -4117,12 +4118,12 @@ person to install the Vulkan loader and the driver for that GPU from their distr
 installs no system package and names no package manager, so a missing loader or driver is a REFUSAL
 and not an install.
 2. **The binding, when it is missing.** `stable-diffusion-cpp-node-api@0.15.0` is installed with the
-argv of `lib/sd-binding.js` — `install --prefix <agent dir>/npm … --ignore-scripts`, bounded at 120 s
+argv of `lib/shared/sd-binding.ts` — `install --prefix <agent dir>/npm … --ignore-scripts`, bounded at 120 s
 — after a confirmation naming the package, the version, the registry, the exact command and, on
 linux-x64 only, the unpacked size measured there (about 95 MB). As with the image slice, `npm`'s exit
 code is not the promise: the binding is re-detected afterwards and a missing, wrong-version or
 unparsable-manifest result is a refusal, so no model is fetched on a claim.
-3. **The model files.** `wan/download.js` skips what the store already verifies, checks the free disk
+3. **The model files.** `lib/video-generation/wan/download.ts` skips what the store already verifies, checks the free disk
 BEFORE the first request (the bytes still owed plus five percent) and refuses with one sentence
 naming the need and the availability in GiB, downloads one component at a time over ONE total
 progress bar for the entry, verifies each against its published size and SHA-256 before renaming it
@@ -4148,7 +4149,7 @@ The prefix is never changed, moved or cleaned by this package, and changing it i
 decision alone. Whether npm's own install leaves the OTHER dependencies of that directory untouched
 is not verified here: only a real install on the person's machine can show it.
 
-**One formatter builds every install confirmation (S20).** `lib/video-generation/install-confirmation.js`
+**One formatter builds every install confirmation (S20).** `lib/video-generation/install-confirmation.ts`
 is the one shape the Piper engine, the Piper voices, the Wan layers and the `HyperFrames` dialog
 speak through, so a future provider cannot reintroduce the repetition the old Piper dialog shipped
 (one `Download:`, one `Licence: MIT` and one `Digest:` line per file). It builds, in this order: one
@@ -4217,20 +4218,20 @@ never as a shell string.
 ## Tests
 
 ```bash
-node --test tools/*.test.js                # the whole suite (package.json `test`)
-node --test tools/issues-command.test.js   # one suite while iterating
-npm run test:shell-api                     # the shell API's own suite, Node >= 22.18
+node --test tests/*/*.test.js                     # the whole suite (package.json `test`)
+node --test tests/issues/issues-command.test.js   # one suite while iterating
+npm run test:shell-api                            # the shell API's own suite (tests/shell-api)
 ```
 
 The suite uses Node builtins only — no install step, no lockfile, no network —
-and adding a dependency so a test passes is not an option. Node 18 is the floor
-`engines` declares; CI additionally runs 20, 22 and 24. The shell API's suite
-is TypeScript (`tools/shell-api/*.test.ts`, `.test.mjs`), so it is its own gate
-(`npm run test:shell-api`, the same two globs CI runs) and it needs type stripping:
-type stripping is on by default from Node 22.18, which is
-why the plain-JS suite stubs that one import
-(`tools/fixtures/load-extension.js`) and stays runnable below that. Keep both green
-at the
+and adding a dependency so a test passes is not an option. Every suite lives under
+`tests/<module>/`, beside the module it covers; `tests/` itself holds only module
+directories, plus `fixtures/` and `_support/`. `engines` declares
+`^22.19.0 || >=23.6.0`, the range that strips TypeScript types, and CI runs 22 and
+24. The shell API's suite is TypeScript (`tests/shell-api/*.test.ts`, and `.mjs`
+test files beside them), so it is its own gate (`npm run test:shell-api`, the same
+two globs CI runs); the plain-JS suites load `.ts` modules too, which is why both
+gates need that same floor. Keep both green at the
 whole-suite level: run the focused file while iterating, then the full command.
 
 - **Test the public surface.** Assert what a caller observes: the registered
@@ -4239,13 +4240,14 @@ whole-suite level: run the focused file while iterating, then the full command.
 - **Inject the runners.** Every child process sits behind a seam (`runAsync`, an
   injected `runner`, `hasBinary`, the TUI loader). Tests pass fakes; they never
   spawn real `gh`, a package manager, or anything that reaches the network.
-  `tools/fixtures/load-extension.js` copies `extensions/odd-worktree-tools.ts` to
-  a scratch `.mjs` with the two Pi imports stubbed, loads it against a fake host,
-  and points it at this package's `lib/` through `GENTLE_WORKTREE_LIB_DIR` — which
+  `tests/fixtures/load-extension.js` copies every entry Pi would load from
+  `extensions/` — one scratch `.mjs` each, with the Pi package imports stubbed —
+  loads them against one fake host in load order, and points them at this
+  package's `lib/` through `GENTLE_WORKTREE_LIB_DIR` — which
   is how the registered commands, tools and manifest are asserted from the
   outside.
 - **No network, no live tools.** GitHub responses come from
-  `tools/fixtures/gh-*.json` through the injected runner.
+  `tests/fixtures/gh-*.json` through the injected runner.
 - **Temporary state lives outside the worktree.** Every temporary repository,
   stub binary and extension copy lives under the system temp directory and is
   removed on exit: use `fs.mkdtempSync(path.join(os.tmpdir(), …))`, remove it in
@@ -4285,7 +4287,7 @@ Three facts that sweep settled, and the limits it left standing:
 
 | Workflow | Trigger | What it runs |
 | --- | --- | --- |
-| `ci.yml` | push to `main`, every pull request | `node --test tools/*.test.js` on Node 18, 20, 22 and 24 — the range `engines` declares, 18 as its floor — plus the shell API's TypeScript suite (`node --test tools/shell-api/*.test.ts tools/shell-api/*.test.mjs`, also `npm run test:shell-api`) on 22 and 24, the two versions that strip types |
+| `ci.yml` | push to `main`, every pull request | `node --test tests/*/*.test.js` on Node 22 and 24 — the range `engines` declares — plus the shell API's TypeScript suite (`node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`, also `npm run test:shell-api`) on the same two; a third job installs the devDependencies with pnpm and runs `pnpm typecheck` (both tsconfigs) on Node 24 |
 | `pr-check.yml` | pull request opened, edited, reopened or synchronized | the PR title and every non-merge commit subject must follow [Conventional Commits](https://www.conventionalcommits.org/), plus one suite run on Node 22 |
 | `release.yml` | tag `v*` push (a `v*-*` tag is excluded), or a manual dispatch naming an existing tag | tag/`package.json` version parity, the suite, the GitHub Release, then `npm publish`, then verification |
 

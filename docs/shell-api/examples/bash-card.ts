@@ -27,12 +27,12 @@
  *    host made it. When the fill cannot pay — the command the host already collapsed fills the row —
  *    the command's OWN abbreviation loses the three columns instead, at a grapheme boundary; a
  *    command the host shows in full is never shortened. Every other row is the byte-for-byte host
- *    row. `tools/shell-api/example-bash-matrix.test.ts`
+ *    row. `tests/shell-api/example-bash-matrix.test.ts`
  *    drives that claim over the whole matrix the user named (S11): `float`, `neon` and a style ADDED
  *    through `registerCardStyle`, crossed with card content `minimal` and `default` — where the host's
  *    resolver calls `next()` and pi's native renderer draws rows that look nothing like a gentle-shell
  *    card. The table of what the host draws in each cell, and the source lines each fixture came from,
- *    is the comment block above the fixtures in `tools/shell-api/fake-transcript.ts`.
+ *    is the comment block above the fixtures in `tests/shell-api/fake-transcript.ts`.
  *
  *    Finding the heading never parses the frame's chrome: the design takes the component's first row
  *    that carries content and the host's `$` mark as its first non-decoration character, and refuses
@@ -401,8 +401,8 @@ interface ExtensionEventsLike {
 // The design: `bash` where the host prints its bare `$` mark
 // ---------------------------------------------------------------------------------------------
 //
-// WHAT THE HOST REALLY DRAWS (S11/T17; the fixtures in `tools/shell-api/fake-transcript.ts` carry the source
-// lines, and `tools/shell-api/example-bash-matrix.test.ts` drives every cell):
+// WHAT THE HOST REALLY DRAWS (S11/T17; the fixtures in `tests/shell-api/fake-transcript.ts` carry the source
+// lines, and `tests/shell-api/example-bash-matrix.test.ts` drives every cell):
 //
 // | card style | card content | the heading row the host draws                          |
 // | ---------- | ------------ | ------------------------------------------------------- |
@@ -439,7 +439,7 @@ interface ExtensionEventsLike {
 // CARD BASH section), instead of silently drawing nothing the way the first iterations did.
 //
 // The three limits this rule leaves, all of them stated in README.md and pinned by
-// `tools/shell-api/example-bash-matrix.test.ts`: the fill is the row's WIDEST run, so a command carrying a wider
+// `tests/shell-api/example-bash-matrix.test.ts`: the fill is the row's WIDEST run, so a command carrying a wider
 // run of spaces than the frame's fill would have those shortened instead; a heading is only looked
 // for in the component's first content row, so a chrome that adds a second row above the heading is
 // reported as unrecognised rather than guessed at; and an abbreviation whose graphemes cannot pay

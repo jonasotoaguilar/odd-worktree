@@ -1,10 +1,10 @@
 'use strict';
-// The setup chain of `worktree_create` (S20, S21, S24).
+// The setup chain of `worktree_create`.
 //
-// A lockfile at the worktree root selects one entry of a closed command table (S21),
+// A lockfile at the worktree root selects one entry of a closed command table,
 // and that entry's steps run as the new checkout's own background task
 // (`lib/worktree-setup-runner.js`). The create returns before a step settles and
-// nothing about the chain is written down (S1, S3): the checkout's directory is the
+// nothing about the chain is written down: the checkout's directory is the
 // only record, so the chain reports itself once, in the completion notice that follows
 // the child process outcome.
 //
@@ -14,21 +14,21 @@
 // listing and the PATH probe — so a test answers for a machine it invents and no case
 // runs a package manager.
 
-/** S24: the custom message type of the one setup notification. */
+/** The custom message type of the one setup notification. */
 const WORKTREE_SETUP_NOTICE_TYPE = 'gentle-worktree.setup';
 
-/** S20: why a chain never ran, in the words a human reads. */
+/** Why a chain never ran, in the words a human reads. */
 const WORKTREE_SETUP_DISABLED_DETAIL = 'setup is not enabled for this repository';
 
-// ---- S21: the closed command table ----
+// ---- the closed command table ----
 
-/** S21: `.venv` keeps pip from touching the machine's interpreter, and its layout is platform-specific. */
+/** `.venv` keeps pip from touching the machine's interpreter, and its layout is platform-specific. */
 function venvPython(platform) {
 	return platform === 'win32' ? '.venv/Scripts/python' : '.venv/bin/python';
 }
 
 /**
- * S21: one entry of the closed table. `lockfiles` are the exact names at the worktree
+ * One entry of the closed table. `lockfiles` are the exact names at the worktree
  * root and `suffixes` are the .NET solution and project files; the first matching entry
  * wins, so a repository that carries two lockfiles gets the earlier one and never a
  * merge of both. `binaries` are the commands the steps run, and the first missing one
@@ -79,10 +79,10 @@ function worktreeSetupRuleFor(entries) {
 	return undefined;
 }
 
-// ---- S21: resolving one plan ----
+// ---- resolving one plan ----
 
 /**
- * S21: the first matching entry, its binary checked, or the reason it cannot run. A
+ * The first matching entry, its binary checked, or the reason it cannot run. A
  * missing binary stops here instead of trying the next entry, because a lockfile from
  * one package manager installed by another is not the project's setup. The filesystem
  * seam answers what the root holds and whether a command resolves on the PATH.
@@ -102,7 +102,7 @@ async function resolveWorktreeSetupPlan(input) {
 	};
 }
 
-// ---- S24: the two sentences ----
+// ---- the two sentences ----
 
 /** The task duration as the notices spell it: seconds, then minutes, then hours. */
 function formatJobDuration(ms) {
@@ -113,13 +113,13 @@ function formatJobDuration(ms) {
 	return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-/** S24: the one sentence a chain that ended well sends. */
+/** The one sentence a chain that ended well sends. */
 function worktreeSetupReadyText(input) {
 	const steps = `${input.steps} step${input.steps === 1 ? '' : 's'}`;
 	return `worktree setup ready · ${input.name} · ${steps} (${formatJobDuration(input.durationMs)})`;
 }
 
-/** S24: the one sentence a chain that failed sends, with the log a human would read. */
+/** The one sentence a chain that failed sends, with the log a human would read. */
 function worktreeSetupFailureText(input) {
 	return [
 		`worktree setup failed · ${input.name} · ${input.command} exited ${input.exitCode}`,

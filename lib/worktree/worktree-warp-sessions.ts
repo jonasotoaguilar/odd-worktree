@@ -1,5 +1,5 @@
 'use strict';
-// Per-checkout warp sessions (customize-command S17/T11).
+// Per-checkout warp sessions.
 //
 // At most ONE forked session per checkout: the first warp to a checkout
 // forks and records the session file here, keyed by the checkout's
@@ -7,9 +7,9 @@
 // a plain `switchSession` instead of forking again. The principal
 // checkout is keyed exactly like every other checkout.
 //
-// The file lives at <git-common-dir>/pi-warp-sessions.json: beside the
-// pi-worktrees.json registry, never inside it (the registry shape is a
-// consumed contract) and never in the plugin state dir. Values carry
+// The file lives at <git-common-dir>/pi-warp-sessions.json: never in the plugin
+// state dir, and never inside another document this package owns.
+// Values carry
 // {sessionFile, leafId, entryCount, updatedAt}; nothing secret is ever stored and no
 // path or file content is echoed in errors.
 //
@@ -33,8 +33,8 @@ const WARP_SESSIONS_VERSION = 1;
 const WARP_SESSIONS_NAME = 'pi-warp-sessions.json';
 
 function warpSessionsPath(repoRoot) {
-  // S22 (round 3): the shared memoized resolver — this file is read on warp
-  // preflight, where two spawnSync identity probes were pure overhead.
+  // The shared memoized resolver — this file is read on warp
+  // preflight, where two spawnSync identity probes are pure overhead.
   return path.join(commonDirFor(repoRoot), WARP_SESSIONS_NAME);
 }
 
@@ -47,7 +47,7 @@ function isRecordShape(entry): entry is { sessionFile: string; updatedAt?: unkno
     && typeof entry.sessionFile === 'string' && entry.sessionFile.length > 0;
 }
 
-// S23/S43 filtered session identity: the POINT of a session is its ACTIVE
+// Filtered session identity: the POINT of a session is its ACTIVE
 // branch (the getBranch(leaf) path, never all append-only entries)
 // filtered to entries that are NOT our own bookkeeping. Our shapes are
 // exactly these four, proven against the installed SessionManager
@@ -56,8 +56,8 @@ function isRecordShape(entry): entry is { sessionFile: string; updatedAt?: unkno
 //     through appendCustomEntry;
 //   - `custom_message` + `worktree-warp`: the visible confirmation the
 //     switched-to session sends through sendMessage({customType}), which
-//     the runtime persists through appendCustomMessageEntry — the shape
-//     the old filter missed, so every warp back forked again;
+//     the runtime persists through appendCustomMessageEntry — a filter
+//     that misses this shape forks again on every warp back;
 //   - `custom` + `gentle-pi.session-worktree/v1`: the registration entry
 //     the session_worktree_register host tool appends at startup;
 //   - every `session_info`: the checkout rename (appendSessionInfo).
@@ -185,11 +185,11 @@ function hasConversation(entries, leafId) {
   }
 }
 
-// Point evidence for the R3 fork-vs-resume rule: the source session's
-// FILTERED position (S23 sessionPoint) when the record was written. Older
+// Point evidence for the fork-vs-resume rule: the source session's
+// FILTERED position when the record was written. Older
 // records carry {leafId, entryCount} from the raw-leaf comparison; they
-// read through the same shape, so a record written before the fix still
-// resolves. Both names are stored on write for the same reason.
+// read through the same shape, so a record written before the point was
+// filtered still resolves. Both names are stored on write for the same reason.
 function asPoint(value) {
   const tipId = value && typeof value.tipId === 'string' ? value.tipId
     : value && typeof value.leafId === 'string' ? value.leafId : null;
@@ -215,7 +215,7 @@ function samePoint(a, b) {
   }
 }
 
-// S43 parent priority: every session header carries `parentSession` (a
+// Parent priority: every session header carries `parentSession` (a
 // session-file path), so a fork can climb to the HIGHEST ancestor whose
 // filtered point still equals its own and fork from there — an untouched
 // fork then yields a SIBLING (both children of the original) while an
@@ -321,7 +321,7 @@ function pointOfSessionFile(sessionFile, { open }: { open?: (sessionFile: string
 }
 
 // The highest ancestor of a session file whose filtered point still
-// equals `point` — the fork source under S43. Starts at the file itself
+// equals `point` — the fork source. Starts at the file itself
 // (returned as-is when it has no readable identical parent) and climbs
 // the `parentSession` chain, keeping the last good file at every stop:
 // missing/empty/unreadable parent, point mismatch, cycle or depth cap.

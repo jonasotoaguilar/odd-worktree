@@ -7,36 +7,36 @@
 // from, each refused with the exact sentence the agent reads. Every Git call passes an
 // argument array, so no value is ever interpolated into a shell.
 //
-// The preparation hooks live in `worktree-hooks.js` (T5): they run once the worktree
-// exists, and the create prints their dedicated `copy_changes` line (S18). Nothing is
-// stored about them (S1): the checkout's directory is the only record, so a hook
+// The preparation hooks live in `worktree-hooks.js`: they run once the worktree
+// exists, and the create prints their dedicated `copy_changes` line. Nothing is
+// stored about them: the checkout's directory is the only record, so a hook
 // outcome is reported once, in the create's answer, and never persisted.
 //
-// `copy_changes` arrives as a further hook and the setup chain (T7) starts after it,
+// `copy_changes` arrives as a further hook and the setup chain starts after it,
 // so nothing here is written around them.
 
 const { basename, dirname, isAbsolute, join } = require('node:path');
 const { parseWorktreePorcelain } = require('./worktree-registry.ts');
 const { worktreeCopyChangesLine } = require('./worktree-hooks.ts');
 
-/** S27: the sentence a session outside a Git worktree gets, shared with the tool and its tests. */
+/** The sentence a session outside a Git worktree gets, shared with the tool and its tests. */
 const WORKTREE_NOT_A_REPOSITORY = 'not inside a Git worktree, so there is no repository to create a worktree from';
 
-/** S5: what a single path segment may say, printed under every refusal. */
+/** What a single path segment may say, printed under every refusal. */
 const WORKTREE_SEGMENT_HINT = 'odd must be a single path segment (letters, digits, dash, underscore, dot)';
 
 const BASE_RESOLUTION_FAILURE = 'could not resolve a base branch: tried main, origin/HEAD, init.defaultBranch';
 const SHORT_SHA_LENGTH = 7;
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
-// ---- S1 and S5: the name and the destination ----
+// ---- the name and the destination ----
 
-/** S5: one segment, so no value can escape the directory it names. */
+/** One segment, so no value can escape the directory it names. */
 function isWorktreeSegment(value) {
 	return typeof value === 'string'
 		&& value.length > 0
 		// A segment of nothing but whitespace is not a name, and the store refuses it
-		// too (S4: the ODD field is optional, its type is not), so it is refused here
+		// too (the ODD field is optional, its type is not), so it is refused here
 		// instead of creating a worktree whose record can never be written.
 		&& value.trim().length > 0
 		&& !CONTROL_CHARACTER.test(value)
@@ -46,14 +46,14 @@ function isWorktreeSegment(value) {
 		&& !isAbsolute(value);
 }
 
-/** S5/S7: the one sentence an unusable or absent `odd` prints, shared with the panel. */
+/** The one sentence an unusable or absent `odd` prints, shared with the panel. */
 function oddRefusal(value) {
 	if (isWorktreeSegment(value)) return undefined;
 	return { code: 'invalid-odd', message: `invalid odd name: ${JSON.stringify(value)}\n${WORKTREE_SEGMENT_HINT}` };
 }
 
 /**
- * S7: `<repo-parent>/<repo-name>-worktrees/<odd>`, derived from the canonical main root.
+ * `<repo-parent>/<repo-name>-worktrees/<odd>`, derived from the canonical main root.
  * The directory IS the ODD, so the branch never names a checkout and two worktrees for
  * one ODD cannot coexist.
  */
@@ -61,7 +61,7 @@ function worktreeDestinationPath(mainRoot, odd) {
 	return join(dirname(mainRoot), `${basename(mainRoot)}-worktrees`, odd);
 }
 
-// ---- S2 and S3: what Git answers ----
+// ---- what Git answers ----
 
 async function readGitText(git, cwd, args) {
 	const result = await git(cwd, args);
@@ -71,7 +71,7 @@ async function readGitText(git, cwd, args) {
 }
 
 /**
- * S2 in order: a local `main`, then the default branch `origin/HEAD` names, then
+ * In order: a local `main`, then the default branch `origin/HEAD` names, then
  * `init.defaultBranch`. A candidate whose ref does not resolve cannot supply the commit
  * the worktree starts from, so it is passed over.
  */
@@ -110,7 +110,7 @@ async function resolveExplicitBase(git, cwd, name) {
 	return undefined;
 }
 
-/** S3: the worktree path Git reports for a branch, when one already holds it. */
+/** The worktree path Git reports for a branch, when one already holds it. */
 async function findBranchHolder(git, cwd, branch) {
 	const listing = await git(cwd, ['worktree', 'list', '--porcelain']);
 	if (!listing || listing.code !== 0) return undefined;
@@ -122,11 +122,11 @@ async function findBranchHolder(git, cwd, branch) {
 /**
  * Validates the request against the clone and returns either the plan to run or the
  * exact refusal. Input validation comes first and touches neither Git nor the
- * filesystem (S5); after that every question is read-only, so a refusal leaves the
+ * filesystem; after that every question is read-only, so a refusal leaves the
  * clone exactly as it was found.
  */
 async function planWorktreeCreate(request, repository, seams) {
-	// S7: the ODD names the directory, so it is REQUIRED — an absent one is refused
+	// The ODD names the directory, so it is REQUIRED — an absent one is refused
 	// with the same sentence an unusable one gets, before Git or the filesystem.
 	const refused = oddRefusal(request.odd);
 	if (refused) return { ok: false, error: refused };
@@ -220,7 +220,7 @@ async function planWorktreeCreate(request, repository, seams) {
 
 /**
  * Runs the planned create. `git worktree add` is the whole effect: nothing is recorded
- * afterwards, because the destination directory IS the record (S3). A Git failure is
+ * afterwards, because the destination directory IS the record. A Git failure is
  * the caller's sentence and leaves the clone as it was.
  */
 async function executeWorktreeCreatePlan(input) {
@@ -237,12 +237,12 @@ async function executeWorktreeCreatePlan(input) {
 	return { ok: true, result: {} };
 }
 
-// ---- S16: the agent-facing output ----
+// ---- the agent-facing output ----
 
 /**
- * S16: the fixed lines of a successful create, in order, with no padding and no ANSI.
+ * The fixed lines of a successful create, in order, with no padding and no ANSI.
  *
- * S1: the hooks part and the setup part are gone — at call time this answer knows
+ * The hooks part and the setup part are absent — at call time this answer knows
  * neither which hooks were skipped nor how the background chain went, so printing
  * either would state a guess. The dedicated `copy_changes` line stays: it reports the
  * copy this very call performed.
@@ -257,7 +257,7 @@ function worktreeCreateView(result) {
 		`base: ${plan.base}@${plan.shortSha}`,
 		result.registered ? 'worktree register in session' : 'worktree register failed',
 	];
-	// S18: its own line, only when the parameter was passed.
+	// Its own line, only when the parameter was passed.
 	const copyChanges = result.hooks?.find((hook) => hook.name === 'copy_changes')?.copyChanges;
 	const copyChangesLine = result.hooks === undefined ? undefined : worktreeCopyChangesLine(result.hooks);
 	if (copyChangesLine !== undefined) lines.push(copyChangesLine);

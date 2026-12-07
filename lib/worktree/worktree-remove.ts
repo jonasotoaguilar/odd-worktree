@@ -1,5 +1,5 @@
 'use strict';
-// S6: the checkout removal. Git, and only git.
+// The checkout removal. Git, and only git.
 //
 // The whole remover: one fixed argv, `git worktree remove
 // <absolute path>`, with `--force` only when the caller asked for it. It never
@@ -8,8 +8,7 @@
 //
 // The caller decides WHO removes a checkout: the `/warp` panel is the person's
 // surface, and a merged, clean checkout is removed by an agent with the same
-// argv (docs/codebase/invariants.md invariant 5). This module is the one
-// implementation both use.
+// argv. This module is the one implementation both use.
 //
 // No static package imports (node builtins only), so the extension's
 // copy-to-.mjs test loaders keep working.

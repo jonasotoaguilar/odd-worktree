@@ -4,11 +4,8 @@
 // prompt used by the warp's pending-changes question, and the multi-select /
 // text-input components.
 //
-// S1: the ISSUE and ODD dataset plumbing that used to live beside them (the
-// `gh` open-issue fetch, the `odd/tasks` listing, the two search matchers and
-// their pick-item adapters) is GONE. Worktrees no longer receive issues or
-// ODD documents and the create panel asks for a type and a name only, so
-// nothing in this package lists either dataset for selection any more.
+// Nothing here lists the ISSUE or ODD datasets: worktrees carry neither
+// and the create panel asks for a type and a name only.
 //
 // Pure Node, no package imports: `child_process` and `fs` resolve lazily
 // inside the functions (or ride the injected seams), so the extension
@@ -23,7 +20,7 @@
 // valid confirmation) and `done(null)` cancels (Esc). Selection is
 // tracked by item id, so it survives filtering and paging.
 
-// S11: the ONE palette every reader and panel shares decides which theme role
+// The ONE palette every reader and panel shares decides which theme role
 // paints each kind of token (key, title, description, count, label, value,
 // border, error), so a footer KEY is always distinguishable from the words
 // beside it and this module keeps no copy of the per-role try/catch guards.
@@ -33,7 +30,7 @@ const palette = require('../shared/tui-paint.ts');
 const MULTI_SELECT_PAGE_SIZE_DEFAULT = 8;
 const MULTI_SELECT_MAX_HEIGHT = 24;
 
-// S11 (T8, warp-queue-boundary): the pending-changes question is the ONE prompt
+// The pending-changes question is the ONE prompt
 // in this package that writes files into another checkout, so it owns two
 // protections of its own. The NON-destructive answer is the one focused when the
 // panel opens, and every input event arriving inside a SHORT grace window after
@@ -146,10 +143,10 @@ function fitWidth(helpers, text, width, ellipsis = '…') {
   return chars.length > width ? chars.slice(0, Math.max(0, width - 1)).join('') + ellipsis : clean;
 }
 
-// S11: the role per token KIND lives in lib/tui-paint.js, so the components
+// The role per token KIND lives in lib/tui-paint.js, so the components
 // below name kinds (title, key, label, value, count, description, border)
 // instead of colours, and a missing, partial or throwing theme degrades to
-// plain text inside the palette. T9 (S13) is why a kind — never a role spelling
+// plain text inside the palette. A kind — never a role spelling
 // — is written here: the table paints a TITLE with `customMessageLabel`, the role
 // the Pi Agents view uses for its own frame title, a BUTTON/shortcut key with the
 // primary accent and a live value with the normal `text` role, so no component in
@@ -178,7 +175,7 @@ function rule(theme, width) {
   return kindText(theme, 'border', '─'.repeat(Math.max(0, width)));
 }
 
-// S2/S11: a key legend stays on ONE row. lib/tui-paint.js owns BOTH the
+// A key legend stays on ONE row. lib/tui-paint.js owns BOTH the
 // compaction (the full text while it fits, then the short tokens, then the
 // lowest-priority keys dropped — display order never changes and no token
 // carries a newline) and the roles, so each entry's key prefix is painted
@@ -193,9 +190,9 @@ function legendRow(helpers, theme, entries, width) {
   return fitWidth(helpers, palette.legendRow(null, entries, width, measure), width, '');
 }
 
-// S2: the one-row legends of this module (`text` full, `short` compact,
+// The one-row legends of this module (`text` full, `short` compact,
 // `priority` the drop order — the lowest goes first, so cancel outlives the
-// rest). S11: `key` is the exact key spelling the token starts with, so
+// rest). `key` is the exact key spelling the token starts with, so
 // lib/tui-paint.js paints that prefix with the key role (accent+bold) and the
 // words after it as their description; every compact spelling keeps the same
 // prefix, so a key never loses its role when the row compacts.
@@ -217,7 +214,7 @@ const SELECT_KEYS = [
 const SEARCH_KEYS = [
   { text: 'Search', short: 'search', priority: 100 },
   { text: 'type to filter', short: 'filter', priority: 60 },
-  // S4 (T8): a row names ONE key per action and `Enter` is the base one. `Esc`
+  // A row names ONE key per action and `Enter` is the base one. `Esc`
   // returns to the list with the filter kept as well, but only as a
   // compatibility alternate for other terminals: it is never printed.
   { key: 'Enter', text: 'Enter back to list (filter kept)', short: 'Enter keep', priority: 90 },
@@ -230,8 +227,8 @@ const SEARCH_KEYS = [
 // renders cross-field wizard chips, tabs or step counters (no `[n/m]`,
 // no `Type Name Issues Odd` header): each wizard field is an independent
 // panel, mounted alone and disposed before the next opens. Sequential
-// data flow is unchanged (the wizard keeps every kept value); only the
-// grouping chrome is gone.
+// data flow is unchanged (the wizard keeps every kept value) and no
+// grouping chrome is drawn.
 // Navigation rows: there is deliberately NO selectable Back row and NO
 // Confirm row — the host has no non-selectable row, so any rendered row
 // would itself be pickable. Enter confirms the step (empty is valid)
@@ -384,7 +381,7 @@ function createMultiSelect({ title, items, filterFn, getId, getLabel, searchPlac
     lines.push(kindText(theme, 'title', String(title ?? 'Select')));
     const searching = state.mode === 'search';
     const searchFocused = searching || state.focus === 'search';
-    // S11: the box label is a LABEL (dim), the live query a VALUE (accent),
+    // The box label is a LABEL (dim), the live query a VALUE (accent),
     // the idle placeholder a DESCRIPTION (muted) and the `❯` focus marker the
     // accent role — so the box never paints its own label like content.
     const searchSegments = [
@@ -405,7 +402,7 @@ function createMultiSelect({ title, items, filterFn, getId, getLabel, searchPlac
       const id = idOf(item);
       const marked = state.selected.some((s) => s === id);
       const focused = state.focus === 'list' && absolute === view.cursor;
-      // S11: the focus chevron takes the accent role; the row's own text stays
+      // The focus chevron takes the accent role; the row's own text stays
       // data, so a row label is never painted like chrome.
       lines.push(composed(helpers, theme, [
         { kind: focused ? 'accent' : null, text: focused ? '❯ ' : '  ' },
@@ -504,7 +501,7 @@ function createMultiSelect({ title, items, filterFn, getId, getLabel, searchPlac
         requestPaint();
         return;
       }
-      // S4/S12: while this field is active, Delete clears the whole query in
+      // While this field is active, Delete clears the whole query in
       // one keystroke and Backspace keeps deleting one character. Neither
       // leaves the search field.
       if (keyText(helpers, data, ['backspace'])) {
@@ -696,7 +693,7 @@ function createTextInput({ title, placeholder, initial, helpers, hostTui, theme,
     // cursor cell so the host positions the hardware cursor after the
     // actual value — never after a placeholder. Single-line
     // append-only editing means the end is the only correct position.
-    // S11/T9: the `❯` prompt is the accent focus marker and what the user typed
+    // The `❯` prompt is the accent focus marker and what the user typed
     // is a live VALUE (the normal text role), so the field never paints its own
     // input like chrome and the typed value never borrows the button accent.
     lines.push(composed(helpers, theme, [
@@ -794,7 +791,7 @@ function createSingleSelect({ title, items, getId, getLabel, helpers, hostTui, t
     const at = rows.findIndex((item) => idOf(item) === initialSelected);
     if (at >= 0) state.cursor = at;
   }
-  // S11: the construction timestamp and the clock that decides the grace window.
+  // The construction timestamp and the clock that decides the grace window.
   // No timer is armed and nothing is deferred: every event is measured against
   // the moment the component was CREATED, so the panel simply ignores whatever
   // was already buffered. A throwing or unusable clock never suppresses input
@@ -842,7 +839,7 @@ function createSingleSelect({ title, items, getId, getLabel, helpers, hostTui, t
     const room = Math.max(0, Math.min(rows.length, height - 4));
     for (let i = 0; i < room; i += 1) {
       const focused = i === state.cursor;
-      // S11: the focus chevron takes the accent role; the option text stays
+      // The focus chevron takes the accent role; the option text stays
       // data, so a row is never painted like chrome.
       lines.push(composed(helpers, theme, [
         { kind: focused ? 'accent' : null, text: focused ? '❯ ' : '  ' },
@@ -861,7 +858,7 @@ function createSingleSelect({ title, items, getId, getLabel, helpers, hostTui, t
       }
     }
     const verb = typeof confirmLabel === 'string' && confirmLabel.length > 0 ? confirmLabel : 'confirm';
-    // S11: each entry's `key` is the exact key spelling it starts with, so the
+    // Each entry's `key` is the exact key spelling it starts with, so the
     // compact spelling keeps the key role instead of degrading to words.
     const parts = [
       { key: '↑↓', text: '↑↓ move', short: '↑↓', priority: 60 },
@@ -876,7 +873,7 @@ function createSingleSelect({ title, items, getId, getLabel, helpers, hostTui, t
   }
   function handleInput(data) {
     if (settled) return;
-    // S11: an event that arrives inside the grace window is DROPPED whole — it
+    // An event that arrives inside the grace window is DROPPED whole — it
     // neither answers, nor cancels, nor moves the cursor, so a keystroke the
     // human made before the panel could be seen leaves no trace on it.
     if (insideGraceWindow()) return;

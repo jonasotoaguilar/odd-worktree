@@ -1,9 +1,9 @@
 'use strict';
-// S7/S8/S9: the ONE active-session guard for checkout deletion.
+// The ONE active-session guard for checkout deletion.
 //
 // `worktree_delete` and the warp panel's Ctrl+D both ask this module before they
 // remove a checkout, so the two surfaces can never disagree about whether a
-// checkout is in use. Since S14 it is also the ONE presence reading the `/tasks`
+// checkout is in use. It is also the ONE presence reading the `/tasks`
 // panel uses for its live-status circle (`readPresenceHeartbeats`), so "is this
 // session open" has a single path, a single hash and a single freshness rule across
 // every surface of the package.
@@ -76,7 +76,7 @@ const { stripVTControlCharacters } = require('node:util');
 // Upstream's `recent` window for a presence header (orchestrator-presence.ts
 // publishes every 5 s; orchestrator-discovery.ts treats 15 s as recent).
 const PRESENCE_FRESH_MS = 15000;
-// S14: THE freshness rule, in one place — a heartbeat counts only when it is not in
+// THE freshness rule, in one place — a heartbeat counts only when it is not in
 // the future and is at most `PRESENCE_FRESH_MS` old. The checkout guard asks it about a
 // header it just read, and the `/tasks` panel asks it at PAINT time about a heartbeat it
 // cached, so the two surfaces can never disagree and neither keeps a second TTL.
@@ -589,7 +589,7 @@ function evaluateCheckoutSessions(options: CheckoutSessionOptions = {}) {
   };
   // Best-effort disclosure for the CLEAR path: every line states something the
   // check could not prove. None of them blocks a removal — they travel to the
-  // human-readable close output instead (S7: bounded, stale and unknown
+  // human-readable close output instead (bounded, stale and unknown
   // evidence must be visible, never silently trusted or silently dropped).
   const notices = [];
   if (verdict === 'clear' && stale.length > 0) {
@@ -620,7 +620,7 @@ function evaluateCheckoutSessions(options: CheckoutSessionOptions = {}) {
   };
 }
 
-// S14: the heartbeats the published store carries, one per session hash — the reading
+// The heartbeats the published store carries, one per session hash — the reading
 // the `/tasks` live-status circle makes. The panel is synchronous, so it keeps this map
 // behind its own cache window and asks `presenceIsFresh` about the beat at PAINT time:
 // the store is read bounded and rarely, the freshness rule is applied exactly.

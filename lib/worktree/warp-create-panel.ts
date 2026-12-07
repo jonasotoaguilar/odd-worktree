@@ -1,30 +1,29 @@
 'use strict';
-// The worktree CREATION panel (warp-branch-field S1,S2,S6,S7,S8,S9,S10;
-// warp-odd-picker S1,S2; worktree-ui-feedback S4,S12,S15).
+// The worktree CREATION panel.
 //
-// It is the TABBED bottom flow a human creates with (S7): a live branch/path
+// It is the TABBED bottom flow a human creates with: a live branch/path
 // preview ABOVE, then the BRANCH and the ODD as the TWO TABS of one strip
 // (`Branch · Odd`, with only the ACTIVE field's content under it). The Branch tab
 // holds the typed name over the change types as an inline LIST; the Odd tab holds
 // the ODD as an inline LIST too (there is no native dropdown in this host, and no
 // second pop-up surface).
 //
-// S1: the branch is the human's, never a derivation. `Branch` is the same input
+// The branch is the human's, never a derivation. `Branch` is the same input
 // `worktree_create` has always taken, composed as `<type>/<name>`: the type is
 // chosen from the repository's list and the name is typed. The ODD stays the ODD
 // — the directory name — and never enters the branch's spelling, so no branch
-// ever names a directory (R1). There is still no `Name` field (S2): the ODD is the
-// checkout's identity, and the branch has its own name. S2: the ODD is CHOSEN,
+// ever names a directory. There is no `Name` field: the ODD is the
+// checkout's identity, and the branch has its own name. The ODD is CHOSEN,
 // not typed from nothing — the list is the ODDs that exist in `main`
 // (`lib/warp-create-picker.js` `listMainOddTasks`, injected as `oddOptions` by the
 // caller that can await the read), with `new odd` as the FIRST entry; that entry,
 // and only that entry, takes a typed name.
 //
-// S6: `feat` is the first type, so an untouched form already previews `feat/` and
+// `feat` is the first type, so an untouched form already previews `feat/` and
 // the human only has to type; the field reads the typed name on TOP and the type
 // list under it.
 //
-// S7/S8/S9/S10: both typed fields share ONE typed-row design (`typedRow`) — the
+// Both typed fields share ONE typed-row design (`typedRow`) — the
 // `❯` prompt, the field's static label, the composed prefix (`feat/`), the typed
 // value, the caret, and the ghost placeholder while the value is empty. The lists
 // beside them (the eleven types, the ODDs `main` carries) stay PLAIN rows, and a
@@ -43,10 +42,9 @@
 // painted red or names a failure, while a refused submit still says exactly why.
 // `tab`, `shift+tab`, `←` and `→` move between the two tabs; `↑`/`↓` pick from the
 // active list; a printable character types the active field's own text; `enter`
-// on the ODD creates (S12 keeps ONE create key — the duplicate `ctrl+s` was
-// dropped and is not a binding).
+// on the ODD creates (ONE create key: no second create binding exists).
 //
-// S5 (warp-branch-field): one ODD is one worktree, so an ODD whose checkout
+// One ODD is one worktree, so an ODD whose checkout
 // already exists is not a choice. The caller hands the existing checkouts over
 // (`occupiedPaths`, reconciled against git's live listing so a stale registry row
 // for a removed checkout never hides an ODD that is free again) and the panel
@@ -60,7 +58,7 @@
 // it. `done({ ok: true, branch, odd })` is the whole output.
 //
 // Pure Node, no package imports. The repository's own helpers do the work
-// instead of a second implementation of the same convention: the ported
+// instead of a second implementation of the same convention:
 // `lib/worktree-create.js` `isWorktreeSegment` decides what an ODD may say, so
 // the preview and the create refuse the same values with the same words, and
 // `lib/worktree-git.js` `canonicalWorktreePathOf` (or `canonicalWorktreePath` /
@@ -68,11 +66,11 @@
 // create lays the ODD in. The git seam is injectable (`git`), so tests never touch
 // a real checkout.
 //
-// S1 (worktree-ui-feedback): the panel is a FORM and spawns no
+// The panel is a FORM and spawns no
 // `git check-ref-format`. Its preview derives from the PURE halves of those
-// helpers, so a typed character costs no child at all — the blocking child that
-// ran here from `render()` froze Pi for its whole lifetime per keystroke, which
-// is the reported "creating a worktree left Pi stuck". The one authoritative
+// helpers, so a typed character costs no child at all — a blocking child inside
+// `render()` freezes Pi for its whole lifetime on every keystroke. The one
+// authoritative
 // branch check lives where it can be awaited: the create path that receives this
 // panel's payload (`worktree_create` → `validateBranchAsync`), which refuses an
 // invalid branch with its own message and nothing created.
@@ -131,7 +129,7 @@
 const gitLib = require('./worktree-git.ts');
 const createLib = require('./worktree-create.ts');
 const path = require('node:path');
-// S11: the ONE palette the readers share decides which theme role paints each
+// The ONE palette the readers share decides which theme role paints each
 // kind of token (key, title, description, count, label, value, border, error),
 // so a footer KEY is always distinguishable from the words beside it and this
 // panel keeps no second copy of the hostile-theme guards.
@@ -156,38 +154,38 @@ const CHANGE_TYPES = Object.freeze([
   { id: 'revert', label: 'Revert' },
 ].map((type) => Object.freeze(type)));
 
-// S2: the FIRST entry of the ODD list — the one entry that takes a typed name.
+// The FIRST entry of the ODD list — the one entry that takes a typed name.
 // Lowercase on purpose: it is the human's own word for it.
 const NEW_ODD_LABEL = 'new odd';
 
-// S2: the typed name's placeholder, rendered as GHOST text (dim, never a value:
-// creating from a placeholder is refused). S8 uses the same ghost treatment for
-// the branch name, so both typed rows read the same.
+// The typed name's placeholder, rendered as GHOST text (dim, never a value:
+// creating from a placeholder is refused). The branch name uses the same ghost
+// treatment, so both typed rows read the same.
 const ODD_PLACEHOLDER = 'odd-name';
 const BRANCH_PLACEHOLDER = 'branch-name';
 
-// S7: the branch the layout helpers are asked about when only the destination
+// The branch the layout helpers are asked about when only the destination
 // root is wanted. The root (`<principal>-worktrees`) never depends on it, so a
 // fixed probe keeps the preview free of the branch's own spelling.
 const DESTINATION_PROBE_BRANCH = 'worktree';
 
-// S1/S2: the tab order. `tab`/`right` walk it forward, `shift+tab`/`left` back,
+// The tab order. `tab`/`right` walk it forward, `shift+tab`/`left` back,
 // and either end wraps — one rule for the strip and for the arrows. Branch comes
 // first and Odd is the last field, the one whose `enter` creates.
 const FIELD_ORDER = ['branch', 'odd'];
 
 const PANEL_HEIGHT_MAX = 40;
 
-// S12: the create surface's own fixed rows — top rule, title, branch preview,
+// The create surface's own fixed rows — top rule, title, branch preview,
 // path preview, the `Branch · Odd` tab strip, the one-row legend, the bottom
-// rule. The active field's region — its typed row plus the S7 blank separator —
+// rule. The active field's region — its typed row plus the blank separator —
 // and then its inline list take whatever the host budget leaves.
 const CREATE_FIXED_ROWS = 7;
-// S7: the typed row and the blank separator that keeps the input region apart
+// The typed row and the blank separator that keeps the input region apart
 // from the list under it.
 const CREATE_REGION_ROWS = 2;
 
-// S7: the placeholder an underivable preview shows. `-` is the same
+// The placeholder an underivable preview shows. `-` is the same
 // missing-value mark the viewers use, so a preview with nothing derivable yet
 // reads as empty instead of broken — the reason for a failure belongs to the
 // refused submit, never to the live preview.
@@ -245,7 +243,7 @@ function isKeyRelease(helpers, data) {
 }
 
 // One printable character, or '' for a control byte, an escape sequence
-// or a key object. The typed-name rule (S6) needs exactly this distinction.
+// or a key object. The typed-name rule needs exactly this distinction.
 function printableChar(data) {
   const raw = typeof data === 'string' ? data : (data && (data.name || data.key)) || '';
   if (typeof raw !== 'string') return '';
@@ -295,7 +293,7 @@ function pad(helpers, text, width) {
   return clipped + ' '.repeat(Math.max(0, width - measure(helpers, clipped)));
 }
 
-// S2: a key legend stays on ONE row, and S11 decides its colours: `key` is the
+// A key legend stays on ONE row, and the palette decides its colours: `key` is the
 // exact key spelling the token starts with, so lib/tui-paint.js paints that
 // prefix with the key role (accent+bold) and the rest as its description. The
 // compact spelling keeps the same prefix wherever it can, so a key never loses
@@ -303,12 +301,12 @@ function pad(helpers, text, width) {
 // one used when the full form does not fit, and `priority` decides what a
 // still-too-wide legend drops first (the lowest goes first, so the cancel key
 // outlives the rest).
-// S12: `↑/↓` picks from the active list — the types' or the ODDs' — and typing
+// `↑/↓` picks from the active list — the types' or the ODDs' — and typing
 // fills the active field's own name, so the legend names both; the ONE confirm
 // key is `enter`.
 const CREATE_KEYS = [
   { text: 'type to name', short: 'type', priority: 50 },
-  // S4 (T8): a row names ONE key per action and `tab` is the base one.
+  // A row names ONE key per action and `tab` is the base one.
   // `shift+tab`, `left` and `right` walk the fields as well, but only as
   // compatibility alternates for other terminals: they are never printed.
   { key: 'tab', text: 'tab fields', short: 'tab', priority: 70 },
@@ -328,7 +326,7 @@ function escapeRe(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// S2: the offered ODDs are names, not rows: strings only, no blanks, no
+// The offered ODDs are names, not rows: strings only, no blanks, no
 // duplicates, sorted ascending — so the list is the same on every render and on
 // every host, whatever order the caller read them in.
 function normalizeOddOptions(value) {
@@ -337,7 +335,7 @@ function normalizeOddOptions(value) {
   return [...new Set(names)].sort();
 }
 
-// S5: the checkouts that already exist, as resolved absolute paths. The caller
+// The checkouts that already exist, as resolved absolute paths. The caller
 // reconciles them (git's live listing plus the registry rows whose directory
 // still exists), so a stale row for a removed checkout is not one of them and an
 // ODD that became free again is offered again. Anything unusable is dropped:
@@ -376,7 +374,7 @@ function normalizeTypedName(value) {
   return String(value).trim().replace(/\s+/g, '-');
 }
 
-// S2: the create wizard's ODD list — the ODDs that exist in `main`. The ref is
+// The create wizard's ODD list — the ODDs that exist in `main`. The ref is
 // named explicitly instead of resolved through `origin/HEAD`, because the list a
 // human picks from must be the base the create starts from: the local `main`.
 const MAIN_REF = 'refs/heads/main';
@@ -385,7 +383,7 @@ const ODD_DOCUMENT_EXTENSION = '.md';
 const MAIN_ODD_TASKS_ARGS = ['ls-tree', '-r', '--name-only', '-z', MAIN_REF, '--', ODD_TASKS_DIR];
 
 /**
- * S2/S4: the ODD names `main` carries, sorted ascending and without duplicates.
+ * The ODD names `main` carries, sorted ascending and without duplicates.
  *
  * `opts.runAsync` is the package convention `(bin, argv, cwd) => Promise<{
  * status, stdout, stderr, error}>`, and `opts.cwd` is any directory of the clone
@@ -500,10 +498,10 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
   const branchPlaceholder = typeof opts.branchPlaceholder === 'string' && opts.branchPlaceholder !== ''
     ? opts.branchPlaceholder
     : BRANCH_PLACEHOLDER;
-  // S2: the ODDs that exist in `main`, read by the caller that can await the
+  // The ODDs that exist in `main`, read by the caller that can await the
   // one bounded child (the panel never spawns on a render or a keystroke).
   const oddCandidates = normalizeOddOptions(opts.oddOptions);
-  // S5: the checkouts that already exist, already reconciled by the caller.
+  // The checkouts that already exist, already reconciled by the caller.
   const occupiedPaths = normalizeOccupiedPaths(opts.occupiedPaths);
   const rawFinish: (value: CreatePanelResult | null) => void = typeof opts.done === 'function' ? opts.done : () => {};
 
@@ -518,20 +516,20 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     rawFinish(value);
   };
 
-  // S5: memoized once per mount — see `oddOptions()` below. Declared here so the
+  // Memoized once per mount — see `oddOptions()` below. Declared here so the
   // `initialOdd` restore below can read the offered list safely.
   let offeredOdds;
 
   const state = {
-    // S6: `feat` is the first entry of the repository's type list, so index 0 IS
+    // `feat` is the first entry of the repository's type list, so index 0 IS
     // the default and an untouched form already previews `feat/`. The type is
     // picked from the inline list, so `typeIndex` IS the selection (there is no
     // second cursor to keep in sync).
     typeIndex: 0,
-    // S1: the name half of `<type>/<name>` — the Branch field's free text, typed
+    // The name half of `<type>/<name>` — the Branch field's free text, typed
     // and passed through unchanged.
     branchName: '',
-    // S2: `oddIndex` 0 is the `new odd` entry, `1..n` are the offered ODDs.
+    // `oddIndex` 0 is the `new odd` entry, `1..n` are the offered ODDs.
     oddIndex: 0,
     // The typed ODD of the `new odd` entry; the Odd field's free text.
     newOdd: '',
@@ -598,7 +596,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     }
   }
 
-  // S11: one role decision for the whole surface. The role table lives in
+  // One role decision for the whole surface. The role table lives in
   // lib/tui-paint.js, so this panel names KINDS (title, key, label, value,
   // count, description, border, error) instead of colours, and a missing,
   // partial or throwing theme degrades to plain text inside the palette. A
@@ -638,7 +636,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
   // The destination ROOT the create lays its checkouts in: `<principal>-worktrees`
   // beside the PRINCIPAL checkout under `principalLayout` (the default), the calling
   // checkout's own layout otherwise — exactly what the create path resolves. Only the
-  // root is derived here; the DIRECTORY name is the ODD (S7), so the branch's own
+  // root is derived here; the DIRECTORY name is the ODD, so the branch's own
   // spelling never reaches the preview.
   function destinationRoot() {
     const identity = repoIdentity();
@@ -655,7 +653,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return path.dirname(target);
   }
 
-  // S7: `<root>/<odd>`, and nothing else: the root IS the `<repo-name>-worktrees`
+  // `<root>/<odd>`, and nothing else: the root IS the `<repo-name>-worktrees`
   // directory `worktreeDestinationPath` lays a name in, so completing it with the ODD
   // is the same path the create makes, and the "one path segment" rule that guards
   // it is the core's own `isWorktreeSegment`.
@@ -663,7 +661,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return odd === '' ? root : path.join(root, odd);
   }
 
-  // S5: the offered ODDs — `main`'s documents minus the ones whose destination a
+  // The offered ODDs — `main`'s documents minus the ones whose destination a
   // checkout already occupies. Both inputs are fixed for the panel's lifetime and
   // the root is memoized, so this is computed ONCE per mount and a frame stays
   // free of work. A root that cannot be derived filters NOTHING: the create still
@@ -716,7 +714,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     const key = `${type.id}\u0000${name}\u0000${odd}`;
     if (deriveCache.key === key) return deriveCache.value;
 
-    // ---- the branch: `<type>/<name>`, the human's own answer (S1), passed
+    // ---- the branch: `<type>/<name>`, the human's own answer, passed
     // through unchanged. An empty name still previews the type's prefix
     // (`branchOk` is what the ROW paints), but it is not submittable, so `ok`
     // stays false: display and validity are two different questions and this is
@@ -736,7 +734,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
       branchOk = true;
     }
 
-    // ---- the path: the ODD names it (S7), so the ODD is what completes it. The
+    // ---- the path: the ODD names it, so the ODD is what completes it. The
     // root alone is what an empty ODD previews; the create always writes one, so
     // an empty ODD stays unsubmittable and is refused with its own words.
     let root = null;
@@ -767,7 +765,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return value;
   }
 
-  // S8/S9: ONE typed-row design, used by BOTH typed fields — the branch name and
+  // ONE typed-row design, used by BOTH typed fields — the branch name and
   // the `new odd` name. It is the `❯` prompt, the field's own static label, the
   // derived PREFIX the field composes (`feat/`), the typed value, and the caret:
   // with the ghost placeholder while the value is empty, after the typed value
@@ -783,7 +781,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return composed(segments, width);
   }
 
-  // S1/S2: the two fields are TABS, not stacked rows — one strip with the active
+  // The two fields are TABS, not stacked rows — one strip with the active
   // label accented (and bold) and the other dimmed, so "where am I" reads the
   // same everywhere. There is no third tab: the Branch (<type>/<name>) and the Odd
   // (the directory) are the two things a create asks for.
@@ -796,7 +794,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return kindText('border', '─'.repeat(Math.max(0, width)));
   }
 
-  // S12: the inline change-type list. The SELECTED type (and therefore the
+  // The inline change-type list. The SELECTED type (and therefore the
   // preview) follows the cursor, and the list is windowed around it when the
   // host offers fewer rows than the convention has types. The `❯` marker is
   // the same one the ODD list uses, so "where am I" reads the same everywhere.
@@ -813,9 +811,9 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return out;
   }
 
-  // S7/S8: the Branch field is TWO REGIONS — the typed name row on top (S6), a
+  // The Branch field is TWO REGIONS — the typed name row on top, a
   // blank separator, then the eleven types as plain rows. The blank row is the
-  // separation the report asked for: it survives monochrome, and it keeps the
+  // separation that survives monochrome, and it keeps the
   // typed name from reading as the list's first entry.
   function branchFieldLines(width, room) {
     const type = currentType();
@@ -832,7 +830,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     ];
   }
 
-  // S7/S8: the Odd field is TWO REGIONS as well. `new odd` is the FIRST row and
+  // The Odd field is TWO REGIONS as well. `new odd` is the FIRST row and
   // the only entry that takes a typed name, so while it is the focused row it IS
   // the shared typed row — same design, same caret, the typed text in place — and
   // the documents stand alone under the blank separator. While a DOCUMENT is
@@ -852,7 +850,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return [head, '', ...oddListLines(width, listRoom)];
   }
 
-  // S2/S8/S10: the ODD list. The rows are the DOCUMENTS alone — `new odd` is the
+  // The ODD list. The rows are the DOCUMENTS alone — `new odd` is the
   // input row above the separator, never a document — and the `❯`-marked row is
   // the answer. There is no separate echo row of the picked value.
   function oddListLines(width, room) {
@@ -870,9 +868,9 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return out;
   }
 
-  // S12: the create surface is COMPACT — it renders exactly its own content
+  // The create surface is COMPACT — it renders exactly its own content
   // and never pads out to the host's row budget, so the host can mount it at
-  // the bottom of the terminal without slack rows above or below it. S7: the
+  // the bottom of the terminal without slack rows above or below it. The
   // preview sits ABOVE the tab strip, only the ACTIVE field's region (its typed
   // row, the blank separator, its list) renders under it, and an underivable
   // preview stays blank instead of red.
@@ -912,7 +910,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     return renderCreate(w, height);
   }
 
-  // S1: the submit key does not validate either — a `check-ref-format` child
+  // The submit key does not validate either — a `check-ref-format` child
   // here would freeze the host on the confirmation keystroke. The branch check
   // is the create path's (`validateBranchAsync`, awaited on the async runner),
   // which refuses with its own message and creates nothing.
@@ -923,7 +921,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
       requestPaint();
       return;
     }
-    // S1/S4: a creation carries the branch EXACTLY as composed — created when it
+    // A creation carries the branch EXACTLY as composed — created when it
     // is absent, adopted when it exists — and the ODD that names the directory.
     // No `name` (the ODD is the identity) and no `issues` (a brand-new row is
     // born without an issue association).
@@ -944,7 +942,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     requestPaint();
   }
 
-  // S1/S6/S8: the Branch field is a typed name OVER a list, so the same split the
+  // The Branch field is a typed name OVER a list, so the same split the
   // Odd field uses applies here: `↑`/`↓` choose the type, every printable
   // character types the name, and Backspace edits it. Nothing is repurposed — a
   // keystroke meant for the name never jumps fields.
@@ -979,7 +977,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     }
   }
 
-  // S1/S2: only two fields exist while creating (Branch, then Odd), so `tab`,
+  // Only two fields exist while creating (Branch, then Odd), so `tab`,
   // `shift+tab` and both horizontal arrows walk them; a horizontal key at either
   // end wraps to the other end instead of dying.
   function stepCreateField(delta) {
@@ -989,7 +987,7 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
     requestPaint();
   }
 
-  // S2: the ODD field is a LIST with one typed entry. `↑`/`↓` move the cursor
+  // The ODD field is a LIST with one typed entry. `↑`/`↓` move the cursor
   // through `new odd` and the documents, `enter` creates (the ODD is the LAST
   // field), and editing keys belong to the typed entry alone — a document row
   // has nothing to edit, so a stray keystroke cannot silently rename it.
@@ -1027,13 +1025,12 @@ function createWarpCreatePanel(options: CreatePanelOptions = {}) {
   function handleInput(data) {
     if (settled) return;
     if (isKeyRelease(helpers, data)) return;
-    // Esc cancels the interaction (the surface has no inner layer any more).
+    // Esc cancels the interaction (the surface has no inner layer).
     if (keyText(helpers, data, ['escape', 'ctrl+c'])) {
       finish(null);
       return;
     }
-    // `tab`, `shift+tab` and the horizontal arrows move between the two fields,
-    // which is what the reported flow asked for (S12).
+    // `tab`, `shift+tab` and the horizontal arrows move between the two fields.
     if (keyText(helpers, data, ['tab', 'right'])) {
       stepCreateField(1);
       return;

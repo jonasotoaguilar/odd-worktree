@@ -12,7 +12,7 @@
 //     standard libraries, writes nothing and runs nothing.
 //   * `undefined`    — anything else: a module outside the list (it runs code of its own),
 //     a shell-out, a network call, `eval`, a dynamic import, a flag this reader does not
-//     know. The card stays generic, as it always did.
+//     know. The card stays generic.
 //
 // Pure: no filesystem, no process, no Pi. It reads a list of words and a string.
 

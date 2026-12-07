@@ -1,5 +1,5 @@
 'use strict';
-// S5 / T5b: the call and result cards of the two worktree tools, drawn on the
+// The call and result cards of the two worktree tools, drawn on the
 // substrate of `lib/shell-card.js`.
 //
 // One factory builds both renderers, because both cards are the same card in two
@@ -7,9 +7,9 @@
 // result owns the body (the tool's own text) and the closing rule, and the two
 // halves meet as one rounded frame through the substrate's shared row mark. What
 // each tool says is decided here; how a row is painted, wrapped and clipped is the
-// substrate's (T5a), which is also where the tone roles come from.
+// substrate's, which is also where the tone roles come from.
 //
-// S5: the look is not decided here either. Every card is composed as its parts
+// The look is not decided here either. Every card is composed as its parts
 // (`head`, `body`, `bottom`) and handed to the substrate's `floatRows`, which
 // reads the style the shell chose ONCE per render and draws the whole card in it —
 // the rounded neon frame, or the float rail over the tone background. Content,
@@ -42,7 +42,7 @@
 // eaten and the reader always knows there is more. Both halves are pinned by
 // tools/worktree-cards.test.js.
 //
-// The CONTENT LEVEL does not withhold these cards' rows (S2): a collapsed result
+// The CONTENT LEVEL does not withhold these cards' rows: a collapsed result
 // always shows its bounded three-row preview, in both content levels, because those
 // rows ARE the information the card exists to show — the created path, its branch
 // and its odd, or the list's own first three rows. A failure still says why, and an
@@ -88,7 +88,7 @@ const GLYPH = '⎇';
 const EXPAND_KEYBINDING = 'app.tools.expand';
 const EXPAND_TEXT = { collapsed: 'to expand', expanded: 'to collapse' };
 
-// S5: the collapsed body budget. Expanded draws every row.
+// The collapsed body budget. Expanded draws every row.
 const PREVIEW_ROWS = 3;;
 // The literal the substrate clips with, reused as the "there is more" mark.
 const ELLIPSIS = '…';
@@ -226,8 +226,8 @@ function bodyLines(text) {
  * two columns narrower in float, where the substrate's margins live — so the body
  * wraps to the columns the chrome actually leaves in either style.
  *
- * The three-row preview is drawn in BOTH content levels (S2): these rows are the
- * card's information, so `minimal` no longer withholds them. A failure still says
+ * The three-row preview is drawn in BOTH content levels: these rows are the
+ * card's information, so `minimal` never withholds them. A failure still says
  * why, and an expanded card shows every row.
  *
  * Every row that survives the cap is a complete wrapped row — wrapping never cuts a
@@ -354,8 +354,8 @@ function component(build, context) {
  * over the tool definitions. An unknown tool name is a programming error, not a
  * card: the removed tools must not silently borrow one of these.
  *
- * The text seam is required. The content level is no longer an input: S2 keeps the
- * three info rows in both levels, so there is no reader to inject.
+ * The text seam is required. The content level is not an input: the
+ * three info rows draw in both levels, so there is no reader to inject.
  */
 function createWorktreeCards(dependencies) {
 	const { metrics } = asObject(dependencies);

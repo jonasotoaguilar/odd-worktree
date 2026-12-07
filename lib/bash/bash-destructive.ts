@@ -1,12 +1,7 @@
 'use strict';
-// S2 / S3 / S4 (T3): the DESTRUCTIVE evidence behind the eighth bash card identity —
+// The DESTRUCTIVE evidence behind the bash card's destructive identity —
 // what a call deletes, so the card can head with `⚠ destructive` before the output
 // arrives.
-//
-// Ported from the user's own gentle-shell branch (`cards-bash-v2`,
-// `lib/destructive-card-activity.ts` and the pure `recognizeDestructiveCommands` of
-// `lib/destructive-command-guard.ts`, read read-only) and TRIMMED to the family it
-// serves.
 //
 // This is PRESENTATION evidence only. It decides the mark and the word a bash card
 // heads with, and NO permission, guard or execution decision in this package may ever

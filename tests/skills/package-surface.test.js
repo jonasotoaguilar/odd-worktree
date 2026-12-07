@@ -89,8 +89,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['comments/index.ts', 'files/index.ts', 'identity/index.ts', 'image/index.ts', 'odd-worktree-tools.ts', 'skills/index.ts', 'video/index.ts'],
-      'exactly seven entries — the comments, files, identity, image, skills and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['comments/index.ts', 'files/index.ts', 'identity/index.ts', 'image/index.ts', 'odd-worktree-tools.ts', 'skills/index.ts', 'usage/index.ts', 'video/index.ts'],
+      'exactly eight entries — the comments, files, identity, image, skills, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -298,6 +298,7 @@ describe('manifest', () => {
       path.join('extensions', 'identity', 'index.ts'),
       path.join('extensions', 'image', 'index.ts'),
       path.join('extensions', 'skills', 'index.ts'),
+      path.join('extensions', 'usage', 'index.ts'),
       path.join('extensions', 'video', 'index.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
       // credential suite that once carried the deleted login name.

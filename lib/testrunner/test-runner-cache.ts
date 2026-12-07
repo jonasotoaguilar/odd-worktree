@@ -1,5 +1,5 @@
 'use strict';
-// S2: where one project's runner record lives. It sits beside the hooks file this package already keeps in
+// Where one project's runner record lives. It sits beside the hooks file this package already keeps in
 // `<git-common-dir>/gentle-ai`, so every worktree of a clone reads the same record; outside git it falls back to the
 // agent directory, keyed by the project path, so no checkout writes into another's home.
 //

@@ -1,18 +1,18 @@
 'use strict';
-// S2/S6/T4: the other file this package may write for CodeGraph, next to the MCP entry of `codegraph-mcp-config.js`.
+// The other file this package may write for CodeGraph, next to the MCP entry.
 //
 // Gentle Shell reads `<config home>/tools.json` as a per-agent overlay on the tools a subagent is given, so this is how
-// the four native tools (`codegraph-native-tools.js`) reach each agent: only the names its own role text uses, and no
-// server. `gentle-ai-explore` and `gentle-ai-worker` carry all four; `gentle-ai-verify` and the three judge and fix
-// agents carry explore, callers and impact, because their texts never search a symbol by name. While `Codegraph+` is On
-// and the CLI is installed those names are added; a run also takes back what an earlier version of this package wrote
-// there (the `mcp__codegraph` server name in all six, and the `ls` it added to `gentle-ai-explore`), because the native
-// tools replace both. Off, or a missing CLI, takes every name this package owns out. Both directions touch nothing else:
-// another agent (a `review-*` one included), another tool name, an unknown key and the file's indentation and
-// permission bits stay as they are, a file already right is not rewritten, an invalid one is left alone, and an agent
-// whose own `remove` list names one of the names keeps the user's decision for that name alone. The S20 edge applies
-// again: a `ls` the user put in their own `add` for `gentle-ai-explore` goes too, because the file carries no marker
-// saying who wrote it. The write is atomic (`codegraph-mcp-config.js`). Nothing here logs or returns its contents.
+// the native tools reach each agent: only the names its own role text uses, and no server. `gentle-ai-explore` and
+// `gentle-ai-worker` carry all four; `gentle-ai-verify` and the three judge and fix agents carry explore, callers and
+// impact, because their texts never search a symbol by name. While `Codegraph+` is On and the CLI is installed those
+// names are added; a run also takes back what this package wrote there before (the `mcp__codegraph` server name in all
+// six, and the `ls` it added to `gentle-ai-explore`), because the native tools replace both. Off, or a missing CLI,
+// takes every name this package owns out. Both directions touch nothing else: another agent (a `review-*` one
+// included), another tool name, an unknown key and the file's indentation and permission bits stay as they are, a file
+// already right is not rewritten, an invalid one is left alone, and an agent whose own `remove` list names one of the
+// names keeps the user's decision for that name alone. The reverse edge applies too: a `ls` the user put in their own
+// `add` for `gentle-ai-explore` goes as well, because the file carries no marker saying who wrote it. The write is
+// atomic. Nothing here logs or returns its contents.
 
 const nodeFs = require('node:fs');
 const nodePath = require('node:path');
@@ -21,16 +21,15 @@ const { whichCommand } = require('../shared/which-command.ts');
 const { indentOf, removeCodegraphServer, writeAtomically } = require('./codegraph-mcp-config.ts');
 
 const TOOLS_FILE = 'tools.json';
-/** The MCP server name an earlier version wrote into all six agents, and every tool spelling of it. */
+/** The MCP server name this package wrote into all six agents, and every tool spelling of it. */
 const CODEGRAPH_SERVER_TOOL = 'mcp__codegraph';
-/** S20: the directory-listing tool this package added to `gentle-ai-explore` only; the native tools replace it. */
+/** The directory-listing tool this package added to `gentle-ai-explore` only; the native tools replace it. */
 const NATIVE_LS_TOOL = 'ls';
-/** The agents whose prompt carries CodeGraph text (`codegraph-rules.js`) and that can use the tools: judges declare them themselves. */
+/** The agents whose prompt carries CodeGraph text and that can use the tools: judges declare them themselves. */
 const CODEGRAPH_AGENTS = Object.freeze(['gentle-ai-explore', 'gentle-ai-verify', 'gentle-ai-worker', 'jd-fix-agent', 'jd-judge-a', 'jd-judge-b']);
-/** S6/T4: the four native names, and the three the roles that never search a symbol by name hold. */
+/** The four native search names, and the three the roles that never search a symbol by name hold. */
 const ALL_NATIVE_TOOLS = Object.freeze(['explore_code', 'symbol_search', 'callers_of', 'impact_of']);
 const READ_NATIVE_TOOLS = Object.freeze(['explore_code', 'callers_of', 'impact_of']);
-/** S1: the tests a change reaches and the run of them. The two roles that run tests hold them; the explorers and the judges do not. */
 /** The tool this package retired: kept in OWNED_TOOLS only so an overlay that still carries it is cleaned up. */
 const RETIRED_AFFECTED_TOOL = 'affected_tests';
 const CHANGED_TOOL = 'changed_tests';
@@ -46,7 +45,7 @@ const AGENT_NATIVE_TOOLS = Object.freeze({
   'jd-judge-a': READ_NATIVE_TOOLS,
   'jd-judge-b': READ_NATIVE_TOOLS,
 });
-/** Every name this package owns in the overlay: what an earlier version wrote, and what it declares now. */
+/** Every name this package owns in the overlay: the ones it wrote there before, and the ones it declares now. */
 const OWNED_TOOLS = Object.freeze([CODEGRAPH_SERVER_TOOL, NATIVE_LS_TOOL, ...ALL_NATIVE_TOOLS, CHANGED_TOOL, RUN_TOOL, RETIRED_AFFECTED_TOOL]);
 const CHILD_ENV = 'GENTLE_PI_AGENTS_CHILD';
 const DEFAULT_MODE = 0o644;
@@ -60,7 +59,7 @@ function toolsConfigPath(configHome) {
   return nodePath.join(configHome, TOOLS_FILE);
 }
 
-/** S6: the names one agent's own role text uses, in the order a missing entry receives them. */
+/** The names one agent's own role text uses, in the order a missing entry receives them. */
 function overlayToolsFor(agent) {
   return AGENT_NATIVE_TOOLS[agent] || [];
 }
@@ -70,7 +69,7 @@ function unwantedToolsFor(agent) {
   return OWNED_TOOLS.filter((name) => !overlayToolsFor(agent).includes(name));
 }
 
-/** The document with each agent's names added, what an earlier version wrote taken back, and the agents that changed. */
+/** The document with each agent's names added, what this package wrote before taken back, and the agents that changed. */
 function withOverlay(config) {
   const next = { ...config };
   const changed = [];
@@ -84,9 +83,9 @@ function withOverlay(config) {
     if (!isObject(current)) continue;
     if (current.add !== undefined && !Array.isArray(current.add)) continue;
     const add = Array.isArray(current.add) ? current.add : [];
-    // S17: the user's `remove` keeps its decision for the name it lists, and for that name alone.
+    // The user's `remove` keeps its decision for the name it lists, and for that name alone.
     const remove = Array.isArray(current.remove) ? current.remove : [];
-    // S6/T4: the server name and the `ls` an earlier version wrote are taken back out, and so is a native name this
+    // The server name and the `ls` this package wrote before are taken back out, and so is a native name this
     // agent's set lacks; every other name of the user stays.
     const unwanted = unwantedToolsFor(agent);
     const kept = add.filter((name) => !unwanted.includes(name));
@@ -151,7 +150,7 @@ interface SwitchInput {
 
 /**
  * Makes `tools.json` of one config home carry (`enabled`) or not carry the names this package owns — the native tools
- * each agent's text uses, and never the `mcp__codegraph` server or `ls` of an earlier version. Resolves, never throws:
+ * each agent's text uses, and never the `mcp__codegraph` server or the `ls` it wrote before. Resolves, never throws:
  * `created` | `updated` (with the `agents` that changed) | `unchanged` | `skipped` (no config home) | `invalid` (left
  * untouched) | `unreadable` (left untouched) | `failed` (the write failed; the original is intact).
  */

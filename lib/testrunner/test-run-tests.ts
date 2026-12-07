@@ -1,5 +1,5 @@
 'use strict';
-// S1/S3: the tests a change reaches, executed. It reads nothing about changes itself — it asks `changed_tests`, which
+// The tests a change reaches, executed. It reads nothing about changes itself — it asks `changed_tests`, which
 // owns that contract, and then does the three things this module owns: pick the runner, build the argv, and run the
 // files with a bounded pool. The model never supplies a command: the argv comes from the runner table.
 //
@@ -21,13 +21,13 @@ const MAX_OUTPUT = 4000;
 /** The codes and words a shell prints when the runner itself is not there, never when a test failed. */
 const BROKEN = /\b(?:not found|no such file|ENOENT|command not found)\b/i;
 /**
- * S13: the exit code a runner uses for "I collected no test here". It is not a failure: the file it was given holds no
+ * The exit code a runner uses for "I collected no test here". It is not a failure: the file it was given holds no
  * test of its own — a helper beside the suite, a fixture module — and nothing ran, so nothing broke. Only runners whose
  * documented code means exactly that are listed; anything else stays a failure.
  */
 const COLLECTED_NOTHING = Object.freeze({ pytest: 5 });
 /**
- * S13, the other shape of the same fact: a runner that prints "collected nothing" and still exits 0. `ctest` in a
+ * The other shape of the same fact: a runner that prints "collected nothing" and still exits 0. `ctest` in a
  * directory with no configured test set does exactly that, so the exit code alone would report a suite that passed.
  * Only a message verified against the tool's own output belongs here.
  */
@@ -97,10 +97,6 @@ function execFileOnce(argv, project, timeoutMs) {
   });
 }
 
-/**
- * Every invocation one run needs: one batched command when the runner pays per invocation (`cargo`, `go`), otherwise
- * one per file — or one per case when the caller asked for cases and the runner table can name a single one.
- */
 /**
  * Every invocation one run needs, choosing the cheapest shape per file: one batched command for a runner that pays per
  * invocation, otherwise one process per file — filtered to the selected cases when the runner can be told about all of
@@ -190,13 +186,13 @@ function specAt(dir, project, unit) {
 }
 
 /**
- * S10: the reached files, grouped by the unit that owns them — the nearest directory whose manifests name a runner. Each
+ * The reached files, grouped by the unit that owns them — the nearest directory whose manifests name a runner. Each
  * group gets its own spec and its own working directory, because a pytest backend and a vitest frontend in one repository
  * share neither. A group no runner can drive is set aside with its reason instead of stopping the groups that can run.
  */
 async function groupsOf(files, readFile, input: RunTestsInput, project, listDir = null) {
   const named = typeof input.runner === 'string' && Object.hasOwn(RUNNERS, input.runner) ? input.runner : null;
-  // One read per name: the units of S10 and the root record read the same manifests, and a project is read once.
+  // One read per name: the units and the root record read the same manifests, and a project is read once.
   const memo = new Map();
   const read = async (file) => {
     if (!memo.has(file)) memo.set(file, await Promise.resolve(readFile(file)));
@@ -218,8 +214,8 @@ async function groupsOf(files, readFile, input: RunTestsInput, project, listDir 
       list.push(group);
       continue;
     }
-    // The project root keeps the record: it is where a runner was always remembered, and the cache is shared with the
-    // worktrees of one clone. A nested unit is detected from its own manifests, which is one read batch already.
+    // The project root keeps the record: the cache is shared with the worktrees of one clone, and a nested unit is
+    // detected from its own manifests, which is one read batch already.
     if (group.dir === '.') {
       const picked = await specFor(input, project, read, files);
       if (picked.spec === null) {
@@ -280,7 +276,7 @@ function outcomeOf(command, answer) {
 }
 
 /**
- * S1/S3: asks `changed_tests` what the change reaches and runs exactly that. `mode: 'files'` runs one process per test
+ * Asks `changed_tests` what the change reaches and runs exactly that. `mode: 'files'` runs one process per test
  * file in parallel, which every runner supports; `mode: 'cases'` hands the runner one exact title where its filter is a
  * title, and falls back to the file where it is not.
  */
@@ -294,15 +290,15 @@ async function runTests(input: RunTestsInput = {}) {
 
   const reach = await reachOf(input, project, readFile, listDir);
   if (reach.ok !== true) return { ok: false, reason: reach.reason };
-  // S11: a change this package has no runner for is answered before the empty reach: the empty reach is a fact about
+  // A change this package has no runner for is answered before the empty reach: the empty reach is a fact about
   // the graph, and this is a fact about the tool, so it is never the same sentence.
   const unsupportedChanges = Array.isArray(reach.unsupported) ? reach.unsupported : [];
   if (reach.files.length === 0 && unsupportedChanges.length > 0 && unsupportedChanges.length === reach.changed.length) {
     return { ok: false, reason: 'unsupported', unsupported: unsupportedChanges, skipped: [] };
   }
-  // S8: an empty reach caused by the graph, not by the repository, carries its own reason and its own sentence.
+  // An empty reach caused by the graph, not by the repository, carries its own reason and its own sentence.
   if (reach.files.length === 0) return { ok: false, reason: 'nothing-to-run' };
-  // S8: the map widened to the runner's own targets because the graph attributed nothing. Running them here would turn
+  // The map widened to the runner's own targets because the graph attributed nothing. Running them here would turn
   // an index gap into a suite result for a change nobody attributed, so the run states the fact and runs nothing.
   if (reach.attribution === 'unattributed') return { ok: false, reason: 'unattributed', declared: reach.declared === undefined ? null : reach.declared };
 
@@ -400,7 +396,7 @@ function renderRun(answer) {
       return `The index attributed no test to this change; nothing was run.${declared} Name them with \`files\`, or raise \`depth\`, and they can be run.`;
     }
     if (answer !== null && answer !== undefined && answer.reason === 'unsupported') {
-      // S11: a language this package has no runner for is not an empty suite, and the sentence says which language.
+      // A language this package has no runner for is not an empty suite, and the sentence says which language.
       const unsupported = Array.isArray(answer.unsupported) ? answer.unsupported : [];
       if (unsupported.length > 0) return unsupportedLine(unsupported);
       const ecosystems = [...new Set((answer.skipped || []).map((group) => group.named).filter((name) => typeof name === 'string' && name.length > 0))];
@@ -417,7 +413,7 @@ function renderRun(answer) {
   for (const entry of answer.files) {
     const marker = entry.status === 'pass' ? 'PASS' : entry.status === 'timeout' ? 'TIME' : entry.status === 'skip' ? 'SKIP' : 'FAIL';
     const where = entry.path === null || entry.path === undefined ? `${entry.targets} test targets, one run` : entry.path;
-    // S4: the answer states the argv it really ran, so a project script the table does not use is visible, not inferred.
+    // The answer states the argv it really ran, so a project script the table does not use is visible, not inferred.
     // Both that argv and the selected titles are bounded: a filtered run names thirty cases in nine hundred characters,
     // and the report is a summary of the run, never a dump of it. What was left out is stated, never silently dropped.
     lines.push(targetLine(marker, where, entry));

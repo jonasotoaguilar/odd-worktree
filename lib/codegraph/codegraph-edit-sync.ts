@@ -1,11 +1,11 @@
 'use strict';
-// S9: freshness without a daemon. After a successful `edit` or `write`, ask for one background sync of the checkout the edited
+// Freshness without a daemon. After a successful `edit` or `write`, ask for one background sync of the checkout the edited
 // file lives in (its git toplevel, read once per directory), debounced per checkout, on the same coordination every other index
 // write uses. It never runs while a live daemon watches that checkout (the daemon's watcher already syncs it), never in a
 // read-only role, never without the CLI or without an index, and a sync asked for while one runs becomes exactly one more when
 // it ends. Git, the index check, the daemon check, the sync and the timers are all injected; nothing here throws into the host.
 //
-// S2: the window is also observable. A search that would read the index while a window writes it joins that window with
+// The window is also observable. A search that would read the index while a window writes it joins that window with
 // `whenIdle` (bounded) instead of racing it, and `inFlight` answers synchronously whether there is anything to join, so a
 // caller with nothing in flight adds no latency at all. Joining never starts a sync.
 

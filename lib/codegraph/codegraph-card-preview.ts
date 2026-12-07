@@ -1,19 +1,15 @@
 'use strict';
-// S10: what a CodeGraph card says, decided from the call and the output alone.
+// What a CodeGraph card says, decided from the call and the output alone.
 //
-// Ported from the user's own `lib/codegraph-card-preview.ts` of PR #74
-// (`jonasotoaguilar/gentle-shell`, branch `cards-bash-v2`, copied read-only under
-// `odd/reference/pr74-card/`): the identity (the tool name, its mark and the theme
-// role its title wears), the combined heading the `codegraph` tool and the five native tools
-// share (S1, S2, S8: the tool, the field it named and the knobs the call set), the count
-// `query` and `explore` state in their own output, the init sentence, the bounded
+// It covers the identity (the tool name, its mark and the theme role its title wears), the combined
+// heading the `codegraph` tool and the six native tools share (the tool, the field it named and the knobs
+// the call set), the count `query` and `explore` state in their own output, the init sentence, the bounded
 // preview and the `bash` command recognition.
 //
-// One shape is this package's addition (S10): `codegraph sync` is a different
-// program run from the same binary, and its own output says what it did
-// (`Synced N changed files`, `No files changed`, `Already up to date`). Its card
-// states that sentence, so an init is never read as a sync or the other way
-// round, and neither is invented when the output does not carry it.
+// `codegraph sync` is a different program run from the same binary, and its own output says what it did
+// (`Synced N changed files`, `No files changed`, `Already up to date`). Its card states that sentence, so
+// an init is never read as a sync or the other way round, and neither is invented when the output does
+// not carry it.
 //
 // The rules the whole module obeys:
 //   * the card states only what CodeGraph printed. No row adds a status, a count
@@ -22,38 +18,37 @@
 //     printed are the preview, whatever the operation was.
 //   * a failure always keeps the reason it printed, at any level.
 //   * pure: no Pi, no theme, no colour, no filesystem, no process and no clock.
-//     The rows are PLAIN strings here; lib/codegraph-card.js paints them.
+//     The rows are PLAIN strings here; the card module paints them.
 //
-// The command recognition is the reference classifier's own plumbing — its
-// quote-aware segmenter, its segment stripping and no-op table, its shell word
-// reader and its package-runner words — and it is self-contained: gentle-shell's
-// `lib/odd-phase-inference.ts` is not a dependency of this package. What it decides
-// changed for this card: the deciding fact is that `codegraph` is the command word
-// of some segment of the command, so any subcommand counts (`codegraph --help`,
-// `status`, `callers X`, `node Y`, several of them in one pipeline or chain) and a
-// command that merely MENTIONS the program is none of this card's. The command
-// itself is the card's detail, so no operation has to be readable for it to draw.
+// The command recognition is self-contained: a quote-aware segmenter, its segment
+// stripping and no-op table, its shell word reader and its package-runner words.
+// gentle-shell's `lib/odd-phase-inference.ts` is not a dependency of this package. The
+// deciding fact is that `codegraph` is the command word of some segment of the
+// command, so any subcommand counts (`codegraph --help`, `status`, `callers X`,
+// `node Y`, several of them in one pipeline or chain) and a command that merely
+// MENTIONS the program is none of this card's. The command itself is the card's
+// detail, so no operation has to be readable for it to draw.
 
 /** The program both surfaces draw, and the mark and theme role its card wears. */
 const CODEGRAPH_TOOL = 'codegraph';
-// S8 (L10): the native tools `lib/codegraph-native-tools.js` registers, and the ONE table that
-// decides what this card paints for them: the short name the heading reads, the argument that names
-// what the call asked about, and the knobs its own definition declares — in that definition's order
-// (S2). The registered name is the key, so these four and no other spelling of them are this card's.
+// The native tools this package registers, and the ONE table that decides what this card paints
+// for them: the short name the heading reads, the argument that names what the call asked about, and
+// the knobs its own definition declares — in that definition's order. The registered name is the key,
+// so these names and no other spelling of them are this card's.
 const CODEGRAPH_NATIVE_TOOLS = Object.freeze({
   explore_code: Object.freeze({ heading: 'explore', field: 'query', knobs: Object.freeze(['maxFiles']) }),
   symbol_search: Object.freeze({ heading: 'search', field: 'query', knobs: Object.freeze(['kind', 'limit']) }),
   callers_of: Object.freeze({ heading: 'callers', field: 'symbol', knobs: Object.freeze(['file', 'limit', 'offset']) }),
   impact_of: Object.freeze({ heading: 'impact', field: 'symbol', knobs: Object.freeze(['file', 'depth']) }),
-  // S1 here: the diff-reading answer can be narrowed to the file list, so its heading carries that list.
+  // The diff-reading answer can be narrowed to the file list, so its heading carries that list.
   changed_tests: Object.freeze({ heading: 'changed', field: 'files', knobs: Object.freeze(['cases', 'depth']) }),
-  // S1 here: the run names the change it read and the two knobs that change what it executes.
+  // The run names the change it read and the two knobs that change what it executes.
   run_tests: Object.freeze({ heading: 'run', field: 'files', knobs: Object.freeze(['cases', 'depth', 'runner']) }),
 });
-// The names, in one list, for the `Card tool` line (`lib/bash-design.js`): the line declares exactly what
+// The names, in one list, for the `Card tool` line: the line declares exactly what
 // this card paints, so neither can cover fewer tools than the other.
 const CODEGRAPH_NATIVE_TOOL_NAMES = Object.freeze(Object.keys(CODEGRAPH_NATIVE_TOOLS));
-// The one separator between the parts of a heading (S1), and between the entries of a field
+// The one separator between the parts of a heading, and between the entries of a field
 // that is a list of them.
 const HEADING_SEPARATOR = ' · ';
 const FIELD_LIST_SEPARATOR = ', ';
@@ -72,24 +67,18 @@ const STATUS_MARK = /^[◆◇●▲✗✓ℹ]\s+/;
 // The init log trails into telemetry and upgrade notices after its summary, so the
 // collapsed rows name the index it built rather than the last lines it wrote.
 const INIT_FACT = /\b(Indexed \d+ files?|\d+ nodes?, \d+ edges?|Initialized in)\b/;
-// This build's init ends with one sentence about the workspace index: it built a new
+// The CLI's init ends with one sentence about the workspace index: it built a new
 // one, or found the one already there. Only those sentences state that fact.
 const INIT_OUTCOMES: Array<[RegExp, string]> = [
   [/^Initialized in .+$/, 'initialized'],
   [/^Already initialized in .+$/, 'already initialized'],
 ];
-// This build's sync ends with one of these sentences, and each states its own
+// The CLI's sync ends with one of these sentences, and each states its own
 // outcome. A row is read only when it matches one of them, so an init log or an
 // unreadable sync log keeps the rows it printed instead of borrowing one.
 const SYNC_OUTCOMES = [/^Synced [\d,]+ changed files?$/, /^No files changed$/, /^Already up to date$/];
 // The last lines of an output, and the blank line the terminal sequence leaves.
 const TRAILING_BLANK = /(?:\n[ \t]*)+$/;
-
-/** The CodeGraph call a card heads: the operation it ran, and the query it named. */
-// {
-//   operation: string,
-//   query?: string,
-// }
 
 function outputLines(text) {
   const normalized = text.replace(/\r\n/g, '\n').replace(/\n$/, '');
@@ -105,8 +94,6 @@ function factRow(line) {
 function sentence(row) {
   return row.length === 0 ? row : `${row[0].toLowerCase()}${row.slice(1)}`;
 }
-
-// ---- what a call is ----
 
 /**
  * The last segment of a path, without its separators or a trailing slash. Used for the
@@ -124,7 +111,7 @@ function lastPathSegment(value) {
 
 /**
  * The path with one separator shape, no trailing slash, and every `.`/`..`
- * segment resolved LEXICALLY (S6). Pure string work: nothing here asks the
+ * segment resolved LEXICALLY. Pure string work: nothing here asks the
  * filesystem what a path means, and a path that does not exist resolves exactly
  * like one that does.
  */
@@ -159,7 +146,7 @@ function isAbsolutePath(value) {
  * undefined when there is nothing to name: an absent or empty argument, or the
  * session's own checkout. A relative argument is read against the session's own
  * checkout — exactly like the shell would — and `.`/`..` are resolved lexically
- * before the comparison (S6), so `/work/repo/..`, `/work/repo/.` and `../repo`
+ * before the comparison, so `/work/repo/..`, `/work/repo/.` and `../repo`
  * from `/work/repo` are all that same checkout and add no segment. A bare name
  * (`gentle-shell`) compares equal to the same name as the cwd. `cwd` undefined
  * means the seam could not answer, and then the caller's explicit argument is
@@ -496,11 +483,9 @@ function codegraphCallFromCommand(command) {
   return found ? call ?? {} : undefined;
 }
 
-// ---- the combined heading (S1, S2) ----
-
 /**
- * The five native tools this card paints, by the name the agent calls them by, or undefined for every
- * other tool: no MCP spelling is this card's any more (S8).
+ * The native tools this card paints, by the name the agent calls them by, or undefined for every
+ * other tool: no MCP spelling is this card's.
  */
 function codegraphNativeTool(toolName) {
   return typeof toolName === 'string' && Object.prototype.hasOwnProperty.call(CODEGRAPH_NATIVE_TOOLS, toolName)
@@ -519,7 +504,7 @@ function headingText(value) {
 /**
  * A declared field as the heading draws it: a string array — the changed file list
  * `affected_tests` is called with — is the entries that state something, joined with `, `
- * in the order the call sent them. Every other value is a part the way it always was.
+ * in the order the call sent them. Every other value is one part.
  */
 function headingField(value) {
   if (!Array.isArray(value)) return headingText(value);
@@ -531,7 +516,7 @@ function headingField(value) {
 }
 
 /**
- * The knobs a call set, in its tool's declared order (S2): `explore_code` draws `maxFiles`,
+ * The knobs a call set, in its tool's declared order: `explore_code` draws `maxFiles`,
  * `symbol_search` `kind`/`limit` (and so on). Only a knob the call ITSELF passed is one: a default
  * the caller never sent is never invented, an undeclared argument is no knob, and a value that
  * states nothing (absent, null, empty or not a finite number) is none either.
@@ -549,19 +534,19 @@ function codegraphKnobs(args, tool) {
 }
 
 /**
- * The heading a call draws (S1, S2, S8): the name its card paints, the field that names what it
+ * The heading a call draws: the name its card paints, the field that names what it
  * asked about, the explored checkout, then the knobs the call set. Plain strings and no roles —
- * `lib/codegraph-card.js` decides how they are drawn.
+ * the card module decides how they are drawn.
  *
  *   title:   `explore` for a native tool, `codegraph` for the tool of that name
  *   lead:    the field a native tool named, or `explore · <query>` for the `codegraph` tool
- *   project: the explored checkout's last segment, when it is not this session's own (S4)
+ *   project: the explored checkout's last segment, when it is not this session's own
  *   knobs:   `maxFiles 10 · depth 2`, or undefined when the call set none
  */
 function codegraphHeading(call) {
   const value = call !== null && typeof call === 'object' ? call : {};
-  // S8: a native tool contributes its own short name and the argument its definition names; the
-  // `codegraph` tool names its subcommand, and its own input is the `query` it ran (S1).
+  // A native tool contributes its own short name and the argument its definition names; the
+  // `codegraph` tool names its subcommand, and its own input is the `query` it ran.
   const native = value.surface === 'native' ? codegraphNativeTool(value.tool) : undefined;
   const operation = native !== undefined
     ? native.heading
@@ -588,8 +573,6 @@ function codegraphHeading(call) {
   };
 }
 
-// ---- what the output says ----
-
 /**
  * The index facts an init printed: the rows that state what it built, without the
  * progress chrome and without the sentence an outcome row already states.
@@ -606,7 +589,7 @@ function codeGraphInitFacts(text) {
 }
 
 /**
- * The rows an expanded init draws (S4): the outcome row the collapsed card states,
+ * The rows an expanded init draws: the outcome row the collapsed card states,
  * plus at most the index facts it printed. The CLI's advisory line is never one of
  * them. An output with neither an outcome nor a fact keeps its own rows, so the card
  * never goes blank over an init it could not read.
@@ -675,7 +658,7 @@ function codeGraphPreview(text, limit = PREVIEW_ROWS) {
  * is what a withheld level and an empty result both ask for. A failure always says
  * why, so a withheld failure still keeps its reason.
  *
- * S4: an init is the one exception to the withheld level — `→ initialized` /
+ * An init is the one exception to the withheld level — `→ initialized` /
  * `→ already initialized` is what the call DID, not its body — so that one row is
  * drawn at either content level. Its index facts still wait for the expansion.
  */

@@ -1,9 +1,9 @@
 'use strict';
-// The index's own verdict (codegraph-status S3): one read of `codegraph status -j` decides whether the session rebuilds the index, only
+// The index's own verdict: one read of `codegraph status -j` decides whether the session rebuilds the index, only
 // brings it up to date, or leaves it alone. CodeGraph stamps every index with the engine that built it, so the answer
 // costs one read-only call and no state of this package's own.
 //
-// Why a rebuild and not a `sync` (codegraph-status S3): `sync` re-extracts only the files whose content changed. An index built by an
+// Why a rebuild and not a `sync`: `sync` re-extracts only the files whose content changed. An index built by an
 // older engine keeps the files it already had exactly as that engine extracted them, so the symbols and edges a newer
 // extraction adds are never backfilled by syncing — `isIndexStale()` is upstream's own name for that condition, and
 // `codegraph index` is its documented answer.

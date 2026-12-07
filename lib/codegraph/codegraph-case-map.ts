@@ -1,5 +1,5 @@
 'use strict';
-// S2/S4: a test file's source in, the cases it declares out — each with its title, the suites it sits in, the span
+// A test file's source in, the cases it declares out — each with its title, the suites it sits in, the span
 // it occupies and the names its body calls. Also the local helpers, because a change in one of them belongs to the
 // cases that call it, and there is no edge from one case to another.
 //

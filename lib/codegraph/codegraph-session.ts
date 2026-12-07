@@ -29,7 +29,7 @@ const { NATIVE_TOOL_NAMES, registerNativeTools } = require('./codegraph-native-t
 
 const MCP_FILE = 'mcp.json';
 
-// S2: how long a search may wait for the index write already in flight before it runs against the index as it is.
+// How long a search may wait for the index write already in flight before it runs against the index as it is.
 const JOIN_BUDGET_MS = 5000;
 const JOIN_BUDGET_ENV = 'ODD_WORKTREE_CODEGRAPH_JOIN_MS';
 const MCP_CODEGRAPH_PREFIX = 'mcp__codegraph__';
@@ -79,9 +79,9 @@ function sessionCwd(event, ctx) {
 }
 
 /**
- * S2: whether this tool call is a CodeGraph search — any of the native tools this package registers, or any tool the
+ * Whether this tool call is a CodeGraph search — any of the native tools this package registers, or any tool the
  * CodeGraph MCP server exposes. Read from the event alone: the decision is made before the tool runs, from what it will
- * do. The native `codegraph` tool an earlier version observed is gone from this harness, and nothing here names it.
+ * do.
  */
 function isCodegraphSearch(event) {
   const name = event && typeof event.toolName === 'string' ? event.toolName : '';
@@ -141,7 +141,7 @@ function registerCodegraph(pi, deps: SessionDeps = {}) {
   const role = sessionIndexRole(env);
   const registryDir = deps.registryDir;
   let mcpChecked = false;
-  // S2: the index writes this process already asked for, per checkout. Registering one here is what lets a
+  // The index writes this process already asked for, per checkout. Registering one here is what lets a
   // search join it; nothing in this map starts work of its own.
   const indexWork = new Map(); // checkout root -> Set of promises this process started
   const delay = typeof deps.delay === 'function' ? deps.delay : (ms) => new Promise((resolve) => {
@@ -149,7 +149,7 @@ function registerCodegraph(pi, deps: SessionDeps = {}) {
     if (timer && typeof timer.unref === 'function') timer.unref();
   });
 
-  // The CodeGraph CARD is not registered here (modular-tools S11): it is a design, so its switch is
+  // The CodeGraph CARD is not registered here: it is a design, so its switch is
   // the shell API's `Card tool` line and the extension registers it beside the file and jobs cards,
   // outside this module. What CodeGraph does is never decided by what is drawn.
 
@@ -160,7 +160,7 @@ function registerCodegraph(pi, deps: SessionDeps = {}) {
     sync: (root) => index.requestCoordinatedSync({ project: root, run: deps.run }),
   });
 
-  // T3: the four native tools and the one stdio proxy behind them. Registered here, after the module's own gate, so a
+  // The native tools and the one stdio proxy behind them. Registered here, after the module's own gate, so a
   // module Off or a missing CLI registers none of them; their proxies start on the first call, so nothing is spawned here.
   let nativeTools = { dispose: () => {} };
   try {
@@ -193,7 +193,7 @@ function registerCodegraph(pi, deps: SessionDeps = {}) {
   }
 
   /**
-   * S2: what a search may join, or `undefined` when there is nothing — which is the synchronous answer that keeps
+   * What a search may join, or `undefined` when there is nothing — which is the synchronous answer that keeps
    * an idle checkout at zero latency. Only work already asked for is joined: our own preparations and post-init
    * syncs, and the edit sync's running window. Nothing here starts one.
    */
@@ -265,7 +265,7 @@ function registerCodegraph(pi, deps: SessionDeps = {}) {
     void startSession(event, ctx);
   });
 
-  // S2: the pre-execution hook. Pi awaits this answer and BLOCKS the tool when the hook throws
+  // The pre-execution hook. Pi awaits this answer and BLOCKS the tool when the hook throws
   // (docs/extensions.md:3253), so it answers `undefined` for every other tool and whenever nothing is in flight,
   // and the promise it does answer with is budget-capped and never rejects. It never starts a sync, init or seed.
   pi.on('tool_call', (event, ctx) => {
@@ -283,14 +283,13 @@ function registerCodegraph(pi, deps: SessionDeps = {}) {
   });
 
   pi.on('session_compact', (event, ctx) => {
-    // S2: the compaction's sync is tracked exactly like the session-start preparation and the post-init sync, so a
+    // The compaction's sync is tracked exactly like the session-start preparation and the post-init sync, so a
     // search arriving while it runs joins it. The host is still handed nothing: the work runs off its path.
     const cwd = sessionCwd(event, ctx);
     void trackIndexWork(cwd, () => impl.compactionSync({ cwd, env, role, hasBinary: deps.hasBinary })).catch(() => {});
   });
 
-  // S3: the one thing a finished call still does here. Nothing is appended to a result any more: the native
-  // `codegraph init` this handler used to observe no longer exists in this harness.
+  // A finished call feeds the edit sync and nothing else: no result is appended to the tool's own answer.
   pi.on('tool_result', (event, ctx) => {
     try {
       void Promise.resolve(editSync.onToolResult(event, ctx)).catch(() => {});

@@ -1,21 +1,18 @@
 'use strict';
-// S10: the CodeGraph card — one identity for every shape a session reaches
-// CodeGraph through: the native `codegraph` tool, the five native tools this package
-// registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`, `affected_tests` — S8), and a `bash`
+// The CodeGraph card — one identity for every shape a session reaches CodeGraph
+// through: the native `codegraph` tool, the six native tools this package
+// registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`, `changed_tests`, `run_tests`), and a `bash`
 // call whose command runs the same program (`codegraph init`, `sync`, `query …`,
-// `explore …`). All of them wear one heading (S1, S2, S8):
+// `explore …`). All of them wear one heading:
 // `<mark> <short name> · <field> · <checkout> (knobs)` for a native tool, and
 // `codegraph · <tool> · <field> (knobs)` for the program's own tool, where the knobs the call itself
 // set are always drawn whole and the field is what gives way when the row is narrow.
 //
-// The design is the user's own PR #74 (`jonasotoaguilar/gentle-shell`, branch
-// `cards-bash-v2`, copied read-only under `odd/reference/pr74-card/`): the
-// CodeGraph mark and its title role, the tool and the field it named as the
-// heading detail, one collapsed row that states only what the program printed,
-// and the whole CLI output once the reader expands the card. What this module adds
-// is the surfaces (the MCP tools) and the drawing: the card is composed here
-// and painted by this package's own substrate (`lib/shell-card.js`), in the shell's
-// two styles, from the shell's theme roles.
+// The layout is the reference card's (the CodeGraph mark and its title role, the tool and the field it
+// named as the heading detail, one collapsed row that states only what the program printed, and the
+// whole CLI output once the reader expands the card). What this module decides is the surfaces (the MCP
+// tools) and the drawing: the card is composed here and painted by this package's own substrate, in the
+// shell's two styles, from the shell's theme roles.
 //
 // What the card never decides:
 //   * COLOUR. Every cell is a theme role (`titleRole`, `border`, `warning`, `error`,
@@ -30,7 +27,7 @@
 //     chooses renderers. `createCodegraphCardResolver` registers through the
 //     host's `registerToolRenderer` hook and returns EVERY tool it does not own
 //     exactly as the rest of the chain resolved it, so no load order and no other
-//     extension's drawing depends on this package (S1).
+//     extension's drawing depends on this package.
 //   * THE CONTENT LEVEL. It is read at paint time from the injected reader, whose
 //     default is the process-wide slot gentle-pi publishes
 //     (`Symbol.for("gentle-pi.card-content")`). A level switched while the
@@ -52,11 +49,13 @@ const {
   floatRows,
   markCardResult,
 } = require('../cards/shell-card.ts');
-// The conversation card content level is one reader for every card of this package
-// (lib/card-content.js): the process-wide slot gentle-pi publishes, read at paint
-// time. It is re-exported below so the callers of this module keep their imports.
+// The conversation card content level is one reader for every card of this package:
+// the process-wide slot gentle-pi publishes, read at paint time, where the level in force is
+// `minimal` (a card drawn with no result rows until it is expanded) or `default` (the bounded
+// preview), and a host without gentle-shell leaves it unset, which is the safe `default`. It is
+// re-exported below so the callers of this module keep their imports.
 const { CARD_CONTENT, CARD_CONTENT_SLOT, cardContentLevel } = require('../cards/card-content.ts');
-// S11 (modular-tools): this card is a DESIGN, so its switch is the `Card tool` line the
+// This card is a DESIGN, so its switch is the `Card tool` line the
 // activity design owns — the same reader the file cards and the jobs card ask, never a
 // module switch of its own. It is asked on every paint and answered for this package's
 // own design id, so `native` (and every other answer) hands the rows back untouched.
@@ -90,7 +89,7 @@ const {
 // never per tool: a command that is not CodeGraph keeps the host's own card.
 const BASH_TOOL = 'bash';
 const SUBTITLE_ROLE = 'muted';
-// The one separator between the parts of a heading (S1), and the columns one knob's
+// The one separator between the parts of a heading, and the columns one knob's
 // parenthetical opens with.
 const HEADING_SEPARATOR = ' · ';
 const KNOB_OPEN = ' (';
@@ -105,11 +104,6 @@ const ERROR_ROLE = 'error';
 // heading offers for it.
 const EXPAND_KEYBINDING = 'app.tools.expand';
 const EXPAND_TEXT = { collapsed: 'to expand', expanded: 'to collapse' };
-
-/** The conversation card content level gentle-pi keeps for the whole process. */
-// `CARD_CONTENT`, `CARD_CONTENT_SLOT` and `cardContentLevel` are the shared reader's
-// (lib/card-content.js): the level is read on every paint, so a level switched while
-// the transcript is on screen repaints the card already there.
 
 const METRICS_FUNCTIONS = ['visibleWidth', 'truncateToWidth', 'wrapTextWithAnsi'];
 
@@ -159,15 +153,6 @@ function usableMetrics(value) {
   return METRICS_FUNCTIONS.every((name) => hasFunction(value, name)) ? value : undefined;
 }
 
-// ---- the content level ----
-
-// `cardContentLevel(host)` is re-exported from lib/card-content.js: the level in
-// force is `minimal` (a card drawn with no result rows until it is expanded) or
-// `default` (the bounded preview), and the host without gentle-shell leaves it
-// unset, which is the safe `default`.
-
-// ---- which call is a CodeGraph call ----
-
 function stringArg(args, key) {
   const value = asObject(args)[key];
   return typeof value === 'string' && value.length > 0 ? cardText(value) : undefined;
@@ -194,15 +179,15 @@ function codegraphShape(toolName, args, cwd) {
     // says so rather than guessing one.
     return { surface: 'tool', operation: operation === undefined ? '...' : operation, ...(query === undefined ? {} : { query }) };
   }
-  // S8: the five native tools this package registers, each with the argument its own definition names
-  // (S1) and only the knobs the call set, in its tool's declared order (S2). No MCP spelling reaches
+  // The native tools this package registers, each with the argument its own definition names
+  // and only the knobs the call set, in its tool's declared order. No MCP spelling reaches
   // this branch: a tool this package does not register is not this card's.
   const native = codegraphNativeTool(toolName);
   if (native !== undefined) {
     const source = asObject(args);
     const field = headingField(source[native.field]);
     const knobs = codegraphKnobs(source, toolName);
-    // The explored checkout is named only when it is not this session's own (S6); a
+    // The explored checkout is named only when it is not this session's own; a
     // cwd the seam cannot answer still shows the caller's explicit argument.
     const project = projectPathSegment(source.projectPath, cwd);
     return {
@@ -229,7 +214,7 @@ function isCodeGraphCardTool(toolName) {
 }
 
 /**
- * S11 (modular-tools): whether the activity design draws this call right now. The shell API's
+ * Whether the activity design draws this call right now. The shell API's
  * `Card tool` line is the card's ONLY switch, read through its published reader and never a
  * store path: the answer must be a `design` carrying this package's activity id, so `native`,
  * `not-covered`, `missing`, another plugin's design, an absent reader and a reader that throws
@@ -249,12 +234,10 @@ function activityDesignDraws(tool, args) {
   }
 }
 
-// ---- the rows ----
-
 /**
  * The heading both the tool rows and the card use: the mark and the name the call's card paints, and
- * its detail — `<mark> <short name> · <field> …` for a native tool (S8), `codegraph · <tool> ·
- * <field> (knobs)` for the program's own tool, or the command a `bash` call ran (S1). The same
+ * its detail — `<mark> <short name> · <field> …` for a native tool, `codegraph · <tool> ·
+ * <field> (knobs)` for the program's own tool, or the command a `bash` call ran. The same
  * heading on every surface, so the tool the model reached and the shell it ran read as one card.
  *
  * The whole box wears the CodeGraph role too (`railRole`): the card's corners, rules
@@ -268,7 +251,7 @@ function codegraphCallIdent(shape) {
   const heading = codegraphHeading(call);
   const segments = command.length > 0
     // A bash call names the input after the program word: the heading already says
-    // `codegraph`, so `codegraph status .` reads `· status .` (S1). Only a LEADING
+    // `codegraph`, so `codegraph status .` reads `· status .`. Only a LEADING
     // program word goes, exactly as the bash activity card's own detail does, so a
     // launcher or a `cd X &&` chain keeps its text.
     ? [{ text: withoutLeadingProgram(command, CODEGRAPH_TOOL), role: SUBTITLE_ROLE }]
@@ -280,8 +263,8 @@ function codegraphCallIdent(shape) {
     ...(subtitle.length === 0 ? {} : { subtitle }),
     // A heading with a tail — the explored checkout, the parenthetical the call's knobs are
     // drawn in — is drawn segment by segment, so the substrate can keep that tail whole
-    // while the field gives way (S2). A heading of one part keeps the plain shape every
-    // card has always drawn.
+    // while the field gives way. A heading of one part keeps the plain shape every
+    // card draws.
     ...(segments.length > 1 ? { subtitleSegments: segments } : {}),
     titleRole: CODEGRAPH_TITLE_ROLE,
     railRole: CODEGRAPH_TITLE_ROLE,
@@ -289,8 +272,8 @@ function codegraphCallIdent(shape) {
 }
 
 /**
- * The heading as the segments it is made of (S1, S2, S8): the field a call named,
- * the explored checkout as its own ` · ` segment (S4), and the knobs the call set as ONE
+ * The heading as the segments it is made of: the field a call named,
+ * the explored checkout as its own ` · ` segment, and the knobs the call set as ONE
  * trailing parenthetical. Every segment wears the subtitle's own `muted` role — no new
  * palette role is named for a knob.
  */
@@ -304,7 +287,7 @@ function codegraphHeadingSegments(heading) {
 }
 
 /**
- * S2: the heading fitted to the room it has. The FIELD is what gives way — the substrate's
+ * The heading fitted to the room it has. The FIELD is what gives way — the substrate's
  * one-row clip runs head-first, so a parenthetical simply appended would be the first thing
  * lost — and the tail (the explored checkout and the knobs the call set) survives whole. The
  * substrate asks this through the card's own `subtitleFit(room)` seam.
@@ -351,8 +334,8 @@ function codegraphResultRows(input) {
   const withheld = value.content === CARD_CONTENT.MINIMAL;
   const output = cardText(value.text);
   // Expanding is the reader's own ask, so it shows everything at either level —
-  // except an init, whose whole CLI log is replaced by its outcome and index facts
-  // (S4). A failed init keeps its own error and nothing else.
+  // except an init, whose whole CLI log is replaced by its outcome and index facts.
+  // A failed init keeps its own error and nothing else.
   if (expanded) {
     if (!failed && operation === 'init') {
       const rows = codeGraphInitRows(output);
@@ -362,7 +345,7 @@ function codegraphResultRows(input) {
     return whole.length > 0 ? [{ text: whole, role: failed ? ERROR_ROLE : OUTPUT_ROLE }] : [];
   }
   // A minimized card draws the call alone; only a failure still says why — and
-  // an init keeps its one outcome row at either level (S4), because that row is
+  // an init keeps its one outcome row at either level, because that row is
   // what the call DID rather than the body of its output.
   if (withheld && !failed && !(operation === 'init' && !partial)) return [];
   if (partial) {
@@ -372,8 +355,6 @@ function codegraphResultRows(input) {
   const rows = codeGraphCollapsedRows(operation, output, failed, withheld);
   return rows === undefined ? [] : [{ text: rows.text, role: failed ? ERROR_ROLE : SUBTITLE_ROLE }];
 }
-
-// ---- the drawing ----
 
 /** The theme a render is painted with: the host's own when it has one, else the injected fallback. */
 function themeFor(theme, fallback) {
@@ -450,7 +431,7 @@ function hasRenderer(inherited, slot) {
  * The rows of one half while the `Card tool` line says anything but `activity`: the
  * chain's own renderer drawn as it resolved it at build time — or, for a tool that resolved
  * none (Pi's own `codegraph` ships a definition with no renderer), the host's own fallback
- * text inside the shell the definition declares, reproduced by `lib/file-card.js`.
+ * text inside the shell the definition declares, reproduced by the file card.
  */
 function hostRows(input) {
   const value = asObject(input);
@@ -505,7 +486,7 @@ function callCardRows(shape, ctx, paint, metrics, width) {
   const expanded = ctx.expanded === true;
   const hint = pending || failed ? undefined : expandHint(ctx, expanded);
   const card = { ...codegraphCallIdent(shape), tone };
-  // S2: a heading with a tail keeps that tail whole, so the card hands the substrate its own
+  // A heading with a tail keeps that tail whole, so the card hands the substrate its own
   // fit for the room the rule leaves it. A heading of one part supplies none.
   const drawn = card.subtitleSegments === undefined ? card : { ...card, subtitleFit: codegraphSubtitleFit(card.subtitleSegments, metrics) };
   return floatRows(tone, paint, width, (inner) => {
@@ -576,8 +557,8 @@ function callSlot(toolName, inherited, seams, shell) {
       const layout = { shell, leading: true, trailing: () => cardAwaitingResult(ctx) };
       return component((width) => {
         const metrics = seams.metrics();
-        // No seam and any answer but `activity` are the chain's own row — the one Pi drew
-        // before this design existed — decided here, on every paint, never at resolver time.
+        // No seam and any answer but `activity` are the chain's own row, decided here,
+        // on every paint, never at resolver time.
         if (metrics === undefined || !activityDesignDraws(toolName, callArgs)) {
           return hostRows({
             slot: 'call',
@@ -623,7 +604,7 @@ function resultSlot(toolName, inherited, seams, shell) {
       const shape = codegraphShape(toolName, args, seams.cwd());
       // A result half of a call this card does not draw is the chain's own component, itself.
       if (shape === undefined) return forwardedComponent(inherited, 'renderResult', slotArgs);
-      // S4: both halves are resolved against the same call, with the arguments the context
+      // Both halves are resolved against the same call, with the arguments the context
       // holds (`ctx.args`). One frame, marked when the host BUILDS this half — the host builds
       // the result in `updateDisplay()` and renders the pass afterwards, so marking during the
       // paint would leave the call above it closing the frame one extra time.
@@ -654,7 +635,7 @@ function resultSlot(toolName, inherited, seams, shell) {
 }
 
 /**
- * S10: the CodeGraph card, for the `codegraph` tool, the five native tools and a `bash` call whose
+ * The CodeGraph card, for the `codegraph` tool, the six native tools and a `bash` call whose
  * command runs the same program.
  *
  * `createCodegraphCardResolver({ metrics, registerToolRenderer, theme, cardContent })`
@@ -713,7 +694,7 @@ function createCodegraphCardResolver(options) {
       // a bash row's own repaint on a flip is the shell API's design pass, not this card's.
       if (!activityDesignDraws(toolName, undefined)) return inherited;
     }
-    // S11, read INSIDE the slots and never here: Pi resolves a tool's renderers once,
+    // Read INSIDE the slots and never here: Pi resolves a tool's renderers once,
     // when it mounts the card (`interactive-mode.js`), and never asks again — so a
     // `Card tool` gate read at this point could only ever reach the next card. The
     // shell the chain's own renderer draws in is fixed per tool and they are captured

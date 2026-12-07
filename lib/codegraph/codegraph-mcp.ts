@@ -2,7 +2,7 @@
 // The MCP side of CodeGraph: read the configuration, say what would hide the explore tool and whether a server
 // is registered at all. This module never writes it — the user's mcp.json stays the user's — and MCP is optional:
 // no server means a warning, not a failure, and a registered entry never proves a daemon is reachable (the
-// registry in codegraph-daemon.js answers that).
+// daemon registry answers that).
 
 const nodeFs = require('node:fs');
 const { join } = require('node:path');

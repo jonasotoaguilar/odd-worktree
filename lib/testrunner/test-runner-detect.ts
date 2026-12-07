@@ -1,5 +1,5 @@
 'use strict';
-// S2: which runner this project uses, read from what the repository already declares, and how that runner is told
+// Which runner this project uses, read from what the repository already declares, and how that runner is told
 // about one file or one case. Both facts live in ONE table, so covering another language is a row and not a branch.
 //
 // Pure: the tree arrives as `readFile` and `exists`. The order is fixed, so the same checkout answers the same runner
@@ -69,9 +69,9 @@ const RUNNERS = Object.freeze({
   dune: Object.freeze({ command: Object.freeze(['dune', 'test']), file: (file) => [file], one: null, shape: /(?:^|\/)test\/.*\.ml$/ }),
   testthat: Object.freeze({
     command: Object.freeze(['Rscript', '-e']),
-    // S16: `test_file()` alone does not load a package, so a package's own test fails with "could not find function" —
+    // `test_file()` alone does not load a package, so a package's own test fails with "could not find function" —
     // a red test that is really a missing environment. A package is loaded first when its DESCRIPTION is there, and a
-    // plain script project runs exactly as before.
+    // plain script project loads nothing first.
     file: (file) => [`if (file.exists("DESCRIPTION")) pkgload::load_all(".", quiet = TRUE); testthat::test_file("${file}")`],
     one: null,
     shape: /(?:^|\/)tests\/testthat\/.*\.R$/,
@@ -282,7 +282,7 @@ interface DetectRunnerInput {
 }
 
 /**
- * S2: the runner this project declares, or `{ status: 'unidentified' }` when it declares none. The order is the
+ * The runner this project declares, or `{ status: 'unidentified' }` when it declares none. The order is the
  * contract: a Rust crate, a Go module, then the language manifests in one fixed list, and the package.json family last
  * because it is the most common and the most ambiguous.
  */

@@ -27,7 +27,7 @@ const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, loadExtension, stubbedSource } = require('../fixtures/load-extension.js');
+const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, loadExtension, stubbedSource } = require('../fixtures/load-extension.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));

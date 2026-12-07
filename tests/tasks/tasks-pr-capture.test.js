@@ -18,7 +18,7 @@ const path = require('node:path');
 
 const board = require('../../lib/tasks/tasks-board.ts');
 const store = require('../../lib/tasks/tasks-board-store.ts');
-const { loadExtension } = require('../fixtures/load-extension.js');
+const { loadExtension } = require('../fixtures/load-extension.ts');
 const { bashCreatesPullRequest } = require('../../lib/issues/issues-bash-mutation.ts');
 const { pullRequestNumberFromResult } = require('../../lib/tasks/tasks-pr-capture.ts');
 

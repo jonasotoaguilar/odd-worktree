@@ -36,7 +36,7 @@ const {
   SYNC_CHANGED,
   SYNC_NO_FILES,
   SYNC_UP_TO_DATE,
-} = require('../fixtures/card-codegraph-outputs.js');
+} = require('../fixtures/card-codegraph-outputs.ts');
 
 test('the identity is the tool name, its own mark and the theme role its card wears', () => {
   assert.equal(CODEGRAPH_TOOL, 'codegraph');

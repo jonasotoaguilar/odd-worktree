@@ -124,7 +124,7 @@ describe('session gating', () => {
 describe('extension wiring (T3)', () => {
   test('before_agent_start appends the section to the prompt options', async () => {
     clearEnv();
-    const { loadExtension } = require('../fixtures/load-extension.js');
+    const { loadExtension } = require('../fixtures/load-extension.ts');
     const { hooks } = await loadExtension({});
     const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
     assert.ok(handlers.length >= 1, 'the section has a before_agent_start handler');

@@ -898,7 +898,7 @@ test('11. the stored choice splices one key and leaves the rest of Pi\'s documen
 // --- 12. the shipped surface --------------------------------------------------------------
 
 test('12. the extension registers /image-generation with one fixed description, and the handler runs the flow', async () => {
-  const { loadExtension } = require('../fixtures/load-extension.js');
+  const { loadExtension } = require('../fixtures/load-extension.ts');
   const loaded = await loadExtension({});
   const registered = loaded.commands.get('image-generation');
   assert.ok(registered, 'the command is registered beside /warp, /odd and the image tool');
@@ -919,7 +919,7 @@ test('12. the extension registers /image-generation with one fixed description, 
   assert.equal(ui.selectCalls[0].title, 'Image generation');
 
   // Without the published shell API nothing registers at all, so no picker is left behind.
-  const { SHELL_SLOT } = require('../fixtures/load-extension.js');
+  const { SHELL_SLOT } = require('../fixtures/load-extension.ts');
   const published = globalThis[SHELL_SLOT];
   delete globalThis[SHELL_SLOT];
   try {
@@ -937,7 +937,7 @@ test('12. the extension registers /image-generation with one fixed description, 
 const PICKER_FAILED = 'image-generation could not show its picker: the host failed to draw the dialog. Nothing was changed.';
 
 async function registeredHandler(f, ctxOverrides = {}) {
-  const { loadExtension } = require('../fixtures/load-extension.js');
+  const { loadExtension } = require('../fixtures/load-extension.ts');
   const loaded = await loadExtension({});
   const registered = loaded.commands.get('image-generation');
   assert.ok(registered, 'the command is registered');
@@ -1125,7 +1125,7 @@ function strip(lines) {
 // open spells it the new way; the file names and the internal identifiers are deliberately
 // unchanged.
 test('15. the command is /image-generation, /image-model is not registered, and no shipped file spells /image-model', async () => {
-  const { loadExtension } = require('../fixtures/load-extension.js');
+  const { loadExtension } = require('../fixtures/load-extension.ts');
   const loaded = await loadExtension({});
   assert.equal(loaded.commands.has('image-generation'), true, 'the picker registers under the new name');
   assert.equal(loaded.commands.has('image-model'), false, 'and the old name is not a second command');

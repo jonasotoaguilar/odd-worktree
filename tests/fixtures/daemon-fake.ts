@@ -28,7 +28,7 @@ function scratch(prefix) {
  * A daemon that speaks the protocol: `hello` is its first line (null sends nothing), `explore` is what it
  * does with the explore call. Every received line is pushed to `received` when that array is given.
  */
-function fakeDaemon(options = {}) {
+function fakeDaemon(options: { hello?: any; explore?: any; received?: any[] } = {}) {
   const usedPath = socketPath();
   const server = net.createServer((socket) => {
     socket.on('error', () => {});

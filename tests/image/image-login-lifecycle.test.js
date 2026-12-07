@@ -16,7 +16,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const { loadExtension } = require('../fixtures/load-extension.js');
+const { loadExtension } = require('../fixtures/load-extension.ts');
 
 test('S14/A: adds exactly one session hook; checks then writes synchronously', async () => {
   const calls = [];

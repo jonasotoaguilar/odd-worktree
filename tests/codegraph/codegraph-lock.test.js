@@ -24,7 +24,7 @@ const {
   tryAcquireInitLock,
 } = require('../../lib/codegraph/codegraph-lock.ts');
 
-const WORKER = path.join(__dirname, '..', 'fixtures', 'codegraph-lock-worker.js');
+const WORKER = path.join(__dirname, '..', 'fixtures', 'codegraph-lock-worker.ts');
 const scratchDirs = [];
 
 after(() => {

@@ -31,7 +31,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { LIB_DIR, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.js');
+const { LIB_DIR, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.ts');
 // The queue the extension itself loaded: one extension load compiles its own lib
 // modules, so every fake and every assertion below addresses THAT instance by the
 // extension's `libModule` seam instead of a separate `require` of the same path.

@@ -37,7 +37,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
-const { LIB_DIR, stubbedSource, withGhPath } = require('../fixtures/load-extension.js');
+const { LIB_DIR, stubbedSource, withGhPath } = require('../fixtures/load-extension.ts');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const realSetTimeout = setTimeout;

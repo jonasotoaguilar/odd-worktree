@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { SHELL_SLOT, loadExtension } = require('../fixtures/load-extension.js');
+const { SHELL_SLOT, loadExtension } = require('../fixtures/load-extension.ts');
 
 const scratch = [];
 after(() => {

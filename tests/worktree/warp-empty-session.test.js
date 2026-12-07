@@ -26,7 +26,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
-const { LIB_DIR, stubbedSource } = require('../fixtures/load-extension.js');
+const { LIB_DIR, stubbedSource } = require('../fixtures/load-extension.ts');
 const warpSessionsLib = require('../../lib/worktree/worktree-warp-sessions.ts');
 
 const STAMP = '2026-01-01T00:00:00.000Z';

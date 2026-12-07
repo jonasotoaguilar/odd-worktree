@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
-const { LIB_DIR, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.js');
+const { LIB_DIR, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.ts');
 
 const scratch = [];
 function track(dir) {

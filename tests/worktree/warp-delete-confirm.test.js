@@ -488,7 +488,7 @@ describe('A2: ignored files stay read as a safety net, and are never disclosed',
 // one dialog, and every temp worktree is created through the registered tool.
 describe('S7/S8: Ctrl+D checks live sessions before the deletion question', () => {
   const crypto = require('node:crypto');
-  const { loadExtension } = require('../fixtures/load-extension.js');
+  const { loadExtension } = require('../fixtures/load-extension.ts');
 
   const HOOK_BIN = track(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-confirm-hookbin-')));
   const AGENT_HOME = track(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-confirm-agent-home-')));

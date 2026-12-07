@@ -36,7 +36,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { expectedAgentTools, loadExtension, withGhPath } = require('../fixtures/load-extension.js');
+const { expectedAgentTools, loadExtension, withGhPath } = require('../fixtures/load-extension.ts');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 // The one line `/files` answers a host with no overlay: the proof that the bound
@@ -143,7 +143,7 @@ async function settled(sinks) {
 // `session_start` also runs the `/issues` gate, so no test may reach a real `gh`:
 // the fake runner fails fast and the gate closes without a child process.
 async function stubGh() {
-  const { LIB_DIR } = require('../fixtures/load-extension.js');
+  const { LIB_DIR } = require('../fixtures/load-extension.ts');
   const ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   ghIssues.setGhRunner(async () => ({ status: 1, stdout: '', stderr: 'no gh here', error: null }));
   ghIssues.setGitRunner(async () => ({ status: 1, stdout: '', stderr: 'no git here', error: null }));

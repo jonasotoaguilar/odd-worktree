@@ -835,7 +835,7 @@ describe('what the words say', () => {
 describe('extension wiring', () => {
   // Required here, before either test snapshots the environment: the fixture points the CodeGraph wiring at scratch Pi
   // directories when it is first required, and the snapshot of a test that required it later would delete them.
-  const { loadExtension } = require('../fixtures/load-extension.js');
+  const { loadExtension } = require('../fixtures/load-extension.ts');
 
   test('before_agent_start injects the section for a session that holds the tool', async () => {
     const saved = { ...process.env };

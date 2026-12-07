@@ -24,7 +24,7 @@ const path = require('node:path');
 const { after, test } = require('node:test');
 const { pathToFileURL } = require('node:url');
 
-const { LIB_DIR, installDefaultShellApi, stubbedSource } = require('../fixtures/load-extension.js');
+const { LIB_DIR, installDefaultShellApi, stubbedSource } = require('../fixtures/load-extension.ts');
 
 const COMMAND = 'video-generation';
 const VIDEO_TOOLS = ['video_assets', 'video_compose'];

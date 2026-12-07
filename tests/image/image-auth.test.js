@@ -65,7 +65,7 @@ const {
   setCallbackListener,
 } = require('../../lib/image-generation/auth.ts');
 
-const { assertSanitized, hasNoSecret, shape } = require('../_support/redaction.js');
+const { assertSanitized, hasNoSecret, shape } = require('../_support/redaction.ts');
 
 const ACCESS_TOKEN = 'synthetic-access-token-not-a-real-credential';
 const REFRESH_TOKEN = 'synthetic-refresh-token-not-a-real-credential';

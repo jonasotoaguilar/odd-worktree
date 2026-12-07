@@ -23,7 +23,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { loadExtension } = require('../fixtures/load-extension.js');
+const { loadExtension } = require('../fixtures/load-extension.ts');
 const board = require('../../lib/tasks/tasks-board.ts');
 const store = require('../../lib/tasks/tasks-board-store.ts');
 

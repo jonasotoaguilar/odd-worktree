@@ -22,7 +22,7 @@ const path = require('node:path');
 const { syncLease, tryAcquireInitLock } = require('../../lib/codegraph/codegraph-lock.ts');
 
 const [, , lockDir, project, startAt, holdMs, mode] = process.argv;
-const INIT_PROCESS = path.join(__dirname, 'codegraph-init-process.js');
+const INIT_PROCESS = path.join(__dirname, 'codegraph-init-process.ts');
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function record(file, line) {

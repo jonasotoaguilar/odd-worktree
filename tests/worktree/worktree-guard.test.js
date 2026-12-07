@@ -26,7 +26,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { decideBashGuard } = require('../../lib/worktree/worktree-guard.ts');
-const { loadExtension } = require('../fixtures/load-extension.js');
+const { loadExtension } = require('../fixtures/load-extension.ts');
 
 // The two refusals of S10, written out: a reworded sentence fails here.
 const WORKTREE_ADD_REFUSAL = '`git worktree add` did not run: create the ODD\'s checkout with `worktree_create`.';

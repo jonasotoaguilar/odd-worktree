@@ -24,7 +24,7 @@ const board = require('../../lib/tasks/tasks-board.ts');
 const store = require('../../lib/tasks/tasks-board-store.ts');
 const controller = require('../../lib/tasks/tasks-controller.ts');
 const { issueNumberFromResult } = require('../../lib/tasks/tasks-issue-capture.ts');
-const { loadExtension } = require('../fixtures/load-extension.js');
+const { loadExtension } = require('../fixtures/load-extension.ts');
 
 const ISSUE_URL = 'Creating issue in o/r\n\nhttps://github.com/o/r/issues/12\n';
 

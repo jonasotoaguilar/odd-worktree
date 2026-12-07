@@ -11,7 +11,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const os = require('node:os');
-const { loadExtension, SHELL_SLOT, defaultShellApi } = require('../fixtures/load-extension.js');
+const { loadExtension, SHELL_SLOT, defaultShellApi } = require('../fixtures/load-extension.ts');
 
 const FRIDAY_END = Date.parse('2026-11-27T10:00:00Z');
 const MONDAY_START = Date.parse('2026-11-30T01:00:00Z');

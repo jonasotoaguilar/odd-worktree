@@ -19,7 +19,7 @@ const { installUserPromptCard, paintPrompt, uninstallUserPromptCard } = require(
 const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
 // The extension itself, loaded the way `tools/fixtures/load-extension.js` loads it: the deferred
 // install's guard lives there, so the test has to reach the module's own seam.
-const fixture = require('../fixtures/load-extension.js');
+const fixture = require('../fixtures/load-extension.ts');
 
 const SHELL_API_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const ACTIVITY = 'odd-worktree.bash-activity';

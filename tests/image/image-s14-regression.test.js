@@ -28,8 +28,8 @@ const path = require('node:path');
 
 const auth = require('../../lib/image-generation/auth.ts');
 const tool = require('../../lib/image-generation/tool.ts');
-const { loadExtension } = require('../fixtures/load-extension.js');
-const { assertSameText, assertTextOmits } = require('../_support/redaction.js');
+const { loadExtension } = require('../fixtures/load-extension.ts');
+const { assertSameText, assertTextOmits } = require('../_support/redaction.ts');
 
 // A. AMENDED for the CONFIRMED Pi 1.8 contract (source evidence in the Log of
 //    `odd/tasks/image-generation.md`): the factory has no registry, a factory `registerProvider` is

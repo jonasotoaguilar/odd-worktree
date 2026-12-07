@@ -17,7 +17,7 @@ const {
   projectArgument,
   registeredRoot,
 } = require('../../lib/codegraph/codegraph-daemon.ts');
-const { fakeDaemon, registry, scratch, socketPath, cleanup } = require('../fixtures/daemon-fake.js');
+const { fakeDaemon, registry, scratch, socketPath, cleanup } = require('../fixtures/daemon-fake.ts');
 
 after(cleanup);
 

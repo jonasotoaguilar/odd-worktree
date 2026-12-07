@@ -24,7 +24,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { LIB_DIR, loadExtension, stubbedSource } = require('../fixtures/load-extension.js');
+const { LIB_DIR, loadExtension, stubbedSource } = require('../fixtures/load-extension.ts');
 
 const lib = require('../../lib/worktree/worktree-remove.ts');
 

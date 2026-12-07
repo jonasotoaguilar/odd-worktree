@@ -36,7 +36,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { LIB_DIR, stubbedSource, installDefaultShellApi, withGhPath } = require('../fixtures/load-extension.js');
+const { LIB_DIR, stubbedSource, installDefaultShellApi, withGhPath } = require('../fixtures/load-extension.ts');
 
 // The client and git seam the extension itself loaded. One extension load compiles
 // its own lib modules, so a fake must reach THAT instance — the extension's

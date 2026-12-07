@@ -1257,7 +1257,7 @@ test('S2: a timed-out runCodegraph resolves only once the killed process is gone
   const pidFile = path.join(dir, 'fake.pid');
   const shim = path.join(dir, 'bin');
   fs.mkdirSync(shim);
-  const stub = path.join(__dirname, '..', 'fixtures', 'codegraph-cli-stub.js');
+  const stub = path.join(__dirname, '..', 'fixtures', 'codegraph-cli-stub.ts');
   if (process.platform === 'win32') {
     fs.writeFileSync(path.join(shim, 'codegraph.cmd'), `@echo off\r\n"${process.execPath}" "${stub}" %*\r\n`);
   } else {

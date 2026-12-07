@@ -41,7 +41,7 @@ const float = (command) => `  $ ${command}${' '.repeat(Math.max(2, 90 - command.
 
 describe('the heading', () => {
   test('a named command swaps the mark for its activity and keeps the row width', () => {
-    for (const [frame, mk] of [['neon', neon], ['float', float]]) {
+    for (const [frame, mk] of [['neon', neon], ['float', float]] as Array<[string, (command: string, hint?: string) => string]>) {
       const row = mk("sed -n '1,40p' lib/app.js");
       const [out] = applyBashActivityHeading([row], CALL);
       assert.match(out, /⌕ exploring/, frame);
@@ -651,7 +651,7 @@ const readArgs = () => ({ pattern: 'needle', path: 'src' });
 describe('the read-only tools', () => {
   test('every one of them is headed `⌕ exploring` in the mdLink role, width and arguments kept', () => {
     for (const tool of READ_TOOLS) {
-      for (const [frame, mk] of [['neon', readNeon], ['float', readFloat]]) {
+      for (const [frame, mk] of [['neon', readNeon], ['float', readFloat]] as Array<[string, (tool: string, args?: string) => string]>) {
         const row = mk(tool);
         const [out] = applyBashActivityHeading([row], readCtx(tool));
         assert.ok(out.includes(painted('mdLink', '⌕ exploring')), `${tool}/${frame}: ${strip(out)}`);
@@ -814,7 +814,7 @@ describe('the read-only tools', () => {
 // A shell API whose published object carries a release, and records what it was asked to register.
 function versionedShellApi(version) {
   const seen = [];
-  const api = { registerToolDesign: (design) => { seen.push(design); return () => {}; } };
+  const api: any = { registerToolDesign: (design) => { seen.push(design); return () => {}; } };
   if (version !== undefined) api.VERSION = version;
   return { api, seen };
 }
@@ -948,9 +948,9 @@ function fakeRenderShellApi(version) {
   // A design covers one tool (the historical shape) or several (the 0.6.0 line).
   const covers = (design) => (typeof design.tool === 'string' ? [design.tool] : design.tools);
   // Pi's render context → the snapshot the shell API hands a design: the tool's own `args` by reference.
-  const snapshot = (context) => {
+  const snapshot = (context: any) => {
     if (context === null || typeof context !== 'object') return undefined;
-    const render = {};
+    const render: any = {};
     if (typeof context.toolCallId === 'string') render.toolCallId = context.toolCallId;
     if ('args' in context) render.args = context.args;
     if (typeof context.isPartial === 'boolean') render.isPartial = context.isPartial;
@@ -1057,7 +1057,7 @@ describe('the line-key carry-over runs before the registration', () => {
   // A 0.6.0 shell API, as its contract documents it: at REGISTRATION time a line with no value of its
   // own inherits a joining tool's legacy per-tool value, and writes it then.
   function migratingShellApi(files = {}) {
-    const { api, files: store, writes } = fakeShellApi(files);
+    const { api, files: store, writes }: any = fakeShellApi(files);
     const inherited = [];
     api.VERSION = '0.6.0';
     api.registerToolDesign = () => {
@@ -1110,7 +1110,7 @@ describe('the line-key carry-over runs before the registration', () => {
   });
 
   test('an old shell API: a first run still writes nothing at all', () => {
-    const { api, files, writes } = fakeShellApi();
+    const { api, files, writes }: any = fakeShellApi();
     api.VERSION = '0.5.0';
     const dispose = registerBashDesign(api);
     dispose();

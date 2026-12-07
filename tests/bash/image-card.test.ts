@@ -204,7 +204,7 @@ function callRows(resolver, callArgs, theme = plainTheme, width = 100, context =
  * arrives (`updateDisplay`), and only then does the pass render the call and the result — which is
  * what lets the answer hand the model to the heading above it.
  */
-function paintBoth(resolver, callArgs, text, { expanded = false, isPartial = false, durationMs, width = 100, theme = plainTheme } = {}) {
+function paintBoth(resolver, callArgs, text, { expanded = false, isPartial = false, durationMs, width = 100, theme = plainTheme }: any = {}) {
   const state = {};
   const result = { content: [{ type: 'text', text }], details: {} };
   const call = callSlot(resolver)(callArgs, theme, { args: callArgs, isPartial, expanded, state, durationMs });

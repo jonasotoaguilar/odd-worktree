@@ -15,7 +15,7 @@ const TWO_FILES = 'tools/a.test.js\ntools/b.test.js\n';
 const SOURCE = "const { test } = require('node:test');\nconst { rate } = require('../../lib/money.js');\ntest('rate case', () => { rate(); });\n";
 
 /** The seams: git, the index CLI, the tree, the processes and the record. */
-function stubs(plan = {}) {
+function stubs(plan: any = {}) {
   const execs = [];
   const manifestReads = [];
   const records = new Map();

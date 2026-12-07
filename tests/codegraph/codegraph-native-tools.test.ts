@@ -22,7 +22,7 @@ const handshake = (message) => (message.method === 'initialize'
   ? { jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2024-11-05', capabilities: {} } }
   : undefined);
 
-function setup(behaviour) {
+function setup(behaviour?) {
   const pi = fakePi();
   const sent = [];
   const spawn = () => {

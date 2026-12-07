@@ -29,7 +29,7 @@ const OLD_MCP = ['mcp__codegraph__codegraph_explore', 'mcp__codegraph__*', 'mcp_
 const MENU_ROLES = ['orchestrator', 'explore'];
 
 // S10 and S11b: what an index is belongs to `lib/codegraph/codegraph-index.ts`; both predicates are injected by the caller.
-function run(options, env, argv, cwd) {
+function run(options, env, argv, cwd?) {
   const event = { systemPromptOptions: options };
   const returned = rules.appendCodegraphSection(event, {
     env, argv, cwd, indexed: (dir) => index.isIndexed(dir), exists: (candidate) => index.pathExists(candidate),
@@ -466,7 +466,7 @@ describe('append-only injection', () => {
   });
 
   test('idempotent by heading, and never assigns or returns systemPrompt', () => {
-    const event = { systemPromptOptions: { selectedTools: [EXPLORE] }, systemPrompt: 'harness-owned' };
+    const event: any = { systemPromptOptions: { selectedTools: [EXPLORE] }, systemPrompt: 'harness-owned' };
     rules.appendCodegraphSection(event, { env: {}, argv: ['node'] });
     const once = event.systemPromptOptions.appendSystemPrompt;
     rules.appendCodegraphSection(event, { env: {}, argv: ['node'] });
@@ -503,7 +503,7 @@ describe('a file that cannot be used', () => {
       assert.equal(rules.sectionText('worker', dir), null, 'a heading-less file is no section');
       assert.equal(rules.sectionText('explore', dir), null, 'a missing file borrows no text, not even a generic one');
       assert.equal(rules.sectionText('orchestrator', dir), '## Code exploration\n\nOrchestrator.', 'a usable file is its own text');
-      const options = { selectedTools: [...FULL_TOOLS, LS] };
+      const options: any = { selectedTools: [...FULL_TOOLS, LS] };
       const worker = child('gentle-ai-worker', [...FULL_TOOLS, LS]);
       rules.appendCodegraphSection({ systemPromptOptions: options }, { env: worker.env, argv: worker.argv, dir });
       assert.equal(options.appendSystemPrompt, undefined, 'a child whose own file is unusable gets no section at all');
@@ -572,7 +572,7 @@ describe('index scope', () => {
     assert.ok(seen.includes('/a') && seen.includes(path.join('/a', '.git')));
     assert.equal(rules.inIndexScope('/a/b/c', { indexed: () => false, exists: (candidate) => candidate === path.join('/a', '.git') }), true);
     assert.equal(rules.inIndexScope('/a/b/c', { indexed: (dir) => dir === '/a', exists: () => false }), true);
-    const event = { systemPromptOptions: { selectedTools: [] } };
+    const event: any = { systemPromptOptions: { selectedTools: [] } };
     const worker = child('gentle-ai-worker');
     rules.appendCodegraphSection(event, {
       env: worker.env, argv: worker.argv, cwd: '/a/b/c', indexed: () => false, exists: () => false,
@@ -587,7 +587,7 @@ describe('index scope', () => {
     assert.equal(rules.inIndexScope(outside, { exists: () => false }), true);
     assert.equal(rules.inIndexScope(outside, { indexed: () => false }), true, 'a missing `exists` keeps the section');
     assert.equal(rules.inIndexScope('/a/b/c', {}), true);
-    const event = { systemPromptOptions: { selectedTools: [] } };
+    const event: any = { systemPromptOptions: { selectedTools: [] } };
     const worker = child('gentle-ai-worker');
     rules.appendCodegraphSection(event, { env: worker.env, argv: worker.argv, cwd: outside });
     assert.ok(event.systemPromptOptions.appendSystemPrompt);
@@ -845,7 +845,7 @@ describe('extension wiring', () => {
       const { hooks } = await loadExtension({});
       const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
       assert.ok(handlers.length >= 1, 'the section has a before_agent_start handler');
-      const options = { selectedTools: [...FULL_TOOLS, LS] };
+      const options: any = { selectedTools: [...FULL_TOOLS, LS] };
       const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cg-rules-wire-'));
       fs.mkdirSync(path.join(repo, '.git'));
       try {
@@ -874,7 +874,7 @@ describe('extension wiring', () => {
     try {
       const { hooks } = await loadExtension({});
       const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
-      const options = { selectedTools: [] };
+      const options: any = { selectedTools: [] };
       for (const handler of handlers) await handler({ systemPromptOptions: options }, { cwd: outside });
       assert.doesNotMatch(String(options.appendSystemPrompt), /## Code exploration/, 'a child gets no section outside an index');
     } finally {
@@ -886,7 +886,7 @@ describe('extension wiring', () => {
 });
 
 test('a child with an explicit selection does not get a section for a requested-only explore tool', () => {
-  const event = { systemPromptOptions: { selectedTools: ['bash', 'read', 'grep', 'find'] } };
+  const event: any = { systemPromptOptions: { selectedTools: ['bash', 'read', 'grep', 'find'] } };
   rules.appendCodegraphSection(event, {
     env: { GENTLE_PI_AGENTS_CHILD: '1', GENTLE_PI_AGENTS_REQUESTED_TOOLS: 'explore_code' },
     argv: ['/tmp/gentle-pi-subagent-gentle-ai-verify-abc/prompt'],

@@ -38,7 +38,7 @@ function write(dir, name, body) {
 }
 
 /** Runs a caller in a fresh process and reports how long it stayed alive and what it printed. */
-function run(script, env = {}) {
+function run(script, env = {}): any {
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });

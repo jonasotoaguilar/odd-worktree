@@ -413,7 +413,7 @@ test('with the line off and no renderer in the chain, the rows are the host\'s o
 // ---- the resolver under test ----
 
 /** No hook at all would be the host's own: every case here registers through the probe. */
-function cardFor(options) {
+function cardFor(options?) {
   const registered = [];
   const cards = createCodegraphCardResolver({
     metrics,
@@ -434,7 +434,7 @@ const HOST_BASH = {
 };
 
 /** One tool row as the host drives it: the resolver, then the slot it returned. */
-function renderersFor(resolver, toolName, inherited) {
+function renderersFor(resolver, toolName, inherited?) {
   return resolver(toolName, () => (inherited === undefined && toolName === 'bash' ? HOST_BASH : inherited));
 }
 
@@ -450,7 +450,7 @@ function resultRows(resolver, toolName, result, options, theme, context, width) 
   return slot.renderResult(result, options, theme, context ?? {}).render(width);
 }
 
-function textResult(text, isError) {
+function textResult(text, isError?) {
   return { content: [{ type: 'text', text }], details: {}, ...(isError ? { isError: true } : {}) };
 }
 

@@ -23,7 +23,7 @@ const DIRECT = base({ command: 'codegraph', toolExposure: { codegraph_explore: '
 function reads(map) {
   return (file) => {
     if (Object.prototype.hasOwnProperty.call(map, file)) return map[file];
-    const error = new Error(`ENOENT: no such file or directory, open '${file}'`);
+    const error: any = new Error(`ENOENT: no such file or directory, open '${file}'`);
     error.code = 'ENOENT';
     throw error;
   };
@@ -36,7 +36,7 @@ function files(globalText, projectText) {
   return reads(map);
 }
 
-const exposure = (globalText, projectText, trusted = true) => readExposureWarning(AGENT, PROJECT, trusted, { readFile: files(globalText, projectText) });
+const exposure = (globalText, projectText?, trusted = true) => readExposureWarning(AGENT, PROJECT, trusted, { readFile: files(globalText, projectText) });
 const missing = (globalText, projectText, trusted = true, registered = false) =>
   readMissingServerWarning(AGENT, PROJECT, trusted, registered, { readFile: files(globalText, projectText) });
 
@@ -185,7 +185,7 @@ test('S5: MCP is optional: no server at all is a warning, never a failure', () =
 
 test('S5: an unreadable configuration is an invalid one, not an absent server', () => {
   const unreadable = () => {
-    const error = new Error('EACCES: permission denied');
+    const error: any = new Error('EACCES: permission denied');
     error.code = 'EACCES';
     throw error;
   };

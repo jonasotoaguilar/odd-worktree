@@ -81,7 +81,7 @@ after(() => {
   delete globalThis[SHELL_API_SLOT];
 });
 
-function publishShellApi(selection, asked) {
+function publishShellApi(selection, asked?) {
   const api = {
     schema: 'odd-worktree/shell-api',
     version: 1,
@@ -97,7 +97,7 @@ function publishShellApi(selection, asked) {
   return api;
 }
 
-function jobsResolver(options) {
+function jobsResolver(options?) {
   const registered = [];
   const cards = createJobsCardResolver({ metrics, theme: plainTheme, registerToolRenderer: (resolver) => registered.push(resolver), ...options });
   assert.equal(cards.registered, true);
@@ -117,9 +117,9 @@ const STARTED = [
 ].join('\n');
 
 const slots = (resolver, tool) => resolver(tool, () => PI_DEFAULT);
-const callRows = (resolver, tool, args, theme, width = 70, context = { isPartial: false }) =>
+const callRows = (resolver, tool, args, theme, width = 70, context: any = { isPartial: false }) =>
   slots(resolver, tool).renderCall(args, theme, { args, ...context }).render(width);
-const resultRows = (resolver, tool, args, text, options = { isPartial: false }, theme = plainTheme, width = 70, context = {}) =>
+const resultRows = (resolver, tool, args, text, options: any = { isPartial: false }, theme = plainTheme, width = 70, context: any = {}) =>
   slots(resolver, tool).renderResult({ content: [{ type: 'text', text }], details: {} }, options, theme, { args, state: {}, ...context }).render(width);
 
 function assertFramed(rows, width) {

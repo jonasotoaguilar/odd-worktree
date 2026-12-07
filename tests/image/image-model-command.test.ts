@@ -79,7 +79,7 @@ function readBlock(file) {
 
 // The picker the host offers, scripted: `selects` and `confirms` are answered in order, either
 // with a value or with a function that receives the options (or the message) and picks one.
-function picker(script = {}) {
+function picker(script: any = {}) {
   const selects = Array.isArray(script.selects) ? [...script.selects] : [];
   const confirms = Array.isArray(script.confirms) ? [...script.confirms] : [];
   const inputs = [];
@@ -132,7 +132,7 @@ function picker(script = {}) {
   };
 }
 
-function registry(options = {}) {
+function registry(options: any = {}) {
   const statuses = options.statuses || {};
   const chat = options.chat || {};
   const image = options.image || [];
@@ -244,7 +244,7 @@ function tinyCatalog() {
   ];
 }
 
-function transportWriting(bytes, hooks = {}) {
+function transportWriting(bytes, hooks: any = {}) {
   const calls = [];
   const transport = async (request) => {
     calls.push(request);
@@ -1032,7 +1032,7 @@ test('13d. a run that draws its picker is unchanged: a cancel reports nothing, s
 
 // A host that offers `ctx.ui.custom`: each mount receives a scripted key sequence and drives the
 // real pure view the command builds, resolving with the effect the view hands to `done`.
-function panelHost(script, answers) {
+function panelHost(script, answers?) {
   const mounts = [];
   const notifications = [];
   const editor = [];
@@ -1562,7 +1562,7 @@ test('18f. a cancelled confirmation installs neither the runtime nor the model',
 // A host that mounts the real panel and lets the test watch it while a local install runs: every
 // repaint the view asks for is captured, `confirm` answers like the host's dialog, and the mounted
 // view stays reachable so a test can press a key mid-download.
-function installHost(script, options = {}) {
+function installHost(script, options: any = {}) {
   const mounts = [];
   const frames = [];
   const notifications = [];

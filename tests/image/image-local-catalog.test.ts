@@ -240,7 +240,7 @@ describe('the local catalog (S9, S12, S25)', () => {
       requires: ['tiny'],
       components: [{ ...baseEntry().components[0], file: 'other.gguf', source: 'https://example.test/other.gguf' }],
     };
-    const broken = [
+    const broken: any[] = [
       // Two entries with one id: the selection and the store key on it.
       [[TINY[0], { ...TINY[0], label: 'Duplicate' }], 'stated twice'],
       // A component with no digest: no install of it could be decided by anything but a size window.

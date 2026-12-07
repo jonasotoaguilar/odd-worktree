@@ -175,7 +175,7 @@ function sessionCtx(sessionId = SESSION_ID) {
 
 // The agent directory is the one Pi would report: the tool's default destination and the models
 // root both hang off it, so one injected environment points the whole call at this suite's tree.
-function makeTool(overrides = {}) {
+function makeTool(overrides: any = {}) {
   const agentRoot = overrides.agentRoot ?? scratchRoot();
   const env = { PI_CODING_AGENT_DIR: agentRoot };
   const seen = { auth: 0, request: 0, prompts: [], payloads: [] };
@@ -198,7 +198,7 @@ function makeTool(overrides = {}) {
   return { tool, seen, agentRoot, env, seams };
 }
 
-function run(tool, params, options = {}) {
+function run(tool, params, options: any = {}) {
   return tool.execute('call-1', params, options.signal, options.onUpdate, options.ctx ?? sessionCtx());
 }
 
@@ -472,7 +472,7 @@ describe('the local runtime stops once and never retries (S12)', () => {
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15');
     const controller = new AbortController();
-    let started = () => {};
+    let started: any = () => {};
     const began = new Promise((resolve) => { started = resolve; });
     const { binding, seen } = fakeBinding({
       generate: () => {
@@ -780,7 +780,7 @@ describe('the two generation options are optional, a local model applies them an
     for (const [params, expected] of [
       [{ size: '2048x2048' }, SD15_SIZES],
       [{ seed: -1 }, SEED_REFUSED],
-    ]) {
+    ] as any[]) {
       const result = await run(tool, { prompt: 'a red fox', ...params });
       assert.equal(result.isError, true, JSON.stringify(params));
       assert.equal(textOf(result), expected);
@@ -894,7 +894,7 @@ describe('the tool generates locally through the runtime and the subscription ro
     const agentRoot = scratchRoot();
     installModel(agentRoot, 'sd15');
     const controller = new AbortController();
-    let started = () => {};
+    let started: any = () => {};
     const began = new Promise((resolve) => { started = resolve; });
     const { binding, seen } = fakeBinding({
       generate: () => {

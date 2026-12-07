@@ -258,7 +258,7 @@ describe('the public OAuth refusal', () => {
 
 describe('the loopback callback authority', () => {
   function request(port, path, host) {
-    return new Promise((resolve, reject) => {
+    return new Promise<any>((resolve, reject) => {
       const req = http.request({ host: CALLBACK_HOST, port, path, method: 'GET', headers: { host } }, (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));

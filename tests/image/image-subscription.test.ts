@@ -104,7 +104,7 @@ function bytesOf(text) {
 }
 
 // A body that yields the given chunks as a stream, remembering whether anyone read it.
-function bodyOf(chunks, record = {}) {
+function bodyOf(chunks, record: any = {}) {
   record.started = false;
   record.finished = false;
   const stream = {
@@ -472,7 +472,7 @@ test('a request that cannot reach the service fails as a sanitized request_faile
   const calls = [];
   const impl = async (url, init) => {
     calls.push({ url, init });
-    const error = new Error(`getaddrinfo ENOTFOUND chatgpt.com (Bearer ${TOKEN})`);
+    const error: any = new Error(`getaddrinfo ENOTFOUND chatgpt.com (Bearer ${TOKEN})`);
     error.code = 'ENOTFOUND';
     throw error;
   };

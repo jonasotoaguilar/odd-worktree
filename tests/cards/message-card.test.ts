@@ -89,8 +89,8 @@ const validFollow = (follow) => follow !== null
  * refused whole; without it, the object is a pre-0.12.0 shell API that ignores the unknown field.
  * `toolLine` is the `Card tool` line's live value: `undefined` means the line does not exist.
  */
-function publishShellApi(options = {}) {
-  const settings = options !== null && typeof options === 'object' ? options : {};
+function publishShellApi(options: any = {}) {
+  const settings: any = options !== null && typeof options === 'object' ? options : {};
   const state = {
     designs: [],
     calls: [],
@@ -100,7 +100,7 @@ function publishShellApi(options = {}) {
     toolLine: settings.toolLine,
     version: settings.version,
   };
-  const api = {
+  const api: any = {
     schema: 'odd-worktree/shell-api',
     version: 1,
     registerToolDesign: () => () => {},

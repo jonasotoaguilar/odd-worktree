@@ -238,7 +238,7 @@ function scratch(prefix) {
   return dir;
 }
 
-function draw(command, target) {
+function draw(command, target?) {
   const out = target || path.join(scratch('fixture'), command + '.png');
   const result = spawnSync(PY, [HELPER, command, out], { encoding: 'utf8' });
   assert.equal(result.status, 0, 'fixture ' + command + ' failed: ' + result.stderr);
@@ -268,7 +268,7 @@ function sha256File(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-function run(script, args, options) {
+function run(script, args, options?) {
   const settings = options || {};
   const result = spawnSync(PY, [path.join(SCRIPTS, script)].concat(args), {
     cwd: settings.cwd || work,
@@ -285,7 +285,7 @@ function run(script, args, options) {
   };
 }
 
-function runJson(script, args, options) {
+function runJson(script, args, options?) {
   const result = run(script, args.concat(['--json']), options);
   assert.notEqual(result.stdout.trim(), '', script + ' printed no JSON object');
   let data;

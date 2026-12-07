@@ -35,7 +35,7 @@ test('S14/B: cross-account rotation is a specific refusal; same-account rotation
 
 test('S14/C: only a positive absence can reach the other stored login', async () => {
   const calls = [];
-  const registry = {
+  const registry: any = {
     getProviderAuth(id) {
       calls.push(id);
       if (id === 'openai-codex') return { source: 'OAuth', auth: { apiKey: token('fallback') } };

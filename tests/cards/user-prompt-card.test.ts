@@ -99,7 +99,7 @@ function cells(row) {
 
 // ---- the measurement seam (the one `tools/message-card.test.js` uses, ANSI preserved) ----
 
-function makeMetrics(counts) {
+function makeMetrics(counts?) {
   const bump = (name) => {
     if (counts !== undefined) counts[name] += 1;
   };
@@ -149,6 +149,17 @@ const markdownTheme = { heading: (text) => text, code: (text) => text };
 
 /** Pi's Markdown, as the card sees it: the constructor takes the six arguments Pi passes. */
 class StubMarkdown {
+  declare text: any;
+  declare paddingX: any;
+  declare paddingY: any;
+  declare theme: any;
+  declare code: any;
+  declare defaultTextStyle: any;
+  declare options: any;
+  declare widths: any;
+  declare static made: any;
+  declare static code: any;
+
   constructor(text, paddingX, paddingY, theme, defaultTextStyle, options) {
     this.text = text;
     this.paddingX = paddingX;
@@ -188,7 +199,13 @@ StubMarkdown.code = MARKDOWN_CODE;
 
 /** Pi's user message: a `Container` whose one child is the Markdown the card rebuilds. */
 class UserMessageComponent {
-  constructor(text, options = {}) {
+  declare text: any;
+  declare outputPad: any;
+  declare empty: any;
+  declare children: any;
+  declare timestamp: any;
+
+  constructor(text, options: any = {}) {
     this.text = text;
     this.outputPad = 1;
     this.empty = options.empty === true;
@@ -224,7 +241,7 @@ const nativeRows = (component, width) => NATIVE_RENDER.call(component, width);
 
 const PROMPT = ['explain the card', 'and keep `this` visible'].join('\n');
 
-function promptComponent(text = PROMPT) {
+function promptComponent(text: any = PROMPT) {
   return new UserMessageComponent(text);
 }
 
@@ -236,8 +253,8 @@ function promptComponent(text = PROMPT) {
  * behind `createStore('odd-worktree')`, merged per key exactly like the shell API's own store, so a
  * write here is what the next paint has to see.
  */
-function publishShellApi(answer, options = {}) {
-  const documents = new Map([['odd-worktree', { 'card-message': { schema: 1, on: options.cardMessage !== false } }]]);
+function publishShellApi(answer, options: any = {}) {
+  const documents: Map<string, any> = new Map([['odd-worktree', { 'card-message': { schema: 1, on: options.cardMessage !== false } }]]);
   const state = { answer, calls: [], documents };
   globalThis[SHELL_API_SLOT] = {
     schema: 'odd-worktree/shell-api',
@@ -277,7 +294,7 @@ function setCardMessage(state, on) {
 
 const ACTIVITY_ANSWER = { kind: 'design', design: { id: ACTIVITY } };
 
-function install(options = {}) {
+function install(options: any = {}) {
   const seams = options.seams ?? {};
   const component = options.component ?? UserMessageComponent;
   return installUserPromptCard({
@@ -348,7 +365,7 @@ test('with Card message Off the host\'s own rows come back unchanged: the very a
 });
 
 test('an unusable shell API, or a store that throws, hands Pi\'s own rows back byte for byte', () => {
-  const cases = [
+  const cases: any[] = [
     ['no published shell API at all', () => { delete globalThis[SHELL_API_SLOT]; }],
     ['an object that is not a shell API', () => { globalThis[SHELL_API_SLOT] = 'native'; }],
     ['a null slot', () => { globalThis[SHELL_API_SLOT] = null; }],
@@ -767,7 +784,7 @@ test('a theme switch repaints a mounted prompt body, never the theme it was clon
  * to make Pi's package resolve LATE, after the session ended. The shell API is published before the
  * factory runs, exactly as the fixture does, so the activity design registers.
  */
-async function loadExtensionModule(loader, events = {}, options = {}) {
+async function loadExtensionModule(loader, events = {}, options: any = {}) {
   process.env.GENTLE_WORKTREE_LIB_DIR = fixture.LIB_DIR;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-worktree-upc-'));
   try {
@@ -1071,7 +1088,7 @@ test('a class without render, an absent class and a component with no Markdown i
   assert.equal(installUserPromptCard({ component: class Empty {} }).installed, false);
   assert.equal(installUserPromptCard({ component: 42 }).installed, false);
   assert.equal(UserMessageComponent.prototype.render, NATIVE_RENDER, 'nothing was wrapped for a class that cannot draw');
-  const shapes = [
+  const shapes: any[] = [
     ['no children at all', () => new UserMessageComponent(PROMPT, { children: null })],
     ['an empty child list', () => new UserMessageComponent(PROMPT, { children: [] })],
     ['a child that is not an object', () => new UserMessageComponent(PROMPT, { children: ['markdown'] })],

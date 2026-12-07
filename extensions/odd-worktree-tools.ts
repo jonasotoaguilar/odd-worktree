@@ -53,6 +53,7 @@ import { checkoutState, isLiveGitRecord, notGitRepositoryLine } from "../lib/ext
 import { openExternalSuspended } from "../lib/extension-support/host-terminal.ts";
 import { filesAgentModule, filesAgentSeam, filesCloseOverlay, filesRepaint, filesSessionWorktreeRoots as sessionWorktreeRootsOf, filesTerminalRows, filesTuiHelpers, setFilesAgentLoader, setFilesTuiLoader } from "../lib/extension-support/files-seams.ts";
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
+import { setPromptRepaint } from "../lib/extension-support/prompt-repaint.ts";
 import { skillTriggerSessionSlot } from "../lib/extension-support/skill-trigger-session.ts";
 import { createRequire } from "node:module";
 import * as fs from "node:fs";
@@ -2842,6 +2843,21 @@ function runSkillPieces(event, payload, ctx) {
     if (answer !== undefined) return answer;
   }
   return undefined;
+}
+
+// S4 (T10): two of the four prompt blocks are their own entries now — `extensions/comments/` and
+// `extensions/identity/` — and WHERE each block sits is this file's, exactly like the skills
+// observations above. Pi loads entries in `readdirSync` order with separate module instances, so no
+// entry can promise a position; the position stays here, and the append itself arrives as a piece on
+// that block's own channel (`lib/extension-support/process-slot.ts`), run at the point the monolith
+// appended it — after the ODD worktrees and CodeGraph blocks, comments first and the user's name
+// last.
+//
+// A piece MUTATES the event, which is the whole contract of the append-only channel, so nothing here
+// asks for an answer: every piece runs, in priority order, and each one decides for itself whether
+// the text it owns belongs in this session's prompt.
+function runPromptPieces(name, event, ctx) {
+  for (const piece of piecesOf(`odd-worktree/prompt/${name}`)) piece.run(event, ctx);
 }
 
 // The registered `tool_call` handler: the guard's one host surface. A non-`bash` call
@@ -7719,98 +7735,6 @@ function observeTasksIssue(event, ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// `/identity` (identity-command S1/S2/S4): the user's own name.
-//
-// TRANSVERSAL, like `/files` and `/odd`: it is registered wherever the shell API is
-// and takes no module switch, because the name is the person's, not one of the
-// package's optional halves. The name lives in the shell API's own store
-// (`lib/user-identity.js`, document `identity`), so it survives a restart, and
-// the card learns about it by READING that document on every paint — which is
-// why a change only has to ask for ONE repaint instead of invalidating
-// anything: every prompt already on screen, old or new, heads with the name the
-// next frame reads.
-//
-// `clear` is RESERVED: it is the one argument that is a verb. Anything else is a
-// name, normalized by the lib module, and a value that does not normalize is
-// refused with one sentence and writes nothing.
-// ---------------------------------------------------------------------------
-
-// The two state reports and the one refusal. A name that is stored is said as it
-// was stored (normalized), and an unset one says what the card heads with.
-function identityStateText(name) {
-  return name === undefined || name === null
-    ? 'identity: not set · messages head with "You"'
-    : `identity: ${name}`;
-}
-const IDENTITY_REFUSAL = 'identity: a name needs 1-40 printable characters and no markdown heading';
-
-function registerIdentityCommand(pi) {
-  if (typeof pi?.registerCommand !== 'function') return;
-  pi.registerCommand('identity', {
-    description: "Store your name, which heads your prompts instead of \"You\" and rides one line of the orchestrator prompt; `clear` is reserved and unsets it",
-    handler: (args, ctx) => {
-      const notify = ctx && ctx.ui && typeof ctx.ui.notify === 'function' ? ctx.ui.notify : undefined;
-      // The optional-call posture every command here uses, plus the one thing a
-      // report can still cost: a UI that throws is never a failed write.
-      const say = (text, level) => {
-        try {
-          if (level === undefined) notify?.(text);
-          else notify?.(text, level);
-        } catch {
-          // A dead UI never turns a report into a throw.
-        }
-      };
-      const raw = String(args ?? '').trim();
-      try {
-        const identity = libRequire('user-identity.js');
-        const resolver = libRequire('file-card-resolver.js');
-        const api = resolver && typeof resolver.shellApi === 'function' ? resolver.shellApi() : undefined;
-        const before = identity.readIdentityName(api);
-        // No argument: report the state. Nothing is written and nothing repaints.
-        if (raw.length === 0) {
-          say(identityStateText(before));
-          return;
-        }
-        // The reserved word is decided on the NORMALIZED value, in any case: `cle\u0001ar` only
-        // BECOMES `clear` once the control is dropped, and treating it as a name would store a
-        // name the command could never unset — `clear` is always the verb.
-        const normalized = identity.normalizeIdentityName(raw);
-        if (normalized !== undefined && normalized.toLowerCase() === 'clear') {
-          identity.clearIdentityName(api);
-          const after = identity.readIdentityName(api);
-          say(identityStateText(after));
-          // ONE repaint, and only when the stored state actually changed: the
-          // prompts already on screen need it, an unchanged one already has it.
-          if (after !== before) requestPromptCardRepaintNow();
-          return;
-        }
-        // A refused name writes nothing, so it says the one sentence and stops.
-        if (normalized === undefined) {
-          say(IDENTITY_REFUSAL, 'error');
-          return;
-        }
-        // A value the store already holds changes nothing: no write and no repaint, and the
-        // state is still said honestly.
-        if (normalized === before) {
-          say(identityStateText(before));
-          return;
-        }
-        if (!identity.writeIdentityName(api, raw)) {
-          say(IDENTITY_REFUSAL, 'error');
-          return;
-        }
-        say(identityStateText(normalized));
-        // ONE repaint, and only for a change: the prompts already on screen need it.
-        requestPromptCardRepaintNow();
-      } catch {
-        // A store this build cannot read is no name, never a crash of the command.
-        say('identity: the name could not be read or written', 'error');
-      }
-    },
-  });
-}
-
-// ---------------------------------------------------------------------------
 // `/issues` (T3 S1,S3): a full-screen issues reader over the CURRENT checkout's
 // repository issues, through this package's own migrated pieces
 // (lib/gh-issues.js for `gh`, lib/issues-view.js for the pure view).
@@ -10521,6 +10445,11 @@ function requestPromptCardRepaintNow() {
   }
 }
 
+// S4 (T10): `/identity` is `extensions/identity/`'s entry now, and the one repaint it asks for is
+// still this file's — a repaint belongs to the live session, and the prompt card's lifecycle is what
+// knows which session that is. The seam is a plain holder: the entry asks, this file decides.
+setPromptRepaint(requestPromptCardRepaintNow);
+
 /**
  * The prompt card's session boundary — registered ONCE per factory call, by the factory, which owns
  * it beside the surface registration it gates.
@@ -11545,9 +11474,11 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // S4 (T10): the file picker is NOT registered here any more — it is the `extensions/files/`
   // entry, which passes the same slot gate itself, registers `/files` and binds its own `alt+p`
   // (S36/S41, `GENTLE_PI_FILES_KEY`). The order this factory used to impose is gone with it.
-  // identity-command (S1/S2/S4): the user's own name, transversal like the picker —
-  // it is registered wherever the shell API is and takes no module switch.
-  registerIdentityCommand(pi);
+  // identity-command (S1/S2/S4): the user's own name, transversal like the picker — it is registered
+  // wherever the shell API is and takes no module switch. S4 (T10): it is NOT registered here any
+  // more — `/identity` and its prompt line are the `extensions/identity/` entry, which passes the
+  // same slot gate itself and owns the one repaint it asks for through
+  // `lib/extension-support/prompt-repaint.ts`.
   // tasks-board (S1, S2): the board is the seventh command, transversal like the
   // picker, with its own key.
   registerTasksCommand(pi);
@@ -11900,25 +11831,21 @@ function registerOddWorktreeSurfaceEntries(pi) {
         // The prompt block is best effort.
       }
     }
-    // S4 (comments-plus): the inline-comment rules ride the same append-only channel, for the
-    // primary session and for a `gentle-ai-worker` child only (`assets/prompts/comments/code-comments.md`).
-    // `Comments+` is their only switch, so nothing here reads `ODD_WORKTREE_PROMPT`.
-    if (oddModules.comments) {
-      try {
-        libRequire("comments-prompt.js").appendCommentsSection(event);
-      } catch {
-        // The prompt block is best effort.
-      }
-    }
-    // identity-command (D4): the user's own name, one line, in its own try/catch beside the two
-    // blocks above. TRANSVERSAL on purpose: no module switch gates it, and the stored name
-    // itself is the switch — a child session and a named-agent event get nothing, because the
-    // line is the orchestrator's.
-    try {
-      libRequire("user-identity.js").appendUserIdentitySection(event);
-    } catch {
-      // The prompt block is best effort.
-    }
+    // S4 (comments-plus) / S4 (T10): the inline-comment rules ride the same append-only channel, for
+    // the primary session and for a `gentle-ai-worker` child only
+    // (`assets/prompts/comments/code-comments.md`). `Comments+` is their only switch, so nothing here
+    // reads `ODD_WORKTREE_PROMPT`. The block itself is `extensions/comments/`'s now: it arrives as ONE
+    // piece on `odd-worktree/prompt/comments`, asked at this exact point so it stays after the two
+    // blocks above and before the name below whatever order Pi loaded the entries in. The switch is
+    // still read here, at the same moment the monolith read it — with `Comments+` off the channel is
+    // never asked, so a piece a previous load left behind can never speak.
+    if (oddModules.comments) runPromptPieces("comments", event, ctx);
+    // identity-command (D4) / S4 (T10): the user's own name, one line, last of the four blocks.
+    // TRANSVERSAL on purpose: no module switch gates it, and the stored name itself is the switch — a
+    // child session and a named-agent event get nothing, because the line is the orchestrator's. The
+    // block is `extensions/identity/`'s now, a piece on `odd-worktree/prompt/identity` asked here, so
+    // it keeps its position and its own try/catch at the other end.
+    runPromptPieces("identity", event, ctx);
   });
   // CodeGraph, only with its CLI installed: the global MCP entry, create-or-sync at session
   // start, the compaction sync, the observed native init and the edit/write sync. Every

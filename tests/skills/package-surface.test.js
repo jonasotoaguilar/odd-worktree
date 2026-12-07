@@ -89,8 +89,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['files/index.ts', 'image/index.ts', 'odd-worktree-tools.ts', 'skills/index.ts', 'video/index.ts'],
-      'exactly five entries — the files, image, skills and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['comments/index.ts', 'files/index.ts', 'identity/index.ts', 'image/index.ts', 'odd-worktree-tools.ts', 'skills/index.ts', 'video/index.ts'],
+      'exactly seven entries — the comments, files, identity, image, skills and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -293,7 +293,9 @@ describe('manifest', () => {
       path.join('docs', 'codebase', 'invariants.md'),
       path.join('lib', 'image-generation', 'auth.ts'),
       path.join('extensions', 'odd-worktree-tools.ts'),
+      path.join('extensions', 'comments', 'index.ts'),
       path.join('extensions', 'files', 'index.ts'),
+      path.join('extensions', 'identity', 'index.ts'),
       path.join('extensions', 'image', 'index.ts'),
       path.join('extensions', 'skills', 'index.ts'),
       path.join('extensions', 'video', 'index.ts'),

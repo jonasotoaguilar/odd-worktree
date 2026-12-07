@@ -54,7 +54,7 @@ const EXPECTED = Object.freeze([
 ]);
 
 // A host that records every provider it is handed, and can refuse an id.
-function fakePi(refuse = () => false) {
+function fakePi(refuse: any = () => false) {
   const registered = [];
   return {
     registered,

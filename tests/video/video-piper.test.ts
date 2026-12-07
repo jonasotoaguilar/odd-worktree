@@ -209,7 +209,7 @@ function voiceRow(overrides = {}) {
 }
 
 /** A fixture catalog: the shipped schema with one pinned binary row and one pinned voice. */
-function fixtureCatalog(overrides = {}) {
+function fixtureCatalog(overrides: any = {}) {
   const binaries = {};
   for (const platform of PLATFORMS) binaries[platform] = [];
   binaries['linux-x64'] = [binaryRow(overrides.binary)];
@@ -224,7 +224,7 @@ function fixtureCatalog(overrides = {}) {
  * trees the catalog drops. Each entry is `{ name, type: 'file'|'dir'|'link', bytes?, target?, line? }`.
  */
 function linuxArchiveEntries(extra = []) {
-  const entries = [
+  const entries: any[] = [
     { name: 'piper', type: 'dir' },
     { name: 'piper/espeak-ng-data', type: 'dir' },
     { name: 'piper/espeak-ng-data/voices', type: 'dir' },
@@ -362,7 +362,7 @@ function windowsRow(overrides = {}) {
 }
 
 /** A catalog with the linux tar row and the Windows zip row both pinned. */
-function windowsCatalog(overrides = {}) {
+function windowsCatalog(overrides: any = {}) {
   const catalog = fixtureCatalog(overrides);
   catalog.binaries['win32-x64'] = [windowsRow(overrides.windows)];
   return catalog;
@@ -401,7 +401,7 @@ function bodyOf(chunks, hangAt = -1) {
   };
 }
 
-function responseOf(options = {}) {
+function responseOf(options: any = {}) {
   return {
     status: options.status === undefined ? 200 : options.status,
     redirected: options.redirected === true,
@@ -447,7 +447,7 @@ function lineOf(entry) {
  * extraction argv names. Every file is written 0644, so a suite can prove the install sets the
  * executable bit itself rather than inheriting it from the archive.
  */
-function fakeTar(plan = {}) {
+function fakeTar(plan: any = {}) {
   const entries = plan.entries === undefined ? linuxArchiveEntries() : plan.entries;
   const calls = [];
   const names = plan.names === undefined ? entries.map((entry) => entry.name + (entry.type === 'dir' ? '/' : '')) : plan.names;
@@ -463,7 +463,7 @@ function fakeTar(plan = {}) {
       const dest = args[args.indexOf('-C') + 1];
       const separator = args.indexOf('--');
       const requested = args.slice(separator + 1);
-      const byName = new Map(entries.map((entry) => [entry.name, entry]));
+      const byName = new Map<any, any>(entries.map((entry) => [entry.name, entry]));
       for (const name of requested) {
         const entry = byName.get(name.replace(/\/+$/, ''));
         if (entry === undefined) throw new Error(`the fixture archive holds no member ${name}`);
@@ -487,7 +487,7 @@ function fakeTar(plan = {}) {
 }
 
 /** The refusal this slice states, asserted by code and by the whole sentence. */
-function refusal(code, message) {
+function refusal(code, message?) {
   return (error) => {
     assert.ok(error instanceof WorkspaceError, `expected a WorkspaceError, got ${error && error.name}`);
     assert.equal(error.code, code);

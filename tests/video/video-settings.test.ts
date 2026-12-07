@@ -518,7 +518,7 @@ describe('the videoGeneration settings block', () => {
     const failingFs = {
       ...fs,
       renameSync() {
-        const error = new Error('injected rename failure');
+        const error: any = new Error('injected rename failure');
         error.code = 'EIO';
         throw error;
       },

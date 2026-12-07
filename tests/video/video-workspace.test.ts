@@ -78,7 +78,7 @@ function workspaceAt(project, slug = 'demo') {
 }
 
 /** The one sentence every refusal of this slice is stated by. */
-function refuses(call, message, code) {
+function refuses(call, message, code?) {
   assert.throws(call, (error) => {
     assert.ok(error instanceof WorkspaceError, `expected a WorkspaceError, got ${error && error.name}`);
     assert.equal(error.message, message);
@@ -599,7 +599,7 @@ function entryDigest(bytes) {
 }
 
 test('the refusals of this slice are fixed sentences, one per code', () => {
-  for (const [code, sentence] of Object.entries(MESSAGES)) {
+  for (const [code, sentence] of Object.entries(MESSAGES) as [string, string][]) {
     assert.equal(typeof sentence, 'string', code);
     assert.ok(sentence.length > 0, code);
     assert.equal(sentence.trim(), sentence, `${code} is one sentence without stray whitespace`);

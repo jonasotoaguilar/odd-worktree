@@ -115,7 +115,7 @@ describe('the wan pool catalog', () => {
   });
 
   test('pins every row: an exact size, a 64-hex published digest, the licence and the host', () => {
-    const rows = Object.values(COMPONENTS);
+    const rows = Object.values(COMPONENTS) as any[];
     assert.equal(rows.length, 9, 'nine files make up the four entries');
     for (const row of rows) {
       assert.ok(Number.isSafeInteger(row.bytes) && row.bytes > 0, `${row.id} states an exact byte count`);
@@ -133,7 +133,7 @@ describe('the wan pool catalog', () => {
   });
 
   test('pins redirects to the Hub hosts only, never a shared bucket', () => {
-    for (const row of Object.values(COMPONENTS)) {
+    for (const row of Object.values(COMPONENTS) as any[]) {
       assert.ok(Array.isArray(row.redirectHosts) && row.redirectHosts.length > 0);
       for (const host of SHARED_HOSTS) {
         assert.ok(row.redirectHosts.includes(host), `${row.id} may follow the hop to ${host}`);
@@ -203,7 +203,7 @@ describe('the wan pool catalog', () => {
       assert.ok(Object.isFrozen(entry.tasks));
       assert.ok(Object.isFrozen(entry.components));
     }
-    for (const row of Object.values(COMPONENTS)) {
+    for (const row of Object.values(COMPONENTS) as any[]) {
       assert.ok(Object.isFrozen(row));
       assert.ok(Object.isFrozen(row.redirectHosts));
     }

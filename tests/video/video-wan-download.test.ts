@@ -115,7 +115,7 @@ function bodyOf(bytes, chunkSize) {
  * The HTTP layer, served from memory. `plan` maps a URL to `{ bytes, contentLength }`, so one test
  * can serve other bytes than the catalog states, or a short answer without a declared length.
  */
-function memoryFetch(plan = {}) {
+function memoryFetch(plan: any = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -133,7 +133,7 @@ function memoryFetch(plan = {}) {
   return { calls, fetchImpl };
 }
 
-const planOfAll = () => Object.fromEntries(ROWS.map((row, index) => [row.url, { bytes: CONTENT[index] }]));
+const planOfAll = (): any => Object.fromEntries(ROWS.map((row, index) => [row.url, { bytes: CONTENT[index] }]));
 const freeEnough = () => 10 * 1024 ** 3;
 
 function collected() {
@@ -421,13 +421,13 @@ describe('the transport sentences a Wan install prints never say "piper"', () =>
     const piper = require('../../lib/video-generation/piper/download.ts');
     const { TRANSPORT_SENTENCES } = require('../../lib/video-generation/wan/download.ts');
 
-    for (const [code, sentence] of Object.entries(TRANSPORT_SENTENCES)) {
+    for (const [code, sentence] of Object.entries(TRANSPORT_SENTENCES) as [string, string][]) {
       assert.equal(typeof piper.MESSAGES[code], 'string', `${code} is a code the transport really raises`);
       assert.equal(/piper/iu.test(sentence), false, `${code}: ${sentence}`);
       assert.equal(typeof sentence, 'string');
       assert.notEqual(sentence, '', code);
     }
-    for (const [code, sentence] of Object.entries(piper.MESSAGES)) {
+    for (const [code, sentence] of Object.entries(piper.MESSAGES) as [string, string][]) {
       if (!/piper/iu.test(sentence)) continue;
       assert.ok(code in TRANSPORT_SENTENCES, `${code} is stated in the Wan install's own words`);
     }

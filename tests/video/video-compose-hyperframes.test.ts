@@ -139,7 +139,7 @@ function fakeRun(answers = {}) {
 const OK = { status: 0, stdout: '', stderr: '', error: null };
 
 function spawnError(code, message) {
-  const error = new Error(message);
+  const error: any = new Error(message);
   error.code = code;
   return error;
 }
@@ -174,7 +174,7 @@ function fakeProbe(answers = {}) {
   return probe;
 }
 
-function refusesSync(call, message, code) {
+function refusesSync(call, message, code?) {
   assert.throws(call, (error) => {
     assert.ok(error instanceof WorkspaceError, `expected a WorkspaceError, got ${error && error.name}`);
     assert.equal(error.message, message);
@@ -183,7 +183,7 @@ function refusesSync(call, message, code) {
   });
 }
 
-async function refuses(call, message, code) {
+async function refuses(call, message, code?) {
   await assert.rejects(call, (error) => {
     assert.ok(error instanceof WorkspaceError, `expected a WorkspaceError, got ${error && error.name}`);
     assert.equal(error.message, message);

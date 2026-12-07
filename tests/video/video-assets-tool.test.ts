@@ -132,7 +132,7 @@ const NO_WAN = {
  * The tool with every seam injected, and a record of what those seams observed. `probes` maps an
  * option id to the state its readiness probe answers; every option not named is `ready`.
  */
-function makeTool(overrides = {}) {
+function makeTool(overrides: any = {}) {
   const root = overrides.root ?? scratchDir();
   const workspaceRoot = path.join(root, 'video');
   const cacheRoot = path.join(root, 'cache');

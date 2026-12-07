@@ -77,7 +77,7 @@ const MODEL_BYTES = Buffer.from('fixture-voice-model-bytes');
 const CONFIG_BYTES = Buffer.from('fixture-voice-config-bytes');
 
 /** The refusal this slice states, asserted by code and by the whole sentence. */
-function refusal(code, message) {
+function refusal(code, message?) {
   return (error) => {
     assert.ok(error instanceof WorkspaceError, `expected a WorkspaceError, got ${error && error.name}`);
     assert.equal(error.code, code);
@@ -152,7 +152,7 @@ function filesUnder(root) {
  * (unless `write` is false), and answers `{status, stdout, stderr, error}` like the package's own
  * `execFile` seam. Nothing is spawned.
  */
-function fakeRun(behaviour = {}) {
+function fakeRun(behaviour: any = {}) {
   const calls = [];
   const run = async (bin, argv, options) => {
     calls.push({ bin, argv, options });
@@ -186,7 +186,7 @@ function headerBag(headers) {
 }
 
 /** An audio answer shaped like the `fetch` Response this module reads: a status and a body. */
-function audioResponse(bytes, options = {}) {
+function audioResponse(bytes, options: any = {}) {
   return {
     status: options.status === undefined ? 200 : options.status,
     headers: headerBag(options.headers || { 'content-type': 'audio/wav' }),

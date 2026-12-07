@@ -90,7 +90,7 @@ function filesUnder(root) {
   return found;
 }
 
-function refusal(code, message) {
+function refusal(code, message?) {
   return (error) => {
     assert.ok(error instanceof WorkspaceError, `expected a WorkspaceError, got ${error && error.name}`);
     assert.equal(error.code, code);
@@ -108,7 +108,7 @@ function headerBag(headers) {
 }
 
 /** The JSON answer this wire sends, as the `fetch` Response it is read through. */
-function jsonResponse(document, options = {}) {
+function jsonResponse(document, options: any = {}) {
   const text = typeof document === 'string' ? document : JSON.stringify(document);
   const bytes = Buffer.from(text, 'utf8');
   return {
@@ -147,7 +147,7 @@ function fakeGetKey(answers) {
 }
 
 /** The narration call of one google section, with every seam injected. */
-function narrateGoogle({ cache, fetchImpl, getKey, voice, sections: asked, sample }) {
+function narrateGoogle({ cache, fetchImpl, getKey, voice, sections: asked, sample }: any) {
   return narrate({
     provider: 'google',
     voice,

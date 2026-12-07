@@ -260,7 +260,7 @@ describe('the local Wan pool entries', () => {
    * A readiness probe with the three Wan facts injected and counted. `run` is the slice's child
    * runner: a Wan probe must never reach it.
    */
-  function wanProbe(options = {}) {
+  function wanProbe(options: any = {}) {
     const asked = { binding: 0, gpu: 0, store: 0, run: 0 };
     const { probe } = createReadiness({
       registry: registryWith([]),

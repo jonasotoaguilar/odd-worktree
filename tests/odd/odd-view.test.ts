@@ -80,7 +80,7 @@ function doc(name) {
   return { name, file: `${name}.md`, path: `/checkout/odd/tasks/${name}.md` };
 }
 
-function makeView({ docs, load, reloadDocs, rows = 20 } = {}) {
+function makeView({ docs, load, reloadDocs, rows = 20 }: any = {}) {
   const paints = [];
   let settled = 'pending';
   const view = createOddView({
@@ -205,7 +205,7 @@ describe('createOddView states', () => {
 // `saveAssignment`, `assignmentEnabled`) are accepted and ignored: no mark,
 // no toggle, no save, no unsaved claim — and no key that writes.
 describe('createOddView read-only association (S10b)', () => {
-  function makeInertView({ docs, rows = 20, ...rest } = {}) {
+  function makeInertView({ docs, rows = 20, ...rest }: any = {}) {
     const calls = [];
     let settled = 'pending';
     const view = createOddView({
@@ -312,7 +312,7 @@ describe('createOddView read-only association (S10b)', () => {
 describe('createOddView key consistency (K3)', () => {
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  function makeKeyView({ docs, openImpl } = {}) {
+  function makeKeyView({ docs, openImpl }: any = {}) {
     const opened = [];
     let settled = 'pending';
     const open = (...args) => {
@@ -447,7 +447,7 @@ describe('createOddView warp usability (S13,S14,S23-S27,S29)', () => {
   const skipReal = realTui ? false : 'requires @earendil-works/pi-tui';
   const body200 = longDoc(200);
 
-  function build({ docs = [doc('alpha'), doc('beta')], rows = 20, load, ...rest } = {}) {
+  function build({ docs = [doc('alpha'), doc('beta')], rows = 20, load, ...rest }: any = {}) {
     const paints = [];
     let settled = 'pending';
     const view = createOddView({
@@ -831,7 +831,7 @@ describe('S13: the odd frame repeats nothing', () => {
   const footerOf = (lines) => lines[lines.length - 2];
   const tokensOf = (footer) => footer.split('·').map((token) => token.trim());
 
-  function quietView({ docs = [doc('alpha'), doc('beta')], text = 'body line\n', rows = 20 } = {}) {
+  function quietView({ docs = [doc('alpha'), doc('beta')], text = 'body line\n', rows = 20 }: any = {}) {
     return makeView({ docs, load: () => ({ ok: true, text }), rows }).view;
   }
 
@@ -924,7 +924,7 @@ describe('S13: the odd frame repeats nothing', () => {
 describe('createOddView feedback round (S1,S3,S4,S5,D3)', () => {
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  function build(opts = {}) {
+  function build(opts: any = {}) {
     const paints = [];
     const view = createOddView({
       docs: opts.docs || [doc('alpha'), doc('beta')],
@@ -1114,7 +1114,7 @@ describe('createOddView round-3 geometry, capacity and page marker (S5,S8,S14,S1
   const listCells = (lines) => lines.slice(2, -2).map((line) => strip(line).split('│')[1] || '');
   const filled = (lines) => listCells(lines).filter((row) => row.trim() !== '');
 
-  function build({ docs, rows = 20, load } = {}) {
+  function build({ docs, rows = 20, load }: any = {}) {
     const view = createOddView({
       docs,
       loadDoc: load || (() => ({ ok: true, text: 'body\n' })),
@@ -1321,7 +1321,7 @@ describe('createOddView preview scroll bindings (S1)', () => {
   };
   const namesOf = (data) => (TABLE[data] ? [TABLE[data]] : []);
   const sameName = (a, b) => (a.length === 1 || b.length === 1 ? a === b : a.toLowerCase() === b.toLowerCase());
-  function host({ kitty = false, partial = false } = {}) {
+  function host({ kitty = false, partial = false }: any = {}) {
     const helpers = partial
       ? { matchesKey: (data, name) => namesOf(data).some((entry) => sameName(entry, name)) }
       : {
@@ -1333,7 +1333,7 @@ describe('createOddView preview scroll bindings (S1)', () => {
     return helpers;
   }
 
-  function build(kitchen = {}) {
+  function build(kitchen: any = {}) {
     const paints = [];
     const view = createOddView({
       docs: [doc('alpha'), doc('beta')],
@@ -1535,7 +1535,7 @@ describe('createOddView footer scroll targets (S14)', () => {
     };
   }
 
-  function build({ kitty = true, theme = plainTheme, rows = 20, docs = [doc('alpha'), doc('beta')] } = {}) {
+  function build({ kitty = true, theme = plainTheme, rows = 20, docs = [doc('alpha'), doc('beta')] }: any = {}) {
     return createOddView({
       docs,
       loadDoc: () => ({ ok: true, text: body200 }),
@@ -1666,7 +1666,7 @@ describe('createOddView continuous list scrolling instead of pages (S3)', () => 
   const filled = (lines) => listCells(lines).filter((row) => row.trim() !== '');
   const names = (count) => Array.from({ length: count }, (_unused, at) => doc(`document-${String(at + 1).padStart(2, '0')}`));
 
-  function build({ docs = names(2), rows = 20 } = {}) {
+  function build({ docs = names(2), rows = 20 }: any = {}) {
     const view = createOddView({
       docs,
       loadDoc: () => ({ ok: true, text: 'body\n' }),
@@ -1916,7 +1916,7 @@ describe('createOddView list order (S12)', () => {
   // The loader's own order: most recently modified first, never alphabetical.
   const RECENT = [doc('mike'), doc('alpha'), doc('Zulu'), doc('bravo')];
 
-  function build({ docs = RECENT, rows = 20, theme = plainTheme, reloadDocs } = {}) {
+  function build({ docs = RECENT, rows = 20, theme = plainTheme, reloadDocs }: any = {}) {
     const paints = [];
     const view = createOddView({
       docs,
@@ -2082,7 +2082,7 @@ describe('createOddView shortcut round (S8,S9,S10)', () => {
   const filled = (lines) => listCells(lines).filter((cell) => cell.trim() !== '');
   const names = (count) => Array.from({ length: count }, (_unused, at) => doc(`document-${String(at + 1).padStart(2, '0')}`));
 
-  function build({ docs = [doc('alpha'), doc('beta')], rows = 20, load, reloadDocs } = {}) {
+  function build({ docs = [doc('alpha'), doc('beta')], rows = 20, load, reloadDocs }: any = {}) {
     return createOddView({
       docs,
       loadDoc: load || (() => ({ ok: true, text: longDoc(200) })),
@@ -2282,7 +2282,7 @@ describe('createOddView two-step listing (S21)', () => {
   };
   const bodyOf = (lines) => strip(lines.join('\n'));
 
-  function build({ docs, rows = 20, load } = {}) {
+  function build({ docs, rows = 20, load }: any = {}) {
     const reads = [];
     const paints = [];
     const view = createOddView({
@@ -2390,9 +2390,9 @@ describe('createOddView positional open (S6)', () => {
     doc('charlie'),
   ];
 
-  function build({ initialDoc } = {}) {
+  function build({ initialDoc }: any = {}) {
     const reads = [];
-    const options = {
+    const options: any = {
       docs,
       loadDoc: (entry) => {
         reads.push(entry.path || entry.name);
@@ -2514,8 +2514,8 @@ describe('createOddView flat listing (T9 → T4: S6, S10, S11, S13)', () => {
   const bodyOf = (lines) => strip(lines.join('\n'));
   const footerOf = (lines) => strip(lines[lines.length - 2]);
 
-  function build({ groups, docs, initialDoc, onToggleAll, rows = 14, load } = {}) {
-    const options = {
+  function build({ groups, docs, initialDoc, onToggleAll, rows = 14, load }: any = {}) {
+    const options: any = {
       loadDoc: load || ((entry) => ({ ok: true, text: `# ${entry.name}\n\nbody of ${entry.name}\n` })),
       helpers,
       theme: plainTheme,

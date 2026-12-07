@@ -243,7 +243,7 @@ function scratchDir(prefix) {
   return entry;
 }
 
-function gitCheckout(origin) {
+function gitCheckout(origin?) {
   const entry = scratchDir('tasks-pr-repo-');
   execFileSync('git', ['init', '-q'], { cwd: entry });
   if (origin !== undefined) execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: entry });

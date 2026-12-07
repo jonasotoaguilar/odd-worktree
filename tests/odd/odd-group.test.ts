@@ -68,7 +68,7 @@ function machine(tag) {
 
 // One ODD document with EXACT bytes: the content comparison is the point of the
 // module, so no fixture may carry a stray newline it did not ask for.
-function writeDoc(checkout, name, { body = `# ${name}\n`, at } = {}) {
+function writeDoc(checkout, name, { body = `# ${name}\n`, at }: any = {}) {
   const dir = path.join(checkout, 'odd', 'tasks');
   fs.mkdirSync(dir, { recursive: true });
   const target = path.join(dir, `${name}.md`);
@@ -122,7 +122,7 @@ function primaryOf(args) {
   return '';
 }
 
-function fakeGit(options = {}) {
+function fakeGit(options: any = {}) {
   const calls = [];
   const deltas = new Map();
   const statuses = new Map();

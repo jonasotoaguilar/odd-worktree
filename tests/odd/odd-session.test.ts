@@ -56,7 +56,7 @@ function clock(start = 1000) {
   return now;
 }
 
-function session(now) {
+function session(now?) {
   return createOddSession({ now: now ?? clock() });
 }
 
@@ -303,7 +303,7 @@ const assistant = (id, blocks) => ({
   parentId: null,
   message: { role: 'assistant', content: blocks, timestamp: 1 },
 });
-const toolCall = (id, name, args) => ({ type: 'toolCall', id, name, arguments: args });
+const toolCall = (id, name, args?) => ({ type: 'toolCall', id, name, arguments: args });
 const result = (id, toolCallId, isError = false, toolName = 'write') => ({
   type: 'message',
   id,

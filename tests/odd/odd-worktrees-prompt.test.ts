@@ -39,7 +39,7 @@ const primaryEvent = (options) => ({ systemPromptOptions: options });
 
 describe('section text', () => {
   test('the section is exactly the specified text', () => {
-    const options = {};
+    const options: any = {};
     assert.equal(run(primaryEvent(options), { env: {} }), undefined);
     assert.equal(options.appendSystemPrompt, SECTION);
   });
@@ -70,7 +70,7 @@ describe('append-only injection', () => {
   });
 
   test('idempotent across two calls', () => {
-    const options = {};
+    const options: any = {};
     run(primaryEvent(options), { env: {} });
     const once = options.appendSystemPrompt;
     run(primaryEvent(options), { env: {} });
@@ -87,7 +87,7 @@ describe('session gating', () => {
       { agent: { name: 'worker' }, systemPromptOptions: {} },
       { name: 'worker', systemPromptOptions: {} },
       { subagent: { name: 'worker' }, systemPromptOptions: {} },
-    ]) {
+    ] as any) {
       run(event, { env: {} });
       assert.equal(event.systemPromptOptions.appendSystemPrompt, undefined);
     }
@@ -97,11 +97,11 @@ describe('session gating', () => {
     clearEnv();
     process.env.GENTLE_PI_AGENTS_CHILD = '1';
     for (const argv of [undefined, ['node', '/tmp/gentle-pi-subagent-gentle-ai-worker-ab12cd/instructions.md']]) {
-      const options = {};
+      const options: any = {};
       run(primaryEvent(options), { env: process.env, argv });
       assert.equal(options.appendSystemPrompt, undefined);
     }
-    const options = {};
+    const options: any = {};
     run(primaryEvent(options), { env: CHILD_ENV });
     assert.equal(options.appendSystemPrompt, undefined);
   });
@@ -109,7 +109,7 @@ describe('session gating', () => {
   test('ODD_WORKTREE_PROMPT=0 suppresses the block entirely', () => {
     clearEnv();
     process.env.ODD_WORKTREE_PROMPT = '0';
-    const options = {};
+    const options: any = {};
     run(primaryEvent(options), { env: process.env });
     assert.equal(options.appendSystemPrompt, undefined);
   });
@@ -128,7 +128,7 @@ describe('extension wiring (T3)', () => {
     const { hooks } = await loadExtension({});
     const handlers = hooks.filter(([name]) => name === 'before_agent_start').map(([, handler]) => handler);
     assert.ok(handlers.length >= 1, 'the section has a before_agent_start handler');
-    const options = {};
+    const options: any = {};
     for (const handler of handlers) await handler({ systemPromptOptions: options }, { cwd: os.tmpdir() });
     assert.equal(options.appendSystemPrompt, SECTION, 'the injected block is the one exact section, appended once');
     for (const handler of handlers) assert.doesNotThrow(() => handler({}, {}));

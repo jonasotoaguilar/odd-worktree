@@ -37,7 +37,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function envOf(overrides = {}) {
+function envOf(overrides: any = {}) {
   // `paste` is the editor seam this design never had: it stays as a spy, so a test can
   // prove the board never writes the input.
   const calls = { sent: [], pasted: [], notices: [] };

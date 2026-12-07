@@ -64,7 +64,7 @@ function installShellApi(documents = {}) {
 // The host double: as many shortcuts as the extension binds, the messages whose turn
 // actually started, and the two arrays the `input` hook's veto leaves behind.
 function installHost() {
-  const surface = { shortcuts: [], delivered: [], swallowed: [], inputHooks: [], sessionCtx: null, beforeSend: null };
+  const surface: any = { shortcuts: [], delivered: [], swallowed: [], inputHooks: [], sessionCtx: null, beforeSend: null };
   surface.pi = {
     registerShortcut: (key, options) => surface.shortcuts.push({ key, options }),
     // The host's own order (`AgentSession._preparePrompt`): the `input` handlers run
@@ -677,7 +677,7 @@ test('a forked session closes the task its parent owned (D5)', async () => {
 // card it mounts, in order, which is how a person sends, moves or returns a task.
 function sessionOf(dir, sessionId, host, isIdle) {
   const notices = [];
-  const ctx = {
+  const ctx: any = {
     cwd: dir,
     isIdle,
     sessionManager: { getSessionId: () => sessionId, getSessionName: () => undefined },

@@ -108,7 +108,7 @@ function writeTask(root, name, body, secondsAgo = 0) {
 // and what it releases. `modules` is the shell API's own store document, so
 // `{ worktrees: false }` is exactly the Worktrees+ switch a host would have.
 let loads = 0;
-async function load(options = {}) {
+async function load(options: any = {}) {
   const opts = options !== null && typeof options === 'object' ? options : {};
   const shellApi = defaultShellApi();
   const sections = [];
@@ -147,7 +147,7 @@ async function load(options = {}) {
       const hooks = [];
       const ready = [];
       const messages = [];
-      const host = {
+      const host: any = {
         registerCommand: (name, handler) => commands.set(name, handler),
         registerTool: (tool) => tools.set(tool.name, tool),
         registerMessageRenderer: () => {},
@@ -188,7 +188,7 @@ function sectionOf(loaded) {
 // `getEntries()` is the append-only list and `getBranch()` is the path the session is
 // on, so a case can put a registration or a write on an abandoned branch. Both
 // answer the same rows unless a case says otherwise.
-function ctxFor(repo, registeredRoots = [], options = {}) {
+function ctxFor(repo, registeredRoots = [], options: any = {}) {
   const opts = options !== null && typeof options === 'object' ? options : {};
   const registrations = opts.registeredInBranch === false
     ? []
@@ -636,7 +636,7 @@ test('T6 round 4: a failed worktree-list refresh never labels an unregistered ch
 describe('the rail is scoped to the session’s association (S1-S5)', () => {
   // One assistant `edit` toolCall and the toolResult that says whether it landed.
   // This is what an OLD session has instead of the persisted touch entry.
-  function editHistory(repo, name, isError = false) {
+  function editHistory(repo, name, isError = false): any {
     const id = `call-${name}`;
     return [
       {

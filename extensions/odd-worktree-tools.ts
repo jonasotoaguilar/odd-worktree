@@ -51,9 +51,12 @@ import { checkoutState, isLiveGitRecord, notGitRepositoryLine } from "../lib/ext
 import { diffDesignSeam, setDiffDesignSeam } from "../lib/extension-support/diff-design-seam.ts";
 import { openExternalSuspended } from "../lib/extension-support/host-terminal.ts";
 import { filesAgentModule, filesAgentSeam, filesCloseOverlay, filesRepaint, filesSessionWorktreeRoots as sessionWorktreeRootsOf, filesTerminalRows, filesTuiHelpers, setFilesAgentLoader, setFilesTuiLoader } from "../lib/extension-support/files-seams.ts";
+import { oddAssociatedNames, oddSessionRecord, replaceOddAssociated, requestOddSessionRefresh, setOddSessionRefresh, startOddSession } from "../lib/extension-support/odd-session.ts";
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
 import { setPromptRepaint } from "../lib/extension-support/prompt-repaint.ts";
+import { sessionContext, setSessionContext } from "../lib/extension-support/session-context.ts";
 import { skillTriggerSessionSlot } from "../lib/extension-support/skill-trigger-session.ts";
+import { advanceStartupEpoch, awaitPendingStartupTasks, beginStartupTask, startStartupTasks, startupTaskLive, trackStartupTask } from "../lib/extension-support/startup-tasks.ts";
 import { syncUsageAlert } from "../lib/extension-support/usage-alert.ts";
 import { setWarpHandoffHost, warpHandoffHost } from "../lib/extension-support/warp-handoff.ts";
 import { memoizedDefaultBranch, memoizedRepoIdentity } from "../lib/extension-support/worktree-git-caches.ts";
@@ -2548,21 +2551,20 @@ function oddSessionId(ctx) {
 // only through registration, so the attribution has to be there with that module OFF —
 // a session that cannot register a worktree still works on ODDs. Only the observation
 // lives here, so leaving it on costs one comparison per tool result and no surface.
+//
+// The record, the association and the section's immediate-refresh request live on ONE process-wide
+// slot (`lib/extension-support/odd-session.ts`): the rail that reads them and the attribution that
+// writes them are not the same entry for long. The association is rebuilt from the ACTIVE branch
+// (`getBranch()`) at `session_start` and after a subagent result is persisted, and it is grown by the
+// live touch record, so a document the session just wrote shows before any history read sees it.
+// Name-keyed, exactly like the model: `railRows` draws only these names (lib/odd/odd-rail-model.ts).
+//
+// `oddSession` is the module surface's own view of the slot's record, and the factory is the one place
+// it is assigned, beside the slot's write: an ES module export is a binding, not a property, so the
+// value a suite reads off this module cannot be made to read the slot on access. `oddAssociated` is
+// the slot's Set itself, refilled in place, so it needs no view to stay live.
 let oddSession = null;
-// T4 (odd-rail-session-scope S2-S4): the ODD NAMES this session is ASSOCIATED with —
-// what the rail draws, and the one scope its rows have. It is rebuilt from the
-// ACTIVE branch (`getBranch()`) at `session_start` and after a subagent result is
-// persisted, and it is grown by the live touch record, so a document the session just
-// wrote shows before any history read sees it. Name-keyed, exactly like the model:
-// `railRows` draws only these names (lib/odd/odd-rail-model.ts).
-let oddAssociated = new Set();
-// The section's immediate-refresh request. Unset until the rail binds it (T4), and
-// calling an unset request is a no-op, so a touch never depends on a section existing.
-let oddSessionRefresh = null;
-
-function setOddSessionRefresh(request) {
-  oddSessionRefresh = typeof request === "function" ? request : null;
-}
+const oddAssociated = oddAssociatedNames();
 
 // The record this load owns, or null when the module cannot be loaded. It is created
 // whatever the `Worktrees+` switch says, because the attribution is not a worktree
@@ -2570,7 +2572,9 @@ function setOddSessionRefresh(request) {
 // production passes none and gets `Date.now`.
 function createOddSession() {
   try {
-    const lib = libRequire("odd-session.js");
+    // The PATH, not the bare name: `odd-session` is a stem two groups carry — this record and the
+    // seam that shares it between entries — so the bare name is ambiguous and resolves to nothing.
+    const lib = libRequire("odd/odd-session.js");
     if (!lib || typeof lib.createOddSession !== "function") return null;
     return lib.createOddSession();
   } catch {
@@ -2623,11 +2627,12 @@ function autoNameSessionFromOdd(oddName, pi) {
 
 function noteOddSessionTouch(event, ctx, pi) {
   try {
-    if (oddSession === null) return;
+    const session = oddSessionRecord();
+    if (session === null) return;
     const toolName = oddToolNameOf(event);
     // The registration test runs in lib before a timestamp is read, so a `read`, a
     // `bash` or any other tool costs no clock and no entry.
-    const registered = oddSession.note({
+    const registered = session.note({
       toolName,
       paths: oddTouchedPaths(oddArgsOf(event)),
       cwd: oddEventCwd(event, ctx),
@@ -2637,21 +2642,15 @@ function noteOddSessionTouch(event, ctx, pi) {
     // The document this call just registered is the record's front row (a touch always
     // moves its document there), so the persisted entry carries exactly the recorded
     // path and `at` instead of a second reading of the clock.
-    const touch = oddSession.touched()[0];
+    const touch = session.touched()[0];
     if (!touch) return;
     // S1 (odd-auto-identity): a session with no identity takes this ODD's name; one that
     // already has a name keeps it.
     autoNameSessionFromOdd(touch.name, pi);
     // T4 (S2): the live record is association evidence too, so the row can show now.
-    for (const recorded of oddSession.touched()) oddAssociated.add(recorded.name);
-    appendOddTouchEntry(pi, oddSession.entryOf(touch));
-    if (oddSessionRefresh !== null) {
-      try {
-        oddSessionRefresh();
-      } catch {
-        // A section that cannot refresh never costs the record.
-      }
-    }
+    for (const recorded of session.touched()) oddAssociated.add(recorded.name);
+    appendOddTouchEntry(pi, session.entryOf(touch));
+    requestOddSessionRefresh();
   } catch {
     // A `tool_result` observation is bookkeeping: it never breaks the result it rides on.
   }
@@ -2690,13 +2689,14 @@ function sessionBranchEntries(ctx) {
 // unavailable, and a caller that gets `false` keeps whatever it already had.
 function applyOddAssociation(entries) {
   try {
-    const lib = libRequire("odd-session.js");
+    const lib = libRequire("odd/odd-session.js");
     if (!lib || typeof lib.associatedFromHistory !== "function") return false;
     const next = lib.associatedFromHistory(entries);
-    if (oddSession !== null) {
-      for (const touch of oddSession.touched()) next.add(touch.name);
+    const session = oddSessionRecord();
+    if (session !== null) {
+      for (const touch of session.touched()) next.add(touch.name);
     }
-    oddAssociated = next;
+    replaceOddAssociated(next);
     return true;
   } catch {
     // A module that cannot answer costs the association, never the boundary.
@@ -2726,8 +2726,9 @@ function syncOddAssociation(ctx) {
 function restoreOddSession(ctx) {
   try {
     const entries = sessionBranchEntries(ctx);
-    if (oddSession !== null) oddSession.restore(entries);
-    oddAssociated = new Set();
+    const session = oddSessionRecord();
+    if (session !== null) session.restore(entries);
+    replaceOddAssociated([]);
     if (Array.isArray(entries)) applyOddAssociation(entries);
   } catch {
     // An unreadable session manager leaves the record and the association empty,
@@ -4984,41 +4985,13 @@ async function scanLiveCheckouts(cwd) {
 // probe delays the first prompt by its own duration) still has to stay honest
 // about which session it belongs to: a verdict or a registration that lands
 // after `session_shutdown` must not notify a dead UI or write into the session
-// that replaced it. Every dispatch captures the epoch below; shutdown advances
-// it, so late work drops instead of leaking across sessions.
-let startupEpoch = 0;
-const startupTasks = new Set();
-
-function beginStartupTask() {
-  return startupEpoch;
-}
-
-function startupTaskLive(epoch) {
-  return epoch === startupEpoch;
-}
-
-// Track a deferred startup task until it settles. The tracked promise never
-// rejects: a throwing phase settles into silence instead of an unhandled
-// rejection, and nothing is left unobserved.
-function trackStartupTask(task) {
-  const tracked = Promise.resolve(task).then(() => undefined, () => undefined);
-  startupTasks.add(tracked);
-  const forget = () => { startupTasks.delete(tracked); };
-  tracked.then(forget, forget);
-  return tracked;
-}
-
+// that replaced it. Every dispatch captures the epoch `lib/extension-support/startup-tasks.ts`
+// holds; shutdown advances it there, so late work drops instead of leaking across sessions — and
+// the gate, the preload and the discovery scan all capture and advance the ONE epoch, whatever
+// entry dispatches them.
 // No startup task is awaited by `session_start` any more: the one that was — the
 // discovery scan — produced a cache nothing reads, so it is dispatched and
 // tracked like every other, and the host never waits for a git probe.
-
-// Resolves once every deferred startup task has settled. Exported for tests and
-// for a shutdown path that must not leave work behind it.
-async function awaitPendingStartupTasks() {
-  while (startupTasks.size > 0) {
-    await Promise.all(Array.from(startupTasks));
-  }
-}
 
 // The discovery body the deferred startup task runs: scan and refresh the warp cache.
 // S3/S4: there is nothing to register — a checkout this package created is already
@@ -7820,8 +7793,9 @@ const ISSUES_SIDEBAR_DRAWN_WINDOW_MS = 120000;
 const ISSUES_CACHE_FULL_TTL_MS = 600000;
 // The most recent `session_start` context: the section's `load` and `open`
 // belong to the checkout the session runs in, not to whatever cwd this process
-// happens to have.
-let issuesSidebarCtx = null;
+// happens to have. It lives on the process-wide slot `lib/extension-support/session-context.ts`,
+// read here through `sessionContext()`: the card that resolves its cwd on every paint is not
+// this file's code for long, and a `let` here would be a second answer to the same question.
 // T18 (S11): the live binding of the rail section. `issuesSidebarHandle` is the
 // section module's handle (its `dispose()` is what finally stops the floor timer),
 // `issuesSidebarDisposer` is the shell API's own unregister for it, and
@@ -8833,10 +8807,11 @@ async function loadIssuesRailPullRequests() {
   if (issuesGhCliMissing()) {
     return { ok: false, error: ISSUES_GH_CLI_MISSING_RAIL, errorTone: "dim" };
   }
-  if (issuesSidebarCtx === null) {
+  const sessionCtx = sessionContext();
+  if (sessionCtx === null) {
     return { ok: false, error: "cannot read pull requests: the session has ended" };
   }
-  const cwd = toolCwd(issuesSidebarCtx);
+  const cwd = toolCwd(sessionCtx);
   let issues;
   let prs;
   try {
@@ -8922,7 +8897,7 @@ async function loadIssuesRailPullRequests() {
 async function hydrateIssuesRailPullRequests(identity) {
   if (typeof identity !== "string" || identity.length === 0) return null;
   if (issuesGhCliMissing()) return null;
-  if (issuesSidebarCtx === null) return null;
+  if (sessionContext() === null) return null;
   if (prsRailStaleIdentities.has(identity)) return null;
   const stored = await loadStoredRailPullRequests(identity);
   if (!stored) return null;
@@ -9896,10 +9871,11 @@ async function loadIssuesSidebar() {
   if (issuesGhCliMissing()) {
     return { ok: false, error: ISSUES_GH_CLI_MISSING_RAIL, errorTone: "dim" };
   }
-  if (issuesSidebarCtx === null) {
+  const sessionCtx = sessionContext();
+  if (sessionCtx === null) {
     return { ok: false, error: "cannot read issues: the session has ended" };
   }
-  const cwd = toolCwd(issuesSidebarCtx);
+  const cwd = toolCwd(sessionCtx);
   let gh;
   try {
     gh = libRequire("gh-issues.js");
@@ -10054,7 +10030,8 @@ function announceIssuesPanelRefusal(pi, message) {
       // A host that refuses the entry gets the notice seam below.
     }
   }
-  const notify = issuesSidebarCtx && issuesSidebarCtx.ui ? issuesSidebarCtx.ui.notify : undefined;
+  const sessionCtx = sessionContext();
+  const notify = sessionCtx && sessionCtx.ui ? sessionCtx.ui.notify : undefined;
   if (typeof notify === "function") {
     try {
       notify(message, "warning");
@@ -10571,7 +10548,8 @@ function registerDiffDesignRows(api) {
 let oddModules = { codegraph: false, worktrees: false, skills: false, comments: false };
 
 function notifyModulesChange(text) {
-  const ui = issuesSidebarCtx && issuesSidebarCtx.ui;
+  const sessionCtx = sessionContext();
+  const ui = sessionCtx && sessionCtx.ui;
   if (ui && typeof ui.notify === "function") ui.notify(text, "info");
 }
 
@@ -10791,7 +10769,7 @@ function dispatchOddRailOpen(pi, target) {
 // no model answers an empty list rather than an error row: there is simply nothing
 // to draw.
 async function loadOddRailRows() {
-  const ctx = issuesSidebarCtx;
+  const ctx = sessionContext();
   if (ctx === null) return [];
   const repoRoot = await oddCheckoutRootAsync(toolCwd(ctx));
   if (!repoRoot) return [];
@@ -10801,9 +10779,10 @@ async function loadOddRailRows() {
   // section's failure branch keeps its previous rows and marks them stale.
   if (!Array.isArray(groups)) throw new Error("cannot read the ODDs");
   const model = libRequire("odd-rail-model.js");
+  const session = oddSessionRecord();
   return model.railRows({
     groups,
-    touched: oddSession === null ? [] : oddSession.touched(),
+    touched: session === null ? [] : session.touched(),
     // S2 (odd-rail-session-scope): the rail draws ONLY the ODDs this session is
     // associated with — never everything on disk. A new session's association is
     // empty, so it draws the section's own `no ODD associated` line.
@@ -11029,7 +11008,7 @@ function bindIssuesShortcut(pi) {
 
 function rememberIssuesSidebarSession(ctx) {
   if (!ctx || typeof ctx !== "object") return;
-  issuesSidebarCtx = ctx;
+  setSessionContext(ctx);
 }
 
 // S6 (issues-sidebar): a session that starts in ANOTHER checkout supersedes the
@@ -11172,7 +11151,8 @@ function invalidateIssuesSidebarAssignment(identity) {
 // gives no id on either side is answered by the drawn window instead, and a rail
 // with no remembered session (a `/reload`, a shutdown) is answered with `false`.
 function oddSessionStillCurrent(ctx) {
-  const current = issuesSidebarCtx === null ? undefined : oddSessionId(issuesSidebarCtx);
+  const bound = sessionContext();
+  const current = bound === null ? undefined : oddSessionId(bound);
   if (current === undefined) return false;
   const event = oddSessionId(ctx);
   return event === undefined || event === current;
@@ -11219,6 +11199,10 @@ export default function (pi) {
   // `/reload` and expects the same surfaces again, which is why the episode starts
   // HERE, so nothing can register the surface twice.
   oddSurfaceRegistered = false;
+  // The deferred startup work is an episode too: what a previous load left in flight is not this
+  // one's to wait for (the tasks are on a process-wide slot), and the epoch it belonged to stays
+  // where it is, because it only ever moves forward.
+  startStartupTasks();
   // The prompt card's session boundary is an episode for the same reason, and one case more:
   // Pi caches this factory and calls it again for every session REPLACEMENT (`/resume`, `/new`,
   // `/fork`) with a new `pi` object, so the pair has to land on THAT object — the boundary the
@@ -11272,8 +11256,10 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // S8/S9 (T8): the record of the ODDs this session wrote or edited is NOT part of the
   // worktree half: the ODD rail is `Worktrees+`'s surface, so the attribution has to be
   // there with that module OFF too. One record per load — a `session_start` restores it
-  // from the session's own entries.
+  // from the session's own entries. Both lines are one step: the episode starts on the
+  // process-wide slot, and `oddSession` is this module's view of the record it put there.
   oddSession = createOddSession();
+  startOddSession(oddSession);
   if (oddModules.worktrees) registerWarpMessageRenderer(pi);
   // S5 (warp-queue-boundary): the durable fallback of the queued line needs a
   // renderer for its own entry type, exactly like Pi's `restored N messages`
@@ -11426,7 +11412,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     issuesGateGeneration += 1;
     issuesGateProbe = null;
     clearIssuesGateCache();
-    issuesSidebarCtx = null;
+    setSessionContext(null);
     // T18 (S11): the session that is ending leaves no floor timer behind. The
     // snapshot was dropped by `invalidateIssuesSidebar` above and the binding is
     // ended here: the shell API's unregister and the section's own `dispose()`, so a
@@ -11438,7 +11424,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     teardownOddRail();
     // T4 (odd-rail-session-scope S2): the association is this session's alone, so the
     // ended session leaves none behind for a frame drawn before the next start.
-    oddAssociated = new Set();
+    replaceOddAssociated([]);
     // opencode-usage-alert: the schedule timer and the rows belong to the session that armed
     // them, so the ended session leaves neither behind. The teardown is the usage group's pieces,
     // asked HERE, before the skills machine below is cleared.
@@ -11455,7 +11441,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // so startup work still in flight drops instead of writing into the session
   // that replaced it.
   pi.on("session_shutdown", () => {
-    startupEpoch += 1;
+    advanceStartupEpoch();
   });
   // opencode-usage-alert: a turn can cross a peak boundary, and the next one re-reads
   // the clock. It also settles the row right after the switch's own action. The re-sync is the usage
@@ -11700,7 +11686,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   try {
     libRequire("codegraph-card.js").registerCodegraphCard(pi, {
       metrics: () => resolveWorktreeToolCardMetrics(),
-      cwd: () => toolCwd(issuesSidebarCtx),
+      cwd: () => toolCwd(sessionContext()),
     });
   } catch {
     // The card is cosmetic.

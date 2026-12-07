@@ -7,7 +7,7 @@
 // read purges the require cache the entry already bound.
 import { spawn } from "node:child_process";
 
-// S17: `o` hands the terminal to `$VISUAL`/`$EDITOR`, so Pi has to give it up
+// `o` hands the terminal to `$VISUAL`/`$EDITOR`, so Pi has to give it up
 // first. Without the handover the TUI keeps its stdin listener and its
 // renderer: Escape reaches the odd view as well as nvim (the overlay closes
 // behind nvim, so the two screens overlap), frames paint over the editor, and
@@ -17,16 +17,14 @@ import { spawn } from "node:child_process";
 // makes): it restores cooked mode, shows the cursor and detaches terminal input.
 // It carries `preserveScreen: true`, exactly like Pi's own fullscreen suspend,
 // because a BARE stop on the alternate screen prints the whole last frame into
-// the normal buffer (pi-tui `TuiAltScreen.afterTerminalStop`) and that frame
-// would sit in scrollback above the editor. `tui.start()` plus a forced repaint
-// take the terminal back — and only after the editor has EXITED, because the
-// opener resolves when the child SPAWNS. So the child's exit is what the open
-// waits for; without it Pi would resume painting under a running nvim.
+// the normal buffer and that frame would sit in scrollback above the editor.
+// `tui.start()` plus a forced repaint take the terminal back — and only after the
+// editor has EXITED, because the opener resolves when the child SPAWNS. So the
+// child's exit is what the open waits for; without it Pi would resume painting
+// under a running nvim.
 //
-// The opener stays the shared `lib/open-external.js` one (fixed argv, honest
-// failure result); this wrapper only adds the terminal lifecycle around it. A
-// host that offers no `stop()` (a stub, a non-TUI session) keeps the previous
-// behaviour of simply spawning the editor. `opener` is that module, read by the
+// A host that offers no `stop()` (a stub, a non-TUI session) simply spawns the
+// editor. `opener` is the shared `lib/shared/open-external.ts` module, read by the
 // CALLER through its own lib seam (see the header).
 export function openExternalSuspended(hostTui: any, target: any, opener: any) {
   let childExited: Promise<void> | null = null;
@@ -76,9 +74,8 @@ export function openExternalSuspended(hostTui: any, target: any, opener: any) {
         // The opener unrefs the child so a DETACHED editor can never hold a
         // session open. Here the session must stay alive until the editor
         // exits, because the terminal is released for exactly that long, so
-        // the wait holds a ref'd timer — the same keep-alive Pi uses while its
-        // own TUI is suspended. Without it an idle session could exit with
-        // nvim still on screen.
+        // the wait holds a ref'd timer. Without it an idle session could exit
+        // with nvim still on screen.
         const keepAlive = setInterval(() => {}, 2 ** 30);
         try {
           await childExited;

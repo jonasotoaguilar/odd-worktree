@@ -1,30 +1,26 @@
 // @ts-nocheck
-// extensions/video.ts — video generation as its own Pi extension.
-//
-// S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one
-// as an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call),
-// so no two entries share in-memory module state. This file therefore carries exactly its own
-// slice: the `/video-generation` command, the `video_assets` and `video_compose` tools and the login
-// event that serves `video_assets`. It owns nothing of the monolith's state and nothing of it stays
-// behind — unlike image generation there is no card or resolver of its own.
+// Video generation as its own extension: the `/video-generation` command, the `video_assets` and
+// `video_compose` tools and the login event that serves `video_assets`.
 //
 // Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
 // `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Everything below the header is moved byte-for-byte from the monolith.
+// node. Pi loads each entry as an independent module instance, so no two entries share in-memory
+// module state. Unlike image generation there is no card or resolver of its own to share with the
+// core.
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). This entry
-// sorts AFTER the monolith, so the monolith has usually published it already — but "usually" is not
-// a contract: Pi's discovery is a directory listing, not a sorted walk, so this import is what makes
+// sorts AFTER the core, so the core has usually published it already — but "usually" is not a
+// contract: Pi's discovery is a directory listing, not a sorted walk, so this import is what makes
 // the gate answer the same way whatever order the host chose. It publishes the object and does
-// nothing else — the shell surfaces are still armed by the monolith's own factory.
+// nothing else — the shell surfaces are still armed by the core's own factory.
 import "../lib/shell-api/api.ts";
 
-// video-generation T9 (S8, S9): the SECOND model-facing slice of this package, beside image
-// generation and wired in exactly the same two moments for exactly the same reasons. It is not a
-// worktree surface either, so it registers inside the shell API gate (invariant 32) and outside the
-// `Worktrees+` block, which is what makes `Worktrees+` Off keep it.
+// The SECOND model-facing slice of this package, beside image generation and wired in exactly the same
+// two moments for exactly the same reasons. It is not a worktree surface either, so it registers
+// inside the shell API gate and outside the `Worktrees+` block, which is what makes `Worktrees+` Off
+// keep it.
 //
 // What it adds, and what none of it changes:
 // - `/video-generation` is its own surface and registers FIRST and on its own, like `/image-generation`:
@@ -92,10 +88,9 @@ function registerVideoGeneration(pi) {
 }
 
 export default function (pi) {
-  // Invariant 32 is unchanged by the move: no surface of this package registers without a compatible
-  // published object, and the video slice is a surface. The object is published at module load above;
-  // a slot another plugin filled with an incompatible object first ("first wins") is not one this
-  // package may load on, so the whole slice stays out and the shell API records the notice.
+  // Nothing of this package registers without a compatible published object, and the video slice is a
+  // surface. A slot another plugin filled with an incompatible object first ("first wins") is not one
+  // this package may load on, so the whole slice stays out and the shell API records the notice.
   if (issuesSidebarShellApi() === null) return;
   registerVideoGeneration(pi);
 }

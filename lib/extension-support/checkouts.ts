@@ -13,19 +13,16 @@ export interface CheckoutState {
   isDirectory: boolean;
 }
 
-// S11: ONE wording for every surface that needs a checkout. The human
-// command and the agent tool both answer a directory outside a Git
-// repository with this exact sentence, so neither reads a different
-// story about the same condition.
+// ONE wording for every surface that needs a checkout: the human command and the agent tool both
+// answer a directory outside a Git repository with this exact sentence, so neither tells a
+// different story about the same condition.
 export function notGitRepositoryLine(cwd: any): string {
   return `not a git repository: ${cwd}; run 'git init' first`;
 }
 
-// Consolidated liveness predicate: the ONE definition of "is this path a
-// real, live checkout?" Every call site below (list liveness + prune +
-// extras, create idempotency + conflict guard + refusals + verification,
-// close pre/post checks + vanished comparison) resolves through this, so
-// the question is never re-answered with slightly different logic.
+// The ONE definition of "is this path a real, live checkout?" Every call site
+// resolves through this, so the question is never re-answered with slightly
+// different logic.
 //
 // Returns {absolute, real, exists, isDirectory} and never throws:
 // - absolute: the path resolved WITHOUT the process cwd (absolute inputs
@@ -77,9 +74,8 @@ export function checkoutState(entryPath: any, repoRoot: any): CheckoutState {
 // predicate: its path resolves (absolute inputs directly, relative inputs
 // against the repository root, never the process cwd) AND something
 // exists there AND it is a directory. A record git still holds for a
-// hand-deleted checkout, or for a path replaced by a FILE, is stale and
-// never blocks a create, never reads live in the list, and never passes
-// the close pre-check.
+// hand-deleted checkout, or for a path replaced by a FILE, is stale: it
+// never blocks a create and never reads live in the list.
 export function isLiveGitRecord(entry: any, repoRoot: any): boolean {
   if (!entry || typeof entry.path !== "string" || entry.path.length === 0) return false;
   const st = checkoutState(entry.path, repoRoot);

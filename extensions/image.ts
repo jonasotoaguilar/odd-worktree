@@ -1,32 +1,26 @@
 // @ts-nocheck
-// extensions/image.ts — image generation as its own Pi extension.
-//
-// S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one
-// as an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call),
-// so no two entries share in-memory module state. This file therefore carries exactly its own
-// slice: the `/image-generation` command, the `image_generate` tool and the login event that serves
-// it. What stays in `extensions/odd-worktree-tools.ts` is the half that needs the monolith's own
-// state — `image-generation/card-resolver.js` (`registerImageCard`) paints through the worktree tool
-// card metrics the monolith owns.
+// Image generation as its own extension: the `/image-generation` command, the `image_generate` tool
+// and the login event that serves it.
 //
 // Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
 // `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Everything below the header is moved byte-for-byte from the monolith.
+// node. Pi loads each entry as an independent module instance, so no two entries share in-memory
+// module state. The card the tool paints is `image-generation/card-resolver.js`
+// (`registerImageCard`), which reads the worktree tool card metrics the core owns.
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). The import is
 // here because Pi imports AND activates each entry before it looks at the next one, and
-// `extensions/image.ts` sorts before `extensions/odd-worktree-tools.ts`: without this, the
-// monolith would not have published anything yet and the gate would answer "absent", leaving image
-// generation silently unregistered. It publishes the object and does nothing else — the shell
-// surfaces are still armed by the monolith's own factory.
+// `extensions/image.ts` sorts before `extensions/odd-worktree-tools.ts`: without this, the core would
+// not have published anything yet and the gate would answer "absent", leaving image generation
+// silently unregistered. It publishes the object and does nothing else — the shell surfaces are still
+// armed by the core's own factory.
 import "../lib/shell-api/api.ts";
 
-// image-generation (S1, S3, S4, S14): image generation is NOT a worktree surface, but it
-// is still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing
-// registers without a compatible published object) and outside the `Worktrees+` block,
-// which is what makes `Worktrees+` Off keep it. Its login is Pi’s own `/login` entry —
+// Image generation is NOT a worktree surface, but it is still a SURFACE: it registers inside the shell
+// API gate (nothing registers without a compatible published object) and outside the `Worktrees+`
+// block, which is what makes `Worktrees+` Off keep it. Its login is Pi’s own `/login` entry —
 // the auth-only provider `codex-images` — so the person signs in from Pi’s menu and no
 // command of this package exists. The TOOL reads that existing login; it never signs in.
 //
@@ -49,13 +43,13 @@ import "../lib/shell-api/api.ts";
 //   (throwing, no `getProvider`, no registry) registers nothing rather than guess.
 // - NOTHING IS EVER REMOVED. If the host lacks the lifecycle or the provider API, if the tool was
 //   refused, or if the registration throws, the tool keeps serving from the ChatGPT/Codex account
-//   login Pi already stores (S14), which is the behaviour before this change.
+//   login Pi already stores.
 // - This is NOT a transaction: Pi 1.8 cannot offer one, so nothing here claims atomicity, and
 //   nothing here can protect the entry from a third-party write that lands later.
 //
 // Nothing here is per turn: the model enum and the description are fixed by the tool module when it
-// registers, the login is resolved only when the tool is invoked (invariant 3), and the one
-// lifecycle hook registers a provider and nothing else.
+// registers, the login is resolved only when the tool is invoked, and the one lifecycle hook
+// registers a provider and nothing else.
 const IMAGE_LOGIN_EVENT = "session_start";
 
 // The one session-start registration. Synchronous from the lookup to the write: an `await` here
@@ -89,15 +83,15 @@ function registerImageLoginOnce(pi, ctx) {
   try {
     pi.registerProvider(provider);
   } catch {
-    // A refused write leaves the tool on the account login Pi already stores (S14); nothing is removed.
+    // A refused write leaves the tool on the account login Pi already stores; nothing is removed.
   }
 }
 
 function registerImageGeneration(pi) {
-  // T12 (S9, S10, S13): `/image-generation` is its own surface beside the tool — the picker that
-  // writes the chosen model and its effort into Pi’s own settings document, and the local model
-  // catalog with its install and remove. It registers first and on its own, because it needs no
-  // provider registration and no host tool: a host that refuses the tool still gets the picker.
+  // `/image-generation` is its own surface beside the tool — the picker that writes the chosen model
+  // and its effort into Pi’s own settings document, and the local model catalog with its install and
+  // remove. It registers first and on its own, because it needs no provider registration and no host
+  // tool: a host that refuses the tool still gets the picker.
   try {
     libRequire("image-generation/command.js").registerImageModelCommand(pi);
   } catch {
@@ -124,9 +118,8 @@ function registerImageGeneration(pi) {
 }
 
 export default function (pi) {
-  // Invariant 32 is unchanged by the move: no surface of this package registers without a compatible
-  // published object, and image generation is a surface. The object is published at module load
-  // above; a slot another plugin filled with an incompatible object first ("first wins") is not one
+  // Nothing of this package registers without a compatible published object, and image generation is a
+  // surface. A slot another plugin filled with an incompatible object first ("first wins") is not one
   // this package may load on, so the whole slice stays out and the shell API records the notice.
   if (issuesSidebarShellApi() === null) return;
   registerImageGeneration(pi);

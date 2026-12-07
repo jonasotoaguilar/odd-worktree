@@ -1,6 +1,6 @@
 // The one way an extension entry reaches `lib/`: `libRequire` / `libModule` and the
 // once-per-load require-cache purge behind them. Every entry imports this module instead of
-// carrying its own copy, so two entries can never drift into two ways of resolving a lib file.
+// carrying its own copy, so two entries cannot drift into two ways of resolving a lib file.
 //
 // Nothing here is cross-extension mutable state: the purge set and the index cache are keyed by
 // the lib directory, and every load resolves that directory the same way, from THIS file's own
@@ -12,44 +12,29 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 
-// Package-side helpers live in lib/. Tests point GENTLE_WORKTREE_LIB_DIR
-// at the real lib dir before importing the copied module; production
-// resolves relative to this file.
-//
 // One load of an extension reads lib/ from disk ONCE, fresh, and then reuses
 // what it read for the rest of its life. Two facts make that the whole contract:
 //
-//   * the host loads the extension with jiti `moduleCache: false`
-//     (pi-coding-agent dist/core/extensions/loader.js:
-//     `createJiti(import.meta.url, { moduleCache: false, ... })`), so THIS file
-//     is re-read on every load — which is why an updated extension reaches a
-//     resumed session at all;
-//   * Node's own `require` cache is a different cache, and it survives that
-//     load. These lib modules are CommonJS, reached through `require`, so
-//     before this fix a reloaded extension kept binding the modules the FIRST
-//     load compiled. Observed live: `registry.parseWorktreePorcelain is not a
-//     function` — the function exists on disk and the new extension calls it,
-//     but the loaded module predates it — and a `neon` configuration that still
-//     drew float cards, because lib/card-style.js in memory was the old one.
+//   * the host loads the extension with jiti `moduleCache: false`, so THIS file is
+//     re-read on every load — which is why an updated extension reaches a resumed
+//     session at all;
+//   * Node's own `require` cache is a different cache, and it survives that load.
+//     These lib modules are CommonJS, reached through `require`, so a load that
+//     never purged would keep binding the modules an earlier load compiled.
 //
-// The host exposes no public loader to reuse: its package export map is `.` and
-// `./rpc-entry` only, and the loader itself is `dist/core/extensions/
-// jiti-loader.js`, which re-exports `createJiti` from `jiti` — a dependency of
-// the host, not of this package, and not a supported import. So the fix stays in
-// this package's own seam: drop this load's lib subtree from the require cache
-// once, before its first module read, and never again. That is "one load, one
-// fresh read": nothing is re-read per call, and no module survives into the next
-// load. Nothing here touches Gentle Shell.
+// So the seam drops this load's lib subtree from the require cache once, before
+// its first module read, and never again: nothing is re-read per call, and no
+// module survives into the next load.
 export const purgedLibDirs = new Set<string>();
 
-// The lib directory this call resolves. Read from the environment each time so
-// the tests' `GENTLE_WORKTREE_LIB_DIR` override keeps working exactly as before.
+// The lib directory this call resolves, read from the environment each time: the
+// tests' `GENTLE_WORKTREE_LIB_DIR` override wins as given, and everything else
+// resolves from this file.
 export function libDir(): string {
   const override = process.env.GENTLE_WORKTREE_LIB_DIR;
   if (typeof override === "string" && override.length > 0) return override;
-  // This file sits in `lib/extension-support/`, so its own directory's parent IS the `lib/`
-  // the entry used to resolve from `extensions/`: the seam no longer depends on where the
-  // importing file sits.
+  // This file sits in `lib/extension-support/`, so its parent IS `lib/`, wherever the importing
+  // entry sits.
   return path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 }
 
@@ -81,8 +66,8 @@ export function purgeLibRequireCache(dir: string): void {
 // `lib/` groups its modules by what they do (`lib/<module>/<name>.ts`) while a caller names one
 // by its bare file name ("worktree-git.js"), so a name resolves to the one file that carries that
 // stem. A path that exists under `dir` as given wins: a test's `GENTLE_WORKTREE_LIB_DIR` may
-// point at a flat directory, and the modules that never moved ("image-generation/...") are
-// reached the same way. A stem two groups carry is ambiguous and resolves to nothing.
+// point at a flat directory, and a module that keeps its own subdirectory ("image-generation/...")
+// is reached the same way. A stem two groups carry is ambiguous and resolves to nothing.
 export const libIndexes = new Map<string, Map<string, string>>();
 
 export function libIndex(dir: string): Map<string, string> {
@@ -146,20 +131,16 @@ export interface RunnerHost {
   runArgvAsync: (bin: string, args: string[], options: { cwd: string }) => Promise<unknown>;
 }
 
-// S21 (round 3): no INTERACTIVE path may block the host event loop. Every
-// child reached from a session command, a tool handler or a TUI action —
-// create, close, warp, list/open/enter, delete-from-warp, and their
-// preflight/evidence reads — goes through this seam, the shared async
-// runner, and is awaited. `spawnSync` there froze the whole session for the
-// child's lifetime (timeouts reach 120 s), which is what the user hit when a
-// create or a Warp delete stalled Pi beyond recovery.
+// No INTERACTIVE path may block the host event loop. Every child reached from
+// a session command, a tool handler or a TUI action — create, close, warp,
+// list/open/enter, delete-from-warp, and their preflight/evidence reads — goes
+// through this seam, the shared async runner, and is awaited. A synchronous
+// spawn there freezes the whole session for the child's lifetime, and the
+// timeouts reach 120 s.
 //
-// What does NOT change: the binary, the fixed argv and its element order, the
-// per-call timeout, the refusal/approval text and the order of side effects.
-// The runner resolves the same `{status, stdout, stderr, error}` shape, so the
-// callers above are byte-identical; only the wait moved off the loop.
+// The binary, the fixed argv and its element order, the per-call timeout and the
+// order of side effects stay the caller's: the runner only resolves the same
+// `{status, stdout, stderr, error}` shape off the event loop.
 export function libRunner(git: RunnerHost): LibRunner {
-  // The convention every lib helper uses for its injected runner:
-  // `(bin, args, cwd) => Promise<{status, stdout, stderr, error}>`.
   return (bin, args, cwd) => git.runArgvAsync(bin, args, { cwd });
 }

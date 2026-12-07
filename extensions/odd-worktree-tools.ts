@@ -10,8 +10,8 @@
 //   /issues    read this checkout's GitHub issues, with label/assignee,
 //              comment and close actions when the repository permits them
 //
-// `/files` is the `extensions/files.ts` entry (S4, T10): its command, its `alt+p` key
-// and the seams it shares with this file load as their own extension.
+// The picker is its own entry, `extensions/files.ts`: its command, its `alt+p` key and the seams it
+// shares with this file load there.
 //
 // The bash heading is not a preference of this package either: it contributes one DESIGN
 // (`activity`) to the shell API's `/gentle:customize` → `Cards` page, on its
@@ -2827,13 +2827,11 @@ function readCurrentBranch(git, root) {
   return readGitTextSync(git, root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
 }
 
-// S4 (T10b): the SKILLS group is `extensions/skills.ts` now — its handlers, its session machine and
-// every helper only they use moved there whole — but WHERE its observations sit is this file's, and
-// that is the contract (invariant 22): the skill-read refusal comes after the two worktree guards, and
-// the `input` observation after every input guard this package registers. Pi loads entries in
-// `readdirSync` order with separate module instances, so no entry can promise a position; the
-// position stays here, one observation per event at the point the monolith registered the group, and
-// the handlers arrive as pieces on a process-wide channel (`lib/extension-support/process-slot.ts`).
+// WHERE the SKILLS group's observations sit is this file's, and that is the contract: the skill-read
+// refusal comes after the two worktree guards, and the `input` observation after every input guard this
+// package registers. Pi loads entries in `readdirSync` order with separate module instances, so no
+// entry can promise a position; the position stays here, one observation per event, and the handlers
+// arrive as pieces on a process-wide channel (`lib/extension-support/process-slot.ts`).
 //
 // The chain answers what a row of Pi handlers answers: the pieces run in priority order and the FIRST
 // answer ends it — a refused `bash` call is not then observed, which is what the trigger refusal
@@ -2846,13 +2844,11 @@ function runSkillPieces(event, payload, ctx) {
   return undefined;
 }
 
-// S4 (T10): two of the four prompt blocks are their own entries now — `extensions/comments.ts` and
-// `extensions/identity.ts` — and WHERE each block sits is this file's, exactly like the skills
-// observations above. Pi loads entries in `readdirSync` order with separate module instances, so no
-// entry can promise a position; the position stays here, and the append itself arrives as a piece on
-// that block's own channel (`lib/extension-support/process-slot.ts`), run at the point the monolith
-// appended it — after the ODD worktrees and CodeGraph blocks, comments first and the user's name
-// last.
+// WHERE each prompt block sits is this file's, exactly like the skills observations above. Pi loads
+// entries in `readdirSync` order with separate module instances, so no entry can promise a position;
+// the position stays here, and the append itself arrives as a piece on that block's own channel
+// (`lib/extension-support/process-slot.ts`) — the ODD worktrees and CodeGraph blocks, then the
+// comments, then the user's name.
 //
 // A piece MUTATES the event, which is the whole contract of the append-only channel, so nothing here
 // asks for an answer: every piece runs, in priority order, and each one decides for itself whether
@@ -2861,14 +2857,12 @@ function runPromptPieces(name, event, ctx) {
   for (const piece of piecesOf(`odd-worktree/prompt/${name}`)) piece.run(event, ctx);
 }
 
-// S4 (T10): the USAGE group — the two usage sources and the peak rows above the editor — is the
-// `extensions/usage.ts` entry now, and WHERE each of its three moments sits is this file's, exactly like
-// the skills observations and the prompt blocks above. Pi loads entries in `readdirSync` order with
-// separate module instances, so a handler of the entry's own could not promise it: the sources and the
-// widget binding ride the ONE `session_start` handler at the point the monolith ran them, the teardown
-// the ONE `session_shutdown` handler BEFORE it clears the skills machine of the session (the position
-// the monolith tore the rows down in), and the re-sync the small `turn_end` observation that sits
-// ahead of the warp boundary's.
+// WHERE each of the usage group's three moments sits is this file's, exactly like the skills
+// observations and the prompt blocks above. Pi loads entries in `readdirSync` order with separate
+// module instances, so a handler of the group's own could not promise it: the sources and the widget
+// binding ride the ONE `session_start` handler, the teardown the ONE `session_shutdown` handler BEFORE
+// it clears the skills machine of the session, and the re-sync the small `turn_end` observation that
+// sits ahead of the warp boundary's.
 //
 // Every piece runs and none of them ends the chain: a piece mutates the entry's own timer and the
 // host's widget zone, so nothing here asks for an answer.
@@ -7238,18 +7232,17 @@ function registerOddCommand(pi) {
 }
 
 // ---------------------------------------------------------------------------
-// `/files` (T7: S9, S14, S17) is the `extensions/files.ts` entry now — S4 (T10): the command, the
-// `alt+p` key and the two test seams it reads are one independent extension, which passes the same
-// shell API gate itself. What this file still reads of it — the registered worktree roots the ODD
-// rail and `/odd` draw, Pi's highlighter seam the `Card file` design and the file card paint
-// through, and the tasks board's helpers, rows, repaint and close — comes from
+// `/files` is its own entry, `extensions/files.ts`: the command, the `alt+p` key and the two test seams
+// it reads live there, behind the same shell API gate. What this file still reads of it — the registered
+// worktree roots the ODD rail and `/odd` draw, Pi's highlighter seam the `Card file` design and the file
+// card paint through, and the tasks board's helpers, rows, repaint and close — comes from
 // `lib/extension-support/files-seams.ts`, so one load of each entry reads ONE object.
 // ---------------------------------------------------------------------------
 
-// S35: the worktrees this session registered. The reader is the files seam's (the `/files` entry
-// scopes itself by the same one), and the custom entry type `worktree_register` writes is read from
-// THIS load's lib seam: a second lib read inside the seam would drop the module instances this load
-// already holds, so each side supplies the constant from its own.
+// The worktrees this session registered. The reader is the files seam's (the `/files` entry scopes
+// itself by the same one), and the custom entry type `worktree_register` writes is read from THIS
+// load's lib seam: a second lib read inside the seam would drop the module instances this load already
+// holds, so each side supplies the constant from its own.
 function filesSessionWorktreeRoots(ctx) {
   return sessionWorktreeRootsOf(ctx, libRequire("worktree-warp-sessions.js").SESSION_WORKTREE_CUSTOM_TYPE);
 }
@@ -10461,9 +10454,9 @@ function requestPromptCardRepaintNow() {
   }
 }
 
-// S4 (T10): `/identity` is `extensions/identity.ts`'s entry now, and the one repaint it asks for is
-// still this file's — a repaint belongs to the live session, and the prompt card's lifecycle is what
-// knows which session that is. The seam is a plain holder: the entry asks, this file decides.
+// The one repaint `/identity` asks for belongs to this file: a repaint belongs to the live session,
+// and the prompt card's lifecycle is what knows which session that is. The seam is a plain holder: the
+// entry asks, this file decides.
 setPromptRepaint(requestPromptCardRepaintNow);
 
 /**
@@ -10638,13 +10631,13 @@ function registerCardMessageRows(api) {
   }
 }
 
-// opencode-usage-alert: the usage group — the two usage sources and the peak rows above the
-// editor — is the `extensions/usage.ts` entry (S4, T10). It keeps THIS page's switches: the
-// `deepseek`/`claude` rows below are the `Alert` page's, registered beside the other pages on the
-// published object, and each one re-syncs the rows through the process slot the entry fills
-// (`lib/extension-support/usage-alert.ts`) — the timer and the widget seam are the entry's, and a
-// second copy of them here would be a second answer to the same question. The three moments of the
-// group are asked of its pieces where they sat: `runUsagePieces` below.
+// opencode-usage-alert: the usage group's two sources and the peak rows above the editor register
+// their own three moments; THIS page keeps the switches. The `deepseek`/`claude` rows below are the
+// `Alert` page's, registered beside the other pages on the published object, and each one re-syncs the
+// rows through the process slot the usage entry fills (`lib/extension-support/usage-alert.ts`) — the
+// timer and the widget seam are that entry's, and a second copy of them here would be a second answer
+// to the same question. The three moments of the group are asked of its pieces where they sit:
+// `runUsagePieces` below.
 //
 // S5/S8 (opencode-usage-alert): the `Alert` page's switches, one line per registry entry.
 // Each reads its own live value on every build and applies through `onChange`, so the running

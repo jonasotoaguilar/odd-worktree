@@ -6,15 +6,15 @@
 // subscribed flag belong to the load that registered them, which is why two entries never
 // mistake each other's subscription for their own.
 
-// S3 (issues-sidebar): the rail section beside the `/issues` reader. The shell API's
-// RUNTIME is this package's own code (`lib/shell-api/`), and the API OBJECT is read from its
-// published slot, exactly as a third-party plugin reads it; the section reads ONE in-process
-// snapshot per frame and refreshes on its frame TTL and on the session's own activity behind
-// the floor below — never at `session_start`, and never while it is hidden (T13).
+// The rail section beside the `/issues` reader. The shell API's RUNTIME is this package's own
+// code (`lib/shell-api/`), and the API OBJECT is read from its published slot, exactly as a
+// third-party plugin reads it; the section reads ONE in-process snapshot per frame and refreshes
+// on its frame TTL and on the session's own activity behind the floor below — never at
+// `session_start`, and never while it is hidden.
 export const ISSUES_SIDEBAR_SHELL_SLOT: symbol = Symbol.for("odd-worktree/shell-api/v1");
 export const ISSUES_SIDEBAR_READY_EVENT = "odd-worktree:shell-ready";
 
-// S2 (issues-sidebar): the published shell API object, read from its Symbol slot
+// The published shell API object, read from its Symbol slot
 // after its own gate. Absent or malformed is `null` — never an import, never a
 // dependency.
 export function issuesSidebarShellApi(): any {

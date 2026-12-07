@@ -1,21 +1,21 @@
 // @ts-nocheck
-// extensions/usage.ts — the USAGE group as its own Pi extension.
+// The USAGE group as its own extension: the OpenCode Go and the Anthropic usage sources it emits on
+// `gentle-pi:usage-source/v1`, and the peak rows above the editor — their one timer, the widget seam
+// they paint through, and every helper only they use.
 //
-// S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one as
-// an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call, in
-// `readdirSync` order), so no two entries share in-memory module state and none may rely on having
-// loaded first. This entry carries the usage group the monolith owned: the OpenCode Go and the
-// Anthropic usage sources it emits on `gentle-pi:usage-source/v1`, and the peak rows above the editor
-// — their one timer, the widget seam they paint through, and every helper only they use.
+// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
+// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
+// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
+// entries share in-memory module state and none may rely on having loaded first.
 //
 // It registers no `pi.on` of its own, and that is the contract. WHERE each of its three moments sits
 // is the core's: the two sources and the widget binding ride the ONE `session_start` handler, the
 // timer and the rows are torn down by the ONE `session_shutdown` handler — before it clears the skills
-// machine of the session, exactly where the monolith tore the rows down — and the re-sync rides the
-// small `turn_end` observation that sits ahead of the warp boundary's. Pi's discovery order cannot
-// promise any of that, so the core keeps the position and runs the pieces registered here on
-// `odd-worktree/usage/<event>` (`lib/extension-support/process-slot.ts`); none of them answers, so
-// every piece runs and the chain never ends early.
+// machine of the session — and the re-sync rides the small `turn_end` observation that sits ahead of
+// the warp boundary's. Pi's discovery order cannot promise any of that, so the core keeps the position
+// and runs the pieces registered here on `odd-worktree/usage/<event>`
+// (`lib/extension-support/process-slot.ts`); none of them answers, so every piece runs and the chain
+// never ends early.
 //
 // The one thing this entry cannot own is the `Alert` page's switch rows: `registerAlertRows` is the
 // core's, registered beside the other `/gentle:customize` pages at load, and its `onChange` re-syncs
@@ -23,22 +23,17 @@
 // this entry fills at registration — a plain holder, so the core asks the question without owning an
 // answer.
 //
-// `Skills+`-style module switches do not apply: no row, no source and no timer of this group was
-// gated by one in the monolith.
-//
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Everything below the header is moved byte-for-byte from the monolith.
+// No module switch gates this group: no row, no source and no timer of it is behind one.
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { registerPiece } from "../lib/extension-support/process-slot.ts";
 import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
 import { setUsageAlertSync } from "../lib/extension-support/usage-alert.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). Pi's discovery
-// is a directory listing, not a sorted walk, so this entry may be the first one loaded and the
-// monolith's own import has not run yet: without this the gate would answer "absent", and a group the
-// monolith registered inside that same gate would silently not register. It publishes the object and
-// does nothing else — the shell surfaces are still armed by the monolith's own factory.
+// is a directory listing, not a sorted walk, so this entry may be the first one loaded and the core's
+// own import has not run yet: without this the gate would answer "absent" and the group would
+// silently not register. It publishes the object and does nothing else — the shell surfaces are still
+// armed by the core's own factory.
 import "../lib/shell-api/api.ts";
 
 // opencode-usage-alert: the OpenCode Go usage source this package carries, and the peak
@@ -169,11 +164,12 @@ function registerOpenCodeUsageSource(pi) {
 	}
 }
 
-// S1/S4 (claude-usage): the Anthropic side of the same event. One source per id the module serves —
+// The Anthropic side of the same event. One source per id the module serves —
 // `anthropic` and `claude-bridge`, the two names one subscription lists itself under — so a bridge
 // row gets the tier and the peak schedule too, and the account still answers once per refresh wave.
-// The ids come from the module's own `PROVIDERS`, so another cannot appear here by accident and the same id is emitted once per pass. Re-registering replaces the source, exactly
-// like the OpenCode Go one, so this is safe at load and at every session start.
+// The ids come from the module's own `PROVIDERS`, so another cannot appear here by accident and the
+// same id is emitted once per pass. Re-registering replaces the source, exactly like the OpenCode Go
+// one, so this is safe at load and at every session start.
 function registerClaudeUsageSources(pi) {
 	try {
 		if (!pi || !pi.events || typeof pi.events.emit !== "function") return;
@@ -248,12 +244,9 @@ function registerUsagePieces(pi) {
 }
 
 export default function (pi) {
-	// Invariant 32 is unchanged by the move: nothing of this package registers without a compatible
-	// published object, and both usage sources registered inside that same gate in the monolith —
-	// `registerOddWorktreeSurfaceEntries` runs only after the slot check, and the `session_start`
-	// block, the `session_shutdown` teardown and the `turn_end` sync were all registered from it.
-	// The object is published at module load above; a slot another plugin filled with an incompatible
-	// object first ("first wins") is not one this package may load on, so nothing registers.
+	// Nothing of this package registers without a compatible published object; a slot another plugin
+	// filled with an incompatible object first ("first wins") is not one this package may load on, so
+	// nothing registers.
 	if (issuesSidebarShellApi() === null) return;
 	registerUsagePieces(pi);
 }

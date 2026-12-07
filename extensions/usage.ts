@@ -44,7 +44,7 @@ import "../lib/shell-api/api.ts";
 //   segment and the `/gentle:usage` panel. That panel prints `plan` between the provider
 //   name and its `updated …` note, so the schedule rides there whether the window is peak
 //   or not.
-// - The rows above the editor belong to this package. `lib/peak-providers.js` is the
+// - The rows above the editor belong to this package. `lib/shared/peak-providers.ts` is the
 //   registry: today DeepSeek (fixed UTC windows, a published 2× price) and Claude (weekdays
 //   05:00–11:00 Pacific, no published price multiplier — its window drains the subscription
 //   faster instead), and a third provider needs no change here: one row per provider in

@@ -37,7 +37,7 @@ import "../lib/shell-api/api.ts";
 // host executes (`event.input` is the host's mutable seam; no re-validation follows), so the
 // read delivers the file from its first line to its last. It blocks nothing, answers nothing
 // and adds no tool: a call that is not a skill's Markdown is left byte-identical, and the
-// decision itself is `lib/skill-read-full.js`'s, which reads the file card's own identity.
+// decision itself is `lib/shared/artifact-read-full.ts`'s, which reads the file card's own identity.
 function keepSkillReadWholeCall(event) {
   try {
     if (!event || event.toolName !== "read") return undefined;
@@ -51,7 +51,7 @@ function keepSkillReadWholeCall(event) {
 
 // The skill-read guard: the `tool_call` piece that REFUSES a `bash` call — a reader (`cat`,
 // `sed -n`, `head`, …) pointed at a skill file, which the `read` tool is for. The decision is
-// `lib/skill-read-guard.js`'s: text-only, over the command string, and only for the `bash`
+// `lib/skills/skill-read-guard.ts`'s: text-only, over the command string, and only for the `bash`
 // tool. Nothing is registered here either — no command, no tool, no option and no setting —
 // and `ODD_WORKTREE_GUARD=0`, the worktree guard's own switch, turns this guard off the same
 // way, read per call.

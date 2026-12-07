@@ -52,7 +52,7 @@ function appendIdentityBlock(event) {
 // TRANSVERSAL, like `/files` and `/odd`: it is registered wherever the shell API is
 // and takes no module switch, because the name is the person's, not one of the
 // package's optional halves. The name lives in the shell API's own store
-// (`lib/user-identity.js`, document `identity`), so it survives a restart, and
+// (`lib/shared/user-identity.ts`, document `identity`), so it survives a restart, and
 // the card learns about it by READING that document on every paint — which is
 // why a change only has to ask for ONE repaint instead of invalidating
 // anything: every prompt already on screen, old or new, heads with the name the

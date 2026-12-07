@@ -14,9 +14,9 @@
 // (`activity`) to the shell API's `/gentle:customize` → `Cards` page, on its
 // `Card tool` line when the shell API can group tools (`default` | `activity`) and on
 // the per-tool `bash` line on anything older, which the shell API owns, persists and
-// repaints (lib/bash-design.js). The skill/ODD file card owns no preference at all: it
+// repaints (lib/bash/bash-design.ts). The skill/ODD file card owns no preference at all: it
 // is painted while that same `Card tool` line answers with this design, asked of the
-// shell API per paint (lib/file-card-resolver.js), and the host draws its own row for any
+// shell API per paint (lib/files/file-card-resolver.ts), and the host draws its own row for any
 // other value. Nothing of that is registered here.
 //
 // Plus two tools: worktree_create and worktree_list. Create prompts for approval
@@ -37,7 +37,7 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 // `Symbol.for("odd-worktree/shell-api/v1")` at MODULE LOAD — before any `session_start`,
 // and with no external plugin required — which is why the slot is already published when
 // the factory below runs. A plain-JS host stubs this one import
-// (`tools/fixtures/load-extension.js`), which is what keeps `tools/*.test.js` free of
+// (`tests/fixtures/load-extension.js`), which is what keeps `tests/<module>/*.test.js` free of
 // TypeScript.
 import shellApiExtension from "../lib/shell-api/extension.ts";
 // The seam and the helpers every entry needs: they live OUTSIDE `extensions/`, because a stray
@@ -161,7 +161,7 @@ function toolResultText(result) {
 // through these builders only, cleaned by the shared warpClean helper
 // (defined below; hoisted) so the text and the card never drift into
 // two notions of cleaning. Failure texts are untouched and stay
-// byte-identical. `slugOf` mirrors lib/worktree-git.js slugifyBranch —
+// byte-identical. `slugOf` mirrors lib/worktree/worktree-git.ts slugifyBranch —
 // the flattened slug the listing prints and warp accepts — so the agent
 // text and the card agree without a new import. (Named slugPart: slugOf
 // already names the git-backed resolver further below.)
@@ -205,7 +205,7 @@ function closeSuccessText(branch, branchKept) {
 
 // Warp message card wiring: the warp is a COMMAND, so its one visible
 // confirmation is the `worktree-warp` custom message renderer built on
-// lib/worktree-card.js. Width helpers resolve lazily here — never a
+// lib/worktree/worktree-card.ts. Width helpers resolve lazily here — never a
 // top-level package import (S6/S10: every test loader stubs only the two
 // package import lines) — preferring the real pi-tui measurement
 // (emoji/wide-char aware) and degrading to the lib's local fallback when
@@ -292,7 +292,7 @@ async function resolveCreateBase(runGit, repo) {
 // runner and the session registration are the ported ones below. The one thing the
 // panel keeps of its own is the selection a human can make instead of the tool's
 // boolean — a list of checkout-relative paths carried by the existing
-// lib/worktree-changes.js transfer once the checkout exists, reported on its own line.
+// lib/worktree/worktree-changes.ts transfer once the checkout exists, reported on its own line.
 //
 // One owner per mode, so exactly one line reaches the human:
 //   - "copy everything" becomes `copy_changes: true`, and the ported hook copies and
@@ -303,7 +303,7 @@ async function resolveCreateBase(runGit, repo) {
 function panelChangesSelection(changesLib, raw) {
   // The panel's own selection is optional: omitted means the commit is copied as-is.
   if (raw === undefined || raw === null) return { ok: true, mode: 'none', paths: [] };
-  // The panel's documented value set includes the word "none" (lib/worktree-changes.js
+  // The panel's documented value set includes the word "none" (lib/worktree/worktree-changes.ts
   // keeps its own contract, where "none" is spelled by omission), so it is adapted
   // here instead of widening a helper the warp also uses.
   if (typeof raw === 'string' && raw.trim() === 'none') return { ok: true, mode: 'none', paths: [] };
@@ -354,10 +354,10 @@ async function executeWorktreeCreate(params, ctx, opts) {
 
 // ---- worktree_create (S1, S4) ----
 //
-// The checkout decisions live in lib/worktree-create.js (plan, execute, view), the
-// preparation chain in lib/worktree-hooks.js, the setup plan and its background task
-// in lib/worktree-setup.js plus lib/worktree-setup-runner.js, and the one ownership
-// rule in lib/worktree-registry.js (the canonical directory, no document). This front
+// The checkout decisions live in lib/worktree/worktree-create.ts (plan, execute, view), the
+// preparation chain in lib/worktree/worktree-hooks.ts, the setup plan and its background task
+// in lib/worktree/worktree-setup.ts plus lib/worktree/worktree-setup-runner.ts, and the one ownership
+// rule in lib/worktree/worktree-registry.ts (the canonical directory, no document). This front
 // only joins them: it resolves the canonical main worktree through the package's own
 // Git seam, refuses with the ported sentence untouched, and prints the fixed lines the
 // view built.
@@ -376,7 +376,7 @@ function portedGitSeam(runAsync) {
 }
 
 // S20/S22 (ported): the setup chain resolved from the closed table and STARTED as
-// this package's own tracked task (lib/worktree-setup-runner.js). S4 gives this
+// this package's own tracked task (lib/worktree/worktree-setup-runner.ts). S4 gives this
 // package no configuration file, so setup belongs to every create. The runner owns the
 // child, its log under the system temp directory and the completion notice; this front
 // only starts it. No state is persisted anywhere (S1/S3): a create never waits for an
@@ -398,9 +398,9 @@ async function planPortedWorktreeSetup(input) {
 
 // S2 (create-codegraph-index): the created checkout's own CodeGraph index is prepared
 // BESIDE the setup chain, in the background and never awaited. This is NOT a hook of
-// lib/worktree-hooks.js: that chain is awaited, reaches the world only through its
+// lib/worktree/worktree-hooks.ts: that chain is awaited, reaches the world only through its
 // seams and each of its records is part of the create's result, while this step answers
-// nothing the create prints. lib/codegraph-worktree.js decides init/seed/index/sync
+// nothing the create prints. lib/codegraph/codegraph-worktree.ts decides init/seed/index/sync
 // itself through the module the session wiring already uses, and refuses without the
 // CLI, on the documented opt-out and in a read-only role. A preparation that fails is
 // never a failed create.
@@ -412,7 +412,7 @@ function planPortedWorktreeCodegraph(input) {
       env: process.env,
       // The notice belongs to the caller that asked for one: the panel supplies the UI a
       // human is watching, the tool supplies none and so is never notified. The module
-      // speaks the CodeGraph notice shape `{ text, level }` (the one lib/codegraph-session.js
+      // speaks the CodeGraph notice shape `{ text, level }` (the one lib/codegraph/codegraph-session.ts
       // uses); a create's caller supplies Pi's `(text, level)`, so this is where the two
       // shapes meet and nothing is delivered as an object a UI cannot print.
       ...(typeof input.notify === "function"
@@ -608,7 +608,7 @@ async function runPortedWorktreeCreate(input, ctx) {
   });
 
   // S18 (panel only): the explicitly selected paths travel through the shared
-  // lib/worktree-changes.js transfer ONCE the checkout exists, and after the hooks so
+  // lib/worktree/worktree-changes.ts transfer ONCE the checkout exists, and after the hooks so
   // nothing they linked or copied is overwritten by a stale read of the source. The
   // boolean mode never reaches here: the tool's `copy_changes` and the panel's "copy
   // everything" are the ported hook's, so one owner runs per mode.
@@ -686,8 +686,8 @@ async function runPortedWorktreeCreate(input, ctx) {
 // ---- S5: the two tools' own cards ----
 //
 // Both tool definitions render their call and result through
-// lib/worktree-cards.js, the renderer that draws on the substrate of
-// lib/shell-card.js (S5). The host seam is `renderCall` / `renderResult` on a
+// lib/worktree/worktree-cards.ts, the renderer that draws on the substrate of
+// lib/cards/shell-card.ts (S5). The host seam is `renderCall` / `renderResult` on a
 // ToolDefinition registered through `defineTool` + `pi.registerTool`
 // (@earendil-works/pi-coding-agent `dist/core/extensions/types.d.ts`).
 //
@@ -835,9 +835,9 @@ const worktreeCreateTool = defineTool({
 // ---- worktree_list (S2, S3) ----
 //
 // Git's own listing is the whole answer: which checkouts exist and which branch each
-// one holds. lib/worktree-registry.js adds the one rule Git does not carry — which of
+// one holds. lib/worktree/worktree-registry.ts adds the one rule Git does not carry — which of
 // them this package created, by the canonical
-// `<repo-parent>/<repo-name>-worktrees/<odd>` directory — and lib/worktree-list.js
+// `<repo-parent>/<repo-name>-worktrees/<odd>` directory — and lib/worktree/worktree-list.ts
 // decides what a reader sees. This front only feeds them. The listing is READ-ONLY:
 // it reads no document (there is none), writes nothing and prunes nothing.
 
@@ -1001,7 +1001,7 @@ async function vanishedCheckouts(git, repoRoot, live, resolvedTarget, after) {
 // S24 name resolution — the ONE place checkout names resolve to
 // checkouts. The `/warp` command and the removal path both call this, never
 // separate logic. A name is the flattened branch
-// slug (`slugifyBranch`, already exported by lib/worktree-git.js), or
+// slug (`slugifyBranch`, already exported by lib/worktree/worktree-git.ts), or
 // `principal` for the principal checkout.
 //
 // `principal` is `{path, branch} | null` (null when git's listing names
@@ -1297,7 +1297,7 @@ function closeSessionString(ctx, method) {
 }
 
 // S7/S8/S9: the active-session refusal, shared by the removal path the warp
-// panel's Ctrl+D drives (lib/worktree-session-guard.js).
+// panel's Ctrl+D drives (lib/worktree/worktree-session-guard.ts).
 //
 // The guard answers one question per checkout: is a live Pi session working
 // there? It reads Gentle Shell's published presence records (heartbeat +
@@ -1674,7 +1674,7 @@ async function executeWorktreeClose(params, ctx, opts) {
   // proceed without it. A refusal mutates nothing and keeps the entry.
   //
   // S61: the confirmation names the checkout's pending changes when it has
-  // any (N files +N/-N read through lib/worktree-changes.js); a clean checkout
+  // any (N files +N/-N read through lib/worktree/worktree-changes.ts); a clean checkout
   // omits the dirty warning.
   //
   // gentle-shell YOLO waives this confirmation for a CLEAN checkout only: that
@@ -1770,7 +1770,7 @@ async function executeWorktreeClose(params, ctx, opts) {
   // active-session recheck just above is an await, and an await is the longest
   // window a swap gets between an identity check and a remover. So the recheck
   // resolves FIRST and the final identity check runs after it, with NO await
-  // between that check and the spawn (lib/worktree-remove.js spawns the
+  // between that check and the spawn (lib/worktree/worktree-remove.ts spawns the
   // git child synchronously, before it returns its promise).
   //
   // LIMITATION, stated rather than papered over: `git worktree remove` takes a
@@ -1981,7 +1981,7 @@ function warpCreatePreflight(ctx) {
 // The handoff's change selection, applied at MOVE time by the command: after
 // every refusal check above and before the switch. A handoff refused before this
 // point mutates NOTHING, and the copy that does run never mutates the source or
-// either index (lib/worktree-changes.js): an unknown file, a destination overlap
+// either index (lib/worktree/worktree-changes.ts): an unknown file, a destination overlap
 // or a drifted snapshot rejects with zero destination mutation. Never throws.
 async function warpHandoffCopyChanges({ git, fromCheckout, targetCwd, changes }) {
   if (!changes || changes.mode === 'none') return { ok: true, copied: null };
@@ -2531,12 +2531,12 @@ function oddSessionId(ctx) {
 // The ODDs THIS session wrote or edited (odd-rail-section T8: S8, S9).
 //
 // S9: this is an ANNOTATION, never the source of truth. What exists and where it lives
-// is the grouped model's answer (`lib/odd-group.js`), and which copy of a name is
-// newest belongs to the rail's row model (`lib/odd-rail-model.js`); the
+// is the grouped model's answer (`lib/odd/odd-group.ts`), and which copy of a name is
+// newest belongs to the rail's row model (`lib/odd/odd-rail-model.ts`); the
 // record below only says "this session touched that document", so the rail can order it
 // first and ask for an immediate refresh instead of waiting for its TTL.
 //
-// S8: the rule is lib/odd-session.js's — a `write` or an `edit` landing on an
+// S8: the rule is lib/odd/odd-session.ts's — a `write` or an `edit` landing on an
 // `odd/tasks/*.md` document. The DECISION lives there, as a pure function of the
 // `{ toolName, paths }` this file already extracts for every other observation
 // (`oddToolNameOf`, `oddTouchedPaths`, `oddEventCwd`), so there is no second
@@ -2564,7 +2564,7 @@ let oddSession = null;
 // ACTIVE branch (`getBranch()`) at `session_start` and after a subagent result is
 // persisted, and it is grown by the live touch record, so a document the session just
 // wrote shows before any history read sees it. Name-keyed, exactly like the model:
-// `railRows` draws only these names (lib/odd-rail-model.js).
+// `railRows` draws only these names (lib/odd/odd-rail-model.ts).
 let oddAssociated = new Set();
 // The section's immediate-refresh request. Unset until the rail binds it (T4), and
 // calling an unset request is a no-op, so a touch never depends on a section existing.
@@ -2729,7 +2729,7 @@ function syncOddAssociation(ctx) {
 // S8 (T8): the resume boundary. `session_start` fires for a new, resumed, forked and
 // reloaded session alike, and the persisted entries are what a resumed session
 // remembers — so the record is rebuilt from them there and nowhere else. A manager that
-// cannot answer restores nothing (lib/odd-session.js skips every garbage entry).
+// cannot answer restores nothing (lib/odd/odd-session.ts skips every garbage entry).
 //
 // T4 (S2, S3): the SAME boundary rebuilds the association, from the active branch.
 // It is a replace, not a merge: a session boundary is a fresh session.
@@ -2747,7 +2747,7 @@ function restoreOddSession(ctx) {
 
 // The worktree guard (S1–S6, S8–S10): one `tool_call` observation that REFUSES the
 // `bash` commands which would take work out of the ODD's own checkout. The decision
-// is `lib/worktree-guard.js`'s — text-only, and only for the `bash` tool — and this
+// is `lib/worktree/worktree-guard.ts`'s — text-only, and only for the `bash` tool — and this
 // is the wiring that hands it the git answers it needs, which is the only part that
 // touches git. Nothing is registered here: the guard adds no command, no tool, no
 // option and no setting (S7).
@@ -2771,7 +2771,7 @@ function readGitTextSync(git, cwd, args) {
 }
 
 // S5: the repository's own default branch, resolved exactly like the create's base
-// (`lib/worktree-create.js`): a local `main`, else the branch `origin/HEAD` names,
+// (`lib/worktree/worktree-create.ts`): a local `main`, else the branch `origin/HEAD` names,
 // else `init.defaultBranch`. A candidate whose ref does not resolve is passed over, so
 // there is no `main`/`master` allowlist. Undefined when nothing resolves — the guard
 // then refuses no switch (S8), because the real default must stay reachable.
@@ -3020,7 +3020,7 @@ async function sessionManagerClassFor(ctx) {
 
 // S4/S9: THIS session's own work — the tools it is executing, its agent-task
 // counters, and its background jobs — as one answer from
-// `lib/worktree-warp-busy.js`: `busy` is true while a tool still executes, an
+// `lib/worktree/worktree-warp-busy.ts`: `busy` is true while a tool still executes, an
 // agent task runs or queues, OR a job runs.
 //
 // The job seam is the one `session-worktree-register.js` already uses:
@@ -3644,10 +3644,10 @@ function warpTransitionRecorded(target, fromCwd, targetCwd) {
 // checkout (YES COPY / NO COPY), while Esc/Ctrl+C cancels the warp with
 // no switch and no mutation. The built-in boolean confirm collapses No
 // and Esc, so the choice rides the existing custom inline single-select
-// (lib/warp-create-picker.js), never an invented API. A clean checkout
+// (lib/worktree/warp-create-picker.ts), never an invented API. A clean checkout
 // never prompts; a summary failure degrades to an ordinary warp (no
 // copy) instead of blocking the scripted path. Copying uses the shared
-// lib/worktree-changes.js transfer (snapshot preflight, destination
+// lib/worktree/worktree-changes.ts transfer (snapshot preflight, destination
 // overlap rejects with zero mutation, dry-run patch validation).
 let warpDirtyAsker = null;
 function setWarpDirtyAsker(asker) {
@@ -3992,7 +3992,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // S5: the QUEUED warp. This session still reports a tool executing, running or
   // queued agent tasks, or an active job, so nothing switches: the request is
   // validated and kept as this session's one pending warp, and
-  // lib/worktree-warp-busy.js re-dispatches the SAME handoff once the counters
+  // lib/worktree/worktree-warp-busy.ts re-dispatches the SAME handoff once the counters
   // drain. What this returns says queued, never moved, and says plainly what it
   // is waiting for.
   if (sessionLoad && sessionLoad.busy === true) {
@@ -4310,7 +4310,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
     currentEntriesList = [];
   }
   // S43 identity reads. The POINT of a session is its ACTIVE branch
-  // filtered to non-bookkeeping entries (lib/worktree-warp-sessions.js):
+  // filtered to non-bookkeeping entries (lib/worktree/worktree-warp-sessions.ts):
   // getEntries() returns every branch while getLeafId() selects the live
   // one, so the leaf travels with the entries. File points are recovered
   // from the file itself (installed _buildIndex rule: the last entry is
@@ -5144,8 +5144,8 @@ function warpPanelRows(hostTui) {
   return Math.min(rows, WARP_PANEL_MAX_ROWS);
 }
 
-// Map lib/checkout-facts.js's per-fact envelopes to the flat shape
-// lib/warp-selector-view.js renders. Each fact stays independently
+// Map lib/worktree/checkout-facts.ts's per-fact envelopes to the flat shape
+// lib/worktree/warp-selector-view.ts renders. Each fact stays independently
 // honest (S9): an unavailable read is the literal `unavailable`, never
 // zero and never an empty list, so the popup can say so.
 function warpFactsForView(entry) {
@@ -5158,7 +5158,7 @@ function warpFactsForView(entry) {
     ? { added: entry.changes.value.added, deleted: entry.changes.value.deleted }
     : "unavailable";
   const compared = entry.aheadBehind && entry.aheadBehind.available === true ? entry.aheadBehind.value : null;
-  // S1: the view is handed NO association. `lib/checkout-facts.js` stopped
+  // S1: the view is handed NO association. `lib/worktree/checkout-facts.ts` stopped
   // reading `issues`/`odd` facts at all, so mapping them here would only
   // project two permanent "unavailable" cells for a worktree that carries
   // neither an issue list nor an ODD document.
@@ -5179,7 +5179,7 @@ function warpFactsForView(entry) {
 }
 
 // Injectable seam for the warp selector's checkout-facts provider (tests):
-// production leaves it null and the loop builds lib/checkout-facts.js. Tests
+// production leaves it null and the loop builds lib/worktree/checkout-facts.ts. Tests
 // inject a deterministic delayed provider to prove the selector mounts before
 // the facts resolve.
 let warpFactsFactory = null;
@@ -5219,7 +5219,7 @@ function warpCheckoutsWithCachedActivity(checkoutFacts, entries) {
 
 // The checkouts the popup hands its view: every row carries its own
 // lastActivity and createdAt, so the VIEW orders the list newest-first and
-// no caller re-sorts (S12, S15). The reads share lib/checkout-facts.js's
+// no caller re-sorts (S12, S15). The reads share lib/worktree/checkout-facts.ts's
 // cache, and a checkout whose value cannot be read keeps no timestamp and
 // sorts last with its reason attached (S9).
 async function warpCheckoutsWithActivity(checkoutFacts, entries) {
@@ -5911,7 +5911,7 @@ function warpEvidenceSummary(evidence) {
 }
 
 // Warp selector loop (human selector): the S4 bottom panel and its extended
-// list from lib/warp-selector-view.js, mounted through `ctx.ui.custom` as a
+// list from lib/worktree/warp-selector-view.ts, mounted through `ctx.ui.custom` as a
 // bottom-anchored, full-width overlay whose height the view computes from its
 // own content (S3). Returns undefined when the interaction resolved (warp,
 // create, delete or cancel) and "fallback" when the host custom UI or the
@@ -6352,7 +6352,7 @@ function oddTerminalRows(hostTui) {
 // S6 (T4): the ONE optional target `/odd <target>` takes — and the reason the
 // refusal sentence keeps exactly the wording it always had. Two shapes are
 // targets: an ABSOLUTE path to an existing `odd/tasks/*.md` document (the rule
-// lib/odd-docs.js scans: directly under that directory, never a dotfile), and a
+// lib/odd/odd-docs.ts scans: directly under that directory, never a dotfile), and a
 // BARE ODD name, which is resolved against the loaded groups below because only
 // the scan knows which names exist. Everything else — a flag, a relative path, a
 // nested path, another extension, a document outside `odd/tasks` — is the
@@ -6437,7 +6437,7 @@ async function oddGroupsFor(repoRoot, roots, all = false) {
   return null;
 }
 
-// D2 (T6): the sentinel `lib/odd-view.js` exports for "this answer was SUPERSEDED,
+// D2 (T6): the sentinel `lib/odd/odd-view.ts` exports for "this answer was SUPERSEDED,
 // do nothing". Resolving it is how a reload reports that it lost the race without
 // touching the frame, the preview scroll or the footer's reload state — the view
 // owns that reading, this file only names it. `Symbol.for` keeps one identity even
@@ -6517,7 +6517,7 @@ function oddModelIsEmpty(groups) {
 }
 
 // S13/T15 (L11): the ONE listing both ODD surfaces draw. The panel's list and the
-// degraded menu are this single value: `lib/odd-listing.js` sorts each group's
+// degraded menu are this single value: `lib/odd/odd-listing.ts` sorts each group's
 // documents with one comparator, emits a duplicate path ONCE, and derives every
 // label — a name that appears once keeps its exact plain text, a repeated name
 // gains the checkout that holds it, and two checkouts with the SAME basename are
@@ -6552,7 +6552,7 @@ function oddListingFor(groups) {
 
 // T17/F3: the model's own groups carrying the LISTING's labels. `applyOddLoad` hands
 // the view what it read, and the view paints a row from `label` when it has one; the
-// labels come from the ONE listing (`lib/odd-listing.js`), keyed by resolved path, so
+// labels come from the ONE listing (`lib/odd/odd-listing.ts`), keyed by resolved path, so
 // the rows the panel paints and the choices the menu offers can never disagree about
 // what a document is called — and two checkouts sharing a basename no longer paint
 // the same text. The groups and documents themselves are handed over untouched (an
@@ -6610,7 +6610,7 @@ function oddMainListing(mainRoot, ranked) {
 }
 
 // S13/T15 (L11/T16): the DEGRADED MENU's listing. 53ae2b2's menu listed a main
-// checkout's documents in the order lib/odd-docs.js ranks them — commit recency,
+// checkout's documents in the order lib/odd/odd-docs.ts ranks them — commit recency,
 // then display name — and that sequence is kept here: main's own documents are
 // read through the SAME awaited ranking the panel's `r` uses, handed to main's
 // group (`oddGroupsWithRankedMain`), and each carries the index it landed at so
@@ -7042,7 +7042,7 @@ async function executeOdd(rawArgs, ctx) {
       : [];
   };
   // T18/L11: the model a load hands the view with main's RANKED order — main's own
-  // documents read through lib/odd-docs.js's reader (commit recency, then display name),
+  // documents read through lib/odd/odd-docs.ts's reader (commit recency, then display name),
   // exactly the order the startup rank and `r` land, merged into main's group by
   // `oddGroupsWithRankedMain`. Nothing is re-ranked here. `null` answers a generation a
   // newer load has already superseded, so a read that lost the race is never applied.
@@ -7249,7 +7249,7 @@ function filesSessionWorktreeRoots(ctx) {
 //
 // TRANSVERSAL, like `/files`: it needs only git (the board lives in the clone's
 // git common dir, shared by every worktree and session) and takes no module
-// switch and no `gh`. The body is `lib/tasks-panel.js`; this registration only
+// switch and no `gh`. The body is `lib/tasks/tasks-panel.ts`; this registration only
 // supplies the host seams, so the panel runs without Pi in its own tests.
 // ---------------------------------------------------------------------------
 
@@ -7281,7 +7281,7 @@ async function tasksSeams() {
     // Every read is `--state open` — a closed or merged pull request is never listed — and
     // `mine` is the two bounded reads the `/prs` rail already names, authored by me and with my
     // review requested, merged and deduplicated by number with the authored read first;
-    // `all` is every open pull request. The qualifiers come from `lib/gh-prs.js`, so the board
+    // `all` is every open pull request. The qualifiers come from `lib/issues/gh-prs.ts`, so the board
     // asks the same search vocabulary the rail does.
     listPullRequests: async (cwd, scope) => {
       if (scope === 'all') return tasksPullRequestList(git, cwd, null);
@@ -7364,7 +7364,7 @@ async function tasksSeams() {
 }
 
 // S7: ONE bounded issue read of the picker's list — fixed argv, number and title, and a search
-// qualifier the caller supplies from the vocabulary `lib/gh-issues.js` already speaks for the
+// qualifier the caller supplies from the vocabulary `lib/issues/gh-issues.ts` already speaks for the
 // `/issues` panel's own buckets, so no second query language is invented here. `--state open`
 // shapes the search too (gh keeps the two together), so neither list can carry a closed issue. A
 // body that is not a list of rows is an answer the box shows, never a throw.
@@ -7743,7 +7743,7 @@ function observeTasksIssue(event, ctx) {
 // ---------------------------------------------------------------------------
 // `/issues` (T3 S1,S3): a full-screen issues reader over the CURRENT checkout's
 // repository issues, through this package's own migrated pieces
-// (lib/gh-issues.js for `gh`, lib/issues-view.js for the pure view).
+// (lib/issues/gh-issues.ts for `gh`, lib/issues/issues-view.ts for the pure view).
 //
 // GATED INVOCATION: the command is registered eagerly at load so it is always
 // discoverable; the session-start `gh` check only decides whether it may open.
@@ -7837,7 +7837,7 @@ const ISSUES_SIDEBAR_FORCED_FLOOR_MS = 5000;
 // from `loading…`.
 const ISSUES_SIDEBAR_DRAWN_WINDOW_MS = 120000;
 // S4 (issues-startup-performance T3): the ONE bound the read cache and its disk
-// half share. `lib/related-issues-cache.js` measures how long a FULL read stays
+// half share. `lib/issues/related-issues-cache.ts` measures how long a FULL read stays
 // authoritative from the last full apply; the loader holds a stored entry to the
 // SAME bound before it hydrates it, so persistence can never turn a stale entry
 // into a fresh one.
@@ -7858,9 +7858,9 @@ let issuesSidebarDisposer = null;
 let issuesSidebarApi = null;
 let issuesSidebarSubscribed = false;
 // S9 (issues-sidebar T14): the process-local cache of the three scoped issue
-// views. It is pure (`lib/related-issues-cache.js`), keyed by the PROVEN repository
+// views. It is pure (`lib/issues/related-issues-cache.ts`), keyed by the PROVEN repository
 // identity, and it is the layer that decides what a read means. Its DISK half is
-// `lib/issues-cache-store.js` (S4/T3 of issues-startup-performance), reached from
+// `lib/issues/issues-cache-store.ts` (S4/T3 of issues-startup-performance), reached from
 // the async loader alone; a session boundary no longer clears these entries.
 let issuesSidebarCache = null;
 // S4 (T3): the disk half, built lazily like the cache. Missing or broken, the
@@ -8043,7 +8043,7 @@ function githubItemOpenInBrowser(hostTui, cwd, kind, number, pinnedIdentity) {
     // NOT suspended for it: stopping and restarting Pi's renderer to open a URL
     // left the screen on the plain shell, repainting nothing (the reported bug,
     // and why this is a plain bounded read now). Opening a browser is not an
-    // interactive child; `lib/open-external.js` stays the one opener that
+    // interactive child; `lib/shared/open-external.ts` stays the one opener that
     // suspends, because an editor really does need the terminal.
     return (async () => {
       const res = await git.runArgvAsync(bin, argv, { cwd, timeoutMs: 30000 });
@@ -8578,7 +8578,7 @@ let prsPanelOpenTimer = null;
 let prsPanelOpenHint = null;
 
 // The pull-request client is built ONCE per extension load and keeps the issue
-// client INJECTED: `lib/gh-prs.js` refuses to require it (package-surface pins
+// client INJECTED: `lib/issues/gh-prs.ts` refuses to require it (package-surface pins
 // that), and the injected instance is the one whose runner seam and scope cache
 // every read here shares with `/issues`.
 let prsBoundClient = null;
@@ -9359,7 +9359,7 @@ function issuesGateMessage(error) {
 // a sidebar github sidebar, pues no serian funcionales". So there is no dim line, no
 // startup notice and no refusal line for that host: with nothing registered there
 // is nothing to draw, announce or refuse. The decision is REGISTRATION-TIME and
-// LOCAL — one PATH walk through `lib/which-command.js`, never a child process and
+// LOCAL — one PATH walk through `lib/shared/which-command.ts`, never a child process and
 // never a `gh` invocation "to see whether gh exists" — and it covers exactly two
 // registrations: the `/issues` command and the `GITHUB` rail section.
 //
@@ -10332,7 +10332,7 @@ function registerBashDesignRows(api) {
 }
 
 // ---------------------------------------------------------------------------
-// The user's own prompt, as a card (`lib/user-prompt-card.js`).
+// The user's own prompt, as a card (`lib/cards/user-prompt-card.ts`).
 //
 // The shell API has no surface for a prompt, so this card is a prototype shim: Pi's
 // `UserMessageComponent.prototype.render` is wrapped. The class is resolved through
@@ -10587,7 +10587,7 @@ function registerDiffDesignRows(api) {
 }
 
 // modular-tools: the module switches. `Codegraph+`, `Worktrees+`, `Skills+` and `Comments+` live on
-// the shell API's own `Tools` page as plain Off/On rows (`lib/modules.js`), persisted in this
+// the shell API's own `Tools` page as plain Off/On rows (`lib/shared/modules.ts`), persisted in this
 // package's store. They are read ONCE per registration episode, below: a change lands on
 // the next load, and the row says so through the session's own notifier. All four are OFF
 // until someone turns them on, and `Codegraph+` needs the CLI before it can be.
@@ -10602,7 +10602,7 @@ function registerModuleRows(api) {
   try {
     if (!api || typeof api.registerRows !== "function") return;
     const modules = libRequire("modules.js");
-    // S2/S3: a kept `Codegraph+` switch wires the MCP entry and the agents' tools.json (`lib/codegraph-session.js`).
+    // S2/S3: a kept `Codegraph+` switch wires the MCP entry and the agents' tools.json (`lib/codegraph/codegraph-session.ts`).
     api.registerRows(modules.moduleRowsProvider({
       api,
       notify: notifyModulesChange,
@@ -10614,7 +10614,7 @@ function registerModuleRows(api) {
 }
 
 // card-message: the `Card message` line (`default` | `chat`) on the shell API's own `Cards` page
-// (`lib/card-message.js`), a tool-design line like `Card file`. Its `chat` value gates the user
+// (`lib/cards/card-message.ts`), a tool-design line like `Card file`. Its `chat` value gates the user
 // prompt card and the `## User identity` prompt section, read live on every paint; the shell API
 // owns the row, the stored choice and the repaint. Registered beside the other designs, on the same
 // published object and in the same episode, so a republished shell API gets it again.
@@ -10706,7 +10706,7 @@ function registerIssuesSidebar(pi) {
 // ---------------------------------------------------------------------------
 // The ODD rail (odd-rail-section T4: S1, S2, S5, S6, S9, S12, S13). A SECOND
 // section beside the issues one, answered by the same shell API object and by the
-// package's own `lib/odd-rail-section.js` factory. It is the sibling of
+// package's own `lib/odd/odd-rail-section.ts` factory. It is the sibling of
 // `registerIssuesSidebar` above, not a part of it: same gate, same subscription,
 // same teardown, different read.
 //
@@ -11123,7 +11123,7 @@ function preloadIssuesSidebar(handleBefore, wasDrawn) {
 // S10 (T9): the result of a `bash` call whose COMMAND mutates a GitHub issue or
 // pull request is the one moment the plugin knows something changed, so it forces
 // ONE read right after that tool ends. The decision is the classifier's
-// (`lib/issues-bash-mutation.js`, text only, no child process), and the cap is the
+// (`lib/issues/issues-bash-mutation.ts`, text only, no child process), and the cap is the
 // section's (`forceRefresh`, L9: one forced read per 5 s, so a script running
 // several `gh` writes cannot storm the API). Nothing happens for a non-`bash`
 // tool — the classifier never even runs — and nothing happens while the section
@@ -11729,7 +11729,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // The card is cosmetic.
   }
   // The image card, through the same host hook and OUTSIDE every module switch: `image_generate` is
-  // the ONE image tool (`lib/image-generation/tool.js`) and ships no renderer of its own, so Pi draws
+  // the ONE image tool (`lib/image-generation/tool.ts`) and ships no renderer of its own, so Pi draws
   // its plain box and the shell's card style never reaches it. While the shell API's `Card tool` line
   // answers `activity` for it, the call and its answer are drawn on the card substrate — the tool's
   // name and the model it sent, the prompt, and the saved path with the image size (S3). Any other

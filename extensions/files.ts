@@ -28,11 +28,11 @@ import * as path from "node:path";
 // The file picker over one checkout of this clone.
 //
 // The command JOINS the modules that already own each half and decides nothing
-// they own: `lib/files-index.js` lists Git's files with their change state and
-// reads one bounded preview, `lib/files-orders.js` builds the three orders,
-// `lib/files-preview.js` paints the preview pane's cells, `lib/files-insert.js`
-// formats the text Enter pastes, `lib/files-scope-detail.js` reads the scope's
-// Git facts, and `lib/files-scope-view.js` / `lib/files-picker-view.js` paint the
+// they own: `lib/files/files-index.ts` lists Git's files with their change state and
+// reads one bounded preview, `lib/files/files-orders.ts` builds the three orders,
+// `lib/files/files-preview.ts` paints the preview pane's cells, `lib/files/files-insert.ts`
+// formats the text Enter pastes, `lib/files/files-scope-detail.ts` reads the scope's
+// Git facts, and `lib/files/files-scope-view.ts` / `lib/files/files-picker-view.ts` paint the
 // two overlays. This front resolves the scopes from the package's own worktree
 // seam and ownership rule, mounts the two overlays, pastes the insertion and
 // hands the terminal to the editor.
@@ -169,7 +169,7 @@ function filesComparison(detailLib, scope) {
  * The two numbers a scope row and its detail line show. The uncommitted set
  * is the picker's own listing (`state !== "clean"`) and its newest mtime is "the
  * age of the last modification"; the line above the footer is
- * `lib/files-scope-detail.js`, measured against the SAME ref the scope's badges
+ * `lib/files/files-scope-detail.ts`, measured against the SAME ref the scope's badges
  * came from (`filesComparison`): the principal checkout's own branch for every
  * worktree, and the remote branch the principal checkout tracks for the `main`
  * row. A read that failed leaves its fields absent, so the step paints less
@@ -296,7 +296,7 @@ async function filesScopeLists(cwd, ctx) {
 }
 
 /**
- * Enter's payload. The insertion form is `lib/files-insert.js`'s alone
+ * Enter's payload. The insertion form is `lib/files/files-insert.ts`'s alone
  * (`@` plus the path from the session cwd for a file of this checkout, the real
  * absolute path for any other checkout), it goes into the editor through the
  * host's own paste seam, and NOTHING is sent: the message stays unsent.
@@ -331,7 +331,7 @@ function filesInsert(ctx, insertLib, scope, cwd, request, notify) {
  * `finish` guarantees that), and this stops the terminal BEFORE the editor takes
  * it — the same suspend/resume the odd viewer uses — so no frame is torn and the
  * one full repaint happens after the editor EXITS. The opener is the shared
- * `lib/open-external.js` one, so a missing $VISUAL/$EDITOR is its own sentence,
+ * `lib/shared/open-external.ts` one, so a missing $VISUAL/$EDITOR is its own sentence,
  * reported here.
  */
 async function filesOpenEditor(hostTui, absolutePath, notify) {

@@ -121,7 +121,7 @@ test('the rows come from the renderer the caller names, and the theme table with
 });
 
 test('a document that cannot be drawn answers no rows, so the caller keeps its plain source', () => {
-  const rowsOf = (markdownClass, extra) => markdownRows(extra?.source ?? '# A', {}, 40, markdownClass);
+  const rowsOf = (markdownClass, extra?: any) => markdownRows(extra?.source ?? '# A', {}, 40, markdownClass);
   assert.deepEqual(rowsOf(null), [], 'a host that has none');
   assert.deepEqual(rowsOf(() => { throw new Error('constructor exploded'); }), [], 'a renderer that throws before returning a component');
   assert.deepEqual(rowsOf(class { render() { throw new Error('render exploded'); } }), [], 'a renderer that throws while drawing');

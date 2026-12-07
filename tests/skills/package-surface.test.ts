@@ -304,8 +304,8 @@ describe('manifest', () => {
       path.join('extensions', 'video.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
       // credential suite that once carried the deleted login name.
-      path.join('tests', 'image', 'image-auth.test.js'),
-      path.join('tests', 'skills', 'package-surface.test.js'),
+      path.join('tests', 'image', 'image-auth.test.ts'),
+      path.join('tests', 'skills', 'package-surface.test.ts'),
     ]) {
       assert.ok(files.some((file) => path.relative(ROOT, file) === required), `${required} is scanned`);
     }

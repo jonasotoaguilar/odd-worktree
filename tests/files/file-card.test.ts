@@ -130,7 +130,7 @@ const NATIVE = Object.freeze({ kind: 'native' });
  * its release, and the ONE optional reader this card asks. `selection` is an answer or a
  * function of the tool being drawn; `asked` collects every question.
  */
-function publishedShellApi(selection, asked) {
+function publishedShellApi(selection?: any, asked?: any) {
   return {
     schema: 'odd-worktree/shell-api',
     version: 1,
@@ -144,7 +144,7 @@ function publishedShellApi(selection, asked) {
 }
 
 /** Publish a shell API on the slot the host publishes it on, and hand it back. */
-function publishShellApi(selection, asked) {
+function publishShellApi(selection?: any, asked?: any) {
   const api = publishedShellApi(selection, asked);
   globalThis[SHELL_API_SLOT] = api;
   return api;
@@ -152,7 +152,7 @@ function publishShellApi(selection, asked) {
 
 // ---- the resolver under test ----
 
-function fileResolver(options) {
+function fileResolver(options?: any) {
   const registered = [];
   const cards = createFileCardResolver({
     metrics,
@@ -166,13 +166,13 @@ function fileResolver(options) {
 }
 
 /** A host that draws the three file tools itself, in the DEFAULT shell: Pi's `read` and `write` renderers declare no shell, so the host wraps them in its own box. */
-const HOST = {
+const HOST: any = {
   renderCall: () => ({ render: () => ['host read call'], invalidate() {} }),
   renderResult: () => ({ render: () => ['host read result'], invalidate() {} }),
 };
 
 /** A host renderer that frames itself: Pi's `edit` declares `renderShell: 'self'`, and the host draws NO box around it. */
-const HOST_EDIT = {
+const HOST_EDIT: any = {
   renderShell: 'self',
   renderCall: () => ({ render: () => ['host edit call'], invalidate() {} }),
   renderResult: () => ({ render: () => ['host edit result'], invalidate() {} }),
@@ -194,17 +194,17 @@ function assertBlankRow(row, width) {
 const SKILL = 'lib/skills/one/SKILL.md';
 const ODD = 'odd/tasks/cards-skill-odd.md';
 
-function callRows(resolver, tool, args, theme, width = 60, context = { isPartial: false }) {
+function callRows(resolver, tool, args, theme, width = 60, context: any = { isPartial: false }) {
   return resolver(tool, () => HOST).renderCall(args, theme, context).render(width);
 }
 
-const callRow = (resolver, tool, args, theme, context = { isPartial: false }) => callRows(resolver, tool, args, theme, 60, context)[0];
+const callRow = (resolver, tool, args, theme, context: any = { isPartial: false }) => callRows(resolver, tool, args, theme, 60, context)[0];
 
-function resultRows(resolver, tool, args, result, options = { isPartial: false }, theme = plainTheme, width = 60, context = {}) {
+function resultRows(resolver, tool, args, result, options: any = { isPartial: false }, theme = plainTheme, width = 60, context: any = {}) {
   return resolver(tool, () => HOST).renderResult(result, options, theme, { args, ...context }).render(width);
 }
 
-const textResult = (text, extra) => ({ content: [{ type: 'text', text }], details: {}, ...(extra ?? {}) });
+const textResult = (text, extra?: any) => ({ content: [{ type: 'text', text }], details: {}, ...(extra ?? {}) });
 
 /** The visible text of a cell, with the ANSI a real theme paints and the tags the fake theme wraps it in removed. */
 const unpaint = (value) => stripAnsi(value).replace(/<\/?[a-zA-Z][a-zA-Z0-9]*>/g, '');
@@ -607,7 +607,7 @@ test('S1: a write is covered by the Card tool line, so its file card paints and 
  * tool no line names is `not-covered`; a scope that declines the call, and a call that arrives with
  * no arguments at all, are `native`; everything else is the design.
  */
-function scopedShellApi(design, asked) {
+function scopedShellApi(design, asked?: any) {
   return {
     schema: 'odd-worktree/shell-api',
     version: 1,
@@ -625,7 +625,7 @@ function scopedShellApi(design, asked) {
   };
 }
 
-function publishScoped(design, asked) {
+function publishScoped(design, asked?: any) {
   const api = scopedShellApi(design, asked);
   globalThis[SHELL_API_SLOT] = api;
   return api;
@@ -649,7 +649,7 @@ test('S4: the gate asks the shell API with the call\'s own arguments', () => {
 test('S3: a scoped claim paints a write and an edit of a skill or an ODD artifact, and only those', () => {
   publishScoped(toolsActivityDesign());
   const resolver = fileResolver();
-  const cases = [
+  const cases: any = [
     [SKILL, { content: '# x\n' }, /▤ skill/u, /one\/SKILL\.md/u],
     [ODD, { oldText: 'a', newText: 'b' }, /📑 odd/u, /cards-skill-odd\.md/u],
     ['odd/work/plan.md', { content: '# x\n' }, /📑 odd/u, /plan\.md/u],
@@ -946,6 +946,10 @@ test('the same card is drawn in both styles, and the style is read on every pain
  * `codeBlock`, a quote through `quoteBorder` and `quote`, and a rule through `hr`.
  */
 class OutlineMarkdown {
+  source: any;
+  theme: any;
+  padding: any;
+
   constructor(source, paddingX, paddingY, theme) {
     this.source = source;
     this.theme = theme;
@@ -1537,7 +1541,7 @@ const READ_ARGS = { path: 'src/app.js', offset: 4, limit: 3 };
  * scope tried first for a skill or an ODD path. ONE stored value per line, as the shell API keeps it,
  * so a line's answer for one of its tools is its answer for all of them.
  */
-function twoLineShellApi(values, asked) {
+function twoLineShellApi(values, asked?: any) {
   const answer = (line) => (values[line] === 'native' ? NATIVE : { kind: 'design', design: { id: values[line] } });
   return {
     schema: 'odd-worktree/shell-api',
@@ -1570,14 +1574,14 @@ function rolesTheme() {
   };
 }
 
-function publishLines(values, asked) {
+function publishLines(values, asked?: any) {
   const api = twoLineShellApi(values, asked);
   globalThis[SHELL_API_SLOT] = api;
   return api;
 }
 
 /** The seam `extensions/odd-worktree-tools.ts` hands the card: Pi's highlighter and language mapper. */
-function agentSeam(language = 'javascript') {
+function agentSeam(language: any = 'javascript') {
   const asked = [];
   const paths = [];
   return {
@@ -1702,7 +1706,7 @@ function roleCodedTheme() {
  * — a top rule for the call, and the body between its sides plus the closing rule for the result,
  * every cell in its state role (`success` once the call settled).
  */
-function chainReadCard(theme, tone = CARD_TONE.SUCCESS) {
+function chainReadCard(theme, tone = CARD_TONE.SUCCESS): any {
   const card = { title: '≡ read', subtitle: 'src/app.js:1-3', tone, glyph: '≡' };
   return {
     renderShell: 'self',
@@ -1730,7 +1734,7 @@ function chainReadCard(theme, tone = CARD_TONE.SUCCESS) {
  * its own card hides the body (an empty read, the `minimal` level). No body row exists for a pane to
  * take, and the closing rule is still the one frame the card wears.
  */
-function closingOnlyChain(theme, tone = CARD_TONE.SUCCESS) {
+function closingOnlyChain(theme, tone = CARD_TONE.SUCCESS): any {
   return {
     renderShell: 'self',
     renderCall: () => ({ render: () => [], invalidate() {} }),
@@ -1780,7 +1784,7 @@ function frameBytes(row, columns) {
 const READ_SOURCE = ['const a = 1;', 'const b = 2;', 'const c = 3;', 'const d = 4;', 'const e = 5;'].join('\n');
 
 /** The rows one plain `read` result draws, with the `Card file` line answering `color`. */
-function readResultRows(theme, chain, width = 60, options = { isPartial: false }, args = READ_ARGS, text = READ_SOURCE) {
+function readResultRows(theme, chain, width = 60, options: any = { isPartial: false }, args: any = READ_ARGS, text = READ_SOURCE) {
   publishLines(fileDesignOn());
   return fileResolver({ agent: agentSeam().agent })('read', () => chain)
     .renderResult(textResult(text), options, theme, { args, ...options })

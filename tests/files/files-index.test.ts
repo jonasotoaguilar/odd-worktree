@@ -75,7 +75,7 @@ function fakeRunner(answer) {
   return { run, calls };
 }
 
-function gitAnswer({ listing = '', status = '', root } = {}) {
+function gitAnswer({ listing = '', status = '', root }: any = {}) {
   return (args) => {
     if (args[0] === 'ls-files') return { status: 0, stdout: listing, stderr: '' };
     if (args[0] === '--no-optional-locks') return { status: 0, stdout: status, stderr: '' };
@@ -339,7 +339,7 @@ const COMMIT_ARGV = (comparison) => [
   '--',
 ];
 
-function worktreeAnswer({ listing = '', commits = '', status = '', root } = {}) {
+function worktreeAnswer({ listing = '', commits = '', status = '', root }: any = {}) {
   return (args) => {
     if (args[0] === 'ls-files') return { status: 0, stdout: listing, stderr: '' };
     if (args[0] === 'diff') return { status: 0, stdout: commits, stderr: '' };
@@ -477,7 +477,7 @@ function realGit(root) {
     GIT_CONFIG_GLOBAL: os.devNull,
     GIT_ALLOW_PROTOCOL: 'file',
   };
-  const run = (args, opts = {}, extra = {}) => spawnSync('git', args, {
+  const run = (args, opts: any = {}, extra = {}) => spawnSync('git', args, {
     cwd: opts.cwd === undefined ? root : opts.cwd,
     timeout: opts.timeoutMs === undefined ? 15_000 : opts.timeoutMs,
     encoding: 'utf8',

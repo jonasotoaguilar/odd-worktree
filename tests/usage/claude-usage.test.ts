@@ -90,7 +90,7 @@ function payload() {
   };
 }
 
-function response(data = payload(), options = {}) {
+function response(data: any = payload(), options: any = {}) {
   return { ok: true, redirected: false, url: USAGE_URL, json: async () => data, ...options };
 }
 
@@ -690,7 +690,7 @@ describe('the request', () => {
 });
 
 describe('the source it registers', () => {
-  const sourceFor = (providerId, onReadiness) => createUsageSource(providerId, { onReadiness });
+  const sourceFor = (providerId, onReadiness?: any) => createUsageSource(providerId, { onReadiness });
 
   test('one source per served provider id, with exactly the four contract keys', () => {
     // `claude-bridge` is where a Claude subscription run through the bridge lists itself, so it gets the

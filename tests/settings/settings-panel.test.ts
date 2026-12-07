@@ -43,7 +43,7 @@ function text(view, width = 60) {
 }
 
 /** One toggle line: consecutive rows sharing `choice.setting`, exactly what a provider returns. */
-function toggle({ category, setting, label, values, read, write, defer = true, action }) {
+function toggle({ category, setting, label, values, read, write, defer = true, action }: any) {
   return values.map((value) => ({
     category,
     label,

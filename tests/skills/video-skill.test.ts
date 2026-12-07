@@ -1514,7 +1514,7 @@ describe('the generated clip reference', () => {
       [['narrate'], /not seeded/i],
       [['video_generate'], /seeded/],
       [['video_compose'], /guaranteed[^|]*HyperFrames/i],
-    ]) {
+    ] as any) {
       const row = rowOf(operations[0]);
       assert.ok(row !== undefined, `generate.md states the promise of ${operations[0]}`);
       for (const name of operations) {

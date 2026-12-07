@@ -30,8 +30,8 @@ const {
   toggleEveryFold,
 } = require('../../lib/files/files-orders.ts');
 
-function entry(path, state, mtimeMs) {
-  const value = { path, state };
+function entry(path, state, mtimeMs?: any) {
+  const value: any = { path, state };
   if (mtimeMs !== undefined) value.mtimeMs = mtimeMs;
   return value;
 }
@@ -310,10 +310,10 @@ describe('fold state is per order (S10)', () => {
   test('holderGroup names the group row that holds a file row (S24)', () => {
     for (const order of ['tree', 'ext']) {
       const rows = buildRows(ENTRIES, { order });
-      const byPath = new Map(rows.map((row, index) => [row, index]));
+      const byPath: any = new Map(rows.map((row, index) => [row, index]));
       for (const [row, index] of byPath) {
         if (row.kind !== 'file' || row.depth === 0) continue;
-        const holder = holderGroup(rows, index);
+        const holder: any = holderGroup(rows, index);
         // The file's parent folder (tree) or its extension group (ext) is the
         // nearest group row above it, one depth shallower.
         assert.equal(holder.kind, 'group', `${order}: ${row.entry.path} has a holder`);

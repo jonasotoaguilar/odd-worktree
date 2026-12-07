@@ -190,7 +190,7 @@ function preview(lines) {
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function mount(options = {}) {
+function mount(options: any = {}) {
   const calls = { insert: [], open: [], close: 0, render: 0 };
   let renders = 0;
   const view = createFilesPickerView({
@@ -232,7 +232,7 @@ function mount(options = {}) {
 }
 
 // A mounted panel that already paints its listing and its first preview.
-async function open(options = {}) {
+async function open(options: any = {}) {
   const mounted = mount(options);
   const width = options.width === undefined ? WIDTH : options.width;
   mounted.view.render(width);
@@ -258,7 +258,7 @@ function listCell(rows, text) {
   return (rows[rowOf(rows, text)].split(' │ ')[0] || '').replace(/^│ /, '');
 }
 
-function footerOf(rows) {
+function footerOf(rows, _width?: any) {
   return rows[rows.length - 2].replace(/^│ /, '').replace(/ +│$/, '');
 }
 
@@ -2324,7 +2324,7 @@ describe('the preview focus (S2, S3)', () => {
 describe('a fragment is chosen with tab and saved with its comment (S3, S4)', () => {
   const LINES = ['alpha', 'beta', 'gamma', 'delta'];
 
-  async function previewFocus(options = {}) {
+  async function previewFocus(options: any = {}) {
     const mounted = await open({ loadPreview: async () => preview(LINES), ...options });
     mounted.view.handleInput('right');
     return mounted;
@@ -2460,7 +2460,7 @@ describe('a stored fragment is deselected, edited and never nested (S3, S4, S5, 
 
   // A panel holding the fragment `1-2` with the comment `note`, its line focus
   // resting on the fragment's last line — the state S3 asks about.
-  async function withStoredFragment(options = {}) {
+  async function withStoredFragment(options: any = {}) {
     const mounted = await open({ loadPreview: async () => preview(LINES), ...options });
     mounted.view.handleInput('right');
     mounted.view.handleInput('tab');
@@ -2673,7 +2673,7 @@ describe('a comment paints as a block of prose (S12, S13)', () => {
   const total = LINES.length;
 
   /** A panel whose focused file holds the fragment 1-2 with `text` as its comment. */
-  async function withComment(text, options = {}) {
+  async function withComment(text, options: any = {}) {
     const mounted = await open({ loadPreview: async () => preview(LINES), ...options });
     mounted.view.handleInput('right');
     mounted.view.handleInput('tab');
@@ -2902,7 +2902,7 @@ describe('a file holding a fragment is marked in the list (S5, S11)', () => {
 // leave a file in both, and the whole-file note key belongs to the whole-file mode
 // alone.
 describe('one selection mode per file (S11)', () => {
-  const panel = (options = {}) => open({
+  const panel = (options: any = {}) => open({
     ...options,
     loadPreview: options.loadPreview === undefined
       ? async (path) => preview([`${path} one`, `${path} two`])
@@ -2971,7 +2971,7 @@ describe('one selection mode per file (S11)', () => {
 // whole-file mark, `tab` on it drops every fragment it holds, and the footer states
 // what the focused row allows.
 describe('the fragments-only row in the list (S1, S2, S7, S8, S9)', () => {
-  const panel = (options = {}) => open({
+  const panel = (options: any = {}) => open({
     ...options,
     loadPreview: options.loadPreview === undefined
       ? async (path) => preview([`${path} one`, `${path} two`])
@@ -3385,7 +3385,7 @@ describe('a stored fragment marks its row and paints no band (S4)', () => {
   const LINES = ['alpha', 'beta', 'gamma', 'delta'];
 
   /** A panel whose focused file holds one stored fragment on line 1, the list focused. */
-  async function withFragment(options = {}) {
+  async function withFragment(options: any = {}) {
     const mounted = await open({ loadPreview: async () => preview(LINES), ...options });
     mounted.view.handleInput('right');
     mounted.view.handleInput('tab'); // line 1 starts a fragment
@@ -3446,7 +3446,7 @@ describe('a stored fragment marks its row and paints no band (S4)', () => {
 
 // S4, PRESERVE: the focus band is the pane's ONLY background. The focused line and the range
 // being chosen keep `selectedBg`, the band every focused row of this repo wears (the range is
-// asserted beside it in `tools/files-preview.test.js`), a comment row is never banded, nothing
+// asserted beside it in `tests/files/files-preview.test.ts`), a comment row is never banded, nothing
 // else carries a background, and the mark and the comment box keep `customMessageLabel` as
 // their FOREGROUND role.
 describe('the focus band is the pane’s only background (S4, PRESERVE)', () => {
@@ -3554,7 +3554,7 @@ describe('degradations (S1, S15)', () => {
 // holds, the `c comment` hint that belongs to the preview focus alone, and an
 // `enter` that carries the selection alone.
 describe('the list polish (S1, S2, S3, S5, S7)', () => {
-  const panel = (options = {}) => open({
+  const panel = (options: any = {}) => open({
     ...options,
     loadPreview: options.loadPreview === undefined
       ? async (path) => preview([`${path} one`, `${path} two`])
@@ -3563,7 +3563,7 @@ describe('the list polish (S1, S2, S3, S5, S7)', () => {
 
   // A panel whose focused file holds the two fragments 1-1 and 2-2, each with its own
   // comment, the list focus back on that row: the state S3 asks about.
-  async function fragmentsOnly(options = {}) {
+  async function fragmentsOnly(options: any = {}) {
     const mounted = await panel(options);
     mounted.view.handleInput('right');
     mounted.view.handleInput('tab');

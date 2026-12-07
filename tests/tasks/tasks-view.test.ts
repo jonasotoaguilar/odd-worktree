@@ -53,7 +53,7 @@ const GUIDE = GUIDE_HEADINGS.join('\n\n');
 // done: #5 "Closed" (PR 12, named session), #6 "Lost" (no session, PR 13)
 function sample() {
   let current = board.emptyBoard();
-  const add = (title, description) => {
+  const add = (title, description?) => {
     current = board.createTask(current, { title, description }, T0 + current.nextId).board;
   };
   add('Write docs', 'Document the board in the README.\nSecond line.');
@@ -104,7 +104,7 @@ function languageStore(initial = {}) {
   return { api, documents, writes };
 }
 
-function mount(options = {}) {
+function mount(options: any = {}) {
   // S10: the language document, published the way the shell API publishes it. A mount that names
   // none is a session with no shell API at all: the panel reads `es` and persists nothing.
   if (options.shellApi === undefined) delete globalThis[SHELL_SLOT];
@@ -574,7 +574,7 @@ describe('a done card (S7, S8)', () => {
       ['its old owner', {}],
       ['a /warp fork', { sessionId: 'sess-child', sessionIds: ['sess-child', OWNER] }],
       ['a stranger', { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] }],
-    ]) {
+    ] as any) {
       const m = mount({ board: closedAt(RENDER_NOW - DAY), ...options });
       doneFocus(m);
       assert.doesNotMatch(footer(m), /p pr/, name);
@@ -719,7 +719,7 @@ describe('intents', () => {
 describe('every manual move asks first, and any session may make it (S15)', () => {
   const footer = (m) => footerOf(m.screen(170));
   const stranger = { sessionId: 'sess-nobody', sessionIds: ['sess-nobody'] };
-  const cases = [
+  const cases: any = [
     ['backlog to in progress', null, 's', 'enter started #1', { to: 'in_progress', id: 1 }],
     ['in progress to backlog', 'right', 's', 'enter cancel #3', { to: 'backlog', id: 3 }],
     ['in progress to done', 'right', 'f', 'enter done #3', { to: 'done', id: 3 }],
@@ -783,7 +783,7 @@ describe('every manual move asks first, and any session may make it (S15)', () =
 // (`enter delete #3`, `enter started #3`, `enter save #3`).
 describe('enter is the confirmation key of every ask (S3)', () => {
   const footer = (m) => footerOf(m.screen(170));
-  const cases = [
+  const cases: any = [
     ['delete', (m) => m.press('d'), 'enter delete #1', ['delete', 1]],
     ['backlog to in progress', (m) => m.press('s'), 'enter started #1', ['move', 1]],
     ['in progress to backlog', (m) => m.press('right', 's'), 'enter cancel #3', ['move', 3]],
@@ -2280,7 +2280,7 @@ describe('the silent scroll aliases (S3)', () => {
 
   test('no footer names a ctrl alias of a move or a scroll — only the form\'s own ctrl+s (S8)', () => {
     const ready = { loading: false, rows: [{ number: 12, title: 'Add the board', state: 'OPEN' }], error: null };
-    const states = [
+    const states: any = [
       ['backlog', () => {}],
       ['in progress', (m) => m.press('right')],
       ['done', (m) => m.press('right', 'right')],

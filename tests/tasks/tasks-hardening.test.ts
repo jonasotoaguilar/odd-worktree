@@ -26,7 +26,7 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const T0 = 1_700_000_000_000;
-const add = (title, description) => (current) => board.createTask(current, { title, description }, T0);
+const add = (title, description?) => (current) => board.createTask(current, { title, description }, T0);
 // D19: the board's text is the claim tag, a blank line, then the deep brief.
 const body = (text) => String(text).split('\n').slice(2).join('\n');
 const tagOf = (text) => String(text).split('\n')[0];

@@ -48,7 +48,7 @@ describe('sessionLineage', () => {
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-sessions-')); });
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-  function writeSession(name, id, parent) {
+  function writeSession(name, id, parent?) {
     const file = path.join(dir, `${name}.jsonl`);
     const header = { type: 'session', id, ...(parent ? { parentSession: parent } : {}) };
     fs.writeFileSync(file, `${JSON.stringify(header)}\n{"type":"message"}\n`);

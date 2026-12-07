@@ -67,7 +67,7 @@ const LOCAL_ROWS = [
 const NOT_READY = 'OpenAI is not connected or installed, so it cannot be the image provider.';
 const NOT_INSTALLED = 'Stable Diffusion 1.5 is not installed, so it cannot be the image provider.';
 
-function makeView(options = {}) {
+function makeView(options: any = {}) {
   const effects = [];
   const refusals = [];
   const paints = [];
@@ -464,7 +464,7 @@ const BAR_EMPTY = '░';
 
 // One report as the store really sends it: the component being fetched, its own declared bytes, and
 // the whole set's.
-function progressOf(values = {}) {
+function progressOf(values: any = {}) {
   return {
     phase: values.phase === undefined ? 'downloading' : values.phase,
     label: values.label === undefined ? 'SDXL Base 1.0' : values.label,
@@ -651,7 +651,7 @@ test('S8: the root title is the panel name alone, and each sub-panel keeps its o
 });
 
 test('S7: the model header names its own scope, like the provider line', () => {
-  const codexRow = (extra) => ({ ...EXTERNAL_ROWS[0], ...extra });
+  const codexRow = (extra?: any) => ({ ...EXTERNAL_ROWS[0], ...extra });
 
   const project = makeView({
     selectedProvider: 'codex',

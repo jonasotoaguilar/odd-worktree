@@ -123,7 +123,7 @@ function mountHost() {
   const notifications = [];
   const renders = [];
   const tui = { terminal: { rows: 30 }, requestRender: () => { renders.push(1); } };
-  const ui = {
+  const ui: any = {
     notify: (text, level) => { notifications.push([level, text]); },
     custom: (factory, options) => new Promise((resolve) => {
       const component = factory(tui, theme, {}, (value) => resolve(value));
@@ -162,7 +162,7 @@ async function waitFor(predicate, label) {
 // One extension load per test. `modules` is the shell API's own store document, so
 // `{ worktrees: false }` is exactly the Worktrees+ switch a host would have.
 let loads = 0;
-async function load(modules) {
+async function load(modules?: any) {
   const shellApi = defaultShellApi();
   const document = modules === undefined ? undefined : { ...modules };
   shellApi.api.createStore = () => ({
@@ -1356,7 +1356,7 @@ test('E1: every release order and latest Git failure, real reads under both CWDs
     return result;
   };
   const key = (id) => id[0];
-  const hold = (id, fail) => ({ id, fail, calls: [], gate: deferred(), done: deferred() });
+  const hold = (id, fail): any => ({ id, fail, calls: [], gate: deferred(), done: deferred() });
   const schedules = [['rank', 'a1', 'r1', 'a2'], ['a1', 'r1', 'r2'], ['r1', 'a1'], ['a1', 'a2', 'r1', 'r2']];
   try {
     for (const cwd of [repo, other]) {

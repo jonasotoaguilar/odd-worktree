@@ -57,11 +57,11 @@ afterEach(() => {
 
 // `scripts` is one function per overlay the panel opens; each receives the mounted
 // view and its `done`, and may press keys or settle it.
-function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv, rows = 24 } = {}) {
-  const log = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [], openedIssues: [] };
+function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs, opened, sessions, sessionsDelay = 0, theme, presenceEnv, rows = 24 }: any = {}): any {
+  const log: any = { notices: [], editors: [], sent: [], deliveries: [], pasted: [], mounts: 0, screens: [], selects: [], inputs: [], opened: [], openedIssues: [] };
   const queue = scripts.slice();
   const answers = editorAnswers.slice();
-  const ctx = {
+  const ctx: any = {
     cwd: dir,
     isIdle: () => idle,
     sessionManager: { getSessionId: () => 'sess-current', getSessionName: () => 'Current name' },
@@ -97,7 +97,7 @@ function harness({ scripts = [], editorAnswers = [], idle = true, identity, prs,
   // `pasteToEditor` is the seam this design no longer uses: it stays as a spy so the
   // tests can prove the board never writes the input again.
   const pi = { sendUserMessage: (text, options) => { log.sent.push(text); log.deliveries.push(options); } };
-  const seams = {
+  const seams: any = {
     helpers,
     pollMs: 10,
     // S14: the presence store lives under an agent home this test owns, so no test ever
@@ -368,8 +368,8 @@ describe('the create/edit view (S3, S4, S8)', () => {
 
 describe('the frame title names the project (S13)', () => {
   // The one screen a mounted board paints, for a given identity seam.
-  async function screen(options = {}) {
-    const log = {};
+  async function screen(options: any = {}) {
+    const log: any = {};
     const { ctx, pi, seams } = harness({
       ...options,
       scripts: [async (view, done) => {
@@ -414,7 +414,7 @@ describe('sessions (S17, D14)', () => {
 
   test('a listed session shows its own name under the card', async () => {
     await seedOwned();
-    const log = {};
+    const log: any = {};
     const { ctx, pi, seams, log: h } = harness({ sessions: [{ id: 'other-0001', name: 'Odd dedupe', path: '/s/o' }, { id: 'ghost-0002', path: '/s/g' }], scripts: [show(log)] });
     await openTasksPanel({ ctx, pi, seams });
     assert.match(log.after, /Odd dedupe/);
@@ -424,7 +424,7 @@ describe('sessions (S17, D14)', () => {
   test('a session that no longer exists: done loses it, in progress returns to backlog (S17)', async () => {
     await seedOwned();
     // Six minutes after the task was started: past the grace a new session needs.
-    const log = {};
+    const log: any = {};
     const { ctx, pi, seams } = harness({ sessions: [{ id: 'unrelated', path: '/s/u' }], scripts: [show(log)] });
     await openTasksPanel({ ctx, pi, seams });
     assert.equal(tasks()[0].status, 'backlog');
@@ -441,7 +441,7 @@ describe('sessions (S17, D14)', () => {
   test('a task started less than five minutes ago is not released yet, and says why', async () => {
     await seed({ title: 'Just started' });
     await store.updateBoard(file, (current) => board.moveTask(current, 1, 'in_progress', { sessionId: 'ghost-0002', now: Date.now() }));
-    const log = {};
+    const log: any = {};
     const { ctx, pi, seams } = harness({ sessions: [{ id: 'unrelated', path: '/s/u' }], scripts: [show(log)] });
     await openTasksPanel({ ctx, pi, seams });
     assert.equal(tasks()[0].status, 'in_progress', 'a session with no message yet has no session file');
@@ -472,7 +472,7 @@ describe('sessions (S17, D14)', () => {
   test('a failed or empty listing releases nothing and marks nothing', async () => {
     for (const listing of ['failing', []]) {
       await seedOwned();
-      const log = {};
+      const log: any = {};
       const { ctx, pi, seams } = harness({ sessions: listing, scripts: [show(log)] });
       await openTasksPanel({ ctx, pi, seams });
       assert.doesNotMatch(log.after, /no session/);
@@ -906,7 +906,7 @@ describe('the live-status circle (S14, L4)', () => {
     await store.updateBoard(file, (current) => board.moveTask(current, 2, 'in_progress', { sessionId: 'sess-other', now: 6 }));
   }
 
-  async function boardAfterMount(options = {}) {
+  async function boardAfterMount(options: any = {}) {
     const harnessed = harness({
       theme: roleTheme({ warning: WARNING, dim: GRAY }),
       scripts: [async (view, done) => {

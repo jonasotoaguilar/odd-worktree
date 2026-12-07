@@ -222,7 +222,7 @@ describe('onIssueCreated (S8)', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  function envOf(overrides = {}) {
+  function envOf(overrides: any = {}) {
     const calls = { notices: [] };
     const sessionId = typeof overrides.sessionId === 'string' ? overrides.sessionId : 'sess-current';
     const env = {

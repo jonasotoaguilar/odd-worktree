@@ -81,7 +81,7 @@ function publishShellApi(modules) {
 // test seams (`libModule`, `setWarpTuiLoader`, ...), so the assertions read it there.
 // Everything else is the fixture's setup — the same stubbed source, the same lib
 // override and the same published shell API.
-async function loadModule(options = {}) {
+async function loadModule(options: any = {}) {
   const opts = options !== null && typeof options === 'object' ? options : {};
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-session-wiring-'));
   try {
@@ -92,7 +92,7 @@ async function loadModule(options = {}) {
     const hooks = [];
     const entries = [];
     const entryRenderers = new Map();
-    const host = {
+    const host: any = {
       registerCommand: () => {},
       registerTool: () => {},
       registerMessageRenderer: () => {},
@@ -571,7 +571,7 @@ describe('the association rebuilt from the active branch (S3, S4)', () => {
       publishShellApi(undefined);
       const loaded = await loadModule();
       const task = 'Do the work.\n\nSpec: odd/tasks/delta.md, T1\n';
-      const history = [
+      const history: any = [
         {
           type: 'custom',
           id: 'touch',

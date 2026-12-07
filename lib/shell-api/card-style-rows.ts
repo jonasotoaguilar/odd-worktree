@@ -1,5 +1,5 @@
 /**
- * The `Card style` rows (S1, S12): the host's own line, extended, with a reported fallback — and this
+ * The `Card style` rows: the host's own line, extended, with a reported fallback — and this
  * package's OWN `float`/`neon` switch beside it (`installCardStyleSwitchRows`, at the end of this
  * module).
  *
@@ -23,7 +23,7 @@
  * not use a provider at all. The provider exists only while the separate line is what the user sees;
  * a successful splice disposes it, so the shell API never contributes two lines.
  *
- * ## Many styles, one line (S12)
+ * ## Many styles, one line
  *
  * The values are `snapshotCardStyles()` in its deterministic order (optional `order`, then
  * registration order), nothing capped and nothing hidden. A style registered later shows up on the
@@ -31,7 +31,7 @@
  * shell API does not control the width the host gives that line: if the host clips, that is the host's
  * behaviour, and the diagnostics record reports the count instead of masking it.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { createRequire } from "node:module";
@@ -69,7 +69,7 @@ export const CARD_STYLE_FALLBACK_SETTING = "API card style";
 /**
  * The fallback line's own label; it names the line, and no value repeats it.
  *
- * Same vocabulary as every other row name (N7): one to three plain words, no arrow, colon, dot,
+ * Same vocabulary as every other row name: one to three plain words, no arrow, colon, dot,
  * pipe, slash or bracket. The shell API enforces that shape on plugins (`./row-names.ts`), so its own
  * line reads the same way — `API card style`, not `ShellApi → card style` or `ShellApi: card style`.
  */
@@ -113,12 +113,12 @@ function rowState(): CardStyleRowState {
   return created;
 }
 
-/** The line the last capture settled on. Reported by the diagnostics record (T4). */
+/** The line the last capture settled on. Reported by the diagnostics record. */
 export function cardStyleRowMode(): CardStyleRowMode {
   return rowState().mode;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetCardStyleRowStateForTests(): void {
   const state = rowState();
   const dispose = state.disposeFallback;
@@ -132,8 +132,8 @@ export function resetCardStyleRowStateForTests(): void {
  * A style's own preview when it has one, otherwise a literal depiction of the value.
  *
  * A preview runs while the menu is being rendered, so it must not be able to break it: a throwing
- * (or malformed) plugin preview loses its own picture and nothing else (S6's discipline, applied to
- * the row instead of the frame).
+ * (or malformed) plugin preview loses its own picture and nothing else — the discipline the frame
+ * applies, applied to the row instead.
  */
 function previewFor(style: CardStyleRegistration): RowPreview {
   if (style.preview !== undefined) {
@@ -158,17 +158,17 @@ function previewFor(style: CardStyleRegistration): RowPreview {
  * `choice.value` is the style's short `label`, not its namespaced id, because the host renders
  * `value` and nothing else on a setting line (`lib/visual-customize-view.ts:583-595`) — the id would
  * put `loon.cute` in front of the user. The row's own `label` is the visible text too, derived from
- * that `label` (or the author's `rowLabel`, N1/N3): the id stays internal here as well. Identity is
+ * that `label` (or the author's `rowLabel`): the id stays internal here as well. Identity is
  * carried by the closures below, never by the displayed text: `current()` compares the stored
  * selection with the style's id, and `action()` persists that id, so renaming a label cannot lose a
  * user's choice.
  *
  * `current()` reads the persisted selection live (so the bullet cannot lie), `action()` persists
- * FIRST and then repaints both card surfaces before returning (`selectStyle`, R3) rather than waiting
+ * FIRST and then repaints both card surfaces before returning (`selectStyle`) rather than waiting
  * for an unrelated frame, and `preview()` is literal.
  */
 /**
- * Select a style and repaint both surfaces (R3).
+ * Select a style and repaint both surfaces.
  *
  * Persistence happens FIRST, then the rail's transform is (re)attached if it never was, then the host
  * is asked for a frame — all synchronously, before the action returns, and nothing at all when the
@@ -189,7 +189,7 @@ function styleRow(style: CardStyleRegistration, setting: string): CustomizeRow {
     choice: {
       setting,
       value: style.label,
-      // Move, then Enter (A1): a repaint of both surfaces on every ←/→ would change the card the
+      // Move, then Enter: a repaint of both surfaces on every ←/→ would change the card the
       // user is looking at while they are only walking the values (`visual-customize-view.ts:565`).
       applyOnMove: false,
       current: () => getCardStyleSelection() === style.id,
@@ -207,7 +207,7 @@ function nativeRow(setting: string): CustomizeRow {
     choice: {
       setting,
       value: CARD_STYLE_NATIVE,
-      // Same rule as every other value the shell API contributes (A1): the way back to the host's own
+      // Same rule as every other value the shell API contributes: the way back to the host's own
       // cards is confirmed with Enter too, never applied by passing over it.
       applyOnMove: false,
       current: () => getCardStyleSelection() === CARD_STYLE_NATIVE,
@@ -226,15 +226,15 @@ function nativeRow(setting: string): CustomizeRow {
  */
 const NATIVE_ROW_WRAPPED = Symbol.for("odd-worktree.card-style-rows.wrapped.v1");
 
-/** True while the stored selection names a style that is actually registered (S13). */
+/** True while the stored selection names a style that is actually registered. */
 function shellApiStyleActive(): boolean {
   // A `missing` selection (a style that was disposed while selected) is NOT active: the host's own
-  // values must speak again, because `native` behaviour is the documented degrade (S12).
+  // values must speak again, because `native` behaviour is the documented degrade.
   return resolveCardStyleSelection().kind === "style";
 }
 
 /**
- * The host's own row, wrapped so exactly one value can be current (S13).
+ * The host's own row, wrapped so exactly one value can be current.
  *
  * The host normalizes an unknown stored style to `float`, so when a shell API style is selected the
  * host's `float` row claims current too and the line shows two bullets. This wrapper overrides
@@ -244,7 +244,7 @@ function shellApiStyleActive(): boolean {
  * selection is cleared to `native`. Everything else — `choice.value`, `choice.setting`,
  * `choice.hint`, `choice.applyOnMove`, `label`, `preview`, whatever else the host put there — is
  * carried over as the same reference, so the host's persistence keeps running and the shell API does
- * not reimplement `neon`/`float`. That includes `choice.applyOnMove` (A3): the host's own values keep
+ * not reimplement `neon`/`float`. That includes `choice.applyOnMove`: the host's own values keep
  * applying on ←/→ if the host wrote them that way, while the shell API value spliced beside them waits
  * for Enter — inside one rendered line each row's own field governs its own behaviour.
  */
@@ -265,7 +265,7 @@ function wrapHostRow(row: CustomizeRow): CustomizeRow {
     },
     // Pressing a host value is how a user leaves a shell API style: the host's own setter runs (so the
     // host's config and its repaint behave exactly as before), and the shell API selection returns to
-    // `native` in `finally`, so a throwing setter cannot trap the session inside a style (S13).
+    // `native` in `finally`, so a throwing setter cannot trap the session inside a style.
     action: (inline) => {
       let result: unknown;
       try {
@@ -293,7 +293,7 @@ function wrapHostRow(row: CustomizeRow): CustomizeRow {
   return wrapper;
 }
 
-/** Record a host setter that threw, through the shell API's reporting channel (S13). */
+/** Record a host setter that threw, through the shell API's reporting channel. */
 function recordActionFailure(value: string, error: unknown): void {
   recordNotice(
     `odd-worktree: the host's Card style action for ${JSON.stringify(value)} threw: ` +
@@ -371,7 +371,7 @@ export function installCardStyleRows(): () => void {
 
 /**
  * Splice the registered values into the host's own `Card style` line, in place, and settle which
- * line the user gets (S1).
+ * line the user gets.
  *
  * Called once per captured menu build, with the host's live rows array. It never throws: anything
  * that makes the line unreachable — no rows, a renamed setting, an array that refuses the edit —
@@ -393,10 +393,6 @@ export function extendCardStyleLine(rows: CustomizeRow[]): CardStyleRowMode {
   sync(state);
   return state.mode;
 }
-
-// ---------------------------------------------------------------------------------------------
-// The package's own `float`/`neon` switch
-// ---------------------------------------------------------------------------------------------
 
 /**
  * The switch's provider id. This is a SECOND line and a DIFFERENT choice from `API card style`
@@ -494,7 +490,7 @@ function ownStyleRow(style: string): CustomizeRow {
       setting: CARD_STYLE_SWITCH_SETTING,
       value: style,
       // A repaint on every ←/→ would change the card the user is looking at while they are only
-      // walking the values (A1).
+      // walking the values.
       applyOnMove: false,
       current: () => appliedStyle().style === style,
     },

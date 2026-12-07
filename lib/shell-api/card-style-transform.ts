@@ -1,5 +1,5 @@
 /**
- * The line transformer (S3, S6, S12): what turns the host's already-drawn cards into the selected
+ * The line transformer: what turns the host's already-drawn cards into the selected
  * style's chrome.
  *
  * ## What it is given, and what it may change
@@ -7,11 +7,11 @@
  * The host renders one component and gets `string[]` back; the shell API wraps that call, so this
  * module takes the rows the host produced plus the width it rendered at, and returns rows. Only two
  * things are ever rewritten: the rows of a card detected by the grammar below. Every other row is
- * carried through as the SAME string (S3.4), and when there is nothing to do — `native`, no
- * selection, a selection naming a style that no longer exists — the input array itself comes back
- * (S3: "the same array reference, untouched").
+ * carried through as the SAME string, and when there is nothing to do — `native`, no
+ * selection, a selection naming a style that no longer exists — the input array itself comes back,
+ * the same reference untouched.
  *
- * ## The float grammar it detects (`src/card-styles.ts` §2, from `lib/shell-card.ts`)
+ * ## The float grammar it detects (from `lib/shell-card.ts`)
  *
  * A float card is: a one-column margin, then an accent bar `▎`, then one space — on every row. In
  * that frame the rows are
@@ -45,11 +45,11 @@
  *    becomes `title` and `hint` is undefined.
  * 3. **The glyph.** The host always prints `${card.glyph ?? "✿"} ${title}`. The glyph is stripped
  *    from `title` when it is a single character followed by one space, because a style draws its own
- *    chrome (S2's context is the heading text, not the host's glyph); a card whose heading would
+ *    chrome (its context is the heading text, not the host's glyph); a card whose heading would
  *    lose its first word that way cannot be told apart from the normal case, and would need a glyph
  *    of more than one cell to happen.
  *
- * ## Failure is a pass-through (S6)
+ * ## Failure is a pass-through
  *
  * Any throw — detection, extraction, or inside a style's `top`/`line`/`bottom` — returns the ORIGINAL
  * array, so a card is never half-repainted, and records one failure for the diagnostics record. A style
@@ -62,7 +62,7 @@
  * emitted — and if the clipped text had SGR active, a reset is appended so the paint cannot leak
  * into the next row.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { resolveCardStyleSelection, type CardStyleSelection } from "./card-styles.ts";
@@ -105,7 +105,7 @@ export type CardStyleFrameOutcome =
 interface TransformState {
   failures: CardStyleTransformFailure[];
   /**
-   * The most recent frame per SURFACE (R4). The conversation and the rail repaint through this one
+   * The most recent frame per SURFACE. The conversation and the rail repaint through this one
    * transform, so "the style is selected but the sidebar looks untouched" has an answer per surface
    * instead of one shared last-writer.
    */
@@ -133,7 +133,7 @@ function transformState(): TransformState {
   return created;
 }
 
-/** The failures the last frames recorded, oldest first. Read by the diagnostics record (T4). */
+/** The failures the last frames recorded, oldest first. Read by the diagnostics record. */
 export function getCardStyleTransformFailures(): CardStyleTransformFailure[] {
   return transformState().failures.map((failure) => ({ ...failure }));
 }
@@ -150,7 +150,7 @@ export function getCardStyleLastOutcome(
   return outcome === undefined ? undefined : { ...outcome };
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetCardStyleTransformForTests(): void {
   const state = transformState();
   state.failures.length = 0;
@@ -176,10 +176,6 @@ function recordFailure(styleId: string, message: string): void {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-
-// ---------------------------------------------------------------------------------------------
-// Row shapes
-// ---------------------------------------------------------------------------------------------
 
 function stripAnsi(line: string): string {
   return line.replace(SGR_ALL, "");
@@ -243,10 +239,6 @@ function sgrCode(sgr: string): string {
   return parts.every((part) => RESET_PARAMS.has(part)) ? "" : sgr;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Heading extraction (S3.2): title and hint, once, in this one place
-// ---------------------------------------------------------------------------------------------
-
 export interface CardHeading {
   /** The heading text without the host's glyph; undefined when the row carried none. */
   title?: string;
@@ -308,10 +300,6 @@ function stripGlyph(heading: string): string | undefined {
   if (characters.length > 2 && characters[1] === " ") return characters.slice(2).join("");
   return heading === "" ? undefined : heading;
 }
-
-// ---------------------------------------------------------------------------------------------
-// Detection
-// ---------------------------------------------------------------------------------------------
 
 interface CardSpan {
   /** The opener (padding) row. */
@@ -379,10 +367,6 @@ function findCards(lines: readonly string[]): CardSpan[] {
   }
   return cards;
 }
-
-// ---------------------------------------------------------------------------------------------
-// Width discipline
-// ---------------------------------------------------------------------------------------------
 
 /** Whether a code point occupies two terminal columns (the common wide/emoji ranges). */
 function isWideCodePoint(code: number): boolean {
@@ -698,7 +682,8 @@ export function visibleColumns(line: string): number {
  * Nothing is ever appended to fit: padding is the style's business.
  */
 export function clipToWidth(line: string, width: number): string {
-  // W2-2 first, at every width: a row that already fits is the same bytes. Measured the host's way,
+  // A row that already fits is the same bytes, at every width, so it is returned unmeasured.
+  // Measured the host's way,
   // an ANSI-only row has zero columns, so it survives even at width zero.
   if (hostColumns(line) <= width) return line;
   if (width <= 0) return "";
@@ -758,10 +743,6 @@ const TAB_COLUMNS = 3;
 /** The OSC-8 close, so a link opened before a cut does not stay clickable over the rows after it. */
 const OSC8_CLOSE = "\u001b]8;;\u0007";
 
-// ---------------------------------------------------------------------------------------------
-// The transform
-// ---------------------------------------------------------------------------------------------
-
 /** What one card is redrawn with, computed once. */
 function repaintCard(
   lines: readonly string[],
@@ -808,7 +789,7 @@ function activeStyle(surface: PaintSurface): CardStyleRegistration | undefined {
     return undefined;
   }
   if (selection.kind === "missing") {
-    // S12: a selection nobody owns must not render chrome that no longer exists.
+    // A selection nobody owns must not render chrome that no longer exists.
     recordOutcome(surface, { kind: "pass-through", reason: "missing" });
     return undefined;
   }
@@ -816,12 +797,12 @@ function activeStyle(surface: PaintSurface): CardStyleRegistration | undefined {
 }
 
 /**
- * Rewrite every float card in `lines` with the selected style's chrome (S3, R1), or return `lines`
- * itself when there is nothing to do or anything at all went wrong (S6, R2).
+ * Rewrite every float card in `lines` with the selected style's chrome, or return `lines`
+ * itself when there is nothing to do or anything at all went wrong.
  *
  * One function serves every surface: the conversation wrapper (`./card-style-wiring.ts`) calls it
  * with `conversation`, the rail wrapper with `rail`, and the frame is treated identically — the
- * grammar, the clipping and the pass-through are the same code (R1: no second copy of the
+ * grammar, the clipping and the pass-through are the same code (no second copy of the
  * transform). `surface` only decides WHERE the frame outcome is recorded, so the diagnostics record can
  * answer for both.
  *

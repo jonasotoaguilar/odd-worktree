@@ -1,5 +1,5 @@
 /**
- * The ONE `pi.registerToolRenderer` integration (S4, S5, T8): chosen per tool, composed with the host.
+ * The ONE `pi.registerToolRenderer` integration: chosen per tool, composed with the host.
  *
  * ## Why the shell API owns it
  *
@@ -7,7 +7,7 @@
  * a resolver that returns `next()` adds nothing and a resolver that REPLACES the renderers takes the
  * host's card away from every other extension. The shell API therefore registers exactly one resolver.
  *
- * ## The rule: wrap every tool that HAS a design, decide on every render pass (S2)
+ * ## The rule: wrap every tool that HAS a design, decide on every render pass
  *
  * Pi resolves renderers ONCE per card, when it constructs it (`getRegisteredToolDefinition(toolName)`
  * is passed into `new ToolExecutionComponent(...)`,
@@ -60,7 +60,7 @@
  * rebind or a second loaded copy of this package reports `already-registered` instead of adding a
  * second resolver.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { isRecord } from "./rows.ts";
@@ -110,7 +110,7 @@ function errorMessage(error: unknown): string {
 /**
  * The resolver the shell API registers. Returns `next()`'s renderers themselves only when the tool has
  * no design at all; otherwise a wrapper that reads the selection on every render pass, so a design
- * selected after a card was drawn repaints that card (S2).
+ * selected after a card was drawn repaints that card.
  */
 export const toolDesignResolver: ToolDesignResolver = (toolName, next) => {
   // The host's own answer first, and outside the guard: a host resolver that throws keeps its own
@@ -122,7 +122,7 @@ export const toolDesignResolver: ToolDesignResolver = (toolName, next) => {
     if (renderers === undefined) return renderers;
     return wrapRenderers(renderers, toolName);
   } catch (error) {
-    // A registry that refuses to answer is reported, and the host's card is what the user sees (S5).
+    // A registry that refuses to answer is reported, and the host's card is what the user sees.
     recordToolDesignFailure(toolName, "(resolver)", errorMessage(error));
     return renderers;
   }
@@ -130,7 +130,7 @@ export const toolDesignResolver: ToolDesignResolver = (toolName, next) => {
 
 /**
  * The renderer members this module wraps, with the argument index that carries the host's theme and
- * the part of the card that renderer draws (S12). The two are wrapped SEPARATELY, so the design is
+ * the part of the card that renderer draws. The two are wrapped SEPARATELY, so the design is
  * told which one it is drawing instead of having to guess it from the rows.
  */
 const WRAPPED_RENDERERS: ReadonlyArray<{
@@ -224,7 +224,7 @@ export function wrapRenderers(
 /**
  * Which path produced a wrapper: the resolver (`./tool-design-wiring.ts`'s own registration) or the
  * post-construction adoption pass (`./tool-design-adoption.ts`). Only the resolver path is counted
- * as "the resolver wrapped this card", so the diagnostics record can say which path reached what (T16).
+ * as "the resolver wrapped this card", so the diagnostics record can say which path reached what.
  */
 export type ToolRendererWrapperOrigin = "resolver" | "adoption";
 
@@ -284,12 +284,12 @@ function wrapComponent(
       // reads it (through a copy) and answers with strings, or `undefined` for "draw the host's".
       const rows = lines as string[];
       // The host's context is snapshotted BEFORE resolving: the scope decides on THIS call, and the
-      // arguments are exactly what the design gets as `ctx.render.args` afterwards (S10/S12).
+      // arguments are exactly what the design gets as `ctx.render.args` afterwards.
       const render = snapshotRender(hostContext);
       let selection: ToolDesignSelection;
       try {
         // Read on EVERY pass, never captured at resolution: that is what lets a design selected after
-        // this card was drawn repaint it (S2). The call's arguments make a scoped claim a candidate
+        // this card was drawn repaint it. The call's arguments make a scoped claim a candidate
         // for THIS call; with no render context they are `undefined` and only unscoped claims apply.
         selection = resolveToolDesignSelection(tool, render?.args);
       } catch (error) {
@@ -298,7 +298,7 @@ function wrapComponent(
       }
       // No design selected, or the selected design is gone: the host's bytes, untouched.
       if (selection.kind !== "design") return rows;
-      // S22: the card's style is resolved ON ACCESS and at most ONCE per pass. A design that never
+      // The card's style is resolved ON ACCESS and at most ONCE per pass. A design that never
       // reads `cardStyle` therefore pays nothing — no store read, no registry walk, no row changed —
       // and a design that reads it twice gets one answer, so a switch landing mid-pass cannot draw a
       // card that is half of each. It is read from the live registry, never snapshotted at
@@ -334,10 +334,6 @@ function wrapComponent(
   };
   return wrapper;
 }
-
-// ---------------------------------------------------------------------------------------------
-// The install: once per `pi`, process-globally, reported either way
-// ---------------------------------------------------------------------------------------------
 
 /** Why the resolver is (or is not) installed. Every value is reported, none is a throw. */
 export type ToolDesignResolverOutcome =
@@ -471,7 +467,7 @@ export function getToolDesignWiringDiagnostics(): ToolDesignWiringDiagnostics {
   };
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetToolDesignWiringForTests(): void {
   const state = resolverState();
   state.targets.length = 0;

@@ -1,10 +1,10 @@
 /**
- * Wiring the transform to a live TUI (S5, S4): the only way in, done once, with the same marker and
+ * Wiring the transform to a live TUI: the only way in, done once, with the same marker and
  * generation discipline the sidebar backend already uses (`./sidebar.ts:52-90`).
  *
  * ## The path, and why it is walked here
  *
- * `./card-styles.ts` §1 records the evidence: Pi hands an extension a real `tui` only through
+ * `./card-styles.ts` records the evidence: Pi hands an extension a real `tui` only through
  * `ctx.ui.setWidget`, and from there the conversation component is reachable in two ways —
  *
  * 1. `tui.children[0]` → the document container → `children[2]` (the chat container). `children` is
@@ -31,7 +31,7 @@
  * in: once `disableCardStyleTransform()` (or a reset) bumps it, a wrapper foreign code kept a
  * reference to is a plain pass-through, not an injector.
  *
- * ## The rail surface (R1, R3)
+ * ## The rail surface
  *
  * The second surface is gentle-shell's fullscreen rail. On a transparent rail the host re-frames
  * every section itself — `sectionCardRows`/`headerParts` through `floatRows`/`cardTop`/`cardLine`
@@ -59,7 +59,7 @@
  * none of them throws. A session that never got a `tui` keeps `lastOutcome` undefined, which is
  * reported as "not armed" rather than as a failure.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { transformCardLines } from "./card-style-transform.ts";
@@ -111,7 +111,7 @@ export interface CardStyleWiringDiagnostics {
   lastOutcome?: CardStyleInstallOutcome;
   /** Only for `wrong-shape`: the reason, verbatim. */
   lastReason?: string;
-  /** Rail components currently wrapped in this process (R1); absent when a rail was never reached. */
+  /** Rail components currently wrapped in this process; absent when a rail was never reached. */
   railWrapped?: number;
   /** The most recent rail install attempt's outcome; absent when never attempted. */
   lastRailOutcome?: CardStyleInstallOutcome;
@@ -170,7 +170,7 @@ function wiringState(): WiringState {
   return created;
 }
 
-/** Diagnostics snapshot for the diagnostics record (T4) and for this module's own tests. */
+/** Diagnostics snapshot for the diagnostics record and for this module's own tests. */
 export function getCardStyleWiringDiagnostics(): CardStyleWiringDiagnostics {
   const state = wiringState();
   const chat = state.wrapped.filter((record) => record.surface === "conversation").length;
@@ -319,7 +319,7 @@ function wrapComponent(component: Renderable, surface: PaintSurface): InstallCar
   const state = wiringState();
   const generation = state.generation;
   const wrapper = function (this: unknown, width: number): readonly string[] {
-    // S10: a tool design is adopted AFTER construction, on every conversation pass, BEFORE the host
+    // A tool design is adopted AFTER construction, on every conversation pass, BEFORE the host
     // renders its children. That is the path that survives the resolver order: when an earlier
     // resolver answers a tool without calling `next()`, the shell API's resolver never runs, but this
     // wrapper already holds the container whose children are the cards. Adoption stamps its own
@@ -330,7 +330,7 @@ function wrapComponent(component: Renderable, surface: PaintSurface): InstallCar
         adoptToolCards(component);
         // The message designs' capture point, on the same pass and for the same reason: Pi holds a
         // custom message's renderer on the component it built, and this is the only place the shell API
-        // can reach it. It touches a message only when a live design claims its type (S4).
+        // can reach it. It touches a message only when a live design claims its type.
         adoptCustomMessages(component);
       } catch {
         // `adoptToolCards` is written not to throw, and this is the last line of defence: a failure
@@ -346,12 +346,12 @@ function wrapComponent(component: Renderable, surface: PaintSurface): InstallCar
     // transformer and the transform pipeline only ever read it and return either that instance or a
     // new array of strings.
     const rows = lines as string[];
-    // R1: ONE repaint for every surface. The rail stops after the card style — the registered
+    // ONE repaint for every surface. The rail stops after the card style — the registered
     // transcript transforms belong to the conversation, and a plugin's conversation rows must never
     // be handed the rail. That is also why the rail needs no origin map: it runs no transform, so
     // there is nothing to attribute rows to.
     if (surface !== "conversation") return transformCardLines(rows, width, "rail");
-    // S1: the origin map is read from the layout the host's OWN render pass just published
+    // The origin map is read from the layout the host's OWN render pass just published
     // (`mouseLayout`, `pi-tui/dist/tui.js:136-149`) — no second render, no takeover of
     // `Container.render`, one entry per row of `rows`. A host that published no layout hands the
     // transform an empty map rather than a guess (`./row-origin.ts`), so the frame is still drawn.
@@ -396,7 +396,7 @@ export function installCardStyleTransform(tui: unknown): InstallCardStyleResult 
 }
 
 /**
- * Attach the same transform to the host's rail component (R1). Called from the widget factory, and
+ * Attach the same transform to the host's rail component. Called from the widget factory, and
  * re-attempted by `refreshCardStyleSurfaces()` because the host's fullscreen layout may not be
  * mounted at the moment the factory runs — a reported outcome, never a timer.
  */

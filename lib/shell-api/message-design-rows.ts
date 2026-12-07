@@ -1,5 +1,5 @@
 /**
- * The customize rows for message designs (S1): ONE line per LINE that has designs, in `Cards`.
+ * The customize rows for message designs: ONE line per LINE that has designs, in `Cards`.
  *
  * The shape is the tool designs' (`./tool-design-rows.ts`), with one word changed: the values of a
  * message design belong to a MESSAGE line, so the row reads `Message <words>` where a design agent sees
@@ -16,7 +16,7 @@
  * - **A change repaints what is on screen.** The action persists FIRST (the host re-reads `current()`
  *   when it repaints) and then asks for one differential frame; a press that changes nothing costs none.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { registerShellApiRows, snapshotProviders } from "./bus.ts";
@@ -75,7 +75,7 @@ export interface MessageDesignLineName {
 export function messageDesignLineNames(): MessageDesignLineName[] {
   const taken = new Set<string>();
   return messageDesignLines()
-    // A line made only of FOLLOWING designs has no switch of its own (S1): the tool line they follow
+    // A line made only of FOLLOWING designs has no switch of its own: the tool line they follow
     // is the switch, and a row here would be the second choice the user refuses to make.
     .filter((line) => ownDesignsOf(line).length > 0)
     .map((line) => {
@@ -94,7 +94,7 @@ export function messageDesignLineNames(): MessageDesignLineName[] {
 
 /**
  * The designs of a line that own a value on the customize menu: everything except the ones that
- * follow a tool-design switch, whose value is chosen on that tool's own line (S1).
+ * follow a tool-design switch, whose value is chosen on that tool's own line.
  */
 export function ownDesignsOf(line: MessageDesignLine): MessageDesignRegistration[] {
   return line.designs.filter((design) => design.follows === undefined);
@@ -121,7 +121,7 @@ function designTarget(types: readonly string[]): string {
 }
 
 /**
- * The design's own preview. It is REQUIRED (S7), so a design reaching here always carries one: a
+ * The design's own preview. It is REQUIRED, so a design reaching here always carries one: a
  * registration without a preview is refused long before a row exists, and there is no "no preview"
  * case to draw around. What can still fail is the preview ITSELF — a throw, or a value that is not
  * `{ title, sample }` — and that is a different failure: the row keeps its value and falls back to a
@@ -251,7 +251,7 @@ function rowsState(): MessageDesignRowsState {
  *
  * Call it when the shell API arms; it needs no `tui` and no capture. The provider is NOT registered
  * here: it is registered the moment a design exists, because a session with no design must gain no
- * provider, no row and no status line, and must pay nothing per menu build (S4). A design already
+ * provider, no row and no status line, and must pay nothing per menu build. A design already
  * registered when the shell API arms installs the line immediately. Installing twice is a no-op, so a
  * second arm or a second loaded copy of this package cannot contribute the line twice.
  */
@@ -280,9 +280,9 @@ export function installMessageDesignRows(): () => void {
   };
   setMessageDesignRowsInstaller(install);
   // A design that registered before the shell API armed is already waiting to be shown, and nothing else
-  // can be: the id is reserved (§1), so no plugin can hold it, hand it back, or be replaced by it. With
-  // no design there is no provider at all — Pi credits one fewer registration, the menu runs nothing
-  // extra, and the diagnostics record keeps its historical output (S4).
+  // can be: the id is reserved by the shell API, so no plugin can hold it, hand it back, or be
+  // replaced by it. With no design there is no provider at all — Pi credits one fewer registration,
+  // the menu runs nothing extra, and the diagnostics record keeps its output.
   if (messageDesignLines().length > 0) install();
   let withdrawn = false;
   return () => {
@@ -304,7 +304,7 @@ export function shellApiMessageDesignRowsProvider(): RowProvider | undefined {
   return rowsState().provider;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetMessageDesignRowStateForTests(): void {
   setMessageDesignRowsInstaller(undefined);
   const state = rowsState();

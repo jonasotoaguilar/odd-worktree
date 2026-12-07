@@ -1,5 +1,5 @@
 /**
- * The customize rows for tool designs (S1–S8): ONE line per LINE that has designs, in `Cards`.
+ * The customize rows for tool designs: ONE line per LINE that has designs, in `Cards`.
  *
  * ## One line per line, one value per design
  *
@@ -31,14 +31,14 @@
  * plugin must not gain an empty line. The first design to register appears on the next build with no
  * re-registration.
  *
- * ## A change repaints the cards already drawn (S2/S10)
+ * ## A change repaints the cards already drawn
  *
  * The action persists FIRST (the host re-reads `current()` when it repaints) and then asks for a
  * frame through `requestRepaint()` (`./repaint.ts`): one differential `requestRender()`, because the
  * wrapper re-reads the live selection on every render pass, so the cards already on screen change too.
  * A press that changes nothing costs no frame.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { registerShellApiRows } from "./bus.ts";
@@ -112,7 +112,7 @@ export function toolDesignLineNames(): ToolDesignLineName[] {
 }
 
 /**
- * Persist one line's value and repaint the cards already drawn (S2/S10).
+ * Persist one line's value and repaint the cards already drawn.
  *
  * Nothing at all happens when the stored value is already the one picked: a press that changes
  * nothing must not cost a frame.
@@ -123,14 +123,14 @@ function selectDesign(scope: "tool" | "line", line: string, id: string): void {
   requestRepaint();
 }
 
-/** The first row of a sample: a Cards value draws ONE row (D5), so only its first line is used. */
+/** The first row of a sample: a Cards value draws ONE row, so only its first line is used. */
 function firstSampleRow(sample: string): string {
   return sample.split(/\r?\n/u)[0] ?? sample;
 }
 
 /**
- * A line's scope text, inside the SAME preview row (S13/S19): nothing to say when no claim of the
- * line is scoped; one scope shared by every scoped claim prints today's ` — scope: <description>`
+ * A line's scope text, inside the SAME preview row: nothing to say when no claim of the
+ * line is scoped; one scope shared by every scoped claim prints a single ` — scope: <description>`
  * byte for byte; several DISTINCT scopes print ` — scope: <tool[, tool]>: <description>` per scope,
  * joined by `; `. Either way it joins the preview's first line, so nothing gains a second row, a
  * value or a row kind.
@@ -154,12 +154,12 @@ function designTarget(tools: readonly string[]): string {
 }
 
 /**
- * The design's own preview. It is REQUIRED (S7), so a design reaching here always carries one: a
+ * The design's own preview. It is REQUIRED, so a design reaching here always carries one: a
  * registration without a preview is refused long before a row exists, and there is no "no preview"
  * case to draw around. What can still fail is the preview ITSELF — a throw, or a value that is not
  * `{ title, sample }` — and that is a different failure: the row keeps its value and falls back to a
  * literal depiction of it, because a preview runs while the menu is rendered and must never be able to
- * break it. Whatever it returns, a Cards value draws ONE row: the sample's first line (D5).
+ * break it. Whatever it returns, a Cards value draws ONE row: the sample's first line.
  */
 function previewFor(design: ToolDesignRegistration, tools: readonly string[]): RowPreview {
   try {
@@ -173,8 +173,8 @@ function previewFor(design: ToolDesignRegistration, tools: readonly string[]): R
   }
   return {
     title: `Cards · ${design.label}`,
-    // One row (D5), and it says what the value paints: on a grouped line a value covers a SUBSET, and
-    // the menu is the only place the user can see which (S6).
+    // One row, and it says what the value paints: on a grouped line a value covers a SUBSET, and
+    // the menu is the only place the user can see which.
     sample: firstSampleRow(
       design.description ?? `${design.label}: rewrites the rows ${designTarget(tools)} produced`,
     ),
@@ -299,7 +299,7 @@ export function installToolDesignRows(): () => void {
   };
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetToolDesignRowStateForTests(): void {
   const state = rowsState();
   const dispose = state.dispose;

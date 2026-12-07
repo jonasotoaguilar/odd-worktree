@@ -1,5 +1,5 @@
 /**
- * T12/S9 — runtime presence of the REQUIRED host package, `gentle-pi`.
+ * Runtime presence of the REQUIRED host package, `gentle-pi`.
  *
  * The shell API exists to feed gentle-pi's `/gentle:customize` surface, so without gentle-pi it has
  * nothing to feed: no rows, no sections, no card styles, no tool designs, no wrappers. The answer is
@@ -20,7 +20,7 @@
  *    take the session handler with it.
  * 2. **The process-global record** (`getGentlePiPresence`): the answer the check left behind. It is
  *    `undefined` until the first check, so a report for a process that never ran a session keeps its
- *    historical output byte for byte. The slot is keyed by a `Symbol.for` for the same reason as the
+ *    output unchanged. The slot is keyed by a `Symbol.for` for the same reason as the
  *    bus and the notice buffer: Pi loads every extension with `moduleCache: false`, so module scope
  *    is per-copy while the answer belongs to the process.
  * 3. **The warning budget** (`checkGentlePi`): ONE `ctx.ui.notify` warning per absence, and a fresh
@@ -171,7 +171,7 @@ export function gentlePiPresence(pi: unknown): GentlePiPresence {
   return { present: false, reason: `getCommands() lists no ${GENTLE_PI_COMMAND}` };
 }
 
-/** The runtime predicate (S9). `true` only when the host advertises gentle-pi's command. */
+/** The runtime predicate. `true` only when the host advertises gentle-pi's command. */
 export function hasGentlePi(pi: unknown): boolean {
   return gentlePiPresence(pi).present;
 }

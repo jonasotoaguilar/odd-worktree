@@ -1,5 +1,5 @@
 /**
- * Adopting tool cards AFTER construction (S10, T14–T16): the path that survives the resolver order.
+ * Adopting tool cards AFTER construction: the path that survives the resolver order.
  *
  * ## Why a second path exists at all
  *
@@ -8,9 +8,9 @@
  * (`dist/core/extensions/loader.js:298-302` only pushes). So a resolver loaded before this package
  * decides first, and a resolver that answers WITHOUT calling `next()` — the host's own quiet bash
  * resolver does exactly that while `Card content` is `minimal`
- * (`extensions/quiet-tools.ts:910-914`) — means the shell API's resolver is never consulted. The user's
- * live report (L3) is that picture: a design is selected, the `Cards` row and the sidebar say so, and
- * every bash card still draws `$ …`.
+ * (`extensions/quiet-tools.ts:910-914`) — means the shell API's resolver is never consulted, and the
+ * picture is: a design is selected, the `Cards` row and the sidebar say so, and every bash card still
+ * draws `$ …`.
  *
  * `./tool-design-wiring.ts` stays exactly as it is: when this package happens to be ahead in the
  * chain, its wrapper is the cheaper path and needs no second pass. This module is the other path,
@@ -34,7 +34,7 @@
  * - a card Pi rebuilds (reload, `/tree`, session switch) is a NEW child and is adopted on the next
  *   pass;
  * - the wrapper re-reads the live selection on every frame, so selecting a design repaints the
- *   adopted card and selecting `native` restores the host's own bytes (S2).
+ *   adopted card and selecting `native` restores the host's own bytes.
  *
  * ## A marker, so the two paths cannot stack
  *
@@ -121,14 +121,14 @@ export interface ToolDesignAdoptionDiagnostics {
   adoptedCards: AdoptedEntry[];
 }
 
-/** Diagnostics snapshot for the diagnostics record (T16). */
+/** Diagnostics snapshot for the diagnostics record. */
 export function getToolDesignAdoptionDiagnostics(): ToolDesignAdoptionDiagnostics {
   return {
     adoptedCards: adoptionState().adoptedCards.map((entry) => ({ ...entry })),
   };
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetToolDesignAdoptionForTests(): void {
   adoptionState().adoptedCards.length = 0;
 }
@@ -174,7 +174,7 @@ type CardOutcome = "adopted" | "already" | "ignored" | "failed";
 function adoptCard(child: unknown): CardOutcome {
   if (!isRecord(child)) return "ignored";
   const tool = child.toolName;
-  // Recognition is by component identity, never by the drawn frame (S1): a child that is not a tool
+  // Recognition is by component identity, never by the drawn frame: a child that is not a tool
   // card is not ours to touch, and neither is a tool nobody declared a design for.
   if (typeof tool !== "string" || tool === "") return "ignored";
   if (designsOfTool(tool).length === 0) return "ignored";

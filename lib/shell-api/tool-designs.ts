@@ -1,5 +1,5 @@
 /**
- * The DESIGN bus (S1–S9): designs per tool, joined into LINES, one process-global slot.
+ * The DESIGN bus: designs per tool, joined into LINES, one process-global slot.
  *
  * ## Why the bus, and not each plugin
  *
@@ -17,21 +17,21 @@
  * ## Two registration shapes, one line each
  *
  * - `{ tool, id, label, apply }` is UNGROUPED. It gets an implicit line keyed by the tool name
- *   (`Card bash`), exactly as it did before lines existed (S4).
+ *   (`Card bash`).
  * - `{ line, tools, id, label, apply }` is GROUPED. It joins the line named `line`; several
  *   registrations naming the same line produce ONE customize line (`Card tools`) and that line's
- *   tool set is the union of their `tools` (S2, S3).
+ *   tool set is the union of their `tools`.
  *
- * A tool belongs to at most ONE line (S5/D1) — unless a line narrows its claim on that tool with a
- * SCOPE (S7–S10, S19). A claim is a (line, tool) pair: a registration WITHOUT a scope for a tool
+ * A tool belongs to at most ONE line, unless a line narrows its claim on that tool with a SCOPE. A
+ * claim is a (line, tool) pair: a registration WITHOUT a scope for a tool
  * claims every call of it, so a second UNSCOPED claim of that tool — or a legacy `Card <tool>`
  * registration on a tool that already has one — is refused whole and recorded. A SCOPED claim owns
  * only the calls its scope's `matches` answers true for: any number of scoped claims may name one
  * tool beside the one unscoped claim, and the resolver decides per call which of them paints it. A
  * scope goes on the GROUPED shape only: an ungrouped registration IS the tool's own `Card <tool>`
- * line, which means every call of that tool, so `{ tool, scope, … }` is refused whole (L6/S7).
+ * line, which means every call of that tool, so `{ tool, scope, … }` is refused whole.
  *
- * The scope belongs to the CLAIM, not to the line (S19): one line may own some of its tools
+ * The scope belongs to the CLAIM, not to the line: one line may own some of its tools
  * unconditionally and narrow others (`Card tools`: bash/grep/find/ls/read for every call, write/edit
  * only under `skills/` or `odd/`), while another line carries the generic claim on the same tools.
  * `scopes` maps a tool to its scope, and `scope` is the shorthand for the same object on every tool.
@@ -42,16 +42,16 @@
  *
  * One persisted value per line in the shell API's own store file (`bridge-tool-designs`, never the
  * host's config): grouped lines live under `lines` (`{ "tools": "<id>" }`), ungrouped ones keep the
- * historical per-tool `selections` map (`{ "bash": "<id>" }`), untouched. The stored value is a design
+ * per-tool `selections` map (`{ "bash": "<id>" }`), untouched. The stored value is a design
  * ID — identity, so renaming a label never loses a user's choice — and `native` means "the host's own
  * card", the documented degrade when a selected design is disposed (`missing`) or does not cover a
- * tool of the line (`not-covered`, S6/D4).
+ * tool of the line (`not-covered`).
  *
- * Migration (D3) happens ONCE, at REGISTRATION time, never in the render path: a tool joining a line
- * that has no stored value lends that line its legacy per-tool value when that value names a design of
- * the line, and the line value is written then.
+ * Migration happens ONCE, at REGISTRATION time, never in the render path: a tool joining a line that
+ * has no stored value lends that line its legacy per-tool value when that value names a design of the
+ * line, and the line value is written then.
  *
- * This module is internal: `src/index.ts` re-exports `registerToolDesign`,
+ * This module is internal: `./index.ts` re-exports `registerToolDesign`,
  * `resolveToolDesignSelection` and the public types those signatures carry, never this file's
  * diagnostics (`toolDesignClaims`, the index) or its `reset…ForTests` seam.
  */
@@ -80,13 +80,13 @@ export const TOOL_DESIGN_DEFAULT_LABEL = "default";
  */
 export const LEGACY_TOOL_DESIGN_STORE_ID = "bridge-tool-designs";
 
-/** The historical per-tool key: `{ "bash": "loon.bash-heading" }`. Untouched by lines (D3). */
+/** The per-tool key: `{ "bash": "loon.bash-heading" }`. Lines leave it untouched. */
 export const TOOL_DESIGN_STORE_KEY = "selections";
 
 /**
  * The reserved key INSIDE the `selections` value that holds the per-line map, so one tool's selection
- * and one line's selection are the same document and one `get` serves both (S9/D6: one store read per
- * card per frame). A tool name can never be `$lines`, so it cannot shadow a line.
+ * and one line's selection are the same document and one `get` serves both, which holds a render pass
+ * to one store read. A tool name can never be `$lines`, so it cannot shadow a line.
  */
 export const TOOL_DESIGN_LINE_STORE_KEY = "$lines";
 
@@ -113,7 +113,7 @@ export interface ToolDesignFailure {
 /** How many failures are kept for the diagnostics record; a design that throws every frame is one fact. */
 const MAX_FAILURES = 8;
 
-/** How far `drainThenable` follows the values `then` returns before it stops (S18). */
+/** How far `drainThenable` follows the values `then` returns before it stops. */
 const THENABLE_DRAIN_DEPTH = 4;
 
 /** One live registration, normalized: its line, the tools it paints, and the plugin's design. */
@@ -137,9 +137,9 @@ export interface ToolDesignLine {
   /** Every design of the line, in registration order. */
   designs: ToolDesignRegistration[];
   /**
-   * The scope of each TOOL this line claims that has one (S19), one entry per DISTINCT scope object
-   * in tool order: the menu shows it inside the same preview row and the diagnostics record reads it per
-   * claim. Empty when every claim of the line is unscoped, which is the historical meaning.
+   * The scope of each TOOL this line claims that has one, one entry per DISTINCT scope object in tool
+   * order: the menu shows it inside the same preview row and the diagnostics record reads it per
+   * claim. Empty when every claim of the line is unscoped, so the line claims every call of its tools.
    */
   scopedClaims: Array<{ tools: string[]; scope: ToolDesignScope }>;
 }
@@ -152,8 +152,8 @@ interface IndexedLine {
 }
 
 /**
- * One (line, tool) CLAIM: the line that makes it, the scope of THAT tool (S19) and the live entry
- * that declares the scope, so a throwing or non-boolean answer can be reported against its design.
+ * One (line, tool) CLAIM: the line that makes it, the scope of THAT tool and the live entry that
+ * declares the scope, so a throwing or non-boolean answer can be reported against its design.
  * The unit of `claimsByTool`, precedence and resolution — never a whole line.
  */
 interface IndexedClaim {
@@ -169,27 +169,25 @@ interface ToolDesignIndex {
    * The SHAPE this index was built with (`TOOL_DESIGN_INDEX_SHAPE`). Two copies of the shell API can
    * share this process-global slot — a plugin pinned to an older release and the host on this one —
    * and the older copy leaves an index built from fields this one does not read. The stamp is what
-   * lets a cached index be DROPPED instead of trusted (S18).
+   * lets a cached index be DROPPED instead of trusted.
    */
   shape: number;
   revision: number;
-  /** tool → the one line that owns it (S5/D1), by the first entry that names the tool. */
+  /** tool → the one line that owns it, by the first entry that names the tool. */
   owner: Map<string, { scope: "tool" | "line"; line: string }>;
   /**
-   * Lines in DISPLAY order: the first LIVE entry of a line fixes its place, exactly as the Cards rows
-   * and the diagnostics record block ordered themselves before claim precedence existed (S2/S13/S14).
-   * PRECEDENCE is a different order and lives only in `claimsByTool` (S10).
+   * Lines in DISPLAY order: the first LIVE entry of a line fixes its place. PRECEDENCE is a different
+   * order and lives only in `claimsByTool`.
    */
   lines: IndexedLine[];
   byKey: Map<string, IndexedLine>;
-  /** tool → its designs, in registration order: the ONE lookup every render path uses (T1). */
+  /** tool → its designs, in registration order: the ONE lookup every render path uses. */
   designsByTool: Map<string, ToolDesignRegistration[]>;
   /**
    * tool → every (line, tool) CLAIM on it, in PRECEDENCE order (`ToolDesignState.lineOrder`, the line
-   * creation order that survives the disposal of one of its values — S10): the scoped claims and the
-   * ONE unscoped claim (S9/S19), each with the scope of THAT tool. The resolver walks this list per
-   * call; the diagnostics record lists it for a tool with scoped claims. Never a display order: see
-   * `lines`.
+   * creation order that survives the disposal of one of its values): the scoped claims and the ONE
+   * unscoped claim, each with the scope of THAT tool. The resolver walks this list per call; the
+   * diagnostics record lists it for a tool with scoped claims. Never a display order: see `lines`.
    */
   claimsByTool: Map<string, IndexedClaim[]>;
 }
@@ -199,7 +197,7 @@ interface ToolDesignState {
   entries: DesignEntry[];
   /**
    * The creation order of every live line, keyed by `lineKey`: the order a line keeps for as long as
-   * any value of it is live (S10). Disposing ONE value of a line must not move the line, because a
+   * any value of it is live. Disposing ONE value of a line must not move the line, because a
    * line never stopped claiming its tools; precedence between two claims therefore never depends on
    * which registrations happen to survive. It lives in the STATE and not in the derived index, so it
    * is stable across index rebuilds and identical for every copy sharing this slot.
@@ -214,7 +212,7 @@ interface ToolDesignState {
    * logical read of the shell API's store, so this counts the file work a render pass performs.
    */
   selectionReads: number;
-  /** Bumped by every registry mutation; the in-memory index is rebuilt only when it changes (D6). */
+  /** Bumped by every registry mutation; the in-memory index is rebuilt only when it changes. */
   revision: number;
   /** The derived maps, valid only for `revision`. Never persisted. */
   index?: ToolDesignIndex;
@@ -227,19 +225,11 @@ const DESIGNS_KEY = Symbol.for("odd-worktree.tool-designs.v1");
  * The shape of the derived index: bumped whenever `ToolDesignIndex` gains, loses or renames a field
  * OR the meaning of one of them changes. The index is DERIVED and never persisted, so an index of
  * another shape is always safe to drop and rebuild — which is exactly what a slot warmed by another
- * copy of the shell API requires (S18). Shape 4 split the two orders shape 3 had collapsed: `lines` is
- * DISPLAY order (the first live entry, S2) and only `claimsByTool` is claim PRECEDENCE (`lineOrder`,
- * S10). An index of shape 3 ordered `lines` by precedence too, so it must be dropped, not read.
- *
- * Shape 5 is the per-(line, tool) claim (S19): `claimsByTool` maps a tool to CLAIMS carrying that
- * tool's own scope, where shape 4 mapped it to LINES carrying one scope for the whole line. An index
- * of shape 4 would make a mixed line (some tools scoped, others not) answer with the wrong scope for
- * some of its tools, so it is dropped and rebuilt — which keeps a slot warmed by the previous copy
- * readable (S18), including the state that copy left behind.
+ * copy of the shell API (a plugin pinned to an older release, beside the host on this one) requires.
  */
 const TOOL_DESIGN_INDEX_SHAPE = 5;
 
-/** Is this a cached index THIS copy can read? A slot written by an older copy answers no (S18). */
+/** Is this a cached index THIS copy can read? A slot written by an older copy answers no. */
 function isCurrentIndexShape(index: unknown): index is ToolDesignIndex {
   return isRecord(index) && index.shape === TOOL_DESIGN_INDEX_SHAPE;
 }
@@ -263,9 +253,9 @@ function designState(): ToolDesignState {
       existing.revision = 0;
       delete existing.index;
     }
-    // The derived maps are valid only for THIS copy's shape and revision. An index left by a copy
-    // that predates the claim map (S18) is dropped here, so no read site below can reach a field
-    // that copy never wrote; the next read rebuilds it from the entries that survived.
+    // The derived maps are valid only for THIS copy's shape and revision. An index of another shape
+    // is dropped here, so no read site below can reach a field that copy never wrote; the next read
+    // rebuilds it from the entries that survived.
     if (!isCurrentIndexShape(existing.index)) delete existing.index;
     // A slot created by a copy that predates the line order gains it here, exactly like the lists
     // above: the entries it already holds are the only evidence of which line appeared first, so the
@@ -299,11 +289,11 @@ function designState(): ToolDesignState {
   return created;
 }
 
-/** What the diagnostics record says about a thrown value that cannot be read as text at all (S18). */
+/** What the diagnostics record says about a thrown value that cannot be read as text at all. */
 const UNPRINTABLE_THROWN_VALUE = "a value that cannot be read as text";
 
 /**
- * Text for a thrown value, whatever a plugin threw at us. It NEVER throws (S18): a paint is not a
+ * Text for a thrown value, whatever a plugin threw at us. It NEVER throws: a paint is not a
  * place to fail, and the failure record is built from this string, so `String(...)` on a value whose
  * prototype is null (or whose `toString` explodes) would escape as `Cannot convert object to
  * primitive value` out of the published resolver. Every reading is isolated, and a fixed text stands
@@ -347,15 +337,15 @@ function toolDesignIndex(state: ToolDesignState): ToolDesignIndex {
   if (cached !== undefined) {
     // A cached index is trusted only when it was built by THIS copy, for THIS revision. Another copy
     // of the shell API can write the same slot between two calls, so the shape is checked HERE and not
-    // only in the repair: dropping a derived value is always safe (S18).
+    // only in the repair: dropping a derived value is always safe.
     if (isCurrentIndexShape(cached) && cached.revision === state.revision) return cached;
     delete state.index;
   }
   const byKey = new Map<string, IndexedLine>();
   /**
-   * DISPLAY order, built by walking the ENTRIES: the first LIVE entry of a line fixes its place
-   * (S2/S13/S14). Disposing one value of a line, while another survives, therefore leaves the Cards
-   * rows and the diagnostics record block in the order the previous release drew them.
+   * DISPLAY order, built by walking the ENTRIES: the first LIVE entry of a line fixes its place.
+   * Disposing one value of a line, while another survives, therefore leaves the Cards rows and the
+   * diagnostics record block where they were.
    */
   const lines: IndexedLine[] = [];
   const designsByTool = new Map<string, ToolDesignRegistration[]>();
@@ -367,7 +357,7 @@ function toolDesignIndex(state: ToolDesignState): ToolDesignIndex {
       line = { scope: entry.scope, line: entry.line, tools: [], entries: [] };
       byKey.set(key, line);
       lines.push(line);
-      // The order a line receives when it FIRST appears, kept until its last value is gone (S10).
+      // The order a line receives when it FIRST appears, kept until its last value is gone.
       if (!state.lineOrder.has(key)) {
         state.lineOrder.set(key, state.lineOrderSeq);
         state.lineOrderSeq += 1;
@@ -387,15 +377,13 @@ function toolDesignIndex(state: ToolDesignState): ToolDesignIndex {
   for (const key of [...state.lineOrder.keys()]) if (!byKey.has(key)) state.lineOrder.delete(key);
   const orderOf = (line: IndexedLine): number =>
     state.lineOrder.get(lineKey(line.scope, line.line)) ?? Number.MAX_SAFE_INTEGER;
-  // CLAIM PRECEDENCE, a DIFFERENT order from the display one above (S10): line creation order, which
-  // survives the disposal of a value the line owns. `claimsByTool` is the only list built from it, so
-  // collapsing the two orders — which is what the previous fix did — cannot move a row or a status
-  // entry again.
+  // CLAIM PRECEDENCE, a DIFFERENT order from the display one above: line creation order, which
+  // survives the disposal of a value the line owns. `claimsByTool` is the only list built from it.
   const claimsByTool = new Map<string, IndexedClaim[]>();
   const byPrecedence = [...lines].sort((left, right) => orderOf(left) - orderOf(right));
   for (const line of byPrecedence) {
     for (const tool of line.tools) {
-      // One claim per (line, tool): the scope of THAT tool (S19), never the line's first scope.
+      // One claim per (line, tool): the scope of THAT tool, never the line's first scope.
       const claim: IndexedClaim = {
         line,
         ...claimOfLine(line, tool),
@@ -426,7 +414,7 @@ export function designsOfTool(tool: string): ToolDesignRegistration[] {
 /**
  * Every design of one tool, or of every tool when `tool` is omitted, in registration order. The array
  * is a fresh copy, so a fan-out that iterates it sees a stable list even if a design registers or
- * disposes mid-iteration. It is the ONE lookup the resolver, adoption, the rows and status share (T1).
+ * disposes mid-iteration. It is the ONE lookup the resolver, adoption, the rows and status share.
  */
 export function snapshotToolDesigns(tool?: string): ToolDesignRegistration[] {
   if (tool !== undefined) return designsOfTool(tool);
@@ -434,16 +422,16 @@ export function snapshotToolDesigns(tool?: string): ToolDesignRegistration[] {
 }
 
 /**
- * The scope of ONE tool's claim on one line (S19): `scopes[tool]`, else the `scope` shorthand, else
- * `undefined` — the claim every call of that tool, which is the historical meaning.
+ * The scope of ONE tool's claim on one line: `scopes[tool]`, else the `scope` shorthand, else
+ * `undefined` — the claim every call of that tool.
  */
 function scopeOfClaim(design: ToolDesignRegistration, tool: string): ToolDesignScope | undefined {
   // SAFETY: the member is typed, but a plugin is plain JavaScript and another copy of the shell API may
   // share this slot, so every reading is re-checked instead of trusted.
   //
   // This is the ONLY read of the claim, and it sees exactly the own keys `scopesProblem` validates
-  // (`Reflect.ownKeys`, S19/L14): a key no validation saw can never be read, so a key that is not
-  // enumerable is validated before it can reach the registry.
+  // (`Reflect.ownKeys`): a key no validation saw can never be read, so a key that is not enumerable
+  // is validated before it can reach the registry.
   const scopes: unknown = design.scopes;
   if (isRecord(scopes) && Object.hasOwn(scopes, tool)) {
     const scope = scopes[tool];
@@ -455,7 +443,7 @@ function scopeOfClaim(design: ToolDesignRegistration, tool: string): ToolDesignS
   return design.scope;
 }
 
-/** The live entry of one line that claims one tool, and the scope of ITS claim on it (S19/S8). */
+/** The live entry of one line that claims one tool, and the scope of ITS claim on it. */
 function claimOfLine(line: IndexedLine, tool: string): { scope?: ToolDesignScope; entry: DesignEntry } {
   const entry = line.entries.find((candidate) => candidate.tools.includes(tool));
   if (entry === undefined) {
@@ -466,14 +454,14 @@ function claimOfLine(line: IndexedLine, tool: string): { scope?: ToolDesignScope
   return { scope: scopeOfClaim(entry.design, tool), entry };
 }
 
-/** The scope of one LINE's claim on one tool (S19), or `undefined` when that claim is unscoped. */
+/** The scope of one LINE's claim on one tool, or `undefined` when that claim is unscoped. */
 function scopeOf(line: IndexedLine, tool: string): ToolDesignScope | undefined {
   return claimOfLine(line, tool).scope;
 }
 
 /**
- * One line's SCOPED claims, grouped by scope OBJECT in tool order (S19): the menu prints one
- * ` — scope: <tool[, tool]>: <description>` per group, and a single group prints today's text.
+ * One line's SCOPED claims, grouped by scope OBJECT in tool order: the menu prints one
+ * ` — scope: <tool[, tool]>: <description>` per group.
  */
 function scopedClaimsOf(line: IndexedLine): Array<{ tools: string[]; scope: ToolDesignScope }> {
   const groups: Array<{ tools: string[]; scope: ToolDesignScope }> = [];
@@ -488,9 +476,9 @@ function scopedClaimsOf(line: IndexedLine): Array<{ tools: string[]; scope: Tool
 }
 
 /**
- * The live lines in DISPLAY order — the first LIVE entry of a line orders it, as the Cards rows and
- * the diagnostics record always ordered themselves (S2/S13) — each with its tools and designs in
- * registration order. Claim precedence is a separate order and is read through `toolDesignClaims`.
+ * The live lines in DISPLAY order — the first LIVE entry of a line orders it, which is the order the
+ * Cards rows and the diagnostics record read — each with its tools and designs in registration order.
+ * Claim precedence is a separate order and is read through `toolDesignClaims`.
  */
 export function toolDesignLines(): ToolDesignLine[] {
   return toolDesignIndex(designState()).lines.map((line) => ({
@@ -545,7 +533,7 @@ function assertApplyFunction(subject: string, id: string, apply: unknown): void 
 }
 
 /**
- * S7: the customize preview is how the human sees what a value does before choosing it, so it is a
+ * The customize preview is how the human sees what a value does before choosing it, so it is a
  * REQUIRED member and a registration that cannot show one is refused whole — the same place and shape
  * as the `apply` refusal beside it, and nothing is stored. A preview that later THROWS is not this
  * case: that design keeps its value and the shell API draws its own picture.
@@ -569,7 +557,7 @@ interface NormalizedRegistration {
 }
 
 /**
- * Exactly one of `tool` / (`line` + `tools`) is required (S2). Mixing them, an empty tool set, a
+ * Exactly one of `tool` / (`line` + `tools`) is required. Mixing them, an empty tool set, a
  * duplicate tool or an invalid name is refused before anything is stored.
  */
 function normalizeRegistration(design: ToolDesignRegistration): NormalizedRegistration {
@@ -662,16 +650,16 @@ function assertLabelIsDistinct(registration: NormalizedRegistration, design: Too
 }
 
 /**
- * A tool has at most ONE unscoped claim (S9/D1), and the claim table applies PER TOOL of the
- * registration (S19). Joining the same line again is fine (S3: union); a second UNSCOPED claim of a
- * tool — another grouped line, or the tool's own legacy `Card <tool>` line — refuses the WHOLE
- * registration and is recorded under the `line` kind, with today's message. A SCOPED claim narrows
- * the calls it owns, so it never conflicts: any number of them live beside the one unscoped claim,
- * and the resolver decides per call which of them paints it.
+ * A tool has at most ONE unscoped claim, and the check applies PER TOOL of the registration. Joining
+ * the same line again is fine (the line's tool set is a union); a second UNSCOPED claim of a tool —
+ * another grouped line, or the tool's own legacy `Card <tool>` line — refuses the WHOLE registration
+ * and is recorded under the `line` kind. A SCOPED claim narrows the calls it owns, so it never
+ * conflicts: any number of them live beside the one unscoped claim, and the resolver decides per
+ * call which of them paints it.
  *
  * The unscoped check is INDEPENDENT of "this registration joins the line that already claims the
- * tool" (L6): re-registering its own (line, id) is exempt from ITS OWN claim, never from the claim
- * of another line. Without that independence a scoped line could re-register itself unscoped over a
+ * tool": re-registering its own (line, id) is exempt from ITS OWN claim, never from the claim of
+ * another line. Without that independence a scoped line could re-register itself unscoped over a
  * second unscoped line and leave two unscoped claims of one tool alive.
  */
 function assertToolsAreFree(registration: NormalizedRegistration, design: ToolDesignRegistration): void {
@@ -679,8 +667,8 @@ function assertToolsAreFree(registration: NormalizedRegistration, design: ToolDe
   const self = (line: IndexedLine): boolean =>
     line.scope === registration.scope && line.line === registration.line;
   for (const tool of registration.tools) {
-    // S9 per claim: a SCOPED claim of THIS tool narrows the calls it owns, so it never conflicts —
-    // not with the unscoped claim of that tool, not with another scoped one.
+    // Per claim: a SCOPED claim of THIS tool narrows the calls it owns, so it never conflicts — not
+    // with the unscoped claim of that tool, not with another scoped one.
     if (scopeOfClaim(design, tool) !== undefined) continue;
     const claims = index.claimsByTool.get(tool) ?? [];
     // The one UNSCOPED claim of this tool that is not this registration's own line.
@@ -700,21 +688,21 @@ function assertToolsAreFree(registration: NormalizedRegistration, design: ToolDe
 }
 
 /**
- * S7/S19: a scope is a predicate plus the one line that explains it. An absent scope is never an
+ * A scope is a predicate plus the one line that explains it. An absent scope is never an
  * error; a present one that is not an object, whose `description` is not a non-empty string after
  * trim, or whose `matches` is not a function refuses the WHOLE registration before anything is
  * stored, and the refusal is recorded under the `scope` kind.
  *
  * The scope is declared PER (line, tool) claim: `scopes` maps each of this registration's tools to
- * its scope, and `scope` is the shorthand for the SAME object on every tool (S19). Refused whole:
+ * its scope, and `scope` is the shorthand for the SAME object on every tool. Refused whole:
  * both members together, and a `scopes` map that is not an object, is empty, names a tool this
  * registration does not paint, or carries a value that is not a scope.
  *
- * A scope is declared on a GROUPED registration ONLY (L6): `{ tool, scope, … }` and `{ tool, scopes,
+ * A scope is declared on a GROUPED registration ONLY: `{ tool, scope, … }` and `{ tool, scopes,
  * … }` are refused whole. An ungrouped registration IS the tool's own `Card <tool>` line, and that
  * line means every call of that tool by definition; "only some calls" is a line that shares the tool
  * with another claim, which is the grouped shape. Keeping it apart also keeps the two key spaces
- * apart: an implicit line is keyed by the tool name, and so is the historical per-tool selection.
+ * apart: an implicit line is keyed by the tool name, and so is the per-tool selection.
  */
 function assertScope(registration: NormalizedRegistration, design: ToolDesignRegistration): void {
   // SAFETY: the members are typed, but a plugin is plain JavaScript: every member is re-checked here.
@@ -722,9 +710,9 @@ function assertScope(registration: NormalizedRegistration, design: ToolDesignReg
   const scopes: unknown = design.scopes;
   if (scope === undefined && scopes === undefined) return;
   if (registration.scope === "tool") {
-    // The `scope` SHORTHAND keeps the refusal text it had before `scopes` existed, byte for byte
-    // (S19/L14/S2): the shorthand IS `scopes` with one object, so only a registration that SPELLS
-    // `scopes` carries the per-tool wording — and that wording names `scopes`, the member it used.
+    // The `scope` SHORTHAND and `scopes` are the same claim, so each refusal must name the member the
+    // author actually used: the shorthand IS `scopes` with one object, and only a registration that
+    // SPELLS `scopes` carries the per-tool wording.
     const message =
       scopes === undefined
         ? `odd-worktree: invalid tool design ${JSON.stringify(design.id)} for tool ` +
@@ -776,7 +764,7 @@ function assertScope(registration: NormalizedRegistration, design: ToolDesignReg
   throw new Error(message);
 }
 
-/** What is wrong with one `ToolDesignScope` value, or `undefined` when it is valid (S7/S18). */
+/** What is wrong with one `ToolDesignScope` value, or `undefined` when it is valid. */
 function scopeProblem(scope: unknown): string | undefined {
   if (!isRecord(scope)) return "must be an object carrying both members";
   if (typeof scope.description !== "string" || scope.description.trim() === "") {
@@ -793,16 +781,15 @@ function scopeProblem(scope: unknown): string | undefined {
 }
 
 /**
- * What is wrong with a `scopes` map, or `undefined` when it is valid (S19). The map is keyed by the
+ * What is wrong with a `scopes` map, or `undefined` when it is valid. The map is keyed by the
  * tools THIS registration paints: a key it does not paint claims calls it could never own, so it is a
  * contradiction rather than a harmless extra. The message names the offending tool key when one is
  * the problem, because that is the entry the author has to find.
  *
- * EVERY OWN key is validated, enumerable or not (S19/L14), and a symbol key is refused: `scopeOfClaim`
- * reads the claim through `Object.hasOwn`, which sees the same own keys, so this list and that read
- * are ONE key set. With `Object.keys` a non-enumerable `read: null` or a hidden foreign `find` passed
- * validation and then reached the live registry — and, through the legacy-selection migration, the
- * persisted selection.
+ * EVERY OWN key is validated, enumerable or not, and a symbol key is refused: `scopeOfClaim` reads
+ * the claim through `Object.hasOwn`, which sees the same own keys, so this list and that read are ONE
+ * key set. A key this check skipped would pass validation and reach the live registry — and, through
+ * the legacy-selection migration, the persisted selection.
  */
 function scopesProblem(scopes: unknown, tools: readonly string[]): string | undefined {
   if (!isRecord(scopes)) {
@@ -840,8 +827,8 @@ function scopesProblem(scopes: unknown, tools: readonly string[]): string | unde
 }
 
 /**
- * S8 per (line, tool) (S19): every LIVE registration of one line that names a tool must carry the
- * SAME scope object for that tool (`===`; both absent counts as equal). A registration that does not
+ * Per (line, tool): every LIVE registration of one line that names a tool must carry the SAME scope
+ * object for that tool (`===`; both absent counts as equal). A registration that does not
  * name the tool does not constrain it, so one line may own some tools unconditionally and narrow
  * others. A registration that replaces the live entry with the same (`line`, `id`) is exempt, so a
  * plugin may re-register its own design with a fresh scope object; any other disagreement refuses the
@@ -861,9 +848,9 @@ function assertOneScopePerClaim(
     for (const tool of registration.tools) {
       if (!entry.tools.includes(tool)) continue;
       if (scopeOfClaim(entry.design, tool) === scopeOfClaim(design, tool)) continue;
-      // The `scope` SHORTHAND keeps the diagnostics it had before `scopes` existed, byte for byte
-      // (S19/L14/S2): it IS `scopes` with one object, so its refusal must not change shape. The
-      // per-tool wording belongs to a registration that SPELLS `scopes`.
+      // The `scope` SHORTHAND and `scopes` are the same claim, so each refusal must name the member
+      // the author actually used: the per-tool wording belongs to a registration that SPELLS
+      // `scopes`.
       const message =
         design.scopes === undefined
           ? `odd-worktree: design ${JSON.stringify(design.id)} for ${subjectOf(registration)} was ` +
@@ -1023,7 +1010,7 @@ function registerToolDesignStored(design: ToolDesignRegistration): () => void {
 }
 
 /**
- * D3: a tool joining a line that has NO stored value lends that line its legacy per-tool value when
+ * A tool joining a line that has NO stored value lends that line its legacy per-tool value when
  * that value names a design of the line, and the line value is written then. Registration time only —
  * never the render path. A line that already has a value is never migrated again, and the legacy
  * `selections` map is left exactly as it was.
@@ -1108,10 +1095,6 @@ export function applyToolDesign(
   return applied as string[];
 }
 
-// ---------------------------------------------------------------------------------------------
-// The selection: one persisted value per line
-// ---------------------------------------------------------------------------------------------
-
 interface SelectionState {
   /** The unchanged per-tool map (`selections`). */
   tools: Record<string, unknown>;
@@ -1126,12 +1109,12 @@ function asRecord(value: unknown): Record<string, unknown> {
 /**
  * The persisted selections, read live. An unreadable or malformed file reads as empty, so a
  * hand-edited file can never select a design the user did not choose. ONE logical read of the
- * shell API's store per call, which is what the cost bound counts (S9/D6).
+ * shell API's store per call, which is what the cost bound counts.
  */
 function readSelections(): SelectionState {
   designState().selectionReads += 1;
   // ONE `get`, therefore one file read: the line map travels inside the same value under a reserved
-  // key (S9/D6). A file written before grouped lines is a flat `{ <tool>: <id> }` and reads as-is.
+  // key. A file written before grouped lines existed is a flat `{ <tool>: <id> }` and reads as-is.
   const stored = asRecord(createStore(LEGACY_TOOL_DESIGN_STORE_ID).get<unknown>(TOOL_DESIGN_STORE_KEY, {}));
   const { [TOOL_DESIGN_LINE_STORE_KEY]: lines, ...tools } = stored;
   return { tools, lines: asRecord(lines) };
@@ -1140,7 +1123,7 @@ function readSelections(): SelectionState {
 /**
  * The one value to persist: the tool selections flat, the line selections under the reserved key — and
  * the reserved key is written ONLY when a line has a value, so a session with no grouped line keeps the
- * document it has always had, byte for byte.
+ * document it had, byte for byte.
  */
 function writeSelections(state: SelectionState): void {
   const document: Record<string, unknown> = { ...state.tools };
@@ -1159,13 +1142,13 @@ function storedId(map: Record<string, unknown>, key: string): string {
 /**
  * How many persisted-selection reads happened since the last reset. Each one is a single logical read
  * of the shell API's tool-design store, so a caller can bound the file work a switch or a frame performs
- * instead of timing it (S13/T23). Read by the cost test; not part of the public API.
+ * instead of timing it. Read by the cost test; not part of the public API.
  */
 export function getToolDesignSelectionReads(): number {
   return designState().selectionReads;
 }
 
-/** Test-only seam for the read counter; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam for the read counter; deliberately not re-exported from `./index.ts`. */
 export function resetToolDesignSelectionReads(): void {
   designState().selectionReads = 0;
 }
@@ -1183,8 +1166,8 @@ export function getToolDesignLineSelection(scope: "tool" | "line", line: string)
 
 /**
  * Persist one line's selection, FIRST and synchronously: the repaint reads the stored value, so the
- * bullet cannot land on a value that was never written. Ungrouped lines write the historical
- * `selections` map; grouped ones write `lines` beside it (D3).
+ * bullet cannot land on a value that was never written. Ungrouped lines write the
+ * `selections` map; grouped ones write `lines` beside it.
  */
 export function setToolDesignLineSelection(
   scope: "tool" | "line",
@@ -1196,15 +1179,15 @@ export function setToolDesignLineSelection(
   else writeSelections({ tools: selections.tools, lines: { ...selections.lines, [line]: id } });
 }
 
-/** Persist one tool's (ungrouped) selection. Kept as the historical name. */
+/** Persist one tool's (ungrouped) selection. */
 export function setToolDesignSelection(tool: string, id: string): void {
   setToolDesignLineSelection("tool", tool, id);
 }
 
 /**
- * One live line's claim on one tool, with the value stored for that line: the answer the diagnostics record
- * gives for a tool that has SCOPED claims (S14). `scopeDescription` is the scope of THIS tool's claim
- * (S19), so a line that narrows only some of its tools reports the scope of the tool being listed.
+ * One live line's claim on one tool, with the value stored for that line: the answer the diagnostics
+ * record gives for a tool that has SCOPED claims. `scopeDescription` is the scope of THIS tool's
+ * claim, so a line that narrows only some of its tools reports the scope of the tool being listed.
  */
 export interface ToolDesignClaim {
   /** `tool` for an ungrouped design's implicit line, `line` for a registered line. */
@@ -1213,14 +1196,14 @@ export interface ToolDesignClaim {
   line: string;
   /** The design id stored for the line, or `native`. */
   stored: string;
-  /** The scope's description when this (line, tool) claim is scoped (S7/S8/S19). */
+  /** The scope's description when this (line, tool) claim is scoped. */
   scopeDescription?: string;
 }
 
 /**
- * Every line that CLAIMS one tool, in creation order — the one unscoped claim and the scoped ones
- * (S9) — each with its stored value and the scope of THAT tool, read from ONE snapshot of the
- * persisted selections.
+ * Every line that CLAIMS one tool, in creation order — the one unscoped claim and the scoped ones —
+ * each with its stored value and the scope of THAT tool, read from ONE snapshot of the persisted
+ * selections.
  */
 export function toolDesignClaims(tool: string): ToolDesignClaim[] {
   const claims = toolDesignIndex(designState()).claimsByTool.get(tool) ?? [];
@@ -1240,8 +1223,8 @@ export function toolDesignClaims(tool: string): ToolDesignClaim[] {
 /**
  * What the stored value means right now for one tool: `native` (the host's own card), the live
  * `design`, `missing` when the design it names left the line, or `not-covered` when the selected
- * value is a design of the line that does not name this tool (S6/D4). Both degrade to the host's
- * card; the difference is what the diagnostics record reports.
+ * value is a design of the line that does not name this tool. Both degrade to the host's card; the
+ * difference is what the diagnostics record reports.
  */
 export type ToolDesignSelection =
   | { kind: "native" }
@@ -1256,7 +1239,7 @@ function storedFor(selections: SelectionState, line: IndexedLine): string {
 
 /**
  * The answer one line's stored value gives for one tool. `native`, `missing` and `not-covered`
- * DECLINE a call: the next candidate answers (S10).
+ * DECLINE a call: the next candidate answers.
  */
 function selectionOfLine(
   index: ToolDesignIndex,
@@ -1275,15 +1258,7 @@ function selectionOfLine(
 }
 
 /**
- * Does this line own THIS call (S10)? The scope sees `{ tool, args }` and nothing else — never the card's
- * `part` — so both halves are decided by this same procedure. It is not promised the same input: the
- * arguments are the host's object, read again on every pass (see `ToolDesignCall`), and the selection is
- * read on every pass too, so a switch or a mutated argument can legitimately change the answer between the
- * two halves. A scope that throws, or that answers with anything but a boolean, counts as
- * "does not match" and is recorded once per (tool, design id, message); resolution never throws.
- */
-/**
- * Swallow a rejected thenable without ever throwing (S18). Both halves reach PLUGIN code: reading
+ * Swallow a rejected thenable without ever throwing. Both halves reach PLUGIN code: reading
  * `then` can run a getter, and calling it can run anything, so both happen inside a try. A value that
  * cannot even be drained is still only "not an answer", and the failure the caller already recorded
  * is the whole report. A native rejected promise IS drained here, so it never reaches the process as
@@ -1313,6 +1288,14 @@ function drainThenable(value: unknown, depth = THENABLE_DRAIN_DEPTH): void {
   drainThenable(returned, depth - 1);
 }
 
+/**
+ * Does this line own THIS call? The scope sees `{ tool, args }` and nothing else — never the card's
+ * `part` — so both halves are decided by this same procedure. It is not promised the same input: the
+ * arguments are the host's object, read again on every pass (see `ToolDesignCall`), and the selection
+ * is read on every pass too, so a switch or a mutated argument can legitimately change the answer
+ * between the two halves. A scope that throws, or that answers with anything but a boolean, counts as
+ * "does not match" and is recorded once per (tool, design id, message); resolution never throws.
+ */
 function scopeMatches(claim: IndexedClaim, tool: string, args: unknown): boolean {
   const scope = claim.scope;
   if (scope === undefined) return false;
@@ -1329,7 +1312,7 @@ function scopeMatches(claim: IndexedClaim, tool: string, args: unknown): boolean
     );
     return false;
   }
-  // A paint cannot await (S18/S10), so only `true` and `false` ARE answers: a Promise, a truthy
+  // A paint cannot await, so only `true` and `false` ARE answers: a Promise, a truthy
   // string, `undefined` or anything else is a scope that has not answered NOW, and the call counts as
   // one the line does not own. Recorded once per (tool, design id, message), like a throw.
   if (typeof answer !== "boolean") {
@@ -1353,26 +1336,25 @@ function scopeMatches(claim: IndexedClaim, tool: string, args: unknown): boolean
 /**
  * Resolve one tool's card for ONE call against the live registry. Never throws.
  *
- * The candidates, in order (S10): the scoped claims of the tool whose scope matches `{ tool, args }`,
- * in registration order, then the unscoped claim of the tool, if any. The first candidate whose
- * line's stored value is a live design covering the tool answers; otherwise the LAST candidate's
- * answer stands — today's answer, byte for byte, when the only candidate is the unscoped claim.
+ * The candidates, in order: the scoped claims of the tool whose scope matches `{ tool, args }`, in
+ * registration order, then the unscoped claim of the tool, if any. The first candidate whose line's
+ * stored value is a live design covering the tool answers; otherwise the LAST candidate's answer
+ * stands — the unscoped claim's own answer when it is the only candidate.
  *
  * With no `args` argument no scoped claim is a candidate, so a consumer that only knows a tool name
- * keeps answering exactly as before. The persisted selections are read ONCE per call (S11), never
- * once per candidate.
+ * answers from the unscoped claim. The persisted selections are read ONCE per call, never once per
+ * candidate.
  *
- * The HISTORICAL per-tool value answers only for a tool with NO live claim at all (S10/L6): that is
- * what keeps a stale legacy selection resolving to `missing` for a disposed design (S2). When the
- * tool HAS live claims and every one of them declined the call — each scoped claim's predicate
- * missed, `args` were omitted, or a value was `native` — the answer is `{ kind: "native" }`: never a
- * value re-entered from `selections.tools[tool]`, which for an implicit line is that line's own
- * stored value.
+ * The per-tool value answers only for a tool with NO live claim at all: that is what keeps
+ * a stale legacy selection resolving to `missing` for a disposed design. When the tool HAS live
+ * claims and every one of them declined the call — each scoped claim's predicate missed, `args` were
+ * omitted, or a value was `native` — the answer is `{ kind: "native" }`: never a value re-entered
+ * from `selections.tools[tool]`, which for an implicit line is that line's own stored value.
  */
 export function resolveToolDesignSelection(tool: string, args?: unknown): ToolDesignSelection {
   const state = designState();
   const index = toolDesignIndex(state);
-  // ONE snapshot serves every candidate: one logical store read per resolve (S11).
+  // ONE snapshot serves every candidate: one logical store read per resolve.
   const selections = readSelections();
   const claims = index.claimsByTool.get(tool) ?? [];
   const scoped: IndexedClaim[] = [];
@@ -1382,7 +1364,7 @@ export function resolveToolDesignSelection(tool: string, args?: unknown): ToolDe
       if (unscoped === undefined) unscoped = claim;
       continue;
     }
-    // No arguments: the call is unknown, so no scoped claim applies (S10).
+    // No arguments: the call is unknown, so no scoped claim applies.
     if (args === undefined) continue;
     if (!scopeMatches(claim, tool, args)) continue;
     scoped.push(claim);
@@ -1392,7 +1374,7 @@ export function resolveToolDesignSelection(tool: string, args?: unknown): ToolDe
     // Live claims exist and every one declined this call: the host's own card, never the stored value
     // of a line that just declined it.
     if (claims.length > 0) return { kind: "native" };
-    // No live claim at all: the historical per-tool value still answers, so a design that was
+    // No live claim at all: the per-tool value still answers, so a design that was
     // disposed keeps resolving to `missing` instead of silently to `default`.
     return selectionOfLine(index, "tool", tool, storedId(selections.tools, tool), tool);
   }

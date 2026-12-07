@@ -1,18 +1,18 @@
 /**
- * Card styles (S1–S4, S12): the shell API's selection, and the facts a repaint depends on.
+ * Card styles: the shell API's selection, and the facts a repaint depends on.
  *
  * This module buys nothing from the host and asks it for nothing. A registered style is chrome the
  * shell API paints over the frames gentle-shell already drew, which only works if two things are
  * PROVEN rather than assumed: the path from the `tui` this package captures to the component that
  * renders the conversation, and the exact grammar of the lines a `float` card is drawn with. Both
- * follow, with citations. The fixtures that pin them live in `test/fake-transcript.ts`, and
- * `test/card-transcript-path.test.ts` walks the path end to end.
+ * follow, with citations. The fixtures that pin them live in `tests/shell-api/fake-transcript.ts`, and
+ * `tests/shell-api/card-transcript-path.test.ts` walks the path end to end.
  *
  * ## 1. The path: `tui` → the conversation component
  *
  * Where the `tui` comes from: Pi exposes no `tui` getter, so the only hand-out is the widget
  * factory `ctx.ui.setWidget(key, (tui, theme) => Component)`. This package already captures it
- * (`./extension.ts:108-109`, `docs/contract.md` §9).
+ * (`./extension.ts:108-109`).
  *
  * From there, three candidates, in the order this shell API trusts them. All of them end at the same
  * live object, so the walk can try them in sequence without guessing:
@@ -49,7 +49,7 @@
  * **When it is absent** every hop simply fails: no `layoutRoot` in regular mode, no `children`
  * before Pi mounts (`interactive-mode.js:623` runs during `init`), a non-`ScrollView` first entry,
  * or a document without a third child. Then there is no transcript, and the feature must report
- * `unstyled (no-transcript)` and stay inert (S4) — inventing a component or creating the state
+ * `unstyled (no-transcript)` and stay inert — inventing a component or creating the state
  * would fabricate host state and mask the wiring mistake (same rule as `./sidebar.ts:264-274`).
  *
  * ## 2. The `float` grammar (`gentle-shell/lib/shell-card.ts`, read-only)
@@ -101,7 +101,7 @@
  * `native` by default, keyed by the shell API's own plugin id (`bridge-card-style`), never the host's
  * `visual-customization.json`. The stored value is a style id, and it resolves to three answers —
  * `native`, the live `style`, or `missing` when the style it names was disposed — without ever
- * throwing, because that answer is what the transformer degrades from (S12).
+ * throwing, because that answer is what the transformer degrades from.
  */
 
 import { snapshotCardStyles } from "./bus.ts";
@@ -139,7 +139,7 @@ export function setCardStyleSelection(id: string): void {
 
 /**
  * What the stored selection means right now: defined with the other registrations in
- * `./types.ts`, because a tool design reads it from its own context (S22); re-exported here so the
+ * `./types.ts`, because a tool design reads it from its own context; re-exported here so the
  * card-style module keeps answering with one name.
  */
 export type { CardStyleSelection } from "./types.ts";

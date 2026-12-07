@@ -1,10 +1,10 @@
 /**
- * The row build shared by both backends (S3 capture, S4 hook), so `registerRows` behaves
+ * The row build shared by both backends, so `registerRows` behaves
  * identically whichever interception is active.
  *
  * The builder is pure with respect to the bus: it takes an ordered provider snapshot, calls each
  * provider's `rows(ctx)` once, and isolates failures. It caches nothing — the shell API never holds
- * row values (docs/state.md).
+ * row values.
  */
 
 import {
@@ -85,7 +85,7 @@ export function getLastRowBuild(): RowBuildRecord[] | undefined {
   return last === undefined ? undefined : last.map((record) => ({ ...record, rows: [...record.rows] }));
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetRowBuildStateForTests(): void {
   delete rowsState().lastBuild;
 }
@@ -130,7 +130,7 @@ function rowLabelText(row: CustomizeRow): string | undefined {
 }
 
 /**
- * Apply the row-name shape to one provider row (N7, N8): its line name (`choice.setting`) and its
+ * Apply the row-name shape to one provider row: its line name (`choice.setting`) and its
  * visible label. Returns `false` when the row must not reach the host — the caller drops it, so the
  * rejected name exists nowhere instead of being sanitized into something the author never wrote.
  */
@@ -147,7 +147,7 @@ function acceptsRowName(providerId: string, row: CustomizeRow): boolean {
 }
 
 /**
- * Contain a BUTTON row's `action` (S16): a row with `action` and no `choice` is the host's own
+ * Contain a BUTTON row's `action`: a row with `action` and no `choice` is the host's own
  * `Reset`/`Profiles` shape, and the host runs it on Enter/Space. This host catches a throw and
  * reports it (`lib/visual-customize-view.ts:224-234`), but a host that does not — or an action that
  * only returns a rejected promise nobody awaits — would put a plugin's failure in Pi's render loop.
@@ -181,7 +181,7 @@ function containButtonAction(providerId: string, row: CustomizeRow): CustomizeRo
 }
 
 /**
- * Apply the shell API's ONE behaviour to a row that carries a choice (A1–A3): ←/→ moves the cursor,
+ * Apply the shell API's ONE behaviour to a row that carries a choice: ←/→ moves the cursor,
  * Enter applies. The host decides per row (`lib/visual-customize-view.ts:565` applies on the move only
  * while `choice.applyOnMove !== false`), so a provider row that omits the field — every row before
  * this rule — would change its value the moment the user steps onto it, with no `›` cursor and no
@@ -206,24 +206,24 @@ function confirmOnEnter(row: CustomizeRow): CustomizeRow {
  * half. A row without a category is shallow-cloned with its provider's category; a row the
  * provider returned is never mutated.
  *
- * A row whose line name or label breaks the row-name shape is dropped as it is staged (N8): it is
+ * A row whose line name or label breaks the row-name shape is dropped as it is staged: it is
  * absent from the array the host receives AND from the build record the diagnostics record reads, so it is
  * not part of the effective set. The rejection is recorded verbatim for the report; the shell API never
  * rewrites a name it was given.
  *
- * A row that carries no `preview` function is dropped the same way (S7): the preview is how the human
+ * A row that carries no `preview` function is dropped the same way: the preview is how the human
  * sees what a value does, so a value that cannot show it is not offered. Its siblings still reach the
  * menu, and the refusal is recorded under the `preview` rule (`./row-names.ts`). A preview that
  * THROWS is a different failure and never drops the row: the value keeps the shell API's own drawing.
  *
- * A row that asks for a RESERVED category is dropped the same way (S15): `Keymaps` is the host's own
+ * A row that asks for a RESERVED category is dropped the same way: `Keymaps` is the host's own
  * interaction, so the row is refused and reported while its siblings still reach the menu. A
  * provider whose OWN category is reserved loses every row — including one registered by a copy of
  * this package older than the registration check (`./bus.ts`), so one rule holds however the bus was
  * filled.
  *
- * Every row that carries a `choice` is staged with `applyOnMove: false` (A2), on a copy of the row
- * and of its `choice` — see `confirmOnEnter`. A BUTTON row (S16) keeps no choice and gains none; its
+ * Every row that carries a `choice` is staged with `applyOnMove: false`, on a copy of the row
+ * and of its `choice` — see `confirmOnEnter`. A BUTTON row keeps no choice and gains none; its
  * `action` is contained by `containButtonAction`.
  */
 export function buildRows(ctx: RowContext): RowBuildResult {
@@ -243,7 +243,7 @@ export function buildRows(ctx: RowContext): RowBuildResult {
       if (!rejectReservedCategory(provider.id, provider.category)) {
         for (const row of provider.rows(ctx)) {
           if (!acceptsRowName(provider.id, row)) continue;
-          // S7: a value nobody can preview is not offered, and the drop is reported like a name rule.
+          // A value nobody can preview is not offered, and the drop is reported like a name rule.
           if (rejectRowPreview(provider.id, row.preview)) continue;
           const withCategory =
             row.category === undefined ? { ...row, category: provider.category } : row;
@@ -277,7 +277,7 @@ export interface RowPlacementPlan {
   hostCategories: string[];
   /** What the resolver says each opted-in provider asked for and where it should land. */
   landings: RowPlacementLandingRecord[];
-  /** False when no provider named `placement` or `order`: the pre-feature tail append applies. */
+  /** False when no provider named `placement` or `order`, so every row is appended in subscription order. */
   optsIn: boolean;
 }
 
@@ -293,7 +293,7 @@ function anchoredProviderId(anchor: string): string | undefined {
 }
 
 /**
- * Place a build's provider blocks into the host array (S4, S5, S6).
+ * Place a build's provider blocks into the host array.
  *
  * `resolveRowPlacements` is the ONLY source of the draw order: this function turns its per-category
  * blocks into insertion points, never re-sorting them. The host array is read, never mutated here:
@@ -306,11 +306,11 @@ function anchoredProviderId(anchor: string): string | undefined {
  *   when X is itself at `start`; `end` follows the category's own rows;
  * - a category the host did not build has no boundary, so its blocks are appended after every host
  *   row, and the page appears after the host's pages (`new Set(...)` sees it);
- * - the two fields ARE the opt-in: a provider that names neither keeps the pre-feature tail append
- *   exactly, in subscription order, while only opted-in providers are placed (S6). With no opted-in
- *   provider the plan is byte-for-byte the old `[...host, ...built rows]`;
+ * - the two fields ARE the opt-in: a provider that names neither is not placed and keeps its rows
+ *   appended in subscription order, while only opted-in providers are placed. With no opted-in
+ *   provider the plan is `[...host, ...built rows]`;
  * - an `after X` follower of an unopted X follows that provider's block IN THE TAIL, because the
- *   anchor's rows really are there (S9); chains keep the resolver's order;
+ *   anchor's rows really are there; chains keep the resolver's order;
  * - host rows are never split: an insertion point is a block boundary, so a consecutive
  *   `choice.setting` pair stays consecutive.
  */
@@ -366,7 +366,7 @@ export function planRowPlacement(
   for (const segment of tailSegments) unoptedRows.push(...segment.rows);
 
   if (optedIn.size === 0) {
-    // S6: no placement and no order anywhere is the pre-feature path, verbatim.
+    // No placement and no order anywhere: every row is appended in subscription order.
     return {
       rows: unoptedRows,
       planned: [...host, ...unoptedRows],
@@ -543,9 +543,9 @@ export function rowPlacementLandingsAfterSkippedMove(
 }
 
 /**
- * Why writing `planned` into `array` would be refused, checked BEFORE any mutation. An array index
- * that is not writable used to make `splice` overwrite an earlier row and then throw, leaving a
- * half-applied menu (S6); the caller now skips the move and reports the landing instead.
+ * Why writing `planned` into `array` would be refused, checked BEFORE any mutation: a non-writable
+ * index makes `splice` overwrite an earlier row and then throw, which leaves a half-applied menu.
+ * The caller skips the move and reports the landing instead.
  */
 export function plannedArrayWriteProblem(
   array: readonly CustomizeRow[],

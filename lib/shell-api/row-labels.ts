@@ -1,30 +1,31 @@
 /**
- * Turning visible text into a settings row LABEL (N1–N3).
+ * Turning visible text into a settings row LABEL.
  *
  * The host prints `choice.setting` as a toggle line's name and `label` as a row's text
  * (`lib/visual-customize-view.ts:583-595`), so anything the shell API puts in either field is read by
- * a human. An id is not a label: `Section: bash-card.status` was a prefix nobody asked for plus a
- * dotted internal key, and a plugin author copying the docs copied the shape.
+ * a human. An id is not a label: `Section: bash-card.status` is a prefix nobody asked for plus a
+ * dotted internal key.
  *
  * The rule, in one place so both surfaces cannot drift:
  *
  * - `rowLabel`, when the author gives one, is used verbatim — the author knows what a user reads.
  *   The one thing it must satisfy is the shape every row name satisfies (one to three plain words,
  *   no structural marks): a name that breaks it is rejected at registration and reported, never
- *   rewritten (`./row-names.ts`, N7–N9).
+ *   rewritten (`./row-names.ts`).
  * - otherwise the shell API derives one from the visible text the author already wrote (`title` for a
  *   section, `label` for a card style): lowercase words joined by single spaces, dots and the rest
  *   of the punctuation dropped, no prefix, clamped to the same word limit. `"BASH CARD"` →
  *   `"bash card"`, `"usageCost"` → `"usage cost"`, `"bash-card.status"` → `"bash card status"`,
  *   `"MUSIC PLAYER NOW PLAYING"` → `"music player now"`. A derived name therefore always passes the
- *   shape check the shell API applies to an explicit one. * - two sections whose labels would read the same are told apart deterministically, and never by
+ *   shape check the shell API applies to an explicit one.
+ * - two sections whose labels would read the same are told apart deterministically, and never by
  *   appending the raw id: the first keeps `music`, the next gets `music 2`, `music 3`, …
  *   the diagnostics record reports the same assignment (see `sectionRowLabels`) instead of recomputing it.
  *
  * The id stays identity: the replacement key, the disposer's key and the visibility store's key.
  * Nothing in this module reads an id, so no id can leak into a row.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { MAX_ROW_NAME_WORDS } from "./row-names.ts";
@@ -62,7 +63,7 @@ export const SECTION_LABEL_FALLBACK = "section";
 export const CARD_STYLE_LABEL_FALLBACK = "card style";
 
 /**
- * Apply the row-name shape to derived text (N8): the same one-to-three-plain-words limit the shell API
+ * Apply the row-name shape to derived text: the same one-to-three-plain-words limit the shell API
  * enforces on an author's name. Marks are already gone — `NON_WORD` turned every one of them into a
  * word break — so clamping is what keeps a long title from deriving a name the shell API would reject.
  *

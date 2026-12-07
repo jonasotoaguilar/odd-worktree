@@ -1,14 +1,14 @@
 /**
- * ShellApi-owned section visibility (S5, S6).
+ * ShellApi-owned section visibility.
  *
  * Whether a section is shown is the SHELL API's state, not the plugin's: the plugin asked for a
  * section, the shell API added the toggle that hides it. Keeping it in the shell API's own store is what
- * makes S1's "one call, zero extra steps" true — a plugin never needs a store, a setting name, a
- * file or a `current()` of its own, and a user's choice survives `/reload` like any native setting.
+ * makes one `registerSection` call enough — a plugin never needs a store, a setting name, a file or
+ * a `current()` of its own, and a user's choice survives `/reload` like any native setting.
  *
  * Why not the host's `visual-customization.json`: the host validates that file against a closed
  * `VISUAL_SECTION_KEYS` list (`lib/visual-customization-policy.ts:82`, `keysMatch` ~:112-130) and
- * rejects unknown keys, so a third-party section key cannot live there (S6). The user experience is
+ * rejects unknown keys, so a third-party section key cannot live there. The user experience is
  * the native one; the file deliberately is not.
  *
  * One file, one key. `createStore("bridge-sections")` writes
@@ -39,7 +39,7 @@ export const LEGACY_SECTIONS_STORE_ID = "bridge-sections";
 export const SECTIONS_STORE_KEY = "sections";
 
 /**
- * The key that holds section collapse state (N13). One file, two keys: both are shell-API-owned state
+ * The key that holds section collapse state. One file, two keys: both are shell-API-owned state
  * about the same sections, so a user's choices survive `/reload` together, and a single store write
  * can never erase the other map.
  *
@@ -58,7 +58,7 @@ export type SectionCollapsed = Record<string, boolean>;
 function toFlagMap(value: unknown): SectionVisibility {
   // A NULL-prototype map on purpose: a persisted key such as `__proto__` must be an ordinary entry.
   // On a plain `{}` that write hits the inherited setter, is silently dropped, and the next toggle
-  // erases it (B2).
+  // erases it.
   const map = Object.create(null) as SectionVisibility;
   if (!isRecord(value)) return map;
   for (const [id, entry] of Object.entries(value)) {
@@ -132,7 +132,7 @@ export function setSectionVisible(id: string, visible: boolean): void {
 }
 
 /**
- * The whole collapse map (N13). Collapsed is shell-API-owned state for the same reason visibility is:
+ * The whole collapse map. Collapsed is shell-API-owned state for the same reason visibility is:
  * the shell API added the header that folds the card, so the plugin needs no flag, no setting and no
  * store of its own.
  */

@@ -1,5 +1,5 @@
 /**
- * The pointer claim (N12): one hovered surface at a time, the way the host does it.
+ * The pointer claim: one hovered surface at a time, the way the host does it.
  *
  * ## What the host does, and what of it is reachable
  *
@@ -31,7 +31,7 @@
  * first; `./sidebar.ts`'s `mouseThrough` does exactly that for the rows the contributor rendered,
  * and keeps the host first for every other event.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { getRepaintHost } from "./repaint.ts";
@@ -70,7 +70,7 @@ function pointerState(): PointerState {
   return created;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetSectionPointerForTests(): void {
   const state = pointerState();
   delete state.lastMechanism;

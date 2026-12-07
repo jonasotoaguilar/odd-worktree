@@ -1,17 +1,16 @@
 /**
- * The automatic `Sections` toggle rows (S5, S6): the half of the sidebar feature a user actually
- * clicks.
+ * The automatic `Sections` toggle rows: the half of the sidebar feature a user actually clicks.
  *
  * A plugin that calls `registerSection` never writes a `setting`, a `value`, a `current()`, an
  * `action()` or a `preview()`, and never names the `Sections` category — this module derives all of
- * it. That is S1's promise: adding the section is the whole integration.
+ * it. Adding the section is the whole integration.
  *
  * ## The toggle
  *
  * Two consecutive rows share one `choice.setting` — the line's name, which the host prints — with
  * values `shown` and `hidden`, so the host's renderer draws one line: `music  ● shown  ○ hidden`.
  * The setting is the row's LABEL, derived from the title (or the author's `rowLabel`): an id in
- * that field would put `Section: bash-card.status` in front of the user (N1, N2, `./row-labels.ts`).
+ * that field would put `Section: bash-card.status` in front of the user (`./row-labels.ts`).
  * The section id stays identity — replacement, the disposer, the visibility store — and never
  * reaches a row. `current()` reads the persisted value live, `action()` writes it before returning
  * (the host repaints afterwards, and its repaint re-reads `current()`), and `preview()` draws the
@@ -28,7 +27,7 @@
  * disposed section's rows disappear) without re-registering this provider. Rows must not be cached
  * anywhere: a cached list would freeze the sections that existed at the first build.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { registerShellApiRows, snapshotSections } from "./bus.ts";
@@ -69,7 +68,7 @@ function toggleRow(section: SidebarSection, label: string, value: SectionValue):
     choice: {
       setting: label,
       value,
-      // Move the cursor, press Enter to apply (A1, `docs/contract.md` §4): the host applies a choice on
+      // Move the cursor, press Enter to apply: the host applies a choice on
       // ←/→ only when this field is not `false`, and a shell API row that applied on the move made the
       // user's focus land on a value they never confirmed. `lib/visual-customize-view.ts:565`.
       applyOnMove: false,
@@ -83,10 +82,9 @@ function toggleRow(section: SidebarSection, label: string, value: SectionValue):
     // `current()`, so the bullet cannot land on a value that was never written. The store is keyed
     // by the section id, never by the label.
     //
-    // Then REPAINT the rail before returning (R3): writing the store alone changes nothing on screen
-    // until the host is told, which is why a shell API row used to lag behind the host's own rows by
-    // seconds. A press that would store the value already in force changes nothing and asks for no
-    // frame.
+    // Then REPAINT the rail before returning: writing the store alone changes nothing on screen until
+    // the host is told, so a row written without the repaint lags behind the host's own rows. A press
+    // that would store the value already in force changes nothing and asks for no frame.
     action: () => {
       if (isSectionVisible(getSectionVisibility(), section) === shown) return;
       setSectionVisible(section.id, shown);

@@ -1,5 +1,5 @@
 'use strict';
-// T5 (S9, S10 — video-providers-local): installing one pool entry.
+// Installing one pool entry.
 //
 // What this module owns: the ORDER of an install, and nothing about the wire. The bytes are moved
 // by `piper/download.ts` — the one transport this package already trusts, bounded by the row's own
@@ -75,11 +75,11 @@ class InstallError extends WorkspaceError {
   }
 }
 
-// T6 (L10): the transport this install reuses states its refusals in the piper slice's own words, and
+// The transport this install reuses states its refusals in the piper slice's own words, and
 // a Wan install may never print "piper". Every transport code whose sentence names that slice is
 // restated here in this pool's words, under the SAME code, so a caller still branches on the code it
 // knew. The transport's sentences that already name nothing of piper (the size, the resume, the
-// truncation and the cancel) are kept byte for byte, and the tests that pin them are untouched.
+// truncation and the cancel) are kept byte for byte.
 const TRANSPORT_SENTENCES = Object.freeze({
   scheme_refused: 'Refused: that Wan source is not an https URL.',
   host_refused: 'Refused: that Wan source is not the host the catalog names.',

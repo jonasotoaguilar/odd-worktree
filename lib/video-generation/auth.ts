@@ -1,6 +1,5 @@
 'use strict';
-// T11 (S11 — video-generation): the six auth-only providers and the ONE credential access this
-// slice has.
+// The six auth-only providers and the ONE credential access this slice has.
 //
 // What this module owns, and refuses to share:
 // - SIX provider ids, each an entry in Pi's OWN `/login` menu: `video-pexels`, `video-pixabay`,
@@ -61,7 +60,7 @@ class VideoAuthError extends Error {
   }
 }
 
-// The closed catalog of this slice, in the fixed order the registration and later tasks use.
+// The closed catalog of this slice, in the fixed order everything below reads it.
 // `keyName` is what Pi lists inside the `/login` entry; `name` is the provider's own display name.
 const SERVICES = Object.freeze({
   pexels: Object.freeze({ id: 'video-pexels', name: 'Pexels (stock video)', keyName: 'Pexels API key' }),

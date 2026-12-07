@@ -1,5 +1,5 @@
 'use strict';
-// T5 (S5, S6 — video-generation): the ffmpeg core — one timeline in, one silent MP4 out.
+// The ffmpeg core — one timeline in, one silent MP4 out.
 //
 // Two entries, one argv:
 //
@@ -8,11 +8,11 @@
 //   renderVideo({ timeline, assetsDir, output, run, probe })    the one child that renders it
 //
 // The argv is the ARGUMENT array of a binary, never a shell string: the injected `run(bin, argv,
-// {timeoutMs})` — the same `execFile`-shaped seam as the rest of this package (invariant 9) — is
+// {timeoutMs})` — the same `execFile`-shaped seam as the rest of this package — is
 // called with `'ffmpeg'` and that array as it is, and no element of it is ever re-parsed by a
 // shell. The child is started exactly once, under a bounded timeout, and never retried.
 //
-// Determinism is declared, not hoped for (S6). The flags below are mandatory and their reason is
+// Determinism is declared, not hoped for. The flags below are mandatory and their reason is
 // stated beside each one, no wall clock or host name is written into the file, and one run of a
 // timeline is byte-identical to the next: that is the property the integration test measures.
 //
@@ -115,8 +115,6 @@ function escapeFilterValue(value) {
     .replace(/:/g, () => `${'\\'.repeat(2)}:`);
 }
 
-// --- the filter graph --------------------------------------------------------------------
-
 // The still motion, as one `zoompan` filter. The expressions are absolute — they read the output
 // frame counter `on` and the segment's own last frame, never the accumulated zoom — so the frame
 // at a given time does not depend on how many frames came before it in another run.
@@ -144,7 +142,7 @@ function motionFilter(motion, index, timeline) {
 }
 
 // Both resamples of a still — the fit to the frame and the upsampling a motion crops from — carry
-// lanczos rather than the kernel ffmpeg picks when no flag is given. MEASURED (T19) on a 1080p
+// lanczos rather than the kernel ffmpeg picks when no flag is given. MEASURED on a 1080p
 // interface frame against the native render at twice its size: an upsampled still answers 43.02 dB
 // PSNR and 0.998797 SSIM with lanczos against 42.53 dB and 0.998769 without, and a still brought
 // down to the frame 50.97 dB against 49.50 dB. The sharp kernel keeps the edges of fine detail,
@@ -184,8 +182,6 @@ function inputArgs(timeline, index, dir) {
   }
   return ['-loop', '1', '-framerate', String(timeline.fps), '-t', String(num(segment.duration)), '-i', file];
 }
-
-// --- the argv ---------------------------------------------------------------------------
 
 /**
  * The exact ffmpeg ARGUMENT array one cut is rendered with — the binary is the runner's own first
@@ -276,8 +272,6 @@ function buildArgv(timeline, options: ArgvOptions = {}) {
     output,
   ];
 }
-
-// --- the render ---------------------------------------------------------------------------
 
 function assetsDirOf(value) {
   if (!isNonblankString(value)) throw refuse('assets_invalid');

@@ -1,5 +1,5 @@
 'use strict';
-// T1 (S6 — video-generation): the determinism plumbing for bytes that came from a network fetch.
+// The determinism plumbing for bytes that came from a network fetch.
 //
 // A fetched asset is recorded with where it came from, the licence it is used under and the
 // SHA-256 of the bytes that landed in the workspace, so a rerun resolves the same file instead of

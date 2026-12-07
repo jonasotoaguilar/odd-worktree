@@ -1,8 +1,8 @@
 'use strict';
-// T13 (S12 — video-generation): the digest-pinned catalog of the local piper install.
+// The digest-pinned catalog of the local piper install.
 //
 // What this module is: DATA plus pure checks, and nothing else. It reads no file, reaches no
-// network and asks no question. S12 says the local voice is installed by the command, so every
+// network and asks no question. The local voice is installed by the command, so every
 // thing that install is allowed to fetch is named here, by platform for the binary archive and by
 // voice for the model and its config, and every row states the things a confirmation owes and a
 // digest check needs:
@@ -21,7 +21,7 @@
 //       confirmation `./install.ts` prints says the digest was measured here, NOT published by the
 //       publisher. A digest we measured is never called published, here or anywhere else.
 //   A row that states no digest is not written here at all, and `./install.ts` refuses such a row
-//   instead of installing it (S12: every entry is digest-pinned).
+//   instead of installing it: every entry is digest-pinned.
 // - `licence` is the licence the file ships under, the one thing a person needs before installing.
 // - `source` is the `https:` URL that serves that exact file, and `redirectHosts` are the EXACT
 //   hostnames that URL is allowed to redirect to — never a wildcard, never more than the two hops
@@ -223,8 +223,6 @@ function isArchiveFormat(value) {
   return value === 'tar.gz' || value === 'zip';
 }
 
-// --- the shipped catalog ---------------------------------------------------------------------
-//
 // The date every measured row below was measured on, and the two publishers of this install.
 const MEASURED_ON = '2026-12-05';
 const PIPER_RELEASE = '2023.11.14-2';
@@ -418,8 +416,6 @@ const VOICES = Object.freeze([
 
 const CATALOG = Object.freeze({ binaries: BINARY_ARCHIVES, voices: VOICES });
 
-// --- platform keys ---------------------------------------------------------------------------
-
 // The catalog key of one host, or `null` when the host is not a pair this catalog ships for.
 function platformKeyFor(platformName, arch) {
   const pair = `${platformName}-${arch}`;
@@ -441,8 +437,6 @@ function platformOf(platform) {
   return platform;
 }
 
-// --- members ---------------------------------------------------------------------------------
-
 // A member name as the archive spells it, with trailing separators removed: the form the member
 // set and the extracted tree are both read in.
 function memberNameOf(value) {
@@ -463,8 +457,6 @@ function isExcluded(value) {
   }
   return false;
 }
-
-// --- rows ------------------------------------------------------------------------------------
 
 function binaryLists(catalog) {
   const binaries = isPlainObject(catalog) && isPlainObject(catalog.binaries) ? catalog.binaries : {};
@@ -559,8 +551,6 @@ function fileEntryOf(name, catalog) {
   }
   return fail('file_unknown');
 }
-
-// --- validation ------------------------------------------------------------------------------
 
 // The subject a sentence names: an archive by its asset, a voice by its id, an ordinary file by its
 // own name. Nothing here formats a path or a URL into a message.
@@ -683,8 +673,6 @@ function validateCatalog(catalog) {
   }
   return null;
 }
-
-// --- presentation ----------------------------------------------------------------------------
 
 const GB = 1000000000;
 

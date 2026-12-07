@@ -1,5 +1,5 @@
 'use strict';
-// T1 (S1, S6 — video-generation): ONE refusal type and the fixed sentences of this slice.
+// ONE refusal type and the fixed sentences of this slice.
 //
 // Every refusal a video workspace makes is a `WorkspaceError`: a stable `code` a caller can
 // branch on plus one fixed sentence a human reads. The sentences are constants here, never

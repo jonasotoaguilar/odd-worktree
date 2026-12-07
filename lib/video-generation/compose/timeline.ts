@@ -1,7 +1,7 @@
 'use strict';
-// T5 (S5, S6 — video-generation): THE timeline contract — the cut the compose phase reads.
+// THE timeline contract — the cut the compose phase reads.
 //
-// The T1 `timeline` artifact carries `{segments, width, height, fps}`. This module defines what a
+// The `timeline` artifact carries `{segments, width, height, fps}`. This module defines what a
 // segment IS and refuses a timeline whose first failing field is not the shape a renderer can
 // build, answering ONE fixed sentence that names that field instead of a path into a JSON blob:
 //
@@ -67,8 +67,6 @@ function holds(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key) && object[key] !== undefined;
 }
 
-// --- the fixed sentences, each naming the first failing field ------------------------------
-
 function notObject() {
   return new WorkspaceError('not_object', 'The timeline must be a JSON object.');
 }
@@ -88,8 +86,6 @@ function invalidField(field, expectation) {
 }
 
 const listOf = (values) => values.map((value) => `\`${value}\``).join(', ');
-
-// --- the segment ------------------------------------------------------------------------
 
 function validateMotion(motion, at) {
   if (!isPlainObject(motion)) throw invalidField(`${at}.motion`, 'an object');
@@ -185,8 +181,6 @@ function validateTimeline(timeline) {
   });
   return timeline;
 }
-
-// --- the cut arithmetic ------------------------------------------------------------------
 
 // Where each segment starts and ends on the composed clock. A crossfade starts its segment
 // `duration` seconds before the previous one ends, which is exactly the offset the renderer gives

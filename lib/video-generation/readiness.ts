@@ -1,5 +1,5 @@
 'use strict';
-// video-generation: whether ONE configured option can be used right now (S8, S13).
+// Whether ONE configured option can be used right now.
 //
 //   createReadiness({ registry, installRoot, run, ... }).probe(optionId, { offline } = {}) -> 'ready' | 'no key' | 'not installed' | 'unconfigured'
 //
@@ -10,10 +10,10 @@
 // `offline: true` is the optional second argument of ONE caller: `/video-generation` probes the
 // `hyperframes` option while its panel opens, and a probe that may download the package would keep
 // that panel waiting on the network. The flag reaches `doctor({ run, offline: true })`, whose argv
-// then carries `--no-install`; every other branch, and every probe without the flag, is exactly what
-// it was, byte for byte, for the tools that call `probe(optionId)` with no second argument.
+// then carries `--no-install`; every other branch, and every probe without the flag, is the path the
+// tools reach when they call `probe(optionId)` with no second argument.
 //
-// T6 (S8, S9): a pool entry of the `video` section (the local Wan models) is ready only when the
+// A pool entry of the `video` section (the local Wan models) is ready only when the
 // shared binding is installed at the pinned version, the graphics backend is usable and every
 // component file is in the store. Those three questions are plain file reads — no network, no child
 // process, no hash and no native load — and every one of them is bounded and caught here, so a
@@ -33,7 +33,7 @@ const wanStore = require('./wan/store.ts');
 
 const PROBE_TIMEOUT_MS = 30_000;
 
-// The pool entries are the `video` options that need the local engine (S9, L8).
+// The pool entries are the `video` options that need the local engine.
 const WAN_IDS = Object.freeze(wanCatalog.POOL.map((entry) => entry.id));
 
 // The answer of a check that never settled in its bound. It is not a fifth state: it reads as
@@ -106,7 +106,7 @@ function createReadiness({
   // roots already document (`installRoot` is `<agent dir>/video/models`).
   const bindingAgentDir = typeof agentDir === 'string' && agentDir !== '' ? agentDir : wanEngine.agentDirOf(installRoot);
 
-  // T6 (S8): one pool entry is ready only when the shared binding is there at the pinned version, the
+  // One pool entry is ready only when the shared binding is there at the pinned version, the
   // graphics backend is usable and every component file is installed. Three plain reads — no network,
   // no child, no hash and no native load — and any detector that throws or never settles answers
   // `not installed` rather than raising into a panel.

@@ -1,5 +1,5 @@
 'use strict';
-// T1 (S1, S6 — video-generation): ONE workspace and the artifact contract on disk.
+// ONE workspace and the artifact contract on disk.
 //
 // WHERE a workspace lives is NOT decided by this module: every public entry takes the workspace
 // ROOT directory as an injected parameter, so the caller decides between project-local storage,

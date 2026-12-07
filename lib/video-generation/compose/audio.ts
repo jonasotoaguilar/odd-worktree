@@ -1,5 +1,5 @@
 'use strict';
-// T6 (S1, S6 — video-generation): the audio half of `video_compose`.
+// The audio half of `video_compose`.
 //
 // What this module owns: the ffmpeg argv that turns a set of narration clips and one music bed
 // into the single track a render is muxed with, and the mux that puts that track beside the
@@ -30,7 +30,7 @@
 //      192 kHz internally), and `apad`/`atrim=end_sample` make the stream EXACTLY `target_duration`
 //      to the sample: the pad goes a hair past the target so rounding can never leave the mix short,
 //      and the trim decides the final count. The track is written as 24-bit PCM WAV, whose header
-//      carries no timestamp, so two runs over the same bytes answer the same SHA-256 (S6).
+//      carries no timestamp, so two runs over the same bytes answer the same SHA-256.
 //
 // `mixAudio` validates BEFORE anything runs — a missing file, a path that resolves out of the
 // assets directory, a value outside its range — each with ONE fixed sentence per code, and then
@@ -409,7 +409,7 @@ async function muxAudio({ video, audio, output, run, probe }: MuxOptions = {}) {
     '-map', '1:a:0',
     '-c:v', 'copy',
     // The bitrate is pinned: an encoder default would make the output bytes depend on the ffmpeg
-    // build, and S6 declares that the same inputs produce the same output.
+    // build, and this slice declares that the same inputs produce the same output.
     '-c:a', 'aac', '-b:a', '192k',
     '-threads', '1',
     '-fflags', '+bitexact',

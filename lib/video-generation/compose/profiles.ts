@@ -1,5 +1,5 @@
 'use strict';
-// T5 (S5 — video-generation): the platform profiles a composed video targets.
+// The platform profiles a composed video targets.
 //
 // One profile is one SHAPE: the pixel size it is cut for, the frame rate a plan starts from, the
 // encoder the renderer uses for it, and the duration cap the platform imposes on that shape where

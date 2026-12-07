@@ -1,8 +1,8 @@
 'use strict';
-// T5 (S20 — video-providers-local): the short confirmation a person reads before a model install.
+// The short confirmation a person reads before a model install.
 //
-// S20 fixes the shape, because the shipped Piper dialog repeated the same licence and the same digest
-// wording once per file. Here the facts shared by every file are said ONCE:
+// The facts shared by every file are said ONCE, because a per-file licence and digest line repeats
+// the same wording once per file:
 //
 //   Download: <file>, <size>            one line per file still to download, name and size only
 //   Total: <size>                       one line, the bytes of THIS install
@@ -14,9 +14,9 @@
 // The dialog owns its own title: no line here is one. A file already installed is listed on that one
 // line and is not downloaded, so the total and the free-space need count only what the install owes.
 //
-// T12 moved the shape itself into `../install-confirmation.ts`, the ONE formatter the Piper engine,
-// the Piper voices, the HyperFrames dialog and these models all speak through. This module keeps what
-// is the Wan pool's own: which components an entry has, which of them are installed, and the licence
+// The shape itself is `../install-confirmation.ts`, the ONE formatter the Piper engine, the Piper
+// voices, the HyperFrames dialog and these models all speak through. This module keeps what is the
+// Wan pool's own: which components an entry has, which of them are installed, and the licence
 // source its model cards declare.
 
 const { LICENCE_SOURCE, componentsOf, requiredFreeBytes, totalBytesOf } = require('./catalog.ts');

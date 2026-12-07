@@ -1,5 +1,5 @@
 'use strict';
-// T10 (S8 — video-generation): the `videoGeneration` block in Pi's own settings documents.
+// The `videoGeneration` block in Pi's own settings documents.
 //
 // This module owns no file of this package. The block is one namespaced key, `videoGeneration`,
 // inside Pi's settings document:
@@ -38,7 +38,7 @@
 //
 // `fs` is a test seam; production callers omit it. The functions are synchronous and local: nothing
 // here opens a socket or starts a timer. The settings plumbing (paths, splice, atomic rename) is the
-// one `lib/image-generation/settings.ts` already owns for its own namespace; that module exports
+// one `lib/image-generation/settings.ts` owns for its own namespace; that module exports
 // `documentPath` and `DOCUMENT_NAMES` but not its splice, so the splice below mirrors it exactly
 // with a different vocabulary, and the two namespaces stay independent documents keys.
 
@@ -187,8 +187,6 @@ function readVideoSettingScopes({ ctx, env, fs: fsImpl = fs }: SettingsReadOptio
   return scopes;
 }
 
-// --- byte-preserving JSON splice (mirrors lib/image-generation/settings.ts) -----------
-
 function fail() {
   refuse('write_failed');
 }
@@ -333,8 +331,6 @@ function spliceSetting(text, key, value) {
   if (!target) return insertProperty(text, block, key, valueText);
   return `${text.slice(0, target.valueStart)}${valueText}${text.slice(target.valueEnd)}`;
 }
-
-// --- project path safety and atomic replacement --------------------------------------
 
 function inside(root, target) {
   const relative = path.relative(root, target);

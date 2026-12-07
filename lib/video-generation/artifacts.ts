@@ -1,9 +1,8 @@
 'use strict';
-// T1 (S1, S6 — video-generation), T22 (S12 — video-providers-local): the seven artifacts of a
-// production and their validators.
+// The seven artifacts of a production and their validators.
 //
 // This module is DATA plus pure checks. One artifact is one JSON document with a fixed name,
-// in the order the phases of S1 produce it: plan, script, scene_plan, assets, timeline,
+// in the order the phases produce it: plan, script, scene_plan, assets, timeline,
 // render, publish. Each declares the fields a later phase reads — a required key and the type it
 // must hold — so no phase has to guess what an earlier one wrote.
 //
@@ -65,14 +64,12 @@ const ARTIFACTS = Object.freeze([
     field('fps', 'number'),
   ]),
   artifact('render', [field('engine', 'string'), field('output', 'string'), field('duration', 'number')]),
-  // T22: the publication stage, written after the render, because a package is made of the file the
+  // The publication stage, written after the render, because a package is made of the file the
   // render really wrote. Its target list is the phase's own decision and never inferred here.
   artifact('publish', [field('targets', 'array'), field('title', 'string'), field('description', 'string')]),
 ]);
 
 const ARTIFACT_NAMES = Object.freeze(ARTIFACTS.map((entry) => entry.name));
-
-// --- the fixed sentences, each naming the artifact (or the field) it is about ------------
 
 function unknownArtifactMessage(name) {
   return `The video workspace has no artifact named \`${String(name)}\`.`;
@@ -101,8 +98,6 @@ function missingFieldMessage(name, key) {
 function invalidFieldMessage(name, key, type) {
   return `The ${name} artifact is invalid: \`${key}\` must be ${ARTICLES[type] ?? type}.`;
 }
-
-// --- the validator -----------------------------------------------------------------------
 
 function findArtifact(name) {
   const found = ARTIFACTS.find((entry) => entry.name === name);

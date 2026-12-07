@@ -1,5 +1,5 @@
 'use strict';
-// T3 (S3 — video-generation): narration — `piper` locally, Azure, ElevenLabs and Google on a ready key.
+// Narration — `piper` locally, Azure, ElevenLabs and Google on a ready key.
 //
 // What this module owns: ONE call, `narrate(...)`, that turns the sections of a script into the
 // audio entries a production is built from. `provider` is an INJECTED parameter chosen by the
@@ -20,10 +20,10 @@
 // sample gate a batch must pass before the whole script is spent on a provider.
 //
 // Every dependency is injected, so nothing here reaches a network, spawns a binary or holds a key
-// between calls: `cache` (the shared asset cache of T14: `put`, `resolve`), `run` (the package's
+// between calls: `cache` (the shared asset cache: `put`, `resolve`), `run` (the package's
 // `execFile`-shaped seam — fixed argv, never a shell string — with ONE added option, `input`, the
 // string a binary reads on stdin), `probe`, `getKey(service)`, `fetch`, and `installRoot` (the
-// piper install root of T13; the caller passes `<agentDir>/video/models`).
+// piper install root; the caller passes `<agentDir>/video/models`).
 //
 // Delivery cues are applied PER PROVIDER, because a voice performance is not one wire. The six cue
 // keys are this slice's own vocabulary, one object under `delivery`:
@@ -46,13 +46,13 @@
 // A cue is refused only when the cue VALUE is malformed (a rate that is not a number in 0..1, a
 // pause that is not a number of seconds, stress words that are not a list, a markup text that
 // is not a string). An absent cue, and an empty `delivery`, are simply no cue. A `delivery` that
-// carries a key OUTSIDE this vocabulary — an earlier name of these cues included — is a malformed
+// carries a key OUTSIDE this vocabulary is a malformed
 // cue object and is refused rather than silently ignored.
 //
 // Each provider's wire, and the credential handling of the two remote ones:
 // - `piper` runs the FIXED argv `['--model', <installed voice .onnx under installRoot>, '--output_file',
 //   <scratch wav>]` and hands the punctuated text on stdin. The voice must be ONE installed id
-//   resolved through the piper store (`isInstalled`, T13), so a traversal, a second segment, a link
+//   resolved through the piper store (`isInstalled`), so a traversal, a second segment, a link
 //   or a voice the store does not vouch for is refused BEFORE anything runs. The scratch directory
 //   is created in the system temp directory and is removed by this module on both paths.
 // - `azure` POSTs `<speak>` SSML to `https://<region>.tts.speech.microsoft.com/cognitiveservices/v1`
@@ -81,7 +81,7 @@
 // the header names, the `riff-24khz-16bit-mono-pcm` and `mp3_44100_128` output formats, the
 // ElevenLabs `model_id`, the SSML attribute forms and the 0.7..1.2 speed range are the shape these
 // services document, taken as given. Likewise, whether a given voice renders a punctuation mark as
-// the pause piper is asked for cannot be settled here: the timeline (T6) is where a section's
+// the pause piper is asked for cannot be settled here: the timeline is where a section's
 // silence is placed exactly.
 
 const fs = require('node:fs');
@@ -267,8 +267,6 @@ function checkedVoice(provider, voice) {
   return voice;
 }
 
-// --- the script's sections -------------------------------------------------------------------
-
 const NO_CUES = Object.freeze({
   rate: null,
   intensity: null,
@@ -308,8 +306,8 @@ function textOf(value) {
   return value;
 }
 
-// The closed cue vocabulary of one `delivery` object. A key outside it — an earlier name of one of
-// these cues included — is a malformed cue object, so it is refused instead of ignored.
+// The closed cue vocabulary of one `delivery` object. A key outside it is a malformed cue object, so
+// it is refused instead of ignored.
 const CUE_KEYS = Object.freeze([
   'rate',
   'intensity',
@@ -348,8 +346,6 @@ function readSections(sections) {
     return { id: section.id.trim(), text: section.text.trim(), cues: readDelivery(section.delivery) };
   });
 }
-
-// --- the cues, per provider ------------------------------------------------------------------
 
 // The words of a text or of an SSML body, in order: whitespace collapses and nothing is invented.
 function wordsOf(text) {
@@ -487,8 +483,6 @@ function azureSsml(voice, section) {
     + '</speak>';
 }
 
-// --- the wires -------------------------------------------------------------------------------
-
 function azureUrl(region) {
   return `https://${region}.${AZURE_HOST}${AZURE_PATH}`;
 }
@@ -604,8 +598,6 @@ async function requestAudio(fetchImpl, label, url, init) {
   return readAudio(response, label);
 }
 
-// --- the three providers ---------------------------------------------------------------------
-
 // The installed voice a piper run needs: resolved through the piper store, so a voice the store does
 // not vouch for is never narrated with, and the voice's own licence is recorded with the entry.
 function piperPlan(installRoot, voice) {
@@ -705,8 +697,6 @@ async function googleAudio({ fetchImpl, cache, key, voice, section }) {
   const bytes = await googleTts.synthesize({ fetchImpl, key, voice, text: punctuatedText(section) });
   return cache.put({ bytes, source: `tts:${GOOGLE}`, licence: LICENCES.google });
 }
-
-// --- the one entry point ---------------------------------------------------------------------
 
 // A duration through the injected probe: seconds, or an object that carries them. A probe that
 // throws and an answer that is not a number are the same refusal.

@@ -1,5 +1,5 @@
 'use strict';
-// T13 (S12 — video-generation): the ONE outbound download the piper install needs.
+// The ONE outbound download the piper install needs.
 //
 // What this module owns: ONE `https:` attempt, and nothing else. The store decides what is
 // installed and verifies the digest; this module only moves bytes into the caller's file.

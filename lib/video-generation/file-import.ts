@@ -1,8 +1,8 @@
 'use strict';
-// S6 (video-providers-local): the one way a file of the person's OWN enters a production.
+// The one way a file of the person's OWN enters a production.
 //
-// Until this module every file entered through `stock_fetch`, `narrate` or `music_fetch`, and none
-// of them takes a caller path, so a still or a clip the person made elsewhere could not be used.
+// Every other file enters through `stock_fetch`, `narrate` or `music_fetch`, and none of them takes a
+// caller path, so a still or a clip the person made elsewhere needs this module.
 // This module takes ONE path and answers what the assets tool records: the file's own name (the last
 // path segment, never the directory it came from), its size, its kind and the numbers ffprobe read.
 //
@@ -16,7 +16,7 @@
 // record keeps is the last path segment with control characters removed and its length bounded.
 //
 // The path is resolved to an ABSOLUTE path before the probe sees it, so a name beginning with `-`
-// can never be read as an option of the child. The probe is invariant 9's seam: a binary plus an
+// can never be read as an option of the child. The probe is the fixed-argv seam: a binary plus an
 // argument array plus a bound, never a shell string.
 
 const fs = require('node:fs');
@@ -210,8 +210,6 @@ function extensionFor(kind, name) {
   if (accepted.includes(extension)) return extension;
   return FALLBACK_EXTENSION[kind];
 }
-
-// --- the fit against the frame the production targets -------------------------------------
 
 // The frame a production targets, from the platform its `plan` artifact names and the ONE shape table
 // `lib` already holds: `compose/profiles.ts` carries the sizes the render itself encodes. A platform

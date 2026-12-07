@@ -1,5 +1,5 @@
 'use strict';
-// S10 (video-generation): the three directories of a video production, decided in ONE place.
+// The three directories of a video production, decided in ONE place.
 //
 //   workspaceRoot  <project>/.pi/video                  the seven artifacts, renders/ and publish/ of each slug
 //   cacheRoot      <agentDir>/video/cache               fetched and generated media, by SHA-256

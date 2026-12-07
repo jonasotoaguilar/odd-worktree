@@ -1,5 +1,5 @@
 'use strict';
-// video-generation: the ONE child-process seam of the slice (invariant 9).
+// The ONE child-process seam of the slice.
 //
 //   run(bin, argv, { timeoutMs, input?, cwd?, signal? }) -> Promise<{ status, stdout, stderr, error }>
 //

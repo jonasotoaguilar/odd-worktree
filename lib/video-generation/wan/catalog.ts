@@ -1,8 +1,8 @@
 'use strict';
-// T5 (S9, S10 — video-providers-local): the closed pool of local Wan video models.
+// The closed pool of local Wan video models.
 //
 // What this module is: DATA plus pure helpers, and nothing else. It reads no file, reaches no
-// network and asks no question. S9 fixes the pool by measurement, so every file an install is
+// network and asks no question. The pool is fixed by measurement, so every file an install is
 // allowed to fetch is named here, and every row states the four things a confirmation owes and a
 // digest check needs:
 //
@@ -20,7 +20,7 @@
 //   are the EXACT hostnames that URL may redirect to — never a wildcard, never more than the two
 //   hops `piper/download.ts` follows.
 //
-// THE THREE COMPONENTS OF AN ENTRY (S9): the diffusion model, the umt5 text encoder, and the VAE.
+// THE THREE COMPONENTS OF AN ENTRY: the diffusion model, the umt5 text encoder, and the VAE.
 // A file is named ONCE here and every entry that needs it names that same row, so the encoder and
 // the VAE are one file on disk however many entries use them (`./store.ts` keeps them once, and
 // `downloadBytesOf` counts a shared row once).
@@ -93,10 +93,8 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// --- formatting -------------------------------------------------------------------------------
-//
 // The two figures a confirmation and a refusal state. A file size is decimal (`3.43 GB`, the figure
-// S9's table states); free disk is binary with one decimal (`12.6 GiB`), the unit a person reads on
+// the table states); free disk is binary with one decimal (`12.6 GiB`), the unit a person reads on
 // their own volume.
 
 const GB = 1e9;
@@ -127,8 +125,6 @@ function requiredFreeBytes(bytes) {
   return Math.ceil(bytes * FREE_HEADROOM);
 }
 
-// --- the components -----------------------------------------------------------------------------
-
 // One file of the pool: its identity, where it comes from, and the facts a digest check needs. `file`
 // is the name it is stored under, read from its own path — the two are the same name on every row.
 function component(id, repo, filePath, bytes, sha256) {
@@ -147,7 +143,7 @@ function component(id, repo, filePath, bytes, sha256) {
   });
 }
 
-// The nine files of S9, measured from the Hub's tree API on 2026-12-06 (sizes and the published
+// The nine files of the pool, measured from the Hub's tree API on 2026-12-06 (sizes and the published
 // sha256 are each file's own `lfs` fields).
 const COMPONENTS = Object.freeze({
   'wan21-t2v-1.3b-q4_k_m': component(
@@ -215,8 +211,6 @@ const COMPONENTS = Object.freeze({
   ),
 });
 
-// --- the entries --------------------------------------------------------------------------------
-
 // The bytes of a component set, a shared component counted once. This is the rule `./store.ts`
 // keeps on disk: one file, however many entries name it.
 function totalBytesOf(components) {
@@ -236,7 +230,7 @@ function memoryNoteOf(components) {
   return `Estimate only, not measured: the memory a generation needs is at least the sum of the three files, ${formatBytes(totalBytesOf(components))}.`;
 }
 
-// T7 (S11): the frame rate the pool entry generates at, as a field of the entry itself because
+// The frame rate the pool entry generates at, as a field of the entry itself because
 // `generate.ts` converts `seconds` with it and records it as the clip's rate. UNVERIFIED as of
 // 2026-12-06: the upstream Wan documentation states 16 fps for one family and 24 for another, and
 // the binding's own document has not been read to confirm which number applies to each GGUF here.
@@ -262,8 +256,6 @@ const POOL = Object.freeze([
   entry('wan22-ti2v-5b-q4', ['text', 'image'], ['wan22-ti2v-5b-q4_k_m', 'umt5-xxl-q4_k_m', 'wan22-vae'], true, 24),
   entry('wan22-ti2v-5b-q8', ['text', 'image'], ['wan22-ti2v-5b-q8_0', 'umt5-xxl-q8_0', 'wan22-vae'], false, 24),
 ]);
-
-// --- rows ---------------------------------------------------------------------------------------
 
 function isHttpsUrl(value) {
   if (typeof value !== 'string' || value === '') return false;

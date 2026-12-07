@@ -1,23 +1,22 @@
 'use strict';
-// T15 (S13 — video-generation), T22 (S12 — video-providers-local): the model-facing `video_assets`
-// tool.
+// The model-facing `video_assets` tool.
 //
 // What it is: ONE tool with thirteen operations — `preflight`, `status`, `artifact_write`,
 // `artifact_read`, `stock_search`, `stock_fetch`, `narrate`, `music_search`, `music_fetch`,
 // `music_synthesize`, `file_import`, `video_generate` and `publish_package`. It is the assets half of
-// the workflow of S1: it writes the three documents a person edits before pixels exist (`plan`,
+// the workflow: it writes the three documents a person edits before pixels exist (`plan`,
 // `script`, `scene_plan`, `timeline`, and `publish` when the piece is done), retrieves the stock and
 // music this slice may publish, narrates the script, copies in a file of the person's own, generates a
 // local Wan clip, records every media file it obtained in the production's `assets.json`, and
 // packages the finished render for the targets the person named. Pixel composition is the other tool
 // (`compose-tool.ts`).
 //
-// What it never takes: a provider, an engine or an option. S13: the effective option of a section is
+// What it never takes: a provider, an engine or an option. The effective option of a section is
 // the one stored for this project, else the global one, else the first ready one, and
 // `/video-generation` is where a person sets it. A caller that passes one of those three is REFUSED
 // by name instead of silently ignored, so a model can never pick a provider the person did not.
 //
-// The early refusal (S13, the rule the user asked for): every operation except `preflight`, `status`,
+// The early refusal: every operation except `preflight`, `status`,
 // `artifact_read`, `file_import` and `publish_package` first runs `resolve.preflight` for ITS OWN
 // section only — `video` for the two stock operations, `tts` for narration, `music` for the three
 // music operations — and, when that section is not ready, answers `isError: true` with the preflight
@@ -32,22 +31,22 @@
 //
 // `preflight` answers `{ok, sections:[{section, option, state, remedy}]}` as text plus `details`, and
 // is a REPORT: `isError` stays false when `ok` is false. It reads state only and its one write is the
-// first-run global default of S8, which `resolve.ts` owns and this module passes on as
+// first-run global default, which `resolve.ts` owns and this module passes on as
 // `writeDefault`.
 //
-// Recording (S6, S10): after a successful `stock_fetch`, `music_fetch`, `narrate` (every section),
+// Recording: after a successful `stock_fetch`, `music_fetch`, `narrate` (every section),
 // `music_synthesize` or `file_import`, every entry the producer answered is materialized in
 // `<workspaceRoot>/<slug>/assets/` under a STABLE one-segment name — `<kind>-<NN><ext>`, numbered by
 // the entry's position in the manifest so an earlier recording keeps the name it already has — and
 // merged into `assets.json` (created as `{assets: [...]}` when absent) with its digest, source and
-// licence, through the T1 workspace writer with `replace: true`. A fetched entry is copied out of the
+// licence, through the workspace writer with `replace: true`. A fetched entry is copied out of the
 // shared cache by its digest; a supplied one (`source: 'supplied'`) is copied IN from the path the
 // person named — through the workspace's own atomic write, so an existing name is never replaced —
 // takes its digest from that copy, and carries its own name and size instead of a licence, an author
-// or a provider. The manifest is validated by T1's own validator before it is written, the cache path
-// is never recorded, and the entry a caller sees carries no absolute cache path either. Audio is
-// `.wav` when its own bytes start with `RIFF` and `.mp3` otherwise, video is `.mp4`, and an image
-// keeps its URL's extension or falls back to `.jpg`.
+// or a provider. The manifest is validated by the workspace's own validator before it is written,
+// the cache path is never recorded, and the entry a caller sees carries no absolute cache path
+// either. Audio is `.wav` when its own bytes start with `RIFF` and `.mp3` otherwise, video is
+// `.mp4`, and an image keeps its URL's extension or falls back to `.jpg`.
 //
 // Every dependency is injected and every one of them is overridable, so no suite needs a host, a
 // credential, a child process, the network or a real cache. The defaults wire the finished modules:
@@ -57,7 +56,7 @@
 // `python3 -m piper_tts` with its argv prefix — and stays the literal `piper` when nothing answers.
 //
 // Every refusal is the ONE refusal type of this slice (`WorkspaceError`) with a fixed sentence, and
-// no key, token or cache path is ever part of one. The child seam is invariant 9's: a fixed argv with
+// no key, token or cache path is ever part of one. The child seam is a fixed argv with
 // a bounded timeout, never a shell string.
 
 const fs = require('node:fs');
@@ -168,7 +167,7 @@ const ACCEPTED_PARAMETERS = new Set([
   'confirm',
 ]);
 
-// The two operations that work on a stock provider. The section rule of S12 reads this list: under a
+// The two operations that work on a stock provider. The `video` section rule reads this list: under a
 // local Wan model they refuse, and `video_generate` refuses under stock, in the other direction.
 const STOCK_OPERATIONS = Object.freeze(['stock_search', 'stock_fetch']);
 
@@ -282,8 +281,6 @@ function parametersFor() {
   };
 }
 
-// --- the wiring ----------------------------------------------------------------------------
-
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -300,8 +297,8 @@ function refuse(code, message) {
 // unreadable record or an unsupported platform is simply "nothing installed here".
 //
 // The installed binary, `piper` on PATH and the Python module are all one ENGINE to narration: the
-// engine's own `bin` and argv prefix are what it is handed. `resolveBin` remains as a caller's own
-// seam and answers a bare path, which is the old behaviour kept for every caller that uses it.
+// engine's own `bin` and argv prefix are what it is handed. `resolveBin` is a caller's own
+// seam and answers a bare path.
 function engineResolver(deps, roots, run) {
   if (typeof deps.resolveEngine === 'function') return deps.resolveEngine;
   if (typeof deps.resolveBin === 'function') {
@@ -333,8 +330,8 @@ function narrationPartsOf(argv, options) {
 
 // The ONE child seam, wrapped: the literal bin `piper` becomes the engine that answered — this
 // package's install, `piper` on PATH, or `python3 -m piper_tts` — and every other bin (`ffprobe`,
-// `ffmpeg`) is passed through untouched. Nothing answers: narration's own argv runs as it always
-// did, which is why a host with no engine keeps every existing behaviour.
+// `ffmpeg`) is passed through untouched, and when nothing answers narration's own argv runs
+// unchanged.
 function piperAwareRunner(run, resolveEngine) {
   return async (bin, argv, options) => {
     if (bin !== PIPER_BIN) return run(bin, argv, options);
@@ -409,7 +406,7 @@ function wireFor(deps, ctx) {
     musicFetch: typeof deps.musicFetch === 'function' ? deps.musicFetch : music.musicFetch,
     musicSynthesize: typeof deps.musicSynthesize === 'function' ? deps.musicSynthesize : music.musicSynthesize,
     fileImport: typeof deps.fileImport === 'function' ? deps.fileImport : fileImport.inspectFile,
-    // T7 (S11): the local generation seams. Detection answers from the GPU and the binding prefix, the
+    // The local generation seams. Detection answers from the GPU and the binding prefix, the
     // binding is loaded only when a clip is really generated, and the temporary directory is the
     // system temp one unless a caller names its own.
     detectGpu: typeof deps.detectGpu === 'function' ? deps.detectGpu : detectGpu,
@@ -420,8 +417,6 @@ function wireFor(deps, ctx) {
     tempRoot: isNonblankString(deps.tempRoot) ? deps.tempRoot : undefined,
   };
 }
-
-// --- the preflight report and the early refusal -------------------------------------------
 
 // `resolve.preflight` reads each option's state SYNCHRONOUSLY, while the readiness probe of this
 // slice answers a promise. So one pass asks which options the report needs — answered `unconfigured`,
@@ -450,7 +445,7 @@ async function runPreflight({ sections, wire }) {
 }
 
 // The section gate every working operation runs first. It answers the option the operation works
-// with, and refuses with the preflight remedy of S13 verbatim — one sentence, before anything else
+// with, and refuses with the preflight remedy verbatim — one sentence, before anything else
 // has happened.
 async function gate({ operation, wire }) {
   const section = SECTION_OF[operation];
@@ -464,7 +459,7 @@ async function gate({ operation, wire }) {
   const option = isObject(answer) && isNonblankString(answer.option) ? answer.option : '';
   const needed = REQUIRED_MUSIC_OPTION[operation];
   if (needed !== undefined && option !== needed) refuse('music_option_mismatch', musicOptionMessage(option, needed));
-  // T7 (S12): the section rule of the `video` section, one fixed sentence per direction and both
+  // The section rule of the `video` section, one fixed sentence per direction and both
   // naming the command that changes it. Stock footage and a local model are exclusive: whichever one
   // the section holds, the operations of the other direction refuse before any work.
   if (STOCK_OPERATIONS.includes(operation) && !stock.isStockOption(option)) {
@@ -475,8 +470,6 @@ async function gate({ operation, wire }) {
   }
   return { section, option };
 }
-
-// --- the workspace, the names and the manifest ---------------------------------------------
 
 function workspaceFor(wire, slug) {
   return openWorkspace({ root: wire.workspaceRoot, slug });
@@ -586,7 +579,7 @@ function materializeAsset({ entry, workspace, cache, name }) {
 // the record it already had (and keeps its name), and a new one is appended after it, so a second
 // recording never loses the first. A supplied file and a generated clip are always NEW entries — the
 // same bytes imported twice keep two ids and one digest — so their id is the stable name this
-// recording gives them. The document is validated by T1's validator before it is written.
+// recording gives them. The document is validated by the workspace's validator before it is written.
 function recordAssets({ workspace, cache, entries }) {
   const manifest = workspace.exists('assets') ? workspace.read('assets') : { assets: [] };
   const assets = manifest.assets.map((asset) => ({ ...asset }));
@@ -616,8 +609,6 @@ function recordAssets({ workspace, cache, entries }) {
   return recorded;
 }
 
-// --- the operations ------------------------------------------------------------------------
-
 function preflightText(report) {
   const lines = [`video_assets · preflight · ${report.ok ? 'ready' : 'not ready'}`];
   for (const entry of report.sections) {
@@ -637,7 +628,7 @@ async function performPreflight({ input, wire }) {
   };
 }
 
-// Every directory of the root whose name is one path segment of the T1 rule, in name order.
+// Every directory of the root whose name is one path segment, in name order.
 function listProductions(root) {
   let entries;
   try {
@@ -962,8 +953,6 @@ async function performFileImport({ input, wire, ctx }) {
   };
 }
 
-// --- the local clip (S11) -----------------------------------------------------------------
-
 // The one temporary directory of a generation: the system temp root unless a caller named its own, so
 // every frame and the encoded clip live outside the worktree and outside the production until the
 // recording copies the clip in.
@@ -992,9 +981,9 @@ function recordedAsset(workspace, id) {
 }
 
 // What a generated clip's answer says: its id, its file, its digest, the seed the run really used and
-// the provenance rule 6 fixes. It claims no licence, because a locally generated clip has none. The
-// determinism line is the one `generate.ts` owns, so the confirmation and this answer say the same
-// sentence.
+// the provenance the answer must state. It claims no licence, because a locally generated clip has
+// none. The determinism line is the one `generate.ts` owns, so the confirmation and this answer say
+// the same sentence.
 function generatedText({ option, asset, provenance }) {
   return [
     `video_assets · video_generate · video: ${option}`,
@@ -1008,7 +997,7 @@ function generatedText({ option, asset, provenance }) {
   ].join('\n');
 }
 
-// The twelfth operation. Its section is `video`, and the section rule of S12 has already refused a
+// The twelfth operation. Its section is `video`, and the section rule has already refused a
 // stock option in `gate`. Everything the generation owes — the option, the binding, the backend, the
 // still, the frame count, the size, the confirmation, the frames, the encode and the provenance —
 // lives in `generate.ts`; this function owns the workspace, the temporary directory and the record.
@@ -1051,8 +1040,6 @@ async function performVideoGenerate({ input, wire, signal }) {
   }
 }
 
-// --- the publication stage (S12) ---------------------------------------------------------
-
 // The one line per package: the target and the requirement its metadata states. The shape, the size
 // and the duration are facts of the whole answer, so they are said once, above them.
 function packageLine(packageEntry) {
@@ -1091,8 +1078,6 @@ async function performPublishPackage({ input, wire }) {
     details: answer,
   };
 }
-
-// --- the request and the result ------------------------------------------------------------
 
 // The schema is the contract and this is the validation that runs before any section is probed: a
 // parameter this tool does not take is refused — a provider, an engine or an option included —

@@ -81,7 +81,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { LIB_DIR, loadExtension, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.js');
+const { LIB_DIR, loadExtension, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.ts');
 const { pathToFileURL } = require('node:url');
 const { createIssuesSection } = require('../../lib/issues/issues-section.ts');
 

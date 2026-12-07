@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const identity = require('../../lib/shared/user-identity.ts');
-const fixture = require('../fixtures/load-extension.js');
+const fixture = require('../fixtures/load-extension.ts');
 
 const SHELL_SLOT = Symbol.for('odd-worktree/shell-api/v1');
 const STORE = 'odd-worktree';

@@ -31,7 +31,7 @@ const {
 // source publishes: Claude's schedule.
 const { providerById } = require('../../lib/shared/peak-providers.ts');
 const { formatPeakState, peakStateFor } = require('../../lib/shared/peak-schedule.ts');
-const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
+const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.ts');
 
 const FIXTURE = path.resolve(__dirname, '..', 'fixtures', 'claude-credentials.json');
 

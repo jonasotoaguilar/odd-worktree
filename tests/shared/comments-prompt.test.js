@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const prompt = require('../../lib/shared/comments-prompt.ts');
-const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
+const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.ts');
 
 const PROMPT_DIR = path.resolve(__dirname, '..', '..', 'assets', 'prompts', 'comments');
 const SECTION_FILE = path.join(PROMPT_DIR, 'code-comments.md');

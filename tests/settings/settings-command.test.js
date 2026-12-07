@@ -14,7 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const { LIB_DIR, SHELL_SLOT, installDefaultShellApi, loadExtension, stubbedSource } = require('../fixtures/load-extension.js');
+const { LIB_DIR, SHELL_SLOT, installDefaultShellApi, loadExtension, stubbedSource } = require('../fixtures/load-extension.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const ENTRY = path.join(ROOT, 'extensions', 'settings.ts');

@@ -18,7 +18,7 @@ const { join } = require('node:path');
 const { after, before, test } = require('node:test');
 const { pathToFileURL } = require('node:url');
 
-const { LIB_DIR, defaultShellApi, stubbedSource } = require('../fixtures/load-extension.js');
+const { LIB_DIR, defaultShellApi, stubbedSource } = require('../fixtures/load-extension.ts');
 
 const {
   CARD_CONTENT,
@@ -40,7 +40,7 @@ const {
   INIT_FRESH,
   QUERY,
   SYNC_CHANGED,
-} = require('../fixtures/card-codegraph-outputs.js');
+} = require('../fixtures/card-codegraph-outputs.ts');
 
 // S8 (L10): the card paints the four native tools this package registers, under the short name
 // each is painted as, and no MCP spelling any more.

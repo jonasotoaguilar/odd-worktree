@@ -13,7 +13,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const triggers = require('../../lib/skills/skill-triggers.ts');
-const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
+const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.ts');
 
 // Every fixture skill lives under the system temp directory and is removed when this file ends: a
 // manifest is only ever read, never written inside the repository.

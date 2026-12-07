@@ -25,6 +25,8 @@
     "lib/testrunner/**/*.ts",
     "lib/usage/**/*.ts",
     "lib/video-generation/**/*.ts",
-    "lib/worktree/**/*.ts"
+    "lib/worktree/**/*.ts",
+    "tests/fixtures/**/*.ts",
+    "tests/_support/**/*.ts"
   ]
 }

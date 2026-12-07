@@ -17,8 +17,8 @@ const TOOL_FILE = require.resolve('../../lib/image-generation/tool.ts');
 const AUTH = require('../../lib/image-generation/auth.ts');
 const PROVIDERS = require('../../lib/image-generation/providers/index.ts');
 const SELECTION = require('../../lib/image-generation/selection.ts');
-const { loadExtension, defaultShellApi, expectedAgentTools, SHELL_SLOT } = require('../fixtures/load-extension.js');
-const { assertSameText, assertTextMatches, assertTextOmits } = require('../_support/redaction.js');
+const { loadExtension, defaultShellApi, expectedAgentTools, SHELL_SLOT } = require('../fixtures/load-extension.ts');
+const { assertSameText, assertTextMatches, assertTextOmits } = require('../_support/redaction.ts');
 
 const scratch = [];
 function scratchRoot() {

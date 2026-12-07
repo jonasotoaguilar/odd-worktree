@@ -357,8 +357,8 @@ function defaultShellApi() {
     resolveKeymap: () => ({ unavailable: 'the default test shell API publishes no key' }),
     // All three modules default Off in the real store, so this bridge stores them On: every suite that
     // loads the extension without asking about the switches keeps loading the whole package.
-    createStore: () => ({
-      get: (key) => (key === 'modules' ? { codegraph: true, worktrees: true, skills: true } : undefined),
+    createStore: (_scope?: string) => ({
+      get: (key: string, _fallback?: any): any => (key === 'modules' ? { codegraph: true, worktrees: true, skills: true } : undefined),
       set: () => {},
       delete: () => {},
     }),
@@ -434,7 +434,7 @@ async function withGhPath(mode, run) {
 //
 // `gh` is present on PATH unless the suite passes `{ gh: false }`, for the same reason — the issues
 // surfaces do not exist without it.
-async function loadExtension(pi, options = {}) {
+async function loadExtension(pi, options: { shellApi?: boolean; gh?: boolean } = {}) {
   const opts = options && typeof options === 'object' ? options : {};
   if (opts.shellApi !== false) installDefaultShellApi();
   return withGhPath(opts.gh === false ? 'absent' : 'present', () => loadWithPath(pi));

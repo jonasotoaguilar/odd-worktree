@@ -137,7 +137,7 @@ function assertTextOmits(actual, pattern, label) {
  * Every comparison below is against a boolean or a constant name, so a failure prints
  * `false !== true` — never the message, the stack or the error object it is checking.
  */
-function assertSanitized(error, options = {}) {
+function assertSanitized(error, options: { expectedMessage?: string; code?: string; name?: string } = {}) {
   const { expectedMessage, code = 'login_failed', name } = options;
   const refused = error instanceof ImageAuthError;
   const codeMatches = refused && error.code === code;

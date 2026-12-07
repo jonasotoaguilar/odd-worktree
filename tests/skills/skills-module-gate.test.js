@@ -15,7 +15,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = require('../fixtures/load-extension.js');
+const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = require('../fixtures/load-extension.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');

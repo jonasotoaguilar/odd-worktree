@@ -39,7 +39,7 @@ const {
   resolveImageAuth,
 } = require('../../lib/image-generation/auth.ts');
 
-const { assertSanitized, hasNoSecret } = require('../_support/redaction.js');
+const { assertSanitized, hasNoSecret } = require('../_support/redaction.ts');
 
 const ACCESS_TOKEN = 'synthetic-access-token-not-a-real-credential';
 

@@ -11,8 +11,8 @@ const path = require('node:path');
 
 const { exploreOnce, warmUpDaemon, WARMUP_BACKGROUND_LIVE_MS, WARMUP_QUERY } = require('../../lib/codegraph/codegraph-warmup.ts');
 
-const FAKE_SERVER = path.join(__dirname, '..', 'fixtures', 'daemon-mcp-server.js');
-const WARMUP_WORKER = path.join(__dirname, '..', 'fixtures', 'daemon-warmup-worker.js');
+const FAKE_SERVER = path.join(__dirname, '..', 'fixtures', 'daemon-mcp-server.ts');
+const WARMUP_WORKER = path.join(__dirname, '..', 'fixtures', 'daemon-warmup-worker.ts');
 const WARMUP_MODULE = require.resolve('../../lib/codegraph/codegraph-warmup.ts');
 
 const tempDirs = [];

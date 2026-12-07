@@ -49,7 +49,7 @@ const {
   loadExtension,
   stubbedSource,
   withGhPath,
-} = require('../fixtures/load-extension.js');
+} = require('../fixtures/load-extension.ts');
 
 const CWD = '/odd-session-wiring/checkout';
 const ENTRY_TYPE = 'odd-worktree.odd-touch';

@@ -315,7 +315,7 @@ test('S6/S7: independent hit ranges and Enter on both panels',()=>{
 });
 
 test('D10/S5: registered /prs refuses moved repo; session_start does not await its held gh gate',async t=>{
-  const {LIB_DIR,stubbedSource,defaultShellApi,SHELL_SLOT,withGhPath}=require('../fixtures/load-extension');
+  const {LIB_DIR,stubbedSource,defaultShellApi,SHELL_SLOT,withGhPath}=require('../fixtures/load-extension.ts');
   const {pathToFileURL}=require('node:url');
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'t13-ext-'));
   const file=path.join(tmp,'ext.mjs');await fs.writeFile(file,stubbedSource());

@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
+const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.ts');
 
 // The prompt assertions below read the extension's own `before_agent_start`, which honors these
 // two switches from the ambient environment: a suite that ran inside a subagent child (or under

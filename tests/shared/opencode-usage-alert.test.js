@@ -11,7 +11,7 @@ const { test, describe, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const os = require('node:os');
 
-const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
+const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.ts');
 
 // Tuesday, inside DeepSeek's first UTC window (01:00–04:00) and outside Claude's.
 const DEEPSEEK_PEAK = Date.UTC(2026, 10, 24, 2, 0, 0);

@@ -24,7 +24,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = require('../fixtures/load-extension.js');
+const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = require('../fixtures/load-extension.ts');
 const { PEAK_WIDGET_KEY } = require('../../lib/shared/peak-labels.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');

@@ -32,7 +32,7 @@ const {
   defaultShellApi,
   stubbedSource,
   withGhPath,
-} = require('../fixtures/load-extension.js');
+} = require('../fixtures/load-extension.ts');
 
 const scratch = [];
 function track(dir) {

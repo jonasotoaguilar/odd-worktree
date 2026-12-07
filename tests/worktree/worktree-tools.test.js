@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { LIB_DIR, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.js');
+const { LIB_DIR, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.ts');
 
 const scratch = [];
 function track(dir) {
@@ -756,7 +756,7 @@ describe('the create prepares the created checkout for CodeGraph behind the answ
   async function withCodegraphStub(run) {
     const markers = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-wt-cgmark-')));
     const argvLog = path.join(markers, 'argv.log');
-    const stub = path.resolve(__dirname, '..', 'fixtures', 'codegraph-cli-stub.js');
+    const stub = path.resolve(__dirname, '..', 'fixtures', 'codegraph-cli-stub.ts');
     const bin = binWith('codegraph', process.platform === 'win32'
       ? `@echo off\r\n"${process.execPath}" "${stub}" %*\r\n`
       : `#!/bin/sh\nexec "${process.execPath}" "${stub}" "$@"\n`);

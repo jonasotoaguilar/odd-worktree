@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { decideSkillReadGuard } = require('../../lib/skills/skill-read-guard.ts');
-const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.js');
+const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.ts');
 
 // modular-tools (`Skills+`): the two read rules are their own half and that switch is OFF
 // until someone turns it on, so a suite that proves the rule publishes the document first

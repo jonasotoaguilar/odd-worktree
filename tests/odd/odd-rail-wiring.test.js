@@ -41,7 +41,7 @@ const {
   expectedAgentTools,
   stubbedSource,
   withGhPath,
-} = require('../fixtures/load-extension.js');
+} = require('../fixtures/load-extension.ts');
 
 const RAIL_ID = 'odd-worktree.odd-rail';
 const SESSION_WORKTREE_CUSTOM_TYPE = 'gentle-pi.session-worktree/v1';

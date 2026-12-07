@@ -30,7 +30,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { decideWriteGuard } = require('../../lib/worktree/worktree-guard.ts');
-const { loadExtension } = require('../fixtures/load-extension.js');
+const { loadExtension } = require('../fixtures/load-extension.ts');
 
 const WORKTREE_ADD_REFUSAL = '`git worktree add` did not run: create the ODD\'s checkout with `worktree_create`.';
 const BRANCH_SWITCH_REFUSAL = 'The branch switch did not run: the principal checkout stays on its default branch. Create the ODD\'s checkout with `worktree_create`.';

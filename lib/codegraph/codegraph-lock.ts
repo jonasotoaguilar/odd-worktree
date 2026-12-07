@@ -1,5 +1,5 @@
 'use strict';
-// The two pieces of index coordination (S3), and nothing else: one init lock per project and one per-project sync
+// The two pieces of index coordination, and nothing else: one init lock per project and one per-project sync
 // lease, both shared by every session of this user on the machine (the temp folder is per user, so another account,
 // another machine, a terminal or another tool is not seen).
 //
@@ -131,8 +131,6 @@ function codegraphWritingIndex(project, options) {
   }
 }
 
-// ---- The init lock ----
-
 function lockPath(project, options) {
   const base = options && typeof options.dir === 'string' ? options.dir : os.tmpdir();
   return path.join(base, `pcs-init-${keyFor(project)}`);
@@ -245,7 +243,7 @@ function clearStale(project, lock, options, token) {
 
 /**
  * Takes the init lock of `project`, for an `init` (the default) or a `sync`. Never throws: when the temp folder
- * cannot be used the session goes on as if it had the lock, which is how it behaved before locks existed.
+ * cannot be used the session goes on as if it had the lock.
  */
 function tryAcquireInitLock(project, options: LockOptions = {}, kind = 'init') {
   const fs = fsOf(options);
@@ -275,8 +273,8 @@ function tryAcquireInitLock(project, options: LockOptions = {}, kind = 'init') {
     } catch (error) {
       if (!error || error.code !== 'EEXIST') {
         // Nothing to coordinate with (a permission, a broken filesystem, a file where the lock directory belongs).
-        // Init and sync keep going as they always did; a caller that must prove exclusivity reads `unproven` and
-        // refuses, because this lock proves nothing.
+        // Init and sync keep going; a caller that must prove exclusivity reads `unproven` and refuses, because this
+        // lock proves nothing.
         return { status: 'acquired', adopt: () => {}, release: () => {}, unproven: true };
       }
     }
@@ -320,8 +318,6 @@ const realInitLock = {
   isHeld: (project) => isInitLocked(project),
   isInitRunning: (project) => isInitRunning(project),
 };
-
-// ---- The per-project sync lease ----
 
 function stateDir(project, options) {
   const base = options && typeof options.dir === 'string' ? options.dir : os.tmpdir();

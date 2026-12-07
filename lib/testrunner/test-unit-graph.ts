@@ -1,5 +1,5 @@
 'use strict';
-// S12: for a language whose tests compile together with their unit — a Go package, a Rust crate — a file graph is the
+// For a language whose tests compile together with their unit — a Go package, a Rust crate — a file graph is the
 // wrong granularity. Any change in the unit can reach any test of it, and any unit that links it. The ecosystem's own tool
 // states that graph exactly, so it is asked instead of guessed: `go list -json -test` for Go, `cargo metadata` for Rust.
 //

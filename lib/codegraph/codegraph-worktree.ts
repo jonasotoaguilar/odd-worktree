@@ -1,16 +1,15 @@
 'use strict';
-// The CodeGraph preparation of the checkout a create produced (S1, S2, S3, S4). An agent that explores
+// The CodeGraph preparation of the checkout a create produced. An agent that explores
 // the new path right after `worktree_create` should find an index there instead of "isn't indexed with
-// codegraph", and until this module existed the decision ran only on a session start, a compaction or a
-// tool result — a worktree created MID-session never reached any of them.
+// codegraph": the session-start, compaction and tool-result routes never see a worktree created mid-session.
 //
 // The route is the one the package already takes everywhere else, never a second one: this module
-// forwards the caller's seams to `lib/codegraph-index.js`'s `prepareProject`, which decides `init`,
+// forwards the caller's seams to the index module's `prepareProject`, which decides `init`,
 // `seed`, `index` or `sync` for that checkout, keeps the one init lock and the per-project lease, and
 // seeds a worktree from its main checkout. The wording of the outcome is `indexOutcomeNotice`'s, so a
 // caller reads `CodeGraph ready: init | index | sync | seed` and never a generic `ready`.
 //
-// It is NOT a hook of `lib/worktree-hooks.js`. That chain is awaited by the create, reaches the world only
+// It is NOT a hook of the worktree hook chain. That chain is awaited by the create, reaches the world only
 // through its injected seams, and each of its records is part of the create's own result; a preparation
 // that runs behind the answer and speaks only to a UI that asked for it is none of those. The create
 // starts it once that chain settled, so the index sees the final tree instead of one still being mutated.
@@ -74,7 +73,7 @@ interface PrepareInput {
 
 /**
  * Prepares the created checkout's index and warm-up and reports what happened: `{ index, warm, notice }`.
- * The index outcome is `lib/codegraph-index.js`'s own, the warm-up the background daemon one, and the
+ * The index outcome is the index module's own, the warm-up the background daemon one, and the
  * notice exists only for an action that was really taken — a skip (no CLI, the opt-out, a read-only role,
  * nothing to index) carries none, because a skip is not a `ready`. Never rejects and never throws.
  */

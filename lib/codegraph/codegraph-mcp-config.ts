@@ -1,5 +1,5 @@
 'use strict';
-// S2/T4: the one entry this package may touch in the user's MCP configuration, and the only thing it does with it is
+// The one entry this package may touch in the user's MCP configuration, and the only thing it does with it is
 // take it back out. `removeCodegraphServer` deletes `mcpServers.codegraph` of `<agent dir>/mcp.json` ONLY when the entry
 // is the one this package wrote: the same four fields, the same arguments, the same allowlist, nothing else but Pi's own
 // `enabled: true` default. Any other entry is the user's (a `hidden` server, an extra env key, a tool list of their own,

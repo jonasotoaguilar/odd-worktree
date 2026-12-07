@@ -1,5 +1,5 @@
 'use strict';
-// S11: which languages this package can pick tests for. A change in a language that has no runner row is not "a change
+// Which languages this package can pick tests for. A change in a language that has no runner row is not "a change
 // no test reaches": it is a change this tool cannot answer, and the two must never share a sentence.
 //
 // One list, read two ways: `languageOf` answers what a file is, and each language names the runner rows that can drive

@@ -1,10 +1,10 @@
 'use strict';
-// S1/S2/S3: the tests a change reaches, worked out from the diff itself. The file list is the change, and the reach is
+// The tests a change reaches, worked out from the diff itself. The file list is the change, and the reach is
 // ONE traversal: the symbols of each changed file whose span holds a changed line, and the nodes `impact -j` answers
 // for them — every node carries the file it lives in, so the reached files and the reached names come from the same
 // answer and cannot disagree.
 //
-// S1: what counts as a test is this package's decision, made by the runner table's shapes and per file. The index's
+// What counts as a test is this package's decision, made by the runner table's shapes and per file. The index's
 // own idea of a test file is a different, uninformed heuristic (`affected` answers the changed file itself for a module
 // whose name resembles a test, and no flag recovers the real answers), so nothing here asks it.
 //
@@ -132,7 +132,7 @@ function runToolDefault(argv, cwd, timeoutMs) {
 }
 
 /**
- * S12: the tests each unit's own toolchain says a change reaches, grouped per unit so a Go module and a Cargo workspace
+ * The tests each unit's own toolchain says a change reaches, grouped per unit so a Go module and a Cargo workspace
  * in one repository are asked once each, from their own directory. A toolchain that cannot answer is counted — never
  * silently read as "nothing reaches" — and a runner whose file graph is already exact contributes nothing.
  */
@@ -244,7 +244,7 @@ interface ChangedTestsAnswer {
 }
 
 /**
- * S1/S2/S3: the test files — and inside them, the cases — a change reaches. `files` is the change; with no files the
+ * The test files — and inside them, the cases — a change reaches. `files` is the change; with no files the
  * diff is read (staged, unstaged and untracked), or `base...HEAD` when a base is named. `cases: false` stops at the
  * file, which is the answer that needs no heuristic at all.
  */
@@ -278,10 +278,10 @@ async function changedTests(input: ChangedTestsInput = {}): Promise<ChangedTests
     ranges.set(file, diff !== null && diff !== undefined && diff.ok === true ? rangesOf(diff.stdout) : []);
   }
 
-  // S1: the table decides what a test is, and it decides per file, never per project. A repository can hold more than
+  // The table decides what a test is, and it decides per file, never per project. A repository can hold more than
   // one ecosystem — Python beside TypeScript — so a single detected runner would drop every test the other one owns.
   const isTest = looksLikeTest;
-  // S10: the unit of each changed file — the nearest directory whose manifests name a runner — decided per file, because
+  // The unit of each changed file — the nearest directory whose manifests name a runner — decided per file, because
   // one repository can hold a Python backend beside a TypeScript frontend, and each of them runs its tests its own way.
   const memo = new Map();
   const readOnce = async (file) => {
@@ -296,7 +296,7 @@ async function changedTests(input: ChangedTestsInput = {}): Promise<ChangedTests
     }
   };
   const units = await unitsFor(changed, readOnce, listDir);
-  // S11: a change in a language this table has no row for is not "a change no test reaches": it is a change this package
+  // A change in a language this table has no row for is not "a change no test reaches": it is a change this package
   // cannot pick tests for, and the answer says which language, so nobody reads it as an empty suite.
   const unsupported = [];
   for (const file of changed) {
@@ -304,15 +304,15 @@ async function changedTests(input: ChangedTestsInput = {}): Promise<ChangedTests
     if (language === null || language.supported) continue;
     unsupported.push({ file, language: language.name });
   }
-  // S2: the reach is the union of what the index's own file graph brings (which follows imports a symbol query cannot,
+  // The reach is the union of what the index's own file graph brings (which follows imports a symbol query cannot,
   // and is the answer this tool always gave) and what the changed symbols reach. Its file graph answers with a test
   // filter of its own, so its extra paths are only a widening: the table above still decides what each one is.
-  // S9: one depth for both halves — the file graph truncates at its own default otherwise, and a test six calls
+  // One depth for both halves — the file graph truncates at its own default otherwise, and a test six calls
   // away is then missing from an answer that claims to list what reaches the change.
   const asked = await run([...AFFECTED_ARGS, '-d', String(depth)], project, INDEX_TIMEOUT_MS, { stdin: `${changed.join('\n')}\n`, projectFlag: true });
   const wide = asked === null || asked === undefined || asked.ok !== true ? null : pathsOf(asked.stdout);
   const reach = await reachedOf(changed, ranges, run, project, depth, isTest);
-  // S12: a language whose tests compile together with their unit — a Go package, a Rust crate — is not described by a file
+  // A language whose tests compile together with their unit — a Go package, a Rust crate — is not described by a file
   // graph at all: any change in the unit can reach any test of it, and any unit that links it. Its own toolchain states
   // that graph exactly, so it is asked, and its answer is one more widening of the same reach.
   const unitReach = await reachByUnits(units, changed, project, typeof input.runTool === 'function' ? input.runTool : runToolDefault);
@@ -337,7 +337,7 @@ async function changedTests(input: ChangedTestsInput = {}): Promise<ChangedTests
       if (language !== null && language.supported && !families.has(language.name) && !changed.includes(files[at])) files.splice(at, 1);
     }
   }
-  // S12: where a unit's toolchain enumerated its targets, that enumeration is the unit's complete test set — a widening
+  // Where a unit's toolchain enumerated its targets, that enumeration is the unit's complete test set — a widening
   // beside it would be a helper the toolchain never runs. Every other unit keeps the union untouched.
   if (unitReach.enumerated.size > 0) {
     const ofFiles = await unitsFor(files, readOnce, listDir);
@@ -347,7 +347,7 @@ async function changedTests(input: ChangedTestsInput = {}): Promise<ChangedTests
       if (known !== undefined && !known.has(files[at])) files.splice(at, 1);
     }
   }
-  // S8: an empty reach is no fact about the tests; it may be a fact about the graph. What the repository declares is
+  // An empty reach is no fact about the tests; it may be a fact about the graph. What the repository declares is
   // read from git, and only a `batched` runner — one that cannot be told "run this file" — answers with that set.
   let attribution = files.length > 0 ? 'attributed' : 'unattributed';
   let declared = null;
@@ -380,7 +380,7 @@ async function changedTests(input: ChangedTestsInput = {}): Promise<ChangedTests
 }
 
 /**
- * S11: what a change in a language with no runner row reads as. The sentence names the language and the file, because
+ * What a change in a language with no runner row reads as. The sentence names the language and the file, because
  * "no test reaches this change" and "this package cannot pick tests for this language" are different facts with
  * different remedies, and only one of them is about the repository.
  */
@@ -398,7 +398,7 @@ function renderChangedTests(answer) {
     ? `partial: ${answer.partial} impact ${answer.partial === 1 ? 'query' : 'queries'} did not answer`
     : null;
   const unimplemented = Array.isArray(answer.unsupported) && answer.unsupported.length > 0 ? unsupportedLine(answer.unsupported) : null;
-  // S8: a graph that attributed nothing is not a repository without tests, and the answer never says it is.
+  // A graph that attributed nothing is not a repository without tests, and the answer never says it is.
   if (answer.attribution === 'unattributed' && answer.files.length === 0) {
     if (unimplemented !== null) return unimplemented;
     const declared = Number.isFinite(answer.declared) ? ` The repository declares ${answer.declared} test file${answer.declared === 1 ? '' : 's'} for this runner.` : '';
@@ -414,7 +414,7 @@ function renderChangedTests(answer) {
     return lines.join('\n');
   }
   const lines = [];
-  // S8: a `batched` runner cannot be told which file to run, so its whole target set is the answer to an unattributed
+  // A `batched` runner cannot be told which file to run, so its whole target set is the answer to an unattributed
   // change — and the answer states that it is a widening, not the graph's finding.
   if (answer.attribution === 'unattributed') lines.push(`(the index attributed no test: these are the runner's own ${answer.files.length} targets)`);
   for (const file of answer.files) {

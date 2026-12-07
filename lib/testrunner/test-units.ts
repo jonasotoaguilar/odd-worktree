@@ -1,5 +1,5 @@
 'use strict';
-// S10/S11: the UNIT of a file — the nearest directory, walking up to the project root, whose manifests name a runner.
+// The UNIT of a file — the nearest directory, walking up to the project root, whose manifests name a runner.
 // A repository is not one runner: a Python backend beside a TypeScript frontend, a Cargo workspace of crates, a Go module
 // beside a Node tool. Each unit has its own runner, its own working directory and its own idea of what a test file is,
 // so the question "which runner?" is asked of a FILE, never of the project.

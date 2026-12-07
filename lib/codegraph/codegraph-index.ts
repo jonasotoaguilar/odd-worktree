@@ -1,5 +1,5 @@
 'use strict';
-// Index preparation (S2) and its coordination (S3): one create-or-sync policy per root, a linked worktree seeded
+// Index preparation and its coordination: one create-or-sync policy per root, a linked worktree seeded
 // from the main checkout's index, and every write of the package under one init lock and one per-project sync lease.
 //
 // The decision is `planIndexAction`: an existing `.codegraph` is read first through `codegraph status -j`, because
@@ -36,7 +36,6 @@ const {
 const { listWorktreesAsync } = require('../worktree/worktree-git.ts');
 const { describeEngines, readStatus } = require('./codegraph-status.ts');
 
-/** One of these next to a `.git` is what makes a directory a project worth indexing automatically. */
 /** The environment variable a subagent child carries; a child shares its parent's project. */
 const CHILD_ENV = 'GENTLE_PI_AGENTS_CHILD';
 
@@ -177,7 +176,7 @@ function fsOf(options: { fs?: FsSeam }): FsSeam {
 
 /**
  * The rename the atomic seed publish uses, or `undefined` when the seam this caller supplied has none: a fake without
- * a rename keeps the two-write publish it always had instead of gaining an operation it never provided.
+ * a rename falls back to the two-write publish instead of gaining an operation it never provided.
  */
 function renamerOf(options: { fs?: FsSeam }) {
   const fs = options && options.fs;
@@ -205,8 +204,6 @@ function mayWriteHere(input) {
   if (input && input.role !== undefined) return mayInitiateIndexWrite(input.role);
   return mayInitiateIndexWrite(sessionIndexRole((input && input.env) || process.env));
 }
-
-// ---- The CLI seam (S2) ----
 
 /** A PATH presence probe that never runs the binary. */
 function binaryOnPath(command) {
@@ -238,8 +235,6 @@ function cliAvailable(options: { hasBinary?: (command: string) => boolean } = {}
   }
   return probeCache.get(hasBinary);
 }
-
-// ---- Running the CLI (S1, S2, S3) ----
 
 /** Kills a child and its tree, without ever throwing: the caller is already finishing a run. */
 function killTree(pid, child, options: KillOptions = {}) {
@@ -376,14 +371,12 @@ function runCodegraph(args, cwd, timeoutMs, onSpawn, options: RunOptions = {}) {
 }
 
 /**
- * The same run, keeping what the CLI printed (codegraph-status S3). Only the one read that needs an answer rather than a yes or no uses
+ * The same run, keeping what the CLI printed. Only the one read that needs an answer rather than a yes or no uses
  * it: the bounded timeout, the kill escalation and the spawn hygiene are the ones above, never a second copy.
  */
 function runCodegraphCapture(args, cwd, timeoutMs, options: RunOptions = {}) {
   return runCodegraph(args, cwd, timeoutMs, undefined, { ...options, capture: true });
 }
-
-// ---- The create-or-sync decision (S2) ----
 
 /** An existing index is synced; a fresh git project with a marker file is initialised; anything else is left alone. */
 function planIndexAction(cwd, exists = (p) => nodeFs.existsSync(p)) {
@@ -436,8 +429,6 @@ function worktreeIndexAction(cwd, exists = (p) => nodeFs.existsSync(p), options:
   return { action: planIndexAction(cwd, exists) };
 }
 
-// ---- Seeding a linked worktree (S2, S3) ----
-
 /** Every SQLite database file, and so every real CodeGraph index, starts with these 16 bytes. */
 const SQLITE_MAGIC = 'SQLite format 3\u0000';
 
@@ -481,8 +472,7 @@ const ENTRY_UNKNOWN = Object.freeze({ state: 'unknown' });
  *   - `{ state: 'present', dev, ino }`: the entry is there and its identity is known;
  *   - `ENTRY_ABSENT`: stat said ENOENT, so the entry is positively gone;
  *   - `ENTRY_UNKNOWN`: any other failed read (EACCES, EPERM, a throwing seam, an answer without a device and inode).
- * The rule that must not be reintroduced anywhere below: UNKNOWN is never read as "absent" and never as "the same
- * entry". A caller removes something only on a positive reading — the identity it captured, or a positively gone db.
+ * The rule below must not be broken: UNKNOWN is never read as "absent" and never as "the same entry". A caller removes something only on a positive reading — the identity it captured, or a positively gone db.
  */
 function identityOf(fs, entry) {
   try {
@@ -506,7 +496,7 @@ function isPositivelyAbsent(observed) {
 
 /**
  * Publishes the staged copy as the worktree's index: one rename where the seam has one, so a crash cannot leave a
- * half-published db, and the older two-write copy when the seam provides no rename.
+ * half-published db, and the two-write copy when the seam provides no rename.
  */
 function publishStagedCopy(fs, staged, target, rename) {
   if (typeof rename === 'function') {
@@ -544,10 +534,10 @@ function seedWorktreeIndex(input: Partial<SeedInput> = {}) {
   // A non-recursive mkdir is the proof of ownership: it succeeds only when THIS call created the directory, and the
   // identity is captured at once. A directory that was already there belongs to someone else.
   try {
-    // The worktree root is not what this call owns: creating it keeps the recursive mkdir this replaced.
+    // The worktree root is not what this call owns: it is created recursively so the copy below has somewhere to go.
     fs.mkdirSync(nodePath.dirname(targetDir), { recursive: true });
   } catch {
-    // A root this call cannot create makes the copy below fail, exactly as it did before.
+    // A root this call cannot create makes the copy below fail.
   }
   let dirIdentity;
   try {
@@ -713,8 +703,6 @@ async function linkedWorktrees(input: LinkedInput = {}) {
   }
 }
 
-// ---- The coordinated sync (S3) ----
-
 /** The honest reading of one coordination result: only a run that came back is `synced`. */
 function coordinatedSyncOutcome(outcome) {
   if (outcome.status === 'ran') return outcome.ok ? 'synced' : 'failed';
@@ -776,8 +764,6 @@ async function requestCoordinatedSync(input: SyncRequestInput = {}) {
   });
 }
 
-// ---- The session's own preparation (S2) ----
-
 /**
  * A subagent child may run on a checkout the parent never prepared: a linked git worktree of its own, or another
  * project it was delegated to explore. There it does the same background work a fresh session would — seed a linked
@@ -805,9 +791,9 @@ function asVerdict(value, fallback) {
 }
 
 /**
- * codegraph-status S3: what the index says about itself, or `unknown` when there is nothing to trust. A caller that injected its own
+ * What the index says about itself, or `unknown` when there is nothing to trust. A caller that injected its own
  * command runner gets no automatic rebuild: reading the real status beside a fake command would mix two worlds, so the
- * session keeps the incremental sync it always ran. Never rejects.
+ * session keeps the incremental sync instead. Never rejects.
  */
 function statusVerdict(input, cwd) {
   const seam = typeof input.status === 'function'
@@ -826,7 +812,7 @@ function statusVerdict(input, cwd) {
 }
 
 /**
- * codegraph-status S5: `codegraph index` replaces the database it was given, so a rebuild that dies mid-way (a full
+ * `codegraph index` replaces the database it was given, so a rebuild that dies mid-way (a full
  * disk, a killed process) leaves a truncated index where a usable one used to be. The rebuild is therefore taken with
  * the index it replaces kept aside, and the previous one is put back when the rebuild did not come back.
  */
@@ -889,9 +875,9 @@ function discardIndexCopy(fs, input) {
 }
 
 /**
- * codegraph-status S3: `codegraph index` recreates the whole graph, so it is the same class of write an init is: it takes
- * the init lock, records its pid and releases it. codegraph-status S5: the index it replaces is kept aside first, so a
- * rebuild that dies mid-way cannot leave a truncated database where a usable one was.
+ * `codegraph index` recreates the whole graph, so it is the same class of write an init is: it takes the init lock,
+ * records its pid and releases it. The index it replaces is kept aside first, so a rebuild that dies mid-way cannot
+ * leave a truncated database where a usable one was.
  */
 async function rebuildIndex(input) {
   const cwd = input.cwd;
@@ -932,7 +918,7 @@ async function rebuildIndex(input) {
       discardIndexCopy(fs, kept);
       return { action: 'index', ok: true, engine: input.engine };
     }
-    // codegraph-status S5: a failed rebuild is undone whoever holds CodeGraph's own lock. The dying child of this very
+    // A failed rebuild is undone whoever holds CodeGraph's own lock. The dying child of this very
     // run still looks like a live writer for a moment, and a foreign rebuild that really is running will rewrite the
     // database anyway: putting our copy back is the only action that cannot leave a truncated index behind.
     const restored = kept === undefined ? false : restoreIndex(fs, kept);
@@ -1032,11 +1018,11 @@ async function autoIndex(input: IndexInput = {}): Promise<IndexOutcome> {
       if (lock?.isHeld(cwd) && (typeof lock.isInitRunning === 'function' ? lock.isInitRunning(cwd) : true)) {
         return { action, ok: true, joined: true };
       }
-      // codegraph-status S3: the index's own verdict decides between bringing it up to date and rebuilding it. A report that cannot be
+      // The index's own verdict decides between bringing it up to date and rebuilding it. A report that cannot be
       // read is not a verdict, and the incremental sync stays the answer.
       const verdict = await statusVerdict(input, cwd);
       if (verdict.action === 'busy') return { action, ok: true, joined: true, busy: true };
-      // codegraph-status S1: a rebuild only ever happens in a git checkout. A `.codegraph` in a directory that is not
+      // A rebuild only ever happens in a git checkout. A `.codegraph` in a directory that is not
       // one is still synced exactly as before; it is never rebuilt on a verdict about an engine it may not own.
       const checkout = exists(nodePath.join(cwd, '.git'));
       if (verdict.action === 'rebuild' && checkout) {
@@ -1080,9 +1066,8 @@ async function autoIndex(input: IndexInput = {}): Promise<IndexOutcome> {
 }
 
 /**
- * The index first, then whatever the caller warms: `lib/codegraph-index.js` runs no warm-up of its own (the daemon
- * belongs to another unit), so a caller that supplies `warm` gets it after a preparation that left an index, and one
- * that does not gets `skipped`. Never rejects.
+ * The index first, then whatever the caller warms: this module runs no warm-up of its own, so a caller that supplies
+ * `warm` gets it after a preparation that left an index, and one that does not gets `skipped`. Never rejects.
  */
 async function prepareProject(input: IndexInput = {}) {
   const index = await autoIndex(input);
@@ -1100,12 +1085,12 @@ async function prepareProject(input: IndexInput = {}) {
   const exists = typeof input.exists === 'function' ? input.exists : (p) => fs.existsSync(p);
   // The skip decision itself belongs to `autoIndex`, which honours the child, the /reload and the role: what is left
   // here is only whether a daemon of this route is worth warming.
-  // codegraph-status S8: the daemon is warmed per route, not per writer. A delegated child that skipped the index work
-  // still warms the checkout it was given when that checkout already has an index, and so does a role that may not write
-  // the index at all. The documented opt-out and a /reload warm nothing: the first asks for no preparation, and the
-  // second is the same session with the same daemon.
-  // Nothing to warm without the CLI, while a /reload re-uses the session's daemon, and never beside a run another
-  // session owns (a joined, coalesced, queued or unavailable index is that session's write, not this one's read).
+  // The daemon is warmed per route, not per writer. A delegated child that skipped the index work still warms the
+  // checkout it was given when that checkout already has an index, and so does a role that may not write the index at
+  // all. The documented opt-out and a /reload warm nothing: the first asks for no preparation, and the second is the
+  // same session with the same daemon.
+  // Also never warmed beside a run another session owns: a joined, coalesced, queued or unavailable index is that
+  // session's write, not this one's read.
   const optedOut = Boolean(input.env) && input.env.ODD_WORKTREE_CODEGRAPH_INDEX === '0';
   const ownRun = !(index.joined || index.coalesced || index.queued || index.unavailable);
   const warmableSkip = index.skipped === undefined || index.skipped === 'read-only';
@@ -1123,8 +1108,6 @@ async function prepareProject(input: IndexInput = {}) {
     return { index, warm: 'failed' };
   }
 }
-
-// ---- The notices (S2, S3) ----
 
 /** Whether `candidate` exists on disk: the one existence predicate the package's callers ask through. */
 function pathExists(candidate) {
@@ -1166,7 +1149,7 @@ function indexStartNotice(action, verdict) {
   if (action === 'init') return 'creating the CodeGraph index of this project...';
   if (action === 'seed') return "seeding this worktree's CodeGraph index from the main repo's index...";
   if (action === 'index') {
-    // codegraph-status S6: the rebuild says what it is and why, so nobody reads a full `index` as an ordinary sync.
+    // The rebuild says what it is and why, so nobody reads a full `index` as an ordinary sync.
     const engines = describeEngines(verdict && verdict.engine);
     return engines.length === 0
       ? 'rebuilding the CodeGraph index...'
@@ -1208,7 +1191,7 @@ function indexOutcomeNotice(result, cwd) {
       ? { text: `codegraph index failed in ${cwd}; the index was not rebuilt`, level: 'warning' }
       : { text: `codegraph ${result.action} failed in ${cwd}; the index is not up to date`, level: 'warning' };
   }
-  // codegraph-status S6: one message that names the action this session actually took, never a generic `ready`.
+  // One message that names the action this session actually took, never a generic `ready`.
   if (result.action === 'init') return { text: 'CodeGraph ready: init', level: 'info' };
   if (result.action === 'seed') return { text: 'CodeGraph ready: seed', level: 'info' };
   if (result.action === 'index') return { text: 'CodeGraph ready: index', level: 'info' };
@@ -1216,7 +1199,7 @@ function indexOutcomeNotice(result, cwd) {
 }
 
 /**
- * The warm-up's outcome, kept apart from the index's: a warm daemon says nothing about the index. codegraph-status S6: a successful
+ * The warm-up's outcome, kept apart from the index's: a warm daemon says nothing about the index, and a successful
  * warm-up says nothing at all, because the index notice already reported what the session did and said `ready`.
  */
 function warmOutcomeNotice(outcome, cwd) {

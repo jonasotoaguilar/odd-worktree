@@ -5,7 +5,7 @@
 // after the last one leaves — so nothing here starts, leases, refcounts or stops a daemon. Every launcher sets the tool
 // allowlist, because the daemon inherits the environment of whichever launcher started it. A call that cannot answer — no
 // CLI, a timeout, a dead proxy — answers one plain sentence: nothing here throws or fails the host. The command, the
-// Windows handling and the project argument come from `codegraph-paths.js`: this is a client, not a second spawner.
+// Windows handling and the project argument come from the paths module: this is a client, not a second spawner.
 
 const { spawn: nodeSpawn } = require('node:child_process');
 const { tmpdir } = require('node:os');
@@ -194,9 +194,9 @@ function createCodegraphProxy(options: ProxyOptions = {}) {
   /**
    * The key one call's client is kept under: the indexed project a checkout directory belongs to, so every directory
    * inside one checkout (and any spelling of the checkout itself) shares a single client. A project is the nearest
-   * directory holding `.codegraph/codegraph.db`, the same rule `codegraph-index.js` follows: an empty `.codegraph` an
+   * directory holding `.codegraph/codegraph.db`, the same rule the index module follows: an empty `.codegraph` an
    * interrupted init left behind is not one. A directory no project covers keeps its own key, and the server answers for
-   * it as it always did.
+   * it as it does for any other root.
    */
   function clientRoot(root) {
     const canonical = canonicalRoot(root);

@@ -6,10 +6,9 @@
 // `systemPrompt` (a host may drop it and it would erase the harness text), and
 // skipped when the heading is already there. Nothing here probes, runs or writes
 // an index: the section only tells a session that already holds the native
-// `explore_code` tool how to use it. Detection keys on the four native names this
-// package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`)
-// and on nothing else: neither the MCP spellings an earlier version used nor a
-// `codegraph` tool count, so a session holding only those gets no section. A
+// `explore_code` tool how to use it. Detection keys on the native names this package registers
+// (`explore_code`, `symbol_search`, `callers_of`, `impact_of`, `changed_tests`, `run_tests`) and on nothing else:
+// neither the MCP spellings nor a `codegraph` tool count, so a session holding only those gets no section. A
 // session with no native tool, a `review-*` agent and a child whose agent name has
 // no text of its own get nothing: there is no generic role. A text never names a
 // tool its session does not hold, and a child role gets no text where there is no
@@ -25,14 +24,14 @@ const path = require('node:path');
 const SECTION_MARKER = '## Code exploration';
 const PROMPT_DIR = path.join(__dirname, '..', '..', 'assets', 'prompts', 'codegraph');
 
-// T2/S6: the four native tools the user fixed. They say what the tool does and never name the program behind it; a
-// text names only the ones its session holds.
+// The native tools a text may name. They say what the tool does and never name the program behind it; a text names
+// only the ones its session holds.
 const NATIVE_TOOLS = Object.freeze(['explore_code', 'symbol_search', 'callers_of', 'impact_of', 'changed_tests', 'run_tests']);
 
 // The gate of every text: the tool a session must hold to get one, and the step that always stays.
 const GATE_TOOL = 'explore_code';
 
-// S17: the native directory-listing tool. It is named explicitly, so no native tool ever stands in for it.
+// The native directory-listing tool. It is named explicitly, so no native tool ever stands in for it.
 const NATIVE_LS = 'ls';
 // A line that acts with the native `ls`: its own step, or the judge's standalone line.
 const MENTIONS_LS = /`ls`/;
@@ -84,14 +83,14 @@ function agentNameFromArgv(argv) {
 // tool, the requested list says nothing about what this session holds, so a child that holds only `explore_code` is
 // never told about the three it lacks because its host also requested them. The native `ls` follows the same
 // authority: a non-empty selection is what decides it, so the requested list never adds it; only an empty selection
-// lets the request decide, as it does for a child whose selection is not populated (S19a).
+// lets the request decide, as it does for a child whose selection is not populated.
 function sessionTools(selectedTools, requestedEnv, child) {
   const selected = Array.isArray(selectedTools) ? selectedTools.filter((tool) => typeof tool === 'string') : [];
   const requestedAll = child && typeof requestedEnv === 'string'
     ? requestedEnv.split(',').map((tool) => tool.trim()).filter(Boolean)
     : [];
-  // S5: a non-empty selection is the whole truth about what the session holds, so a tool the host merely requested for
-  // it is not added; the request decides only when the selection is populated by nothing (S19a), as for `ls`.
+  // A non-empty selection is the whole truth about what the session holds, so a tool the host merely requested for
+  // it is not added; the request decides only when the selection is populated by nothing, as for `ls`.
   const requested = selected.length === 0 ? requestedAll.filter((tool) => tool !== NATIVE_LS) : [];
   const requestedLs = selected.length === 0 ? requestedAll.filter((tool) => tool === NATIVE_LS) : [];
   return [...new Set([...selected, ...requested, ...requestedLs])];
@@ -190,10 +189,6 @@ interface SectionDeps extends IndexScopeDeps {
   dir?: string;
 }
 
-// Append the section for this session to
-// `event.systemPromptOptions.appendSystemPrompt`. Returns nothing: the mutation
-// is the whole contract. `ODD_WORKTREE_PROMPT=0` turns it off together with the
-// worktrees block.
 /**
  * Whether the session's directory is worth advising: where an index holds the project at or above it, or in a git
  * checkout (`.git`, a file in a linked worktree), where the package creates the index. Anywhere else the text only
@@ -215,6 +210,10 @@ function inIndexScope(cwd, deps: IndexScopeDeps = {}) {
   }
 }
 
+/**
+ * Appends the section for this session to `event.systemPromptOptions.appendSystemPrompt`. Returns nothing: the
+ * mutation is the whole contract. `ODD_WORKTREE_PROMPT=0` turns it off together with the worktrees block.
+ */
 function appendCodegraphSection(event, deps: SectionDeps = {}) {
   try {
     const env = (deps && deps.env) || process.env;

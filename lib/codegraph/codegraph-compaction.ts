@@ -1,9 +1,9 @@
 'use strict';
-// The sync one compaction asks for (S2, S3): after a compaction the index is as stale as the session was long, so
+// The sync one compaction asks for: after a compaction the index is as stale as the session was long, so
 // this requests ONE background sync of the checkout. It only ever syncs an index that already exists — never
 // initialises a project — never notifies the session, and never throws: its outcome goes to the caller's log.
 //
-// It is the same coordinated request the session start and the post-init hook use (`lib/codegraph-index.js`), so the
+// It is the same coordinated request the session start and the post-init hook use, so the
 // sync runs under the per-project lease and the package's index lock, and a request that finds an init running is
 // kept and served once the init ends, not dropped. A subagent child, a read-only role and a machine without the
 // `codegraph` CLI start nothing at all.

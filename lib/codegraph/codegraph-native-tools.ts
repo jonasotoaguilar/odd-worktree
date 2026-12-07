@@ -1,5 +1,5 @@
 'use strict';
-// T3 (S2, S6): the CodeGraph tools as NATIVE Pi tools, named for what they do (`explore_code`, `symbol_search`,
+// The CodeGraph tools as NATIVE Pi tools, named for what they do (`explore_code`, `symbol_search`,
 // `callers_of`, `impact_of`) rather than for the program behind them: the agent only needs what a tool does and when to
 // use it, so neither a description, a `promptSnippet` nor a `promptGuidelines` bullet names the backend. Each carries the
 // one-line snippet `<tools>` shows and one flat `<rules>` bullet that names the tool, because Pi appends guidelines
@@ -7,9 +7,9 @@
 // own words; `projectPath` picks the checkout, and the session cwd is the default root.
 //
 // Registered ACTIVE (`defaultActive: true`) with `exposure: 'direct'`: the primary session holds every tool below, and
-// a delegated child holds exactly what its `tools.json` and its agent file list. The backend is `codegraph-proxy.js`, one
-// stdio client per session and checkout; a failure — no CLI, a timeout, an `isError` reply — is an `isError` result with
-// one plain sentence, never a throw into the host.
+// a delegated child holds exactly what its `tools.json` and its agent file list. The backend is one stdio client per
+// session and checkout; a failure — no CLI, a timeout, an `isError` reply — is an `isError` result with one plain
+// sentence, never a throw into the host.
 
 const { createCodegraphProxy } = require('./codegraph-proxy.ts');
 const { bashDescription } = require('../bash/bash-description.ts');
@@ -21,7 +21,7 @@ const PROJECT_PATH_DESCRIPTION = "Absolute path to the project to query (or any 
 const FILE_DESCRIPTION = 'Narrow to the definition in this file (path or suffix) when several same-named symbols exist.';
 const EMPTY_ANSWER = 'The index has nothing for that query.';
 
-// T6 (S7): `explore_code` is the one native tool every session that receives this package's texts holds, so it
+// `explore_code` is the one native tool every session that receives this package's texts holds, so it
 // owns the declaration description of `bash`: the session's own tool names decide the sentence that says where
 // reading and editing go, and a session without `bash` gets no change at all. Pi runs this only while the owner
 // is active, which is why a session without `explore_code` keeps Pi's own `bash` description — intended.
@@ -192,7 +192,7 @@ interface NativeToolDeps {
 }
 
 /**
- * S1/S3: the tool that runs what the map reaches. The runner never comes from the model: it is detected from the
+ * The tool that runs what the map reaches. The runner never comes from the model: it is detected from the
  * project or named from a closed list, and the argv is the runner table's own.
  */
 async function runRun(definition, input, ctx, deps: NativeToolDeps = {}) {
@@ -215,7 +215,7 @@ async function runRun(definition, input, ctx, deps: NativeToolDeps = {}) {
 }
 
 /**
- * S1 here: the tool that reads the diff. It answers the rendered list — the test files and the cases under them — and
+ * The tool that reads the diff. It answers the rendered list — the test files and the cases under them — and
  * carries the interpreted change in details, so the model sees what was read and not only what came out. A failure is
  * one plain sentence, never a throw.
  */

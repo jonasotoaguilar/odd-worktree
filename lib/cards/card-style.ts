@@ -16,7 +16,10 @@
 //   * the strict document `<home>/card-style.json`, written per user by Gentle
 //     Shell: `{"schema":"gentle-pi.card-style/v1","style":"neon"|"float"}` and
 //     nothing else. It is the fallback when no host is present, and it is read on
-//     every render, so a hand edit is visible on the next card.
+//     every render, so a hand edit is visible on the next card. It is also the one
+//     thing this package WRITES (`writeCardStyle`), with the host's own bytes, so a
+//     host started later reads the same document it wrote itself; while a host runs
+//     the write is refused, because the host owns the choice and would not reread it.
 // `<home>` resolves `GENTLE_PI_CONFIG_HOME` → `GENTLE_SHELL_CONFIG_HOME` →
 // `~/.pi/gentle-ai`, in that order.
 //
@@ -41,7 +44,8 @@
 // accepted cost: it is a decision, not an oversight. Nothing is cached across
 // calls, so two renders can never disagree with the file on disk.
 
-const { readFileSync } = require('node:fs');
+const { randomUUID } = require('node:crypto');
+const { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } = require('node:fs');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
 
@@ -162,6 +166,51 @@ function cardStyle(options) {
 	return resolution(options).style;
 }
 
+/**
+ * Write the preference document the reader answers from, with the host's own bytes, and report what
+ * happened: `{ok: true, style, globalFile}`, or `{ok: false, reason}` with `host`, `invalid` or `io`.
+ * Never throws.
+ *
+ * `host` is a REFUSAL, not a failure: while the live slot holds a known style the choice belongs to
+ * the running host, which rereads this file only at its startup or after its own Customize save, so a
+ * write now would not take effect and would drift from the style the host shows. Nothing is written
+ * in that case, in `invalid` or in `io`, and an existing document is left exactly as it was.
+ *
+ * The bytes are the host's (`parseCardStyleFile` accepts them and the host reads them unchanged) and
+ * they land atomically: a temporary file in the same directory, renamed over the document, so a
+ * concurrent read sees the old preference or the new one and never a partial one. A temporary file
+ * that survives a failure is removed, so a refused write leaves no evidence behind.
+ *
+ * `<home>` is the reader's own resolution (`cardStyleHome`), never a second one: a write this package
+ * makes is a write the reader answers from.
+ */
+function writeCardStyle(style, env) {
+	if (!isCardStyle(style)) return { ok: false, reason: 'invalid' };
+	// The slot branch of `resolveCardStyle`, asked without reading the document.
+	if (slotStyle() !== undefined) return { ok: false, reason: 'host' };
+	const home = env === undefined || env === null ? cardStyleHome(process.env) : cardStyleHome(env);
+	if (home === null) return { ok: false, reason: 'io' };
+	const globalFile = join(home, CARD_STYLE_FILE);
+	const temporary = `${globalFile}.${randomUUID()}.tmp`;
+	try {
+		mkdirSync(home, { recursive: true });
+		writeFileSync(temporary, `${JSON.stringify({ schema: CARD_STYLE_SCHEMA, style })}\n`, {
+			flag: 'wx',
+			mode: 0o600,
+		});
+		renameSync(temporary, globalFile);
+	} catch {
+		return { ok: false, reason: 'io' };
+	} finally {
+		try {
+			unlinkSync(temporary);
+		} catch {
+			// The rename consumed it, or it was never created: both leave no temporary behind.
+		}
+	}
+	return { ok: true, style, globalFile };
+}
+
 module.exports = {
 	CARD_STYLE,
 	CARD_STYLE_FILE,
@@ -172,4 +221,5 @@ module.exports = {
 	cardStyleHome,
 	parseCardStyleFile,
 	resolveCardStyle,
+	writeCardStyle,
 };

@@ -1,5 +1,7 @@
 /**
- * The `Card style` rows (S1, S12): the host's own line, extended, with a reported fallback.
+ * The `Card style` rows (S1, S12): the host's own line, extended, with a reported fallback — and this
+ * package's OWN `float`/`neon` switch beside it (`installCardStyleSwitchRows`, at the end of this
+ * module).
  *
  * Two modes, and exactly one of them is live:
  *
@@ -32,11 +34,14 @@
  * This module is internal: `src/index.ts` does not re-export it.
  */
 
+import { createRequire } from "node:module";
+
 import { registerShellApiRows, snapshotCardStyles } from "./bus.ts";
 import {
   CARD_STYLE_NATIVE,
   HOST_CARD_STYLE_CATEGORY,
   HOST_CARD_STYLE_SETTING,
+  HOST_CARD_STYLE_VALUES,
   spliceCardStyleValues,
 } from "./card-style-line.ts";
 import {
@@ -387,4 +392,144 @@ export function extendCardStyleLine(rows: CustomizeRow[]): CardStyleRowMode {
   state.mode = range === undefined ? "separate" : "extended";
   sync(state);
   return state.mode;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The package's own `float`/`neon` switch
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The switch's provider id. This is a SECOND line and a DIFFERENT choice from `API card style`
+ * above: that one selects one of the styles a plugin registered (a repaint this package paints),
+ * while this one picks the style a card is drawn in at all — the same `float`/`neon` the host owns
+ * while it runs.
+ */
+export const CARD_STYLE_SWITCH_ROWS_PROVIDER_ID = "shell-api.card-style-switch";
+
+/** The switch's line name: the host's own name for the choice, because it is the same choice. */
+export const CARD_STYLE_SWITCH_SETTING = "Card style";
+
+/** What a mirrored row says instead of offering an edit: the value is chosen in the host. */
+export const CARD_STYLE_HOST_NOTE = "changed in the host's Customize";
+
+/**
+ * What the switch needs from `lib/cards/card-style.ts`: the one decision every card already obeys,
+ * and the writer of the document that decision reads.
+ */
+interface CardStylePreference {
+  resolveCardStyle(): { style: string; source: string };
+  writeCardStyle(style: string, env?: unknown): { ok: boolean; reason?: string };
+}
+
+/** `lib/cards/` is CommonJS, so it is required; it has no import entry this module could use. */
+const requireLib = createRequire(import.meta.url);
+let preference: CardStylePreference | undefined;
+
+/** The shared reader/writer, required once per load. */
+function cardStylePreference(): CardStylePreference {
+  if (preference === undefined) {
+    preference = requireLib("../cards/card-style.ts") as CardStylePreference;
+  }
+  return preference;
+}
+
+/**
+ * The style that applies right now and whether a host is the one deciding it: the live slot answers
+ * as `source: "slot"`, which is the host's own announcement, so no second presence check exists.
+ * Read on every build and every `current()`, never cached.
+ */
+function appliedStyle(): { style: string; hosted: boolean } {
+  const resolution = cardStylePreference().resolveCardStyle();
+  return { style: resolution.style, hosted: resolution.source === "slot" };
+}
+
+/** The one plain sentence a refused or failed write is reported with: the reason, in words. */
+function switchReportSentence(reason: string | undefined): string {
+  if (reason === "host") {
+    return `${CARD_STYLE_SWITCH_SETTING} was not changed: a running host owns it, so it is ${CARD_STYLE_HOST_NOTE}.`;
+  }
+  if (reason === "invalid") {
+    return `${CARD_STYLE_SWITCH_SETTING} was not changed: that value is not a card style.`;
+  }
+  return `${CARD_STYLE_SWITCH_SETTING} was not changed: the preference document could not be written.`;
+}
+
+/**
+ * Write one value, then report a write that did not land. A landed write needs no notice: the
+ * document is what every card reads next, so the line shows the new style without a refresh.
+ */
+function applyOwnStyle(style: string): void {
+  const result = cardStylePreference().writeCardStyle(style);
+  if (result.ok) return;
+  recordNotice(switchReportSentence(result.reason), "warning");
+}
+
+/**
+ * The row a running host leaves: the style it applies, named, and where it is changed.
+ *
+ * Read-only by SHAPE — a button row, with no `choice` — so ←/→ cannot step it and Enter cannot write
+ * the document, which is the point: the host rereads that document only at its startup or after its
+ * own Customize save, so a write here would drift from the style the host shows.
+ */
+function mirroredStyleRow(): CustomizeRow {
+  const title = (): string => `${CARD_STYLE_SWITCH_SETTING} ${appliedStyle().style}`;
+  return {
+    category: HOST_CARD_STYLE_CATEGORY,
+    label: title,
+    preview: () => ({ title: title(), sample: `${appliedStyle().style} · ${CARD_STYLE_HOST_NOTE}` }),
+    action: () => {
+      // The host owns the value, so the honest answer is where it is changed, not an edit that would
+      // be overwritten at the host's next reread.
+      recordNotice(`${CARD_STYLE_SWITCH_SETTING} is ${appliedStyle().style}, and it is ${CARD_STYLE_HOST_NOTE}.`, "info");
+    },
+  };
+}
+
+/** One value of the package's own switch; `current()` reads the applied style live. */
+function ownStyleRow(style: string): CustomizeRow {
+  return {
+    category: HOST_CARD_STYLE_CATEGORY,
+    label: () => style,
+    choice: {
+      setting: CARD_STYLE_SWITCH_SETTING,
+      value: style,
+      // A repaint on every ←/→ would change the card the user is looking at while they are only
+      // walking the values (A1).
+      applyOnMove: false,
+      current: () => appliedStyle().style === style,
+    },
+    preview: () => ({
+      title: `${CARD_STYLE_SWITCH_SETTING} ${style}`,
+      sample:
+        style === "neon"
+          ? "neon: the rounded box frame on every card"
+          : "float: the bar rail, no box",
+    }),
+    action: () => applyOwnStyle(style),
+  };
+}
+
+/**
+ * The switch's rows for one build: while a host runs, its own choice mirrored; otherwise every value
+ * this package owns, editable. Rebuilt per build, so a host that appears or stops is followed on the
+ * next menu.
+ */
+function switchRows(): CustomizeRow[] {
+  if (appliedStyle().hosted) return [mirroredStyleRow()];
+  return HOST_CARD_STYLE_VALUES.map((style) => ownStyleRow(style));
+}
+
+/**
+ * Register the package's own `Card style` switch and return a disposer that withdraws it.
+ *
+ * It needs no `tui` and no capture: the rows decide their shape when the menu is built. Registering
+ * twice replaces the registration in place (the bus contract), so a second install cannot double a
+ * row.
+ */
+export function installCardStyleSwitchRows(): () => void {
+  return registerShellApiRows({
+    id: CARD_STYLE_SWITCH_ROWS_PROVIDER_ID,
+    category: HOST_CARD_STYLE_CATEGORY,
+    rows: () => switchRows(),
+  });
 }

@@ -172,10 +172,12 @@ export function registerShellApiRows(provider: RowProvider): () => void {
  */
 const RESERVED_ROW_PROVIDER_IDS: ReadonlySet<string> = new Set([
   // The literals of `SECTION_ROWS_PROVIDER_ID`, `CARD_STYLE_ROWS_PROVIDER_ID`,
-  // `TOOL_DESIGN_ROWS_PROVIDER_ID` and `MESSAGE_DESIGN_ROWS_PROVIDER_ID`. Spelled here because those
+  // `CARD_STYLE_SWITCH_ROWS_PROVIDER_ID`, `TOOL_DESIGN_ROWS_PROVIDER_ID` and
+  // `MESSAGE_DESIGN_ROWS_PROVIDER_ID`. Spelled here because those
   // modules import THIS one, so importing their constants would close a cycle.
   "shell-api.sections",
   "shell-api.card-styles",
+  "shell-api.card-style-switch",
   "shell-api.tool-designs",
   "shell-api.message-designs",
 ]);

@@ -260,6 +260,27 @@ test('one home never answers for another', () => {
 	assert.equal(cardStyle({ gentlePiConfigHome: neonHome }), CARD_STYLE.NEON);
 });
 
+test('the three branches answer in the same order for every card that asks', () => {
+	// The reader is shared by every card, so the order it decides in is pinned in one place:
+	// a live slot always wins, a document answers when no slot does, and float is the default.
+	const home = newHome('three-branches');
+	const empty = newHome('three-branches-empty');
+	const answer = (dir) => {
+		const resolution = resolveCardStyle({ gentlePiConfigHome: dir });
+		return { style: resolution.style, source: resolution.source };
+	};
+
+	useSlot(CARD_STYLE.NEON);
+	assert.deepEqual(answer(home), { style: CARD_STYLE.NEON, source: 'slot' }, 'slot, over an absent document');
+	writeDocument(home, VALID(CARD_STYLE.FLOAT));
+	assert.deepEqual(answer(home), { style: CARD_STYLE.NEON, source: 'slot' }, 'and over a document that says otherwise');
+
+	useSlot(undefined);
+	assert.deepEqual(answer(home), { style: CARD_STYLE.FLOAT, source: 'file' }, 'no slot: the document answers');
+
+	assert.deepEqual(answer(empty), { style: CARD_STYLE.FLOAT, source: 'default' }, 'neither: the float default');
+});
+
 // ---- `<home>` resolution: GENTLE_PI_CONFIG_HOME → GENTLE_SHELL_CONFIG_HOME → ~/.pi/gentle-ai ----
 
 test('the config home resolves pi first, then the shell, then the user default', () => {

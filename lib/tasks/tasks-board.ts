@@ -1,28 +1,28 @@
 'use strict';
-// tasks-board T1/T10/T3b/T3c (S1, S4-S9, S10, S14-S17): the pure board model of `/tasks`.
+// The pure board model of `/tasks`.
 //
 // One document per git clone: { version, rev, nextId, tasks }. Every function
 // here takes a board and returns a NEW one — nothing is mutated and nothing is
-// read or written (the file is `lib/tasks-board-store.js`'s). A transition
+// read or written (the file is `lib/tasks/tasks-board-store.ts`'s). A transition
 // answers `{ ok: true, board, ... }` or `{ ok: false, error }`; it never throws.
 //
 // Three columns: `backlog`, `in_progress`, `done`. A session is stored by its
 // full id; what is SHOWN comes from `sessionLabel`, so a rename shows up without
 // rewriting the board.
 //
-// Ownership (D12, S14) reads a card two ways — the EXACT owner session
+// Ownership reads a card two ways — the EXACT owner session
 // (`ownsExactly`) and its `/warp` LINEAGE (`ownsInLineage`) — and both readings are
 // still what the AUTOMATIC paths decide on: closing an in-progress card with a PR
 // (`linkPr`, `completeBySession`, `completeClaim`), the send's claim and its rollback,
-// and the footer's pin and ordering. What they no longer decide is a MANUAL move.
+// and the footer's pin and ordering. A MANUAL move is not theirs to decide.
 //
-// S15/L2 (a deliberate product rule from the human, not a bug): the three manual moves —
+// The three manual moves —
 // in progress to backlog, in progress to done, and backlog to in progress — are allowed
 // from ANY session. `manual: true` is what marks them, so the automatic paths keep their
 // own rules byte for byte; asking for confirmation is the view's, one inline confirmation
 // shared with the delete, never a silent write.
 //
-// S16/L3 (the same, in the human's own words): a done card's one move is `reopen`, back to
+// A done card's one move is `reopen`, back to
 // backlog. It takes the session and the associated PR away, KEEPS the original date record
 // (`createdAt` and `doneAt` are never erased) and adds ONE field of its own, `reopenedAt`,
 // replaced by the newest reopen. Any task of any column is deleted by anyone.
@@ -30,11 +30,11 @@
 const BOARD_VERSION = 1;
 const STATUSES = ['backlog', 'in_progress', 'done'];
 const TITLE_MAX = 200;
-// S2: the ONE sentence a titleless task is refused with. It is exported so the create view can paint
+// The ONE sentence a titleless task is refused with. It is exported so the create view can paint
 // the same words the board refuses with, and the two can never describe one refusal two ways.
 const TITLE_REQUIRED = 'a task needs a title';
 const SHORT_ID_LENGTH = 8;
-// S17/D14: a session that has not sent a message yet has no session file, so a
+// A session that has not sent a message yet has no session file, so a
 // listing cannot see it. A task in progress is only taken for an orphan once this
 // grace since `startedAt` has passed, which is what keeps a send in flight safe.
 const ORPHAN_GRACE_MS = 5 * 60 * 1000;
@@ -68,14 +68,14 @@ function isTaskShape(task) {
     && typeof task.createdAt === 'number'
     && (task.startedAt === null || typeof task.startedAt === 'number')
     && (task.doneAt === null || typeof task.doneAt === 'number')
-    // S16: nullable like the other optional instants, and absent on every task written
+    // Nullable like the other optional instants, and absent on every task written
     // before reopening existed, so an older journal still reads.
     && (task.reopenedAt === undefined || task.reopenedAt === null || typeof task.reopenedAt === 'number')
-    // S10: the related issue is a positive issue NUMBER when the card has one, `null` once it
+    // The related issue is a positive issue NUMBER when the card has one, `null` once it
     // is cleared, and ABSENT on every task written before the field existed, so an older
     // journal still reads.
     && (task.issue === undefined || task.issue === null || isPositiveInteger(task.issue))
-    // S3: the task that must CREATE its issue holds the mark as `true`, and a task without the
+    // The task that must CREATE its issue holds the mark as `true`, and a task without the
     // instruction does not carry the field at all — one representation, never `false`, so that
     // "does this task create its issue?" has one answer and an older journal still reads.
     && (task.createIssue === undefined || task.createIssue === true);
@@ -130,7 +130,7 @@ function readFields(input) {
   return { ok: true, title, description };
 }
 
-// S10/S11: the related issue an input names. `undefined` means the form said nothing about it
+// The related issue an input names. `undefined` means the form said nothing about it
 // (whatever the card has stays), `null` clears it, and a positive integer is the issue to
 // relate. It is NOT part of the title-and-description text the popup round-trips: the text
 // keeps exactly the format it had, and the issue travels beside it.
@@ -142,7 +142,7 @@ function readIssue(input) {
   return refuse('a related issue is a positive integer');
 }
 
-// S5/S7: the create-issue mark an input names, read beside its issue. `undefined` — no argument at
+// The create-issue mark an input names, read beside its issue. `undefined` — no argument at
 // all — says the form said nothing about it, so the card keeps whatever mark it holds; `true` sets
 // it and `false` takes it away, which is the edit view's own unassign. Any other value says nothing
 // either, exactly as a creation reads the field: the mark is `true` or absent, never a third truth.
@@ -153,7 +153,7 @@ function readMark(input) {
   return undefined;
 }
 
-// files-tasks-prompts S7: an assigned issue and the create-issue mark never sit on one card, and
+// An assigned issue and the create-issue mark never sit on one card, and
 // this is the ONE place the pair is decided — `createTask` and `editTask` both read it here, and
 // so does the issue capture's association, so no caller can store both. `issue` is the number the
 // card ends up related to (a positive integer, or null for none) and `mark` says it must create
@@ -169,7 +169,7 @@ function createTask(board, input, now) {
   if (!fields.ok) return fields;
   const issue = readIssue(input);
   if (!issue.ok) return issue;
-  // S7: the pair the card is allowed to hold, decided by the one rule.
+  // The pair the card is allowed to hold, decided by the one rule.
   const pair = issuePair(issue.issue, input !== null && typeof input === 'object' && input.createIssue === true);
   const task = {
     id: board.nextId,
@@ -184,7 +184,7 @@ function createTask(board, input, now) {
     // A creation that related an issue records it; one that named none keeps the exact shape
     // it had before the field existed, so nothing a task did not say is invented.
     ...(pair.issue === null ? {} : { issue: pair.issue }),
-    // S3: the mark is stored only when the form said so, so a creation that named nothing keeps
+    // The mark is stored only when the form said so, so a creation that named nothing keeps
     // the exact shape it has today.
     ...(pair.createIssue === true ? { createIssue: true } : {}),
   };
@@ -194,9 +194,9 @@ function createTask(board, input, now) {
 // Only a backlog task is edited: once it has been sent, the agent holds the
 // text that was sent, so changing it here would show something nobody did.
 //
-// S10/S11/S12: the related issue travels with the same edit, and this is the ONLY transition
+// The related issue travels with the same edit, and this is the ONLY transition
 // that changes it — a backlog card that has none may be GIVEN one, one it already holds may be
-// REPLACED by another (S12: the edit view's selector pins the held issue first and choosing
+// REPLACED by another (the edit view's selector pins the held issue first and choosing
 // another row replaces it), and it may be CLEARED (`null`). `undefined` speaks about nothing,
 // so the card keeps exactly the issue it had.
 function editTask(board, id, input) {
@@ -210,7 +210,7 @@ function editTask(board, id, input) {
   const current = task.issue === undefined ? null : task.issue;
   // `undefined` says the form did not speak about the issue, so whatever the card has stays.
   const wanted = issue.issue === undefined ? current : issue.issue;
-  // S7: the card's mark as this edit leaves it — the form's own answer when it gave one (`true`
+  // The card's mark as this edit leaves it — the form's own answer when it gave one (`true`
   // sets it, `false` is the unassign the edit view offers) and the card's when it said nothing —
   // reconciled with the issue it ends up related to by the same rule a creation reads: naming an
   // issue takes the mark away, so the card never holds both.
@@ -229,7 +229,7 @@ function editTask(board, id, input) {
   return { ok: true, board: { ...board, tasks: board.tasks.map((entry) => (entry.id === id ? next : entry)) } };
 }
 
-// S6/L1: what the agent is sent is the task's title AND its description. The title is the
+// What the agent is sent is the task's title AND its description. The title is the
 // first line and the description follows it after a blank line, so a card that has a
 // description never loses its name on the way out; a task with no description sends its
 // title alone, exactly as before.
@@ -238,7 +238,7 @@ function agentPrompt(task) {
   return description.length > 0 ? `${task.title}\n\n${description}` : task.title;
 }
 
-// D12: who may act on an in-progress task. Two readings, deliberately kept apart:
+// Who may act on an in-progress task. Two readings, deliberately kept apart:
 // the EXACT owner session (only it may return the card to backlog) and the LINEAGE
 // (the owner and the sessions a `/warp` fork descended from it), which authorizes
 // the forward actions only.
@@ -253,7 +253,7 @@ function sessionIdsOf(options) {
 }
 
 // The session that sent the task, and nobody else. `sessionIds` is not consulted, so
-// a `/warp` fork can never return an ancestor's card to backlog (S14).
+// a `/warp` fork can never return an ancestor's card to backlog.
 function ownsExactly(task, options) {
   if (task === null || typeof task !== 'object' || typeof task.sessionId !== 'string') return false;
   return options !== null && typeof options === 'object' && options.sessionId === task.sessionId;
@@ -265,13 +265,13 @@ function ownsInLineage(task, options) {
   return sessionIdsOf(options).includes(task.sessionId);
 }
 
-// The manual moves (S8, S15, D12). A backlog task is moved by any session, and a move to
+// The manual moves. A backlog task is moved by any session, and a move to
 // `in_progress` needs the session that will own it. Without `manual`, an in-progress task
 // goes BACK to backlog only by its exact owner and FORWARD to done by its owner or its
 // `/warp` lineage — the automatic readings, unchanged. WITH `manual: true` those three
-// moves are any session's (S15): the person's own keys, confirmed in the view before
+// moves are any session's: the person's own keys, confirmed in the view before
 // anything is written. A done card has no move at all in either reading, because a fix or
-// a detail is a NEW task (S16); its one move is `reopen`, below. A PR is never cleared by
+// a detail is a NEW task; its one move is `reopen`, below. A PR is never cleared by
 // a move.
 function moveTask(board, id, status, options) {
   const task = findTask(board, id);
@@ -314,7 +314,7 @@ function moveTask(board, id, status, options) {
   return { ok: true, board: replaceTask(board, id, { status, doneAt: now }) };
 }
 
-// S16/L3: the ONE move a done card has, under the human's own word for it. `reopen` puts
+// The ONE move a done card has, under the human's own word for it. `reopen` puts
 // the card back in backlog with its session, its start and its associated PR cleared — a
 // reopened card is nobody's and links nothing — and it KEEPS the original date record:
 // `createdAt` and `doneAt` are never erased. Its own instant is `reopenedAt`, replaced by
@@ -332,14 +332,14 @@ function reopen(board, id, options) {
   };
 }
 
-// S9/D12: a PR number closes the task the session works. An in-progress task takes one
+// A PR number closes the task the session works. An in-progress task takes one
 // only from the session that owns it or its `/warp` lineage, and there is no unlink:
 // clearing a PR would be a way out of a finished card.
 //
-// S8: a DONE card that has NO pull request yet may be given one, from ANY session — no
+// A DONE card that has NO pull request yet may be given one, from ANY session — no
 // owner and no lineage, because a card finished by hand is nobody's work in particular —
 // and that is the same manual, cross-session flow the move back to backlog is. It only
-// replaces `prNumber`, so the close instant the card already carries (S7) and the session
+// replaces `prNumber`, so the close instant the card already carries and the session
 // that did the work both stay. A done card that ALREADY has a PR is refused: relinking
 // would rewrite what closed it, which is the one thing done never allows.
 function linkPr(board, id, prNumber, now, options) {
@@ -362,7 +362,7 @@ function linkPr(board, id, prNumber, now, options) {
 // in-progress task owned by those sessions closes; none or several close
 // nothing, and the reason says which, so the caller can tell the person.
 //
-// `options.notAfter` is the instant the command's result ARRIVED (L22). The caller's
+// `options.notAfter` is the instant the command's result ARRIVED. The caller's
 // repository lookup is asynchronous, so between the result and this read the owner may have
 // returned its card and taken another; only a card that was ALREADY in progress then is a
 // candidate, and one whose `startedAt` is greater than that instant is treated exactly as if
@@ -395,7 +395,7 @@ function completeBySession(board, sessionIds, prNumber, now, options) {
   return { ok: true, board: next, task: findTask(next, eligible[0].id) };
 }
 
-// The PR capture from the ARRIVAL SNAPSHOT (L23): the caller read the board the instant the
+// The PR capture from the ARRIVAL SNAPSHOT: the caller read the board the instant the
 // command's result arrived and saw exactly one in-progress card of the lineage, `{ id, startedAt }`.
 // That card is a CLAIM, and it closes only while it is still the same claim — in progress, still
 // owned by the lineage and with the same `startedAt`. A card returned and sent again inside the
@@ -422,9 +422,9 @@ function completeClaim(board, claim, prNumber, now, options) {
   return { ok: true, board: next, task: findTask(next, id) };
 }
 
-// S17/D14: an in-progress task whose session is gone returns to BACKLOG once the
+// An in-progress task whose session is gone returns to BACKLOG once the
 // grace since `startedAt` passed, so it never sits orphaned. A done task only
-// drops the session and keeps its PR (S6): done is terminal.
+// drops the session and keeps its PR: done is terminal.
 function releaseWindow(options) {
   const now = options && typeof options.now === 'number' ? options.now : Date.now();
   const graceMs = options && typeof options.graceMs === 'number' ? options.graceMs : ORPHAN_GRACE_MS;

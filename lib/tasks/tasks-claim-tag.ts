@@ -1,18 +1,18 @@
 'use strict';
-// tasks-board D19/D22 (T10, verification round 13): the claim tag, and the verdict taken
+// The claim tag, and the verdict taken
 // when the text that carries it is CONSUMED.
 //
 // Every prompt the board dispatches begins with ONE ASCII tag line naming the claim it
 // was produced for — `[tasks #3 - claim 1700000000000-abcdef12]`, the task id, the start
 // of the claim and the first 8 characters of the owner session — then a blank line and
-// Once and since tasks-brief S3, what follows that blank line is the deep brief
-// (`lib/tasks-brief.js`) — the card's own words wrapped in the one deep-brief instruction —
+// What follows that blank line is the deep brief
+// (`lib/tasks/tasks-brief.ts`) — the card's own words wrapped in the one deep-brief instruction —
 // and never the bare seed alone. A text the board produced can come BACK to the person (a
 // restored draft, a resumed sender), and no rule prevents that. What the board decides is
 // whether the claim the text was produced for is still the claim the journal holds, and it
 // decides that at the moment the text is consumed (`input`), not when it is produced.
 //
-// The hook is MINIMAL (D22): it acts only on a text that STARTS with a tag — the tag at
+// The hook is MINIMAL: it acts only on a text that STARTS with a tag — the tag at
 // position 0 and nothing before it — and then it either lets the whole text pass or
 // swallows the whole text. It never splits a message into blocks, never rewrites it,
 // never trims a line and never returns a transformed text: a tag quoted inside prose, in
@@ -26,7 +26,7 @@
 // another spelling of the same tag (`#01` for `#1`, a padded `startedAt`) nor after the
 // host reloads this extension.
 
-// tasks-brief S3: the text below the tag is the deep brief, not the card's bare title and
+// The text below the tag is the deep brief, not the card's bare title and
 // description. The tag and its verdict do not change: only WHAT is dispatched under it does.
 const brief = require('./tasks-brief.ts');
 
@@ -50,7 +50,7 @@ function formatClaimTag(task) {
 }
 
 // What the board dispatches: the tag, a blank line, then the deep brief — the card's own words
-// wrapped in it (`lib/tasks-brief.js`), never the bare seed alone.
+// wrapped in it (`lib/tasks/tasks-brief.ts`), never the bare seed alone.
 function taggedPrompt(task) {
   return `${formatClaimTag(task)}\n\n${brief.briefPrompt(task)}`;
 }

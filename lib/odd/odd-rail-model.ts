@@ -1,19 +1,18 @@
 'use strict';
-// The ODD rows the rail section draws, chosen from the grouped model
-// (odd-rail-section, T4: S9, S12, S13 and Option A of S4/S5).
+// The ODD rows the rail section draws, chosen from the grouped model.
 //
-// ONE row per ODD NAME, never one per checkout (S12): the ODDs in main and in a
+// ONE row per ODD NAME, never one per checkout: the ODDs in main and in a
 // worktree are the same entry, and the row's `checkoutName` says which copy is on
 // offer. The copy is the MOST RECENT document (Option A, the user's decision) —
-// `main` is a group label and the exact-tie breaker, never an override (S4/S5) —
+// `main` is a group label and the exact-tie breaker, never an override —
 // and between two worktrees at the same instant the FIRST group in order keeps it,
 // so the answer never depends on how a caller happened to sort its own groups.
 //
-// Order (S9): the names the session touched come first, by the touch's own `at`,
+// Order: the names the session touched come first, by the touch's own `at`,
 // most recent first; everything else follows by `mtimeMs` descending and then by
 // name in CODE UNITS (never `localeCompare`, so every host and every run agree).
 //
-// Scope (odd-rail-session-scope S2): the rail draws the ODDs the SESSION is
+// Scope: the rail draws the ODDs the SESSION is
 // associated with, never every document on disk. The association is a set of ODD
 // NAMES (`associated`) the caller rebuilt from the session's active branch and from
 // the live touch record; the live touches are unioned in here, so a document the
@@ -23,7 +22,7 @@
 // invent. Within the association the election and the order are exactly as before.
 // A touched name no group lists produces nothing at all.
 //
-// Scope (S13): the caller hands the groups of the SESSION's registered worktrees,
+// Scope: the caller hands the groups of the SESSION's registered worktrees,
 // main always whole. A worktree group with `docs: []` contributes nothing here as
 // well, so a registered worktree with no delta never draws a row of its own.
 //
@@ -117,7 +116,7 @@ function touchedOrderOf(touched) {
 
 // The associated NAMES, accepting the Set the wiring hands over and a plain array
 // (a test or a sibling caller). Anything else is no association at all: the rail
-// never guesses that "not told" means "everything on disk" (S2).
+// never guesses that "not told" means "everything on disk".
 function associatedNamesOf(associated) {
   const out = new Set();
   const source = associated instanceof Set ? associated : (Array.isArray(associated) ? associated : []);
@@ -137,7 +136,7 @@ function associatedNamesOf(associated) {
 function railRows(input) {
   const opts = input && typeof input === 'object' ? input : {};
   const groups = Array.isArray(opts.groups) ? opts.groups : [];
-  // S2: the union of what history associates and what this session touched live. A
+  // The union of what history associates and what this session touched live. A
   // touch is evidence of association, never a row of its own (it must still be a
   // document a group lists).
   const associated = associatedNamesOf(opts.associated);
@@ -160,7 +159,7 @@ function railRows(input) {
   rows.sort((left, right) => {
     const leftTouched = left.touch !== undefined;
     const rightTouched = right.touch !== undefined;
-    // S9: the attributed names come first, and only they order by their touch.
+    // The attributed names come first, and only they order by their touch.
     if (leftTouched !== rightTouched) return leftTouched ? -1 : 1;
     if (leftTouched && rightTouched) {
       if (left.touch.at !== right.touch.at) return right.touch.at - left.touch.at;

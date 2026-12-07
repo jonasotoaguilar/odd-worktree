@@ -1,5 +1,5 @@
 'use strict';
-// tasks-board T7/T8 (S1): the shared journal on disk.
+// The shared board journal on disk.
 //
 // ONE file per git clone, `<git-common-dir>/pi-tasks-board.jsonl`: every worktree
 // and every session of the clone sees the same board. The common dir is the same
@@ -80,7 +80,7 @@ function isTaskField(key) {
 // A condition names what the record SAW, so it only names task fields. `id` is one of
 // those (a delete states the whole task it read, id included), but no record may ever
 // SET it. Anything else is damage: an absent field compares equal to null, so a
-// `when` naming a field the model does not have used to match every task.
+// `when` naming a field the model does not have would match every task.
 function isConditionField(key) {
   return key === 'id' || isTaskField(key);
 }
@@ -104,16 +104,16 @@ function isFieldValue(key, value) {
     case 'prNumber':
       return value === null || (Number.isInteger(value) && value > 0);
     case 'issue':
-      // S10/S11: a related issue is a positive issue number, and clearing it writes `null`.
+      // A related issue is a positive issue number, and clearing it writes `null`.
       return value === null || (Number.isInteger(value) && value > 0);
     case 'createIssue':
-      // S3: a task's mark is held as `true`; a task without it does not carry the field, so a
+      // A task's mark is held as `true`; a task without it does not carry the field, so a
       // record can set the mark but never write `false` into the model.
       return value === true;
     case 'createdAt':
       return typeof value === 'number' && Number.isFinite(value);
     default:
-      // startedAt, doneAt and the reopen stamp (S16) are cleared or replaced when a task
+      // startedAt, doneAt and the reopen stamp are cleared or replaced when a task
       // changes column again.
       return value === null || (typeof value === 'number' && Number.isFinite(value));
   }
@@ -366,7 +366,7 @@ function tookEffect(written, planned) {
   return planned.every((record) => written.applied.has(record.token));
 }
 
-// `mutate(board)` is one pure transition from `lib/tasks-board.js`. The append is not
+// `mutate(board)` is one pure transition from `lib/tasks/tasks-board.ts`. The append is not
 // the answer: the journal is read back, and an update whose own records are not the
 // folded state is REPLAYED against the fresh board — which is how a session that lost
 // a precondition learns it, and why sixteen simultaneous creates end up as sixteen

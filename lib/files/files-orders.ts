@@ -1,14 +1,14 @@
 'use strict';
-// The file picker's listing orders (S10, S23, S33): the pure row builder the panel
+// The file picker's listing orders: the pure row builder the panel
 // paints. `files` is one flat list, changed first by recency then clean; `tree` is
 // an IDE-style folder tree where every folder's subfolders come first and its own
 // files after them (so at the top level every folder group paints before the files
 // at the repository root); `ext` is one level of extension groups named with their
 // dot, alphabetical by path inside and the extensionless group last.
-// S23 named the folder order `tree` everywhere — the id, the cycle, this builder
-// and the footer — because `path` read as a file path, not as a folder tree. S33
-// named the flat order `files` for the same reason: `modified` described a filter
-// by modification, while the order is the listing without groups.
+// Named the folder order `tree` everywhere — the id, the cycle, this builder
+// and the footer — because `path` read as a file path, not as a folder tree. The flat order
+// is `files` for the same reason: `modified` described a filter by modification, while the
+// order is the listing without groups.
 //
 // The module only decides rows and their fold state: it paints nothing, reads
 // no file and mutates neither its entries nor its options. The view holds one
@@ -16,12 +16,11 @@
 // single-row mutating surfaces, `toggleEveryFold` is the whole-tree one, and all
 // of them touch only the set the caller owns. `holderGroup` answers the one
 // structural question the view's `space` needs — which group row holds a file row
-// — while `holderKeys` / `foldsFor` answer the ones S29, S30 and S39 need: which
-// groups a file lives in, the fold set an order opens with, and the group the
-// cursor returns to after the whole tree folds. `everyGroupFolded` states the
-// direction S40's legend paints.
+// — while `holderKeys` / `foldsFor` answer which groups a file lives in, the fold set an
+// order opens with, and the group the cursor returns to after the whole tree folds.
+// `everyGroupFolded` states the direction the legend paints.
 //
-// Entry shape is the listing seam's (lib/files-index.js): `{ path, state:
+// Entry shape is the listing seam's (`lib/files/files-index.ts`): `{ path, state:
 // "added" | "modified" | "new" | "clean", mtimeMs? }`, already changed-first by recency
 // then clean. `files` re-applies that rule here so the order is the module's own,
 // not a property of the caller's array.
@@ -81,7 +80,7 @@ function compareFiles(left, right) {
   return byCodePoint(left.path, right.path);
 }
 
-// S1: the query matches like fzf, never like `includes`. It is split on whitespace
+// The query matches like fzf, never like `includes`. It is split on whitespace
 // into terms; every term must appear in the whole path as a SUBSEQUENCE (characters
 // in order, gaps allowed), each term independently of the others, and all of them
 // must match (AND). A term carrying an uppercase character is matched
@@ -181,7 +180,7 @@ function queryTerms(query) {
 /**
  * One query against one path: `{ score, indices }`, or null when any term is
  * missing. `indices` is the sorted union of every term's matches, which is exactly
- * what the view paints in the accent role (S3).
+ * what the view paints in the accent role.
  */
 function matchPath(path, terms) {
   const indices = new Set<number>();
@@ -298,12 +297,12 @@ interface BuildRowsOptions {
 }
 
 /**
- * The rows the list paints for one order (S10). Pure: the entries, the options
+ * The rows the list paints for one order. Pure: the entries, the options
  * and the fold set are only read. `folded` is a group key set (or an array of
  * keys) the view owns per order; a non-empty `query` filters file rows like fzf
- * on their whole path (S1) and forces every group open, so a match is never
+ * on their whole path and forces every group open, so a match is never
  * hidden behind a fold. Every file row carries the `matchIndices` of the whole
- * path that the term matched, which is what the view paints (S3).
+ * path that the term matched, which is what the view paints.
  */
 function buildRows(entries, options = {}) {
   const opts: BuildRowsOptions = options && typeof options === 'object' ? options : {};
@@ -351,7 +350,7 @@ function toggleFold(row, foldedSet) {
 /**
  * The group row that HOLDS the file row at `index`: the nearest group row above it
  * exactly one depth shallower — the file's folder in `tree`, its extension group in
- * `ext`. `space` folds that group from a file row (S10), so where a file lives is
+ * `ext`. `space` folds that group from a file row, so where a file lives is
  * asked here rather than guessed by the view.
  *
  * Null for a group row, a file row at the top level (a repository-root file in
@@ -371,7 +370,7 @@ function holderGroup(rows, index) {
 }
 
 /**
- * The group keys that HOLD a file (S29, S30): in `tree` its folders from the top
+ * The group keys that HOLD a file: in `tree` its folders from the top
  * down (`src`, `src/web` for `src/web/test.ts`), in `ext` its extension group (the
  * empty key for a file without an extension), and nothing for the flat `files`
  * order or for a file at the repository root, which has no folder to open.
@@ -393,7 +392,7 @@ function holderKeys(path, order) {
   return [];
 }
 
-/** Every group key one tree order paints for a listing, folded or not (S29, S34). */
+/** Every group key one tree order paints for a listing, folded or not. */
 function treeGroupKeys(entries, order) {
   if (order !== 'tree' && order !== 'ext') return [];
   const keys = [];
@@ -404,7 +403,7 @@ function treeGroupKeys(entries, order) {
 }
 
 /**
- * The fold set an order opens with (S29, S30): every group folded except the ones
+ * The fold set an order opens with: every group folded except the ones
  * holding `path`. Without a focused file every group is folded, which is how both
  * trees start; a repository-root file has no folder, so it opens nothing and every
  * group stays collapsed.
@@ -419,7 +418,7 @@ function foldsFor(entries, order, path) {
 }
 
 /**
- * Whether every group of a tree order is collapsed (S40): the footer asks it to
+ * Whether every group of a tree order is collapsed: the footer asks it to
  * name the action `shift+space` would perform. The flat `files` order paints no
  * group, so none of them is open and the answer is true; an empty listing is the
  * same empty truth, and the key itself still does nothing there.
@@ -429,7 +428,7 @@ function everyGroupFolded(entries, order, foldedSet) {
 }
 
 /**
- * `shift+space` in a tree order (S39): ONE toggle over every group of the active
+ * `shift+space` in a tree order: ONE toggle over every group of the active
  * order. When every group is already collapsed it expands them all, otherwise it
  * collapses them all — the groups holding the highlighted file included, so no
  * group is ever held open across the toggle. The view is what parks the cursor on

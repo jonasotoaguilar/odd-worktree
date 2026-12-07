@@ -1,6 +1,6 @@
 'use strict';
-// The file picker's preview pane (S11, S12): the pure half of `/files`' right
-// pane. It reads no file and paints nothing itself — `lib/files-index.js` already
+// The file picker's preview pane: the pure half of `/files`' right
+// pane. It reads no file and paints nothing itself — `lib/files/files-index.ts` already
 // bounded the read, and the view paints these cells with the theme — so one
 // `readFilePreview` result becomes an exact row/cell list here and can be
 // asserted without a repository, a theme or a live highlighter.
@@ -9,10 +9,10 @@
 //   - its own rounded box inside the given width, with the `line/total` position
 //     embedded at the right of the TOP border;
 //   - a one-cell MARK column between the box's left border and the line-number
-//     gutter, always present so marking a line never moves the code (S1): it
+//     gutter, always present so marking a line never moves the code: it
 //     paints `▏` on every line a stored fragment or the range being chosen covers,
 //     in `FRAGMENT_MARK_ROLE` — the role the list paints the mark of a file holding
-//     fragments with (S5, S11) — and a space otherwise;
+//     fragments with — and a space otherwise;
 //   - a dim gutter numbering each file line once, its wrapped continuation rows
 //     aligned under the same text column;
 //   - a left-side wrap instead of an ellipsis: a line wider than the pane
@@ -22,13 +22,13 @@
 //     wrapper so a colour run survives the wrap;
 //   - the honest notices: a binary/error message; nothing else.
 //
-// The pane never truncates (S2): every line the reader returned is painted, and a
+// The pane never truncates: every line the reader returned is painted, and a
 // long file is reached by scrolling, exactly as an IDE does. The only bound is
 // the reader's per-line width clip, whose `…` cost characters inside one line and
 // never the line itself.
 //
-// Plain text is measured and clipped as PLAIN text; a role is attached afterwards
-// (AGENTS.md invariant 17). The measurement helpers are injected (`metrics`), never
+// Plain text is measured and clipped as PLAIN text; a role is attached afterwards.
+// The measurement helpers are injected (`metrics`), never
 // statically imported: `visibleWidth`, `truncateToWidth` and `wrapTextWithAnsi`.
 //
 // Cell roles are the five the view paints: `dim` is the gutter, `border` is the
@@ -37,12 +37,12 @@
 // `muted` is a fragment's comment and `FRAGMENT_MARK_ROLE`/`ADDED_LINE_ROLE` are the
 // two marks named above. `FRAGMENT_MARK_ROLE` is also the comment box's whole frame,
 // and it is a FOREGROUND role: a row a stored fragment covers wears that `▏` and no
-// background at all (S4). A comment's body is the one cell that carries `italic`, and
+// background at all. A comment's body is the one cell that carries `italic`, and
 // the cell is otherwise PLAIN text like every other, so the view can paint the style
-// without measuring it (S13). A highlighted cell keeps the `text` role and already
+// without measuring it. A highlighted cell keeps the `text` role and already
 // carries the highlighter's own escapes, so the view never re-tones it.
 //
-// S1/S2/S10: a line the comparison ADDED wears ONE foreground role,
+// A line the comparison ADDED wears ONE foreground role,
 // `ADDED_LINE_ROLE` — the role the `edit` card paints an addition with — across the
 // WHOLE row: the `+` cell that sits immediately left of its number, the number, the
 // gutter gap and the line's own CODE text, on every wrapped row that line paints, so
@@ -53,30 +53,30 @@
 // paint is dropped for it and its PLAIN source text is what the role paints, while
 // every other line keeps its highlight. The mark column keeps `FRAGMENT_MARK_ROLE` and
 // the blank gutter of a wrapped continuation row stays `dim`. The diff itself paints
-// no background, so its role can never be confused with a selected fragment (S8), and
+// no background, so its role can never be confused with a selected fragment, and
 // it costs no column, so every row keeps the width the host gave the pane.
 //
 // The pane paints ONE background: `FOCUS_BG`, on every cell of the focused line and of
 // the range being chosen — the same `selectedBg` band every focused row of this repo
-// wears (S2, S3). A stored fragment paints no background at all: its rows are read
-// through the `▏` mark alone (S4). A comment row is never banded, and nothing else in
+// wears. A stored fragment paints no background at all: its rows are read
+// through the `▏` mark alone. A comment row is never banded, and nothing else in
 // the pane carries a background.
 //
-// S8 (D1)/S12/S13: a stored fragment that has a comment paints a BLOCK of its own
+// A stored fragment that has a comment paints a BLOCK of its own
 // AFTER its last line, indented to the code column — the theme's comment role for
-// the body, the fragment role on the whole border of a rounded box around it (S4),
+// the body, the fragment role on the whole border of a rounded box around it,
 // and the whole body italic, so a comment never reads as one more line of code. The
 // body wraps inside
 // that box, takes at most `COMMENT_MAX_ROWS` rows and elides the rest with `…`; a
 // pane with no room for the corners and one body column brackets the same rows with
 // a `|` at each end instead, so the block is never a second visual language and
 // never a broken frame. The comment being typed paints the same block with a
-// trailing `^` caret. A WHOLE-FILE note (S6) carries no range, so it marks no line:
+// trailing `^` caret. A WHOLE-FILE note carries no range, so it marks no line:
 // its comment — and the draft of one — paints that same block ABOVE the first line.
 // `maxScroll` counts all of those rows, so the last page of a commented preview is
 // still full.
 //
-// S5: the confirmation that asks before a stored fragment goes — or before a
+// The confirmation that asks before a stored fragment goes — or before a
 // fragments-only list row drops every fragment a file holds — is one more of those
 // blocks, but a FIXED one: the same chrome, stating which fragment goes, in `error`
 // and with NO caret because nothing about a confirmation is typed, painted as the
@@ -102,29 +102,29 @@ const BOX_MIN_BODY_ROWS = BOX_ROWS + 1;
 const BOX_MIN_WIDTH = BOX_COLUMNS + 1;
 // One space between the line-number gutter and its text.
 const GUTTER_GAP = ' ';
-// S1: the one-cell mark column between the box's left border and the line-number
+// The one-cell mark column between the box's left border and the line-number
 // gutter, and the glyph a marked line paints there — the same cell the file list
 // marks a row with.
 const MARK_COLUMN = '\u258f'; // ▏
 const MARK_COLUMN_WIDTH = 1;
-// S6: the one cell between the mark column and the line number. It is painted `+`
+// The one cell between the mark column and the line number. It is painted `+`
 // on a line the comparison added and blank on every other line, so an addition is
-// read from the whole row's role (S1) and the code column never moves.
+// read from the whole row's role and the code column never moves.
 const ADDED_MARK = '+';
 const ADDED_MARK_WIDTH = 1;
-// S11/S4: the role that glyph wears, here and in the list (S5), so a fragment's
+// The role that glyph wears, here and in the list, so a fragment's
 // mark and the mark of a file holding fragments are one tint and a fully marked
-// file's mark can stay a different one. It is a FOREGROUND role: S4 paints the
-// comment box's whole border with it, and a covered row wears it and no band.
+// file's mark can stay a different one. It is a FOREGROUND role: the
+// comment box's whole border is painted with it, and a covered row wears it and no band.
 const FRAGMENT_MARK_ROLE = 'customMessageLabel';
-// S1/S10: the one role a line the comparison added wears — on the `+` immediately
+// The one role a line the comparison added wears — on the `+` immediately
 // left of its number, on the number and on the line's own code, across every row it
-// wraps into: the role the `edit` card paints an addition with (lib/diff-design.js).
+// wraps into: the role the `edit` card paints an addition with (lib/shared/diff-design.ts).
 const ADDED_LINE_ROLE = 'toolDiffAdded';
 // The band the focused line and the range being chosen wear, the same one every
-// focused row of this repo wears (lib/tui-paint.js `highlight`).
+// focused row of this repo wears (lib/shared/tui-paint.ts `highlight`).
 const FOCUS_BG = 'selectedBg';
-// S4: a comment block's whole frame wears `FRAGMENT_MARK_ROLE` — the role the `▏`
+// A comment block's whole frame wears `FRAGMENT_MARK_ROLE` — the role the `▏`
 // mark uses — so the box belongs to the fragment it comments on and never reads as
 // the pane's own light border.
 // One blank cell of breathing room inside the box on each side, so the body never
@@ -136,7 +136,7 @@ const COMMENT_BOX_COLUMNS = BOX_COLUMNS + (2 * COMMENT_BOX_PADDING.length);
 // ends and one body column (`BOX_MIN_WIDTH`). Below that a pane has no room for a
 // block at all, and none is painted.
 const COMMENT_BOX_MIN_WIDTH = COMMENT_BOX_COLUMNS + 1;
-// S12: the most body rows a block may paint, and the ellipsis that says more was left.
+// The most body rows a block may paint, and the ellipsis that says more was left.
 const COMMENT_MAX_ROWS = 10;
 const COMMENT_PIPE = '|';
 const ELLIPSIS = '\u2026';
@@ -236,7 +236,7 @@ function highlightedLines(lines, highlight, languageForPath, path) {
 /**
  * The lines the pane paints, in file order: one per source line with its real
  * number and its PLAIN source text beside the painted one, so an added line can drop
- * the highlighter's paint (S2). A binary or error preview is one message line with no
+ * the highlighter's paint. A binary or error preview is one message line with no
  * number and no position.
  */
 function previewLines(preview, highlight, languageForPath, path) {
@@ -290,7 +290,7 @@ function positionLabel(built, rowStarts, scroll) {
 }
 
 /**
- * S10: whether file line `number` is one the comparison added. `ranges` is the
+ * Whether file line `number` is one the comparison added. `ranges` is the
  * new-side hunk list (`{start, count}`) and a `null` count is the rest of the file —
  * what a file that is new against the comparison gets. No list, no painted number.
  */
@@ -342,7 +342,7 @@ function readFragments(fragments) {
     const comment = typeof fragment.comment === 'string' ? fragment.comment : '';
     const span = lineSpan(fragment.start, fragment.end);
     if (span === undefined) {
-      // S6: a whole-file note has no range to mark, so its comment is anchored above
+      // A whole-file note has no range to mark, so its comment is anchored above
       // the first line instead of under one.
       if (fragment.start === undefined && fragment.end === undefined) above.push(comment);
       continue;
@@ -381,7 +381,7 @@ function readAnchoredRow(value) {
 }
 
 /**
- * S5: the confirmation the reader is asked, as the FIXED block the pane paints in its
+ * The confirmation the reader is asked, as the FIXED block the pane paints in its
  * own chrome. It carries the text and nothing positional: the pane's first body row is
  * where it goes, never a line, so a scroll can never take it away.
  */
@@ -391,7 +391,7 @@ function readFixedBlock(value) {
 }
 
 /**
- * S12: the rows `text` wraps into at `width` cells, each clipped to it so a grapheme
+ * The rows `text` wraps into at `width` cells, each clipped to it so a grapheme
  * wider than the column still never overflows, capped at `COMMENT_MAX_ROWS` rows —
  * the last of them elided with `…` when more was left. `caret` keeps one cell for the
  * draft's `^` and drops it on the last row; without room for a comment, no row at all.
@@ -417,7 +417,7 @@ function commentChunks(text, width, metrics, caret) {
 }
 
 /**
- * S12: one comment block at `blockWidth` columns — the body rows it wraps into and
+ * One comment block at `blockWidth` columns — the body rows it wraps into and
  * whether they can be boxed. A box needs `COMMENT_BOX_MIN_WIDTH` columns for its two
  * corners, its two blank cells and one body column; a narrower pane brackets the
  * same rows with `|` when two ends and one body column still fit, and paints no block
@@ -438,8 +438,8 @@ function commentBlock(text, blockWidth, metrics, caret) {
  * cells alone rather than breaking the frame. A cell of a focused line wears
  * `bg: 'selectedBg'` — the band, never a repaint — so the glyphs keep the role they
  * already had. `textRole` is the role the gap, the text and its padding wear as ONE
- * run: the neutral `text` role, or the addition role on a line the comparison added
- * (S1), which is why the gap is painted with the code rather than in a cell of its own.
+ * run: the neutral `text` role, or the addition role on a line the comparison added,
+ * which is why the gap is painted with the code rather than in a cell of its own.
  */
 function contentCells(mark, markRole, gutter, gutterRole, text, interiorWidth, metrics, bg, textRole) {
   if (interiorWidth <= 0) return [];
@@ -475,7 +475,7 @@ function contentCells(mark, markRole, gutter, gutterRole, text, interiorWidth, m
 }
 
 /**
- * S12/S13/S4: one row of a comment block at `interiorWidth` — blank cells out to the
+ * One row of a comment block at `interiorWidth` — blank cells out to the
  * code column, then the block: its rounded top or bottom rule, or a body row framed
  * by the box's `│` (or the narrow pane's `|`) on each end with one blank cell of
  * padding inside it. The whole frame wears `FRAGMENT_MARK_ROLE`; the body keeps its
@@ -558,7 +558,7 @@ function positionRowCells(width, label, metrics) {
  * The preview pane's rows.
  *
  * @param {{kind: string, lines?: string[], message?: string}} preview
- *   the object `lib/files-index.js` `readFilePreview` returns.
+ *   the object `lib/files/files-index.ts` `readFilePreview` returns.
  * @param {{width: number, height: number, scroll?: number, highlight?: Function,
  *   languageForPath?: Function, path?: string, addedRanges?: Array<{start: number,
  *   count: number|null}>, fragments?: Array<{start: number, end: number, comment?: string}>,
@@ -568,10 +568,10 @@ function positionRowCells(width, label, metrics) {
  *   `width`/`height` are the pane's cells and rows including the box (when it
  *   paints); `scroll` is the first painted wrapped row; `addedRanges` is the
  *   new-side line list the comparison added, and every row such a line paints wears
- *   `ADDED_LINE_ROLE`, while a line outside it keeps the dim number it always had
- *   (S1); `fragments` are the ranges already stored for this file
+ *   `ADDED_LINE_ROLE`, while a line outside it keeps the dim number it always had;
+ *   `fragments` are the ranges already stored for this file
  *   with their comments, and an entry with NO range is a whole-file note whose
- *   comment is anchored above the first line (S6); `focus` is the 1-based focused
+ *   comment is anchored above the first line; `focus` is the 1-based focused
  *   line, the range being chosen (either order) and whether the window must follow
  *   the focus; and `draftComment` is the comment being typed after a line — after
  *   line 0, or less, it is the draft of a whole-file note, anchored above the first
@@ -597,23 +597,23 @@ function previewRows(preview, options) {
     settings.path
   );
   const gutterWidth = Math.max(1, String(built.total).length);
-  // S6: the reserved added cell is spent by every numbered row before the number,
+  // The reserved added cell is spent by every numbered row before the number,
   // so it is measured once here and once by the comment indent below.
   const gutterColumns = ADDED_MARK_WIDTH + gutterWidth;
   const textWidth = Math.max(0, interiorWidth - MARK_COLUMN_WIDTH - gutterColumns - GUTTER_GAP.length);
-  // A comment row is indented to the code column, where the comment row has always
-  // sat, and the block spends its own frame on what that column leaves.
+  // A comment row is indented to the code column, and the block spends its own frame on what
+  // that column leaves.
   const commentIndent = MARK_COLUMN_WIDTH + gutterColumns + GUTTER_GAP.length;
   const commentBlockWidth = Math.max(0, interiorWidth - commentIndent);
   const addedRanges = settings.addedRanges;
   const { spans: fragments, above } = readFragments(settings.fragments);
   const focus = readFocus(settings.focus);
   const draft = readAnchoredRow(settings.draftComment);
-  // S5: the confirmation is a fixed block of the pane's chrome, not a row of the
+  // The confirmation is a fixed block of the pane's chrome, not a row of the
   // flattened list, so it is measured once here and painted above the window.
   const confirm = readFixedBlock(settings.confirmBlock);
   const fixed = [];
-  // S2/S3: the focused line and every line of the range being chosen wear the one
+  // The focused line and every line of the range being chosen wear the one
   // band the focus wears; a line that is neither carries no `bg` at all.
   const focusedOrChosen = (number) => Number.isFinite(number)
     && (focus.line === number || inSpan(focus.selection, number));
@@ -624,7 +624,7 @@ function previewRows(preview, options) {
   const rowStarts = [];
   const slots = [];
   const lineSpans = new Map();
-  // S6: a whole-file note, and the draft of one, anchor above the first line: they
+  // A whole-file note, and the draft of one, anchor above the first line: they
   // mark no line at all and paint the same block a fragment comment paints.
   const blockWriter = (target) => (text, role, caret) => {
     const block = commentBlock(text, commentBlockWidth, metrics, caret);
@@ -636,7 +636,7 @@ function previewRows(preview, options) {
     if (block.boxed) target.push({ comment: true, kind: 'bottom' });
   };
   const commentSlots = blockWriter(slots);
-  // S5: the confirmation's rows live in the pane's own chrome, above every anchored
+  // The confirmation's rows live in the pane's own chrome, above every anchored
   // block, so they are written to their own list.
   if (confirm !== undefined) blockWriter(fixed)(confirm.text, 'error', false);
   for (const comment of above) {
@@ -649,22 +649,22 @@ function previewRows(preview, options) {
     const line = built.lines[index];
     rowStarts.push(slots.length);
     const added = addedLine(addedRanges, line.number);
-    // S2: an added line carries no syntax colour of its own, exactly as a changed row
+    // An added line carries no syntax colour of its own, exactly as a changed row
     // of the `edit` card, so its PLAIN text is what wraps and the highlighter's paint
     // is dropped for it. Every other line keeps the highlight it had.
     const rows = line.highlighted && !added
       ? wrapAnsi(line.text, textWidth, metrics)
       : wrapByCells(added ? line.plain : line.text, textWidth, metrics);
     const start = slots.length;
-    // S1/S11: a stored fragment and the range being chosen both mark their lines, in
-    // the one fragment role. S4: that mark is all a covered row wears, so the slot
+    // A stored fragment and the range being chosen both mark their lines, in
+    // the one fragment role. That mark is all a covered row wears, so the slot
     // carries nothing else about the fragment.
     const marked = inSpans(fragments, line.number) || inSpan(focus.selection, line.number);
     rows.forEach((text, offset) => {
       slots.push({ number: line.number, first: offset === 0, text, marked, added });
     });
     if (line.number !== undefined) lineSpans.set(line.number, { start, end: slots.length - 1 });
-    // S8 (D1): the comments a fragment stored for this line ends with, then the one
+    // The comments a fragment stored for this line ends with, then the one
     // being typed after it, each as the rows it wraps into.
     for (const fragment of fragments) {
       if (fragment.end !== line.number) continue;
@@ -674,7 +674,7 @@ function previewRows(preview, options) {
     }
     if (draft !== undefined && draft.after === line.number) commentSlots(draft.text, 'text', true);
   }
-  // S5: the confirmation's rows come OUT of the code area, clipped to what the pane can
+  // The confirmation's rows come OUT of the code area, clipped to what the pane can
   // hold — a block taller than the pane paints its first rows, as any block in a pane
   // too short for it does — so the pane paints every row it painted before and
   // `maxScroll` counts the rows the confirmation spends.
@@ -684,10 +684,10 @@ function previewRows(preview, options) {
   const maxScroll = Math.max(0, totalRows - codeRows);
   const requested = Number.isFinite(settings.scroll) ? Math.trunc(settings.scroll) : 0;
   let scroll = Math.max(0, Math.min(maxScroll, requested));
-  // S2: `keepVisible` scrolls the focused line into the painted window, clamped at
+  // `keepVisible` scrolls the focused line into the painted window, clamped at
   // both ends, so a focus moved one line past the last painted row scrolls by one.
   const focusedSpan = lineSpans.get(focus.line);
-  // S5: only the code rows carry lines, so the window that must follow the focus is the
+  // Only the code rows carry lines, so the window that must follow the focus is the
   // code area the confirmation leaves.
   if (focus.keepVisible && focusedSpan !== undefined && codeRows > 0) {
     if (focusedSpan.start < scroll) scroll = focusedSpan.start;
@@ -702,8 +702,8 @@ function previewRows(preview, options) {
   const bandOf = (row) => {
     const slot = slots[row];
     if (slot === undefined) return undefined;
-    // S2/S3: the focus band is the pane's only background, so a row outside the focused
-    // line and the range being chosen carries none, whatever covers it (S4).
+    // The focus band is the pane's only background, so a row outside the focused
+    // line and the range being chosen carries none, whatever covers it.
     return focusedOrChosen(slot.number) ? FOCUS_BG : undefined;
   };
   const contentCellAt = (row, bg) => {
@@ -713,15 +713,15 @@ function previewRows(preview, options) {
     }
     if (slot.comment === true) return commentCells(commentIndent, slot, interiorWidth, metrics);
     const numbered = slot.first && slot.number !== undefined;
-    // S6: the reserved cell sits immediately left of the number, painted `+` on a
+    // The reserved cell sits immediately left of the number, painted `+` on a
     // line the comparison added and blank on every other numbered row, so the code
     // column never shifts.
     const numberField = numbered ? String(slot.number).padStart(gutterWidth) : ' '.repeat(gutterWidth);
     const addedMark = numbered && slot.added ? ADDED_MARK : ' '.repeat(ADDED_MARK_WIDTH);
     const gutter = `${addedMark}${numberField}`;
-    // S1: the whole row of a line the comparison added wears the one addition role —
+    // The whole row of a line the comparison added wears the one addition role —
     // its `+` cell, its number and its code, on every row it wraps into — while a
-    // continuation row's blank gutter stays `dim`. S10: a line outside the change keeps
+    // continuation row's blank gutter stays `dim`. A line outside the change keeps
     // the dim gutter and the neutral text cell it always had.
     const gutterRole = numbered && slot.added ? ADDED_LINE_ROLE : 'dim';
     const textRole = slot.added ? ADDED_LINE_ROLE : 'text';
@@ -739,7 +739,7 @@ function previewRows(preview, options) {
     );
   };
 
-  // S5: the content area's row at `offset` is the confirmation's fixed rows first, then
+  // The content area's row at `offset` is the confirmation's fixed rows first, then
   // the flattened rows from the scroll — so the code always starts below the block.
   const areaAt = (offset) => {
     if (offset < fixedRows) {

@@ -1,16 +1,16 @@
 'use strict';
-// The ODD documents THIS session wrote or edited (odd-rail-section, T8: S8, S9).
+// The ODD documents THIS session wrote or edited.
 //
-// This is an ANNOTATION, never the source of truth (S9). Which ODDs exist and where
-// each one lives is the grouped model's answer (lib/odd-group.js), and which copy of
+// This is an ANNOTATION, never the source of truth. Which ODDs exist and where
+// each one lives is the grouped model's answer (lib/odd/odd-group.ts), and which copy of
 // a name is newest belongs to the rail's row model's own election
-// (lib/odd-rail-model.js); this module only records "this session touched that
+// (lib/odd/odd-rail-model.ts); this module only records "this session touched that
 // document", so the rail can show it first and refresh immediately instead of waiting
 // for its TTL. Nothing here decides existence, location or recency, and nothing here
 // reads the filesystem or Git: the rule is lexical, like the scan it annotates.
 //
-// What registers (S8): a `write` or an `edit` whose target is a Markdown document
-// DIRECTLY under an `odd/tasks` directory — lib/odd-docs.js's scan rule
+// What registers: a `write` or an `edit` whose target is a Markdown document
+// DIRECTLY under an `odd/tasks` directory — lib/odd/odd-docs.ts's scan rule
 // (`<root>/odd/tasks/*.md`, non-recursive, regular files only, dotfiles skipped,
 // the suffix matched case-insensitively), applied to a path instead of a
 // directory. `read` never registers, and neither does any other tool; a `.md`
@@ -20,7 +20,7 @@
 // (`associatedFromHistory`, below), not this record.
 //
 // `associatedFromHistory(entries)` is the SECOND reader, and the source of truth
-// for scope (odd-rail-session-scope S2-S4): given the ACTIVE branch's entries
+// for scope: given the ACTIVE branch's entries
 // (`ctx.sessionManager.getBranch()` — never `getEntries()`, whose abandoned
 // branches are alternative histories), it answers the NAMES of the ODD documents
 // the session is associated with. An old session written before this record
@@ -64,13 +64,13 @@ const path = require('node:path');
 // the persisted entries may filter on.
 const TOUCH_ENTRY_TYPE = 'odd-worktree.odd-touch';
 
-// S4: the parent's own evidence of a subagent's work. The finished report is a
+// The parent's own evidence of a subagent's work. The finished report is a
 // `custom_message` under this customType, and its `files_changed:` block lists the
 // paths the worker changed; the tool that started it carries the ODD in its task.
 const AGENTS_RESULT_TYPE = 'gentle-agents.result';
 const SUBAGENT_TOOLS = new Set(['subagent_run', 'subagent_continue']);
 
-// Only a write or an edit lands on a document; `read` is not work on it (S8).
+// Only a write or an edit lands on a document; `read` is not work on it.
 const TOUCH_TOOLS = new Set(['write', 'edit']);
 
 // The two directory names a document must sit directly under, and the suffix the
@@ -256,7 +256,7 @@ function resultOf(entry) {
 }
 
 /**
- * The ODD NAMES the session's ACTIVE branch is associated with (S3, S4).
+ * The ODD NAMES the session's ACTIVE branch is associated with.
  *
  * `entries` is what `ctx.sessionManager.getBranch()` returns, so an abandoned
  * branch's work is never in it. Total: a non-array answer is an empty association
@@ -275,7 +275,7 @@ function associatedFromHistory(entries) {
   for (const entry of entries) {
     if (!entry || typeof entry !== 'object') continue;
     try {
-      // S3: the persisted touch entries, written by the record above.
+      // The persisted touch entries, written by the record above.
       if (entry.type === 'custom') {
         if (entry.customType !== TOUCH_ENTRY_TYPE) continue;
         const data = entry.data;
@@ -284,13 +284,13 @@ function associatedFromHistory(entries) {
         if (name !== null) out.add(name);
         continue;
       }
-      // S4: a subagent's own report, persisted in the PARENT's session.
+      // A subagent's own report, persisted in the PARENT's session.
       if (entry.type === 'custom_message') {
         if (entry.customType !== AGENTS_RESULT_TYPE) continue;
         addFilesChanged(textOfContent(entry.content), out);
         continue;
       }
-      // S3/S4: the calls, whose results may land anywhere in the branch.
+      // The calls, whose results may land anywhere in the branch.
       if (entry.type !== 'message') continue;
       toolCallsOf(entry, calls);
       const verdict = resultOf(entry);
@@ -349,7 +349,7 @@ function createOddSession(opts) {
   /** Record one tool call. `true` only when it registered an ODD. */
   function note(event) {
     if (!event || typeof event !== 'object') return false;
-    // S8: a call that failed wrote nothing, so it touched nothing.
+    // A call that failed wrote nothing, so it touched nothing.
     if (event.isError === true) return false;
     const toolName = toolNameOf(event);
     if (typeof toolName !== 'string' || !TOUCH_TOOLS.has(toolName)) return false;

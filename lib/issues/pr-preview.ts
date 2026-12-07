@@ -1,15 +1,15 @@
 'use strict';
-// ONE pull request preview, cloned from `lib/issue-preview.js` (prs-panel T2).
+// ONE pull request preview, cloned from `lib/issues/issue-preview.ts`.
 // Same shape, same field ORDER, same omission of absent metadata, same pending
 // rendering — applied to a pull request: the identity block, the reviewers with
-// their own state marks, the linked issues, and the two summary blocks S3 asks
-// for, `Changes` and `Checks`, before the body and the comments.
+// their own state marks, the linked issues, and the two summary blocks,
+// `Changes` and `Checks`, before the body and the comments.
 //
 // Purity: plain data in, styled strings out. The caller injects `paint`,
 // `emphasis`, its own `wrap` and, for deterministic tests, the clock. No
 // filesystem, network or registry access happens here.
 //
-// S6: `options.links` is the ONE published click surface. While the
+// `options.links` is the ONE published click surface. While the
 // `linked issues:` row is composed, every `#N` token records its own cell range
 // (`{line, start, end, number}`) instead of leaving the view to find the number
 // again in the painted text — a number that wraps, a truncated list and a
@@ -21,7 +21,7 @@
 // two can never disagree.
 //
 // The pane's blocks are separated by the full-width rule the ODD reader already
-// draws (`lib/odd-markdown.js` paints `'─'.repeat(width)`, here in the muted
+// draws (`lib/odd/odd-markdown.ts` paints `'─'.repeat(width)`, here in the muted
 // role): the metadata block (the `Changes` and `Checks` summaries included) from
 // the body, the body from the comments and each comment from the next. No rule
 // precedes the first row, none follows the last, and a block the pull request
@@ -39,7 +39,7 @@ const { ROLES: PALETTE_ROLES } = require('../shared/tui-paint.ts');
 // preview cannot drift into its own title colour.
 const TITLE_ROLE = PALETTE_ROLES.title;
 // The role a hovered click target takes: the rail's own choice for a hovered row
-// (`lib/files-scope-view.js` paints it with the palette `key`).
+// (`lib/files/files-scope-view.ts` paints it with the palette `key`).
 const HOVER_ROLE = PALETTE_ROLES.key;
 
 // The horizontal rule the ODD reader draws between its blocks, as wide as the
@@ -263,7 +263,7 @@ interface PrPreviewOptions {
  * The preview pane for ONE pull request: identity and state, labels, assignees
  * and reviewers with their state marks, author and ages, the reaction/comment
  * counters, the linked issues, the `Changes` and `Checks` summaries, then the
- * body and every comment (S3).
+ * body and every comment.
  *
  * @returns {string[]} styled lines, already wrapped to `options.width`
  */
@@ -290,9 +290,9 @@ function pullRequestDetailLines(pullRequest, comments, options: PrPreviewOptions
     for (const row of wrap(String(text))) out.push(row);
   };
 
-  // S13: the title asks for the shared title role, and keeps its emphasis.
+  // The title asks for the shared title role, and keeps its emphasis.
   out.push(emphasize(paint(TITLE_ROLE, `#${entry.number} ${entry.title || '(no title)'}`)));
-  // S3: the state row says `[draft]` for a draft, never a bare `[open]`.
+  // The state row says `[draft]` for a draft, never a bare `[open]`.
   const state = entry.isDraft === true ? 'draft' : String(entry.state || 'open').toLowerCase();
   out.push(paint(state === 'open' ? 'accent' : 'muted', `[${state}]`));
 
@@ -310,7 +310,7 @@ function pullRequestDetailLines(pullRequest, comments, options: PrPreviewOptions
     .filter(Boolean);
   if (reviewers.length > 0) flush(`reviewers: ${reviewers.join(', ')}`);
 
-  // S16 of the issues pane, kept here: while the richer read is in flight the
+  // Of the issues pane, kept here: while the richer read is in flight the
   // row's own facts are already painted and the read is NAMED — the body, the
   // counters and the summaries are not invented from a row that never carried
   // them, and a pending row publishes no click range.
@@ -327,7 +327,7 @@ function pullRequestDetailLines(pullRequest, comments, options: PrPreviewOptions
   const stored = Number.isFinite(Number(entry.commentsCount)) ? Number(entry.commentsCount) : 0;
   flush(`👍 ${plusOne} · ${Math.max(stored, list.length)} comments`);
 
-  // S6: every linked issue is named by number, ascending, never counted; a
+  // Every linked issue is named by number, ascending, never counted; a
   // capped page stays honest with a trailing ellipsis.
   const linked = (Array.isArray(entry.linkedIssues) ? entry.linkedIssues : [])
     .filter((number) => Number.isInteger(number) && number > 0);
@@ -342,7 +342,7 @@ function pullRequestDetailLines(pullRequest, comments, options: PrPreviewOptions
     }
   }
 
-  // S3: the two summary blocks, in the contract's order and only when the read
+  // The two summary blocks, in the contract's order and only when the read
   // carried the numbers they summarise.
   const files = numberOrNull(entry.changedFiles);
   const additions = numberOrNull(entry.additions);

@@ -1,15 +1,14 @@
 'use strict';
-// T3 (S1/S2): the file card — a `read`, `edit` or `write` call whose `path` names a
+// The file card — a `read`, `edit` or `write` call whose `path` names a
 // customized skill (`…/skills/<name>/SKILL.md`) or an ODD artifact (any file below an
 // `odd/tasks/` folder) heads as that file, on the same substrate as this package's
-// other cards (`lib/shell-card.js`), exactly as `lib/bash-card.js` heads a `bash` call
+// other cards (`lib/cards/shell-card.ts`), exactly as the `bash` card heads a `bash` call
 // as the activity its own command names.
 //
-// Ported from the user's gentle-shell PR #3061 (`lib/skill-odd-card.ts` and the
-// `read`/`edit`/`write` heading in `extensions/quiet-tools.ts`, read read-only, L3),
-// split so classification and drawing never share a decision: `lib/skill-odd-card.js`
-// says WHICH card a path wears and which call shape it states (the file's name, the
-// range only a read asked for, the Markdown document a read, a write or an edit draws);
+// Classification and drawing never share a decision: `lib/cards/skill-odd-card.ts` says
+// WHICH card a path wears and which call shape it states (the file's name, the range only a
+// read asked for, the Markdown document a read, a write or an edit draws); this module only
+// dresses that answer.
 // this module only dresses that answer.
 //
 // What the card never decides:
@@ -17,30 +16,30 @@
 //     (`mdHeading` for both identities), the tone's frame role, `muted`, `accent`,
 //     `warning`, `text`, `error`, `dim` — handed to the injected `theme.fg`. No hex
 //     value, no palette and no raw escape sequence is written down here, and the frame
-//     keeps the TONE's role whenever the tone owns the box (invariant 16), so a running
+//     keeps the TONE's role whenever the tone owns the box, so a running
 //     or failed call is never painted in an identity colour. The heading states one role
-//     per element (S2): glyph and label in the identity's own role, the label
+//     per element: glyph and label in the identity's own role, the label
 //     additionally bold, the `·` in `muted`, the tool name in `dim`, the path in
 //     `accent`, a read's line range in `warning`. The card's whole closed box wears the
 //     identity's role too, so the title and the border read as one card.
 //   * MEASUREMENT. The substrate wraps, clips and pads the rows as PLAIN text and
-//     paints each one afterwards (invariant 17), so nothing painted is ever measured
+//     paints each one afterwards, so nothing painted is ever measured
 //     twice. The ODD mark is an emoji two columns wide, and only the injected metrics
 //     counts it: this module never hand-counts a glyph. A document body is the one
 //     exception, and it is the host's own: Pi's Markdown renderer hands back rows it
 //     ALREADY painted, so those rows are placed with the injected ANSI-aware width and
-//     never re-painted with a body role of ours (S5).
+//     never re-painted with a body role of ours.
 //   * STATE. The tone follows the host's own flags (`isPartial`, `isError`), the
 //     expanded view is the host's own `expanded`, and the elapsed time is the host's
 //     own `durationMs`.
 //   * THE TOOL. Nothing is registered, executed or shadowed here: the resolver
-//     (`lib/file-card-resolver.js`) only chooses renderers for `read`, `edit` and
+//     (`lib/files/file-card-resolver.ts`) only chooses renderers for `read`, `edit` and
 //     `write`, and hands every row it does not own back exactly as the chain resolved
 //     it.
-//   * THE SWITCH (S1, read through `lib/card-tools-switch.js`) and the conversation's
-//     content level (S2, read through `lib/card-content.js`). Both are read on EVERY
-//     paint, inside the component's build, so flipping one repaints a row already on
-//     screen (L6).
+//   * THE SWITCH (read through the shell API's published `Card tool` reader) and the
+//     conversation's content level (`CARD_CONTENT`, `lib/cards/card-content.ts`). Both are
+//     read on EVERY paint, inside the component's build, so flipping one repaints a row
+//     already on screen.
 //
 // Rendering never throws: a theme, a host renderer or an argument that fails draws no
 // rows instead of breaking the session's transcript.
@@ -61,7 +60,7 @@ const {
   markCardResult,
 } = require('../cards/shell-card.ts');
 const { CARD_CONTENT } = require('../cards/card-content.ts');
-// The document body, drawn by Pi's own Markdown renderer (S3) with one theme role per
+// The document body, drawn by Pi's own Markdown renderer with one theme role per
 // element. Its rows arrive PAINTED, which is what the pre-painted row shape is for.
 const { markdownRows } = require('./file-card-markdown.ts');
 const {
@@ -79,7 +78,7 @@ const {
 // without the terminal sequences around it), so this card reuses it rather than
 // keeping a second, differently-behaved copy of the same three regexes.
 const { cardText } = require('../codegraph/codegraph-card-preview.ts');
-// The `Card file` pane's own row builders (T2, S4): a `read` outside skills and ODD draws the SAME
+// The `Card file` pane's own row builders: a `read` outside skills and ODD draws the SAME
 // `N │ code` gutter, divider, plain clip and host highlight the `write` pane draws, so the three
 // tools cannot drift apart — one drawing, reused, never a second highlighter.
 const { MIN_CODE_COLUMNS, MIN_NUMBER_WIDTH, codeRow, contentLines, highlightLines, inHostFrame, languageOf } = require('../shared/diff-design.ts');
@@ -91,8 +90,8 @@ const READ_TOOL = 'read';
 const WRITE_TOOL = 'write';
 const BODY_ROLE = 'text';
 const ERROR_ROLE = 'error';
-// The role the closed box of a READ whose path names no skill and no ODD artifact wears (S3): the one
-// both identities' headings wear, so the card states one family whichever file it heads (S4). That
+// The role the closed box of a READ whose path names no skill and no ODD artifact wears: the one
+// both identities' headings wear, so the card states one family whichever file it heads. That
 // read's CALL is the host's own row; only this result frame is the card's — and it is drawn in this
 // role only for a renderer that declared no frame of its own (`renderShell: 'default'`): a frame the
 // chain already paints is reused byte for byte, never painted over in a second colour.
@@ -140,20 +139,19 @@ function cardTone(failed, running) {
   return running ? CARD_TONE.WARNING : CARD_TONE.INFO;
 }
 
-// ---- the heading ----
 
 /**
  * The heading one call wears, or undefined when the path names no card identity (then
  * the row is the chain's, untouched).
  *
  * The heading is the identity's mark and label, then the tool, the path and — for a
- * read only — the line range the call asked for (L3). Collapsed, an ODD artifact is
+ * read only — the line range the call asked for. Collapsed, an ODD artifact is
  * named by its file, because its folder is long (`odd/tasks/…`) and the file's own name
  * is what a reader looks for, while a skill is named from its own folder down, because
  * the folders above `skills` say nothing a reader of the workspace does not know.
  * Expanding the call states the whole path in both cases, so nothing is lost.
  *
- * Beside the plain text, the heading states the roles each element wears (S2), because
+ * Beside the plain text, the heading states the roles each element wears, because
  * the substrate measures plain text and paints afterwards: `subtitleSegments` is that
  * list, and `subtitle` is exactly its text.
  */
@@ -176,14 +174,14 @@ function fileCardHeading(tool, args, expanded) {
     titleRole: identity.titleRole,
     subtitle: segmentsText(segments),
     collapsed: segmentsText(named),
-    // The label is bolded inside the identity's own role (S2), never the glyph.
+    // The label is bolded inside the identity's own role, never the glyph.
     labelBold: true,
     subtitleSegments: segments,
   };
 }
 
 /**
- * The lines a `write` call states it wrote, or undefined when it states none (S1): exactly the count the
+ * The lines a `write` call states it wrote, or undefined when it states none: exactly the count the
  * pane draws with, because it is read through the same `contentLines` (tabs expanded, trailing blank
  * lines dropped), so the heading and the preview can never disagree. A call whose `content` is not a
  * string states no count rather than counting a guess.
@@ -197,7 +195,7 @@ function fileCardWrittenLines(tool, args) {
 /**
  * The heading's detail as the segments it is made of: the tool name in `dim`, a space,
  * the path in `accent`, a read's range in `warning`, and the two line COUNTS — a write's
- * `(n lines)` and an edit's `(+N · -M)` — in `muted` (S2). The `·` between the label and
+ * `(n lines)` and an edit's `(+N · -M)` — in `muted`. The `·` between the label and
  * this detail is the substrate's own `muted` separator, so it is not one of them.
  */
 function headingSegments(tool, name, range, counts, written) {
@@ -208,11 +206,11 @@ function headingSegments(tool, name, range, counts, written) {
     segments.push({ text: name, role: 'accent' });
   }
   if (range !== '') segments.push({ text: range, role: 'warning' });
-  // The lines a write states it wrote (S1), counted the pane's own way so the two agree.
+  // The lines a write states it wrote, counted the pane's own way so the two agree.
   if (written !== undefined) {
     segments.push({ text: ` (${written} ${written === 1 ? 'line' : 'lines'})`, role: 'muted' });
   }
-  // The changed lines an edit states, in the SAME `muted` role as the write's count (S2): a count on
+  // The changed lines an edit states, in the SAME `muted` role as the write's count: a count on
   // this heading is how much the call touched, never the `warning` role.
   if (counts !== undefined) segments.push({ text: ` (+${counts.added} · -${counts.removed})`, role: 'muted' });
   return segments;
@@ -221,7 +219,6 @@ function headingSegments(tool, name, range, counts, written) {
 /** The plain text a segment list states — what the substrate measures. */
 const segmentsText = (segments) => segments.map((segment) => segment.text).join('');
 
-// ---- the drawing ----
 
 /** The theme a render is painted with: the host's own when it has one, else the injected fallback. */
 function themeFor(theme, fallback) {
@@ -272,7 +269,7 @@ function fileResultText(tool, result) {
 
 /**
  * The document a write's own CALL carries — the file it wrote. The result only reports how
- * many bytes landed, so it is never a write's body (S3): when the host's renderer cannot
+ * many bytes landed, so it is never a write's body: when the host's renderer cannot
  * draw the document, this is the plain source the card falls back to, which is what the
  * baseline showed. A call carrying no content states nothing rather than the byte count.
  */
@@ -344,7 +341,6 @@ function inheritedRenderers(next) {
   }
 }
 
-// ---- the host's own outer box, for the rows this card hands back ----
 //
 // `pi.registerToolRenderer` resolvers run per TOOL NAME — the host resolves
 // `resolveToolRenderers(toolName, base)` — so a resolver never sees a call's arguments
@@ -357,8 +353,8 @@ function inheritedRenderers(next) {
 // one below the result, all painted `toolPendingBg` while the call streams,
 // `toolErrorBg` once its result failed and `toolSuccessBg` otherwise
 // (`ToolExecutionComponent`). Without reproducing that box, every ordinary
-// read/write row this card hands back would lose the box it has always had — a visual
-// regression the request never asked for. So the rows we do not draw are drawn exactly
+// read/write row this card hands back would lose its box — a visual regression. So the rows
+// we do not draw are drawn exactly
 // as the host would have drawn them, and the `self` shell still applies only to our own
 // card.
 
@@ -434,7 +430,7 @@ function hostBoxRow(row, width, pad, role, paint, metrics) {
  *
  * The width of an inherited row is measured with the injected ANSI-aware seam: these
  * rows arrive PAINTED from the host's own renderer, so this is the same one exception
- * invariant 17 grants the host's own key hint — nothing this repo painted is measured
+ * Grants the host's own key hint — nothing this repo painted is measured
  * here, and only the padded row is painted afterwards.
  */
 function hostShellRows(drawn, width, context, paint, seams, layout) {
@@ -488,7 +484,6 @@ function hostShellComponent(drawn, context, paint, seams, layout) {
   };
 }
 
-// ---- the host's own fallback row, for a tool with no renderer of its own ----
 //
 // A tool whose DEFINITION exists but which registers neither `renderCall` nor
 // `renderResult` is drawn by the host's own fallback (`ToolExecutionComponent`):
@@ -672,7 +667,7 @@ function fileCallRows(tool, args, context, paint, metrics, width) {
   const ctx = asObject(context);
   const expanded = ctx.expanded === true;
   // Every call this card draws has an identity: a call with neither is never asked for here (a plain
-  // read's call is the host's own row, S3).
+  // read's call is the host's own row).
   const heading = fileCardHeading(tool, args, expanded);
   if (heading === undefined) return [];
   const pending = ctx.isPartial !== false;
@@ -710,7 +705,7 @@ function fileCallRows(tool, args, context, paint, metrics, width) {
 }
 
 /**
- * The first line number a read's body is numbered from (T2, S1): the line the call asked for — its
+ * The first line number a read's body is numbered from: the line the call asked for — its
  * `offset` is the count of lines it skipped, so the first line it read is the next one — and line 1
  * when it asked for none. A malformed offset numbers from the top rather than guessing.
  */
@@ -722,10 +717,10 @@ function readStartLine(args) {
 }
 
 /**
- * A read's or a write's body as the pane a `write` draws (T2, S3/S6, T3/S4): one row per line of the
+ * A read's or a write's body as the pane a `write` draws: one row per line of the
  * source behind the same `N │ code` gutter, the code in the host's own highlight for the language
  * `path` names, and a line too long for the row cut with the pane's `…` — measured as PLAIN text
- * before it is painted (invariant 17), by the very builders the `write` pane uses. `undefined` when
+ * before it is painted, by the very builders the `write` pane uses. `undefined` when
  * there is nothing to draw, or when the width cannot hold even the gutter, so the plain body answers
  * instead of a broken layout.
  *
@@ -734,7 +729,7 @@ function readStartLine(args) {
  * the code is drawn in the theme's `text` role exactly as the pane draws it then.
  *
  * The collapsed budget is THIS card's (`PREVIEW_ROWS`), not the write pane's ten rows: a read has
- * always previewed its first rows and `ctrl+o` still reveals the rest (L10).
+ * always previewed its first rows and `ctrl+o` still reveals the rest.
  */
 function readPaneRows(text, options, width, theme) {
   const lines = contentLines(plainText(text));
@@ -767,9 +762,9 @@ function readPaneRows(text, options, width, theme) {
  * at either level, because a card that hid the reason would report a call that failed
  * as one that did nothing.
  *
- * A document is drawn by Pi's own Markdown renderer (S3) and arrives as rows it already
- * painted, in the theme roles the substrate must not paint over (S5); the preview is
- * the first `PREVIEW_ROWS` of exactly those rows (S4). When the renderer yields nothing
+ * A document is drawn by Pi's own Markdown renderer and arrives as rows it already
+ * painted, in the theme roles the substrate must not paint over; the preview is
+ * the first `PREVIEW_ROWS` of exactly those rows. When the renderer yields nothing
  * — no TUI package, a theme it cannot paint, a document it refuses — the source is the
  * card's answer, wrapped and unstyled by the plain path below.
  */
@@ -785,8 +780,8 @@ function fileResultRows(input) {
     const painted = markdownRows(markdown, value.theme, value.width, value.markdownClass);
     if (painted.length > 0) return [{ painted }];
   }
-  // A read outside skills and ODD, and a write of a skill or an ODD artifact, are the pane (T2, S3,
-  // T3, S4): their rows arrive painted AND measured to the card's inner width, so the card places
+  // A read outside skills and ODD, and a write of a skill or an ODD artifact, are the pane:
+  // their rows arrive painted AND measured to the card's inner width, so the card places
   // them as they are — no re-wrap, which would reflow a row that already fits and lose the gutter's
   // alignment.
   if (value.pane !== undefined) {
@@ -804,11 +799,11 @@ function fileResultRows(input) {
 /**
  * The call slot. The identity and the ONE switch are both decided INSIDE the
  * component's build, so the host's `render(width)` re-reads them on every frame: a card
- * already on screen repaints when the shell API's `Card tool` line changes (L6), and the
+ * already on screen repaints when the shell API's `Card tool` line changes, and the
  * measurement seam is asked for at paint time rather than at construction.
  *
  * A path that names neither identity is no card of this one, for every one of the three tools: the
- * chain's own component comes straight back. A plain READ is no exception (S3) — the card supplies
+ * chain's own component comes straight back. A plain READ is no exception — the card supplies
  * only its OUTPUT pane, so Pi's own call row (its `≡ read …` heading and `ctrl+o to expand` hint) is
  * handed back byte for byte and no card heading is invented for it.
  */
@@ -828,11 +823,11 @@ function fileCallSlot(tool, inherited, seams, shell) {
       const hostCall = forwardedComponent(inherited, 'renderCall', [args, theme, context]);
       const forward = (width) => hostShellRows(hostCall, width, ctx, paint, seams, layout);
       // A call with no identity is the chain's own row — a write's or an edit's, and a plain read's
-      // too (S3): no heading of this card's is ever invented for it. Only the RESULT half of a plain
+      // too: no heading of this card's is ever invented for it. Only the RESULT half of a plain
       // read is this card's, and that half asks the shell API's `Card file` line for its selection.
       if (identity === undefined) return hostShellComponent(hostCall, ctx, paint, seams, layout);
       return component((width) => {
-        // S4: the call's own arguments travel with the question, so a SCOPE on the
+        // The call's own arguments travel with the question, so a SCOPE on the
         // shell API's line (`write` and `edit`, paths under `skills/` or `odd/`) can answer
         // for THIS call and no other.
         if (!seams.enabled(tool, callArgs)) return forward(width);
@@ -866,7 +861,7 @@ function fileResultSlot(tool, inherited, seams, shell) {
       const boxContext = { ...ctx, isPartial: partial, isError: failed };
       // The box's closing blank belongs to the result, which follows the call above it.
       const layout = { shell, leading: false, trailing: true };
-      // T2 (S1/S2): a READ with no skill or ODD identity is this card's while `Card file` is `color`,
+      // A READ with no skill or ODD identity is this card's while `Card file` is `color`,
       // and every other identity-less call is still the chain's own row.
       const plainRead = identity === undefined && tool === READ_TOOL;
       // The chain's own component, resolved ONCE per slot exactly as it always was.
@@ -874,7 +869,7 @@ function fileResultSlot(tool, inherited, seams, shell) {
       if (identity === undefined && !plainRead) return hostShellComponent(hostResult, boxContext, paint, seams, layout);
       return component((width) => {
         const forward = () => hostShellRows(hostResult, width, boxContext, paint, seams, layout);
-        // S4: the result half asks the same question of the same call, with the arguments
+        // The result half asks the same question of the same call, with the arguments
         // it holds (`ctx.args`), so both halves of one card are resolved against the same
         // call and no half is asked a different question.
         if (!(plainRead ? seams.fileSelected(args) : seams.enabled(tool, args))) return forward();
@@ -885,10 +880,10 @@ function fileResultSlot(tool, inherited, seams, shell) {
         // A write states the document its call carried; its result says how many bytes
         // landed, which is no body at all. An edit states the fragment its call left, and
         // its diff is the body only when that fragment is nothing. A plain read is no
-        // document at all (S3): its path names a language, never a Markdown render.
+        // document at all: its path names a language, never a Markdown render.
         const document = plainRead ? undefined : markdownDocumentSource(tool, args, resultText(result), { expanded: true, isError: failed });
         const text = resultBody(tool, args, result, failed, document);
-        // T2 (S3/S6), T3 (S4): a plain read's body and a write's of a skill or an ODD artifact are the
+        // A plain read's body and a write's of a skill or an ODD artifact are the
         // write pane, built from the source the call carried, in the language its path names, through
         // the same highlighter seam `/files` and the pane use. A Markdown document still wins for a
         // `.md` path (the pane is not built for it), and a failed call never draws one.
@@ -900,10 +895,10 @@ function fileResultSlot(tool, inherited, seams, shell) {
           ? undefined
           : { start: plainRead ? readStartLine(args) : 1, language: languageOf(path, agent), seam: agent };
         // One frame: from here on the call above is a heading and this card closes it. The whole
-        // closed box wears the heading's own role — the identity's, or, for a plain read (T2/S1), the
+        // closed box wears the heading's own role — the identity's, or, for a plain read, the
         // one both identity headings wear.
         markCardResult(ctx.state);
-        // T2 (S1): the chain's own RENDER SHAPE decides the frame — never a row's content. A renderer
+        // The chain's own RENDER SHAPE decides the frame — never a row's content. A renderer
         // that declares `renderShell: 'self'` frames itself (Gentle Shell's quiet tool card): its
         // result rows are that frame, so the pane is placed INSIDE their cells byte for byte, exactly
         // as the `Card file` design places a `write`'s. A DEFAULT-shell renderer frames nothing — Pi's
@@ -911,7 +906,7 @@ function fileResultSlot(tool, inherited, seams, shell) {
         // not chrome) — and the card draws its own frame below, exactly as it always has.
         if (plainRead && shell === HOST_SHELL.SELF) {
           const hostRows = forward();
-          // The card owns only the rows it DRAWS (S1): at a content level that withholds the body it
+          // The card owns only the rows it DRAWS: at a content level that withholds the body it
           // draws no pane, and a chain that frames itself gets its own rows back byte for byte — the
           // body row it supplied included. The card neither adds a pane of its own here nor removes
           // one of the chain's.
@@ -933,7 +928,7 @@ function fileResultSlot(tool, inherited, seams, shell) {
             // A read draws the text it read, a write the content its call carries and an
             // edit the fragment it leaves; the rows of the three are the diff or the
             // result only when there is no document. The document is asked for whatever
-            // the expansion — the collapsed card shows its first rows (S4), the expanded
+            // the expansion — the collapsed card shows its first rows, the expanded
             // one the whole of it.
             markdown: document,
             pane,
@@ -948,7 +943,7 @@ function fileResultSlot(tool, inherited, seams, shell) {
           const painted = first !== undefined && 'painted' in first && Array.isArray(first.painted) ? first.painted : undefined;
           const panes = first !== undefined && 'pane' in first && Array.isArray(first.pane) ? first.pane : undefined;
           const role = first !== undefined && 'role' in first ? first.role : undefined;
-          // The document's own rows are placed as they were painted (S5): measured with
+          // The document's own rows are placed as they were painted: measured with
           // the ANSI-aware seam and never handed the body role again. The pane's rows are placed the
           // same way and are NOT wrapped again — they are already the frame's inner width.
           const body = rows.length === 0
@@ -982,7 +977,7 @@ function fileResultSlot(tool, inherited, seams, shell) {
 module.exports = {
   FILE_TOOLS,
   PREVIEW_ROWS,
-  // The drawing helpers the jobs card (`lib/jobs-card.js`) shares, so the two cards can never
+  // The drawing helpers the jobs card (`lib/cards/jobs-card.ts`) shares, so the two cards can never
   // disagree about a tone, a hint, a theme fallback or how a result's text is read.
   cardTone,
   component,
@@ -998,7 +993,7 @@ module.exports = {
   fileResultText,
   // The host's own drawing, for the halves this package hands back while its switch is
   // off: the box it wraps a default-shell row in, and the fallback text it draws for a
-  // tool with no renderer of its own (`lib/jobs-card.js`, `lib/codegraph-card.js`).
+  // tool with no renderer of its own (`lib/cards/jobs-card.ts`, `lib/codegraph/codegraph-card.ts`).
   hostCallFallbackText,
   hostFallbackRows,
   hostResultFallbackText,

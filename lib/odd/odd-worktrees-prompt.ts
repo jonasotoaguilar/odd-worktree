@@ -1,5 +1,5 @@
 'use strict';
-// The `## ODD worktrees` section of the primary session's system prompt (S7).
+// The `## ODD worktrees` section of the primary session's system prompt.
 //
 // It is appended to `systemPromptOptions.appendSystemPrompt` and nowhere else:
 // a handler-returned `systemPrompt` is dropped by pi-claude-shell API, and

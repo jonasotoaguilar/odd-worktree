@@ -1,6 +1,5 @@
 'use strict';
-// `gh` client migrated whole from the source package's issues panel (T2
-// S1,S3): `/issues` reads through it once that command is wired.
+// The `gh` client `/issues` reads through.
 //
 // This module is the ONLY place that runs `gh`. Every spawn uses
 // `child_process.execFile` with an argv array and NO shell string, so no
@@ -188,7 +187,7 @@ function ghBinary(opts: GhCallOptions = {}) {
   return 'gh';
 }
 
-// S13 (issues-startup-performance T11): a test seam for the CLI's presence,
+// A test seam for the CLI's presence,
 // exactly like `setGhRunner` and `setGitRunner` — inject
 // `fn(bin) -> foundPathOrNull`, or `null`/`undefined` to restore the local probe
 // below.
@@ -205,9 +204,9 @@ function setGhWhich(fn) {
 
 // Whether the `gh` binary this client would run is reachable WITHOUT running it.
 //
-// S13 (T11): the caller — the session gate, `/issues`, the rail's read — needs
+// The caller — the session gate, `/issues`, the rail's read — needs
 // that answer before it spends a child process finding out, and the answer is
-// already on disk (`lib/which-command.js` walks PATH). No child process, no
+// already on disk (`lib/shared/which-command.ts` walks PATH). No child process, no
 // network, no cache, and `GH_BIN_PATH` is respected through `ghBinary`, so an
 // install outside PATH that the caller named is still present.
 //
@@ -235,9 +234,7 @@ function ghCliPresent(opts: GhCallOptions = {}) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Checkout scope: which repository this checkout belongs to.
-// ---------------------------------------------------------------------------
 
 // The facts one checkout read collected: its local configuration (which doubles
 // as the invalidation hash), that configuration's fingerprint and the branch.
@@ -1097,7 +1094,7 @@ async function reportedRepoName(opts: GhCallOptions = {}): Promise<
   // `scope: null` explicitly; any other `opts` behaves exactly like every
   // other client call (the checkout scope is resolved first, so a resolution
   // failure still prevents this gh call).
-  // S2/D28: the answer carries the repository's own URL too, so a consumer can
+  // The answer carries the repository's own URL too, so a consumer can
   // read the HOST gh resolved instead of assuming github.com (the pull request
   // client pins writes host-qualified from it).
   const repo = await runGh(['repo', 'view', '--json', 'nameWithOwner,url'], opts);
@@ -1226,7 +1223,7 @@ function graphqlIssueRow(node) {
   const labelNodes = entry.labels && typeof entry.labels === 'object' && Array.isArray(entry.labels.nodes)
     ? entry.labels.nodes
     : [];
-  // T10 (S9): the rail's row is the panel's first frame, so a request that asks
+  // The rail's row is the panel's first frame, so a request that asks
   // for `assignees { nodes { login } }` gets the plain login list the detail
   // read's `assignees` field also normalizes to.
   const assigneeNodes = entry.assignees && typeof entry.assignees === 'object'
@@ -1686,13 +1683,13 @@ async function getIssueMetadata(number, opts: GhCallOptions = {}): Promise<Issue
     permissions: repositoryEditPermissions(repository.viewerPermission),
     assignees: issue.assignees.nodes.map(asLogin).filter(Boolean),
   };
-  // S1/S4: the pane lists linked PRs by number, so the read carries the
+  // The pane lists linked PRs by number, so the read carries the
   // reference numbers themselves (the first server page) instead of a count.
   // A page that is not a list of positive integers is a failed relation, and a
   // page the server says continues is marked truncated rather than passed off
   // as the whole list.
   //
-  // S6/D29: a linked pull request is identified by REPOSITORY and number. Only a
+  // A linked pull request is identified by REPOSITORY and number. Only a
   // reference this repository owns is a click target (and a rail route); one
   // that names ANOTHER repository is carried separately, as plain
   // `owner/repo#N` text, so the pane never opens this repository's lookalike. A
@@ -1702,7 +1699,7 @@ async function getIssueMetadata(number, opts: GhCallOptions = {}): Promise<Issue
   const referenceNodes = references?.nodes;
   const validReference = Array.isArray(referenceNodes)
     && referenceNodes.every((node) => Number.isInteger(node?.number) && node.number > 0);
-  // S2: a relation that could not be read is NAMED, so the pane can say which
+  // A relation that could not be read is NAMED, so the pane can say which
   // metadata is missing; `metadataError` stays reserved for a whole-read loss.
   const unavailable = [];
   if (validReference) {
@@ -1732,7 +1729,7 @@ async function getIssueMetadata(number, opts: GhCallOptions = {}): Promise<Issue
   }
   // Project visibility/scopes are independent of issue triage permissions.
   // A private or unsupported project relation must not disable known rights,
-  // and S3 keeps every confirmed fact when only this relation is lost.
+  // and every confirmed fact stays when only this relation is lost.
   const relations = await feedbackGraphql(`query($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) {
       issue(number: $number) {
@@ -1807,7 +1804,7 @@ async function editAssignees(number, changes: AssigneeChanges = {}, opts: GhCall
   if (add.length === 0 && remove.length === 0) return { ok: true, changed: false, self: false };
   const repo = await feedbackRepository(opts);
   if (!repo.ok) return repo;
-  // T17 (S21): the SAME permission read that authorizes the write names the
+  // The SAME permission read that authorizes the write names the
   // authenticated viewer (`viewer { login }` is a root field, so it costs no
   // second request). A delta that includes that login is the one write whose
   // effect the viewer's OWN `assigned` bucket shows, and the rail's merge is
@@ -1902,12 +1899,12 @@ async function setIssueState(number, state, opts: GhCallOptions = {}) {
   return { ok: true };
 }
 
-// S9 (issues-sidebar T14, superseding T9's marker read): the rail's ONE read.
+// The rail's ONE read.
 // A single `gh api graphql` request carries the three scoped views as aliased
 // searches over the same `repo:<owner>/<name> is:issue is:open` scope, each
 // sorted by `updatedAt` and bounded by the caller's `first`. The node selection
 // is the panel's own (`PAGE_ISSUE_FIELDS` + `graphqlIssueRow`), so a cached row
-// normalizes exactly like a panel row, and T9's pull-request cross-reference
+// normalizes exactly like a panel row, and the pull-request cross-reference
 // sub-selection rides each node, so the marker costs no second call, no second
 // identity lookup and no second failure mode. `rateLimit { cost }` is not asked
 // for: it is a measured optimization fact, not something a row needs.
@@ -1916,7 +1913,7 @@ const RELATED_ISSUE_QUALIFIERS = Object.freeze({
   assigned: 'assignee:@me',
   involved: 'involves:@me -author:@me',
 });
-// S3 (issues-sidebar-click T2): GraphQL answers `timelineItems` in
+// GraphQL answers `timelineItems` in
 // chronological order, so a `first: N` window is the OLDEST N cross-reference
 // events and its first pull request is the oldest one that references the
 // issue. The rail marks the issue with the number of the MOST RECENT pull
@@ -1950,7 +1947,7 @@ function relatedIssuesQuery(owner, name, first) {
 // The marker is a decoration: a missing or malformed timeline is simply "no
 // pull request", never a failed read that costs the caller its rows.
 //
-// S6/D29: a linked pull request is identified by REPOSITORY and number. A source
+// A linked pull request is identified by REPOSITORY and number. A source
 // that names another repository is not this repository's pull request, so it is
 // not the marker this rail may route to; a source that names no repository is
 // kept, because the whole timeline read is repository-scoped.
@@ -1972,7 +1969,7 @@ function pullRequestReferenced(node, repository) {
   );
 }
 
-// S8 (T9) + S3 (issues-sidebar-click T2): the marker a row wears is a pull
+// The marker a row wears is a pull
 // request's NUMBER, so the same timeline hands it over. The timeline window is
 // the NEWEST events (`last:`), so the newest pull request is the last event that
 // carries one: the scan runs from the end and the first pull-request source it

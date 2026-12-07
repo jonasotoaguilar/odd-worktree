@@ -1,5 +1,5 @@
 'use strict';
-// The name an UNNAMED session takes from the ODD it writes to (odd-auto-identity, S1).
+// The name an UNNAMED session takes from the ODD it writes to.
 //
 // Session identity owns the name: once a session has one — because the identity tool
 // declared a subject, because a human renamed it, or because this module named it on an
@@ -8,17 +8,17 @@
 // reads.
 //
 // What it never does: it reads no file, runs no child, and reaches no tool. The ODD name
-// arrives from lib/odd-session.js's own registration rule (`write`/`edit` landing on
+// arrives from lib/odd/odd-session.ts's own registration rule (`write`/`edit` landing on
 // `odd/tasks/<name>.md`), so this module cannot invent an ODD the rail would not show,
 // and it adds no second tool-argument parser.
 
-// The identity tool's own subject limit (extensions/gentle-agents.ts, `subject`). A longer
-// name is cut, never rejected: the ODD exists whether or not its name fits.
+// The identity tool's own subject limit, mirrored here: a longer name is cut, never
+// rejected — the ODD exists whether or not its name fits.
 const MAX_SUBJECT = 120;
 
 // `file-card-heading` -> `File card heading`: sentence case with the separators read as
-// spaces, the shape the identity tool's subjects use. Total: anything that is not a
-// usable name answers null instead of throwing.
+// spaces, the shape the identity tool's subjects use. A value that is not a usable name
+// answers null instead of throwing.
 function humanizeOddName(name) {
   if (typeof name !== 'string') return null;
   const folded = name.trim().replace(/[-_.]+/g, ' ').replace(/\s+/g, ' ').trim();

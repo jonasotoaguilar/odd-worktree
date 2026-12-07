@@ -1,10 +1,7 @@
 'use strict';
-// ONE issue preview, migrated from the source package's issue panel (S16), where
-// it was shared by every surface that shows an issue beside a list and was
-// extracted whole so a field added once showed up everywhere. That second,
-// smaller formatter had left the detail pane without assignees, comments or
-// projects. Here `/issues` renders through this formatter once it is wired, and
-// the field set is the original one whole — nothing shrank in the move.
+// ONE issue preview, shared by every surface that shows an issue beside a list, so a field
+// added once shows up everywhere: `/issues` renders through this formatter and its field set
+// is the whole one — assignees, comments and projects included.
 //
 // Purity: plain data in, styled strings out. The caller injects `paint`,
 // `emphasis`, its own `wrap` and, for deterministic tests, the clock. No
@@ -28,7 +25,7 @@
 //                        the body/comments are NOT invented from the row.
 //              `now`     epoch ms for the relative ages.
 //              `cache`   a wrap memo from `createWrapCache()`; the default is
-//                        the module's shared instance (S23).
+//                        the module's shared instance.
 //              `ranges`  a caller-owned array the formatter APPENDS one click
 //                        range per linked PR number to, as
 //                        `{kind:'pullRequest', number, line, start, end}`.
@@ -48,13 +45,13 @@
 //                        answered, so the two can never disagree.
 //
 // The pane's blocks are separated by the full-width rule the ODD reader already
-// draws (`lib/odd-markdown.js` paints `'─'.repeat(width)`, here in the muted
+// draws (`lib/odd/odd-markdown.ts` paints `'─'.repeat(width)`, here in the muted
 // role): the metadata block from the body, the body from the comments and each
 // comment from the next. No rule precedes the first row, none follows the last,
 // and a block the issue does not have adds none.
 //
-// S23: the wrap is memoized. A repaint at an unchanged width used to re-wrap
-// the whole body and every comment of the issue on screen; the memo is keyed
+// The wrap is memoized: a repaint at an unchanged width would otherwise re-wrap the whole
+// body and every comment of the issue on screen. The memo is keyed
 // by the EXACT text and the width it was wrapped for, so an unchanged repaint
 // wraps nothing while a changed body or pane always misses — a stale row can
 // never be served.
@@ -63,10 +60,10 @@
 // assignee/project list or an empty linked-PR list does not add an optional
 // row; reaction/comment counters remain explicit facts, including measured
 // zeros. A relation that could not be read is omitted the same way, never
-// announced, and S4 marks a capped linked-PR page as truncated.
+// announced, and a capped linked-PR page is marked as truncated.
 //
-// S13: the title is a TITLE, not a control. Its role comes from the shared
-// table in `lib/tui-paint.js` (`ROLES.title`) instead of a role name written
+// The title is a TITLE, not a control. Its role comes from the shared
+// table in `lib/shared/tui-paint.ts` (`ROLES.title`) instead of a role name written
 // here, so this preview cannot drift into its own title colour: the `/issues`
 // reading pane, the reader frames and the warp/create panels all paint their
 // titles with the one role, and a change to that table moves every one of them
@@ -83,7 +80,7 @@ const { ROLES: PALETTE_ROLES } = require('../shared/tui-paint.ts');
 // through its own theme.
 const TITLE_ROLE = PALETTE_ROLES.title;
 // The role a hovered click target takes. It is the rail's own choice for a
-// hovered row (`lib/files-scope-view.js` paints it with the palette `key`), so a
+// hovered row (`lib/files/files-scope-view.ts` paints it with the palette `key`), so a
 // linked number highlights exactly like every other clickable row of the panel.
 const HOVER_ROLE = PALETTE_ROLES.key;
 
@@ -226,11 +223,11 @@ function bold(text) {
   return String(text);
 }
 
-// S6: the click ranges of ONE `linked PRs:` row, once it is wrapped. Each `#N`
+// The click ranges of ONE `linked PRs:` row, once it is wrapped. Each `#N`
 // token the row actually PRINTED becomes the range of that number on the row it
 // landed on; nothing else does. A token the wrap had to split across two rows
 // matches on neither, which is the honest answer — no half number is clickable.
-// S6/D29: a token that is PART of a longer reference (`owner/repo#N`, the shape
+// A token that is PART of a longer reference (`owner/repo#N`, the shape
 // a link of another repository is painted in) is not a bare `#N` and is skipped,
 // so a foreign number can never become a click target of this repository's PR.
 function appendLinkedRanges(rows, firstLine, numbers, target, hover, hoverPaint) {
@@ -303,7 +300,7 @@ interface IssuePreviewOptions {
 /**
  * The preview pane for ONE issue: identity, state, labels, assignees, author
  * and ages, reaction/comment counts, projects, linked PRs, the body and every
- * comment, in that order (S16).
+ * comment, in that order.
  *
  * @returns {string[]} styled lines, already wrapped to `options.width`
  */
@@ -317,14 +314,14 @@ function issueDetailLines(detail, comments, options: IssuePreviewOptions = {}) {
   const wrap = typeof settings.wrap === 'function' ? settings.wrap : (text) => cache.wrap(text, width);
   const list = Array.isArray(comments) ? comments : [];
   const nowMs = Number.isFinite(settings.now) ? settings.now : Date.now();
-  // S6: the caller's optional click-range collector (see the contract above).
+  // The caller's optional click-range collector (see the contract above).
   const ranges = Array.isArray(settings.ranges) ? settings.ranges : null;
   // The pointer's target: the linked number it is over, if any.
   const hover = Number.isInteger(settings.hover) && settings.hover > 0 ? settings.hover : null;
   const hoverPaint = hover === null ? null : (text) => emphasize(paint(HOVER_ROLE, text));
 
   const lines = [];
-  // S13: the title asks for the shared title role, and keeps its emphasis.
+  // The title asks for the shared title role, and keeps its emphasis.
   lines.push(emphasize(paint(TITLE_ROLE, `#${entry.number} ${entry.title || '(no title)'}`)));
   const state = String(entry.state || 'open');
   const stateLine = [paint(state === 'closed' ? 'muted' : 'accent', `[${state}]`)];
@@ -338,14 +335,14 @@ function issueDetailLines(detail, comments, options: IssuePreviewOptions = {}) {
   const assignees = (Array.isArray(entry.assignees) ? entry.assignees : []).map(assigneeName).filter(Boolean);
   if (assignees.length > 0) lines.push(`assignees: ${assignees.join(', ')}`);
 
-  // S16: while a richer read is in flight the row's own facts are already on
+  // While a richer read is in flight the row's own facts are already on
   // screen and the read is NAMED — an empty-looking pane must not read as
   // "this issue has no body". The counters and the body are not invented from
   // a row that never carried them.
   if (settings.pending === true) {
     const pending = [];
     for (const line of lines) pending.push(...wrap(line));
-    // S9 (T10): a row already knows its author, so the framed identity is
+    // A row already knows its author, so the framed identity is
     // complete before the body is; the ages and counters still wait for the
     // richer read (they are not invented from a row that never carried them).
     if (typeof entry.author === 'string' && entry.author.length > 0) {
@@ -363,19 +360,19 @@ function issueDetailLines(detail, comments, options: IssuePreviewOptions = {}) {
     : 0;
   const stored = Number.isFinite(Number(entry.commentsCount)) ? Number(entry.commentsCount) : 0;
   lines.push(`👍 ${plusOne} · ${Math.max(stored, list.length)} comments`);
-  // S9/S6: only data the issue actually has. An empty relation is omitted, not
+  // Only data the issue actually has. An empty relation is omitted, not
   // rendered as "none", and an unreadable relation is one short status instead
   // of the scopes or reasons behind it.
   const projects = (Array.isArray(entry.projects) ? entry.projects : [])
     .map((project) => (project && project.title ? String(project.title) : ''))
     .filter(Boolean);
   if (projects.length > 0) lines.push(`projects: ${projects.join(', ')}`);
-  // S1: every linked PR is named by number, ascending, never counted; S4 keeps
+  // Every linked PR is named by number, ascending, never counted; a capped page stays
   // a capped page honest with a trailing ellipsis instead of passing for the
   // whole list.
   const linkedPrs = (Array.isArray(entry.linkedPullRequests) ? entry.linkedPullRequests : [])
     .filter((number) => Number.isInteger(number) && number > 0);
-  // S6/D29: a linked pull request of ANOTHER repository is the other half of the
+  // A linked pull request of ANOTHER repository is the other half of the
   // same rule. It is named as `owner/repo#N` — the repository it belongs to, so
   // nobody reads it as one of this repository's numbers — and it is not a click
   // range: this panel can only open a pull request it has an identity for.
@@ -401,7 +398,7 @@ function issueDetailLines(detail, comments, options: IssuePreviewOptions = {}) {
     const rows = wrap(lines[at]);
     const base = out.length;
     out.push(...rows);
-    // S6: the relation row is the ONLY source of click ranges, and they are
+    // The relation row is the ONLY source of click ranges, and they are
     // reported against the rows `wrap` produced, so a wrapped list maps right.
     if (at === linkedRowAt) appendLinkedRanges(out, base, linkedPrs, ranges, hover, hoverPaint);
   }

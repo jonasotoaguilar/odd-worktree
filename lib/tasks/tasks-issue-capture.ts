@@ -1,7 +1,7 @@
 'use strict';
-// tasks-board T6 (S8): did a finished `bash` call create a GitHub issue, and which number?
+// Did a finished `bash` call create a GitHub issue, and which number?
 //
-// Text only, on the same reading as `lib/tasks-pr-capture.js`, whose command check it
+// Text only, on the same reading as `lib/tasks/tasks-pr-capture.ts`, whose command check it
 // shares: a call counts only when it SUCCEEDED, ran `gh issue create` as the one command it
 // ENDED with, and printed the new issue's URL. `gh issue create` prints that URL last, so
 // the number is the last `/issues/<n>` line the output carries. A view, a comment, a close,

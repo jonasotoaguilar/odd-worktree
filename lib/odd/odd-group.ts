@@ -1,7 +1,6 @@
 'use strict';
-// What each checkout has in `odd/tasks`, what a worktree has that main does not
-// (odd-rail-section S10), and which ONE copy of an ODD name is drawn across all of
-// them (odd-dedupe S1-S5).
+// What each checkout has in `odd/tasks`, what a worktree has that main does not,
+// and which ONE copy of an ODD name is drawn across all of them.
 //
 // The ODD panel draws one collapsible group per checkout registered in the
 // session, so the grouping question is answered here, once, as ONE pure async
@@ -11,17 +10,17 @@
 // worktree CHAIN repeats its ancestor's documents. It caches nothing, writes
 // nothing and keeps no state between calls.
 //
-// Checkouts (reuse, not duplication): this module owns the ONE enumeration now
-// that lib/odd-scan.js is gone — one `git worktree list --porcelain -z` read over
-// the package's `runAsync(bin, argv, cwd)` seam, parsed by lib/worktree-registry.js's own
-// porcelain parser, the main row first and then the checkouts this package owns,
+// Checkouts (reuse, not duplication): this module owns the ONE enumeration — a single
+// `git worktree list --porcelain -z` read over the package's `runAsync(bin, argv, cwd)`
+// seam, parsed by lib/worktree/worktree-registry.ts's own porcelain parser, the main row
+// first and then the checkouts this package owns,
 // i.e. the ones under `<repo-parent>/<repo-name>-worktrees` in worktree-name
-// order. Invariant 10: a worktree is a path, not a document, so there is nothing
+// order. A worktree is a path, not a document, so there is nothing
 // to read and nothing is read. A worktree Git knows outside that directory is not
-// ours and is not grouped — unless the caller asks for EVERY worktree (S11,
-// `all: true` below), which is the `a` mode of the panel and nothing else.
+// ours and is not grouped — unless the caller asks for EVERY worktree (`all: true`
+// below), which is the `a` mode of the panel and nothing else.
 //
-// S13: the scope is an INPUT, because this machine holds ~20 worktrees and a diff
+// The scope is an INPUT, because this machine holds ~20 worktrees and a diff
 // per worktree on every refresh is real cost. `roots` is the set of worktrees the
 // SESSION registered. Absent (undefined/null), the enumeration above is unchanged:
 // every owned worktree. Present as an array, only what Git lists AND that array
@@ -34,7 +33,7 @@
 // excluded worktree is never ASKED anything: the git reads below happen only for
 // the included ones.
 //
-// S11: `all: true` is the ADDITIVE third scope, and the only one without a filter:
+// `all: true` is the ADDITIVE third scope, and the only one without a filter:
 // every worktree Git lists except main, registered or not and wherever it lives —
 // the panel's `a` key, whose meaning is "todos los worktrees, da igual si esta
 // registrado o no". It wins over `roots` when a caller passes both, because a
@@ -44,12 +43,12 @@
 // checkout (a stale registration Git still lists) contributes no document and
 // never throws.
 //
-// The MAIN group's candidate list (S10) is EVERY document of `<main>/odd/tasks`,
-// scanned by lib/odd-docs.js's `listOddDocsLocal` — the `<root>/odd/tasks/*.md`
+// The MAIN group's candidate list is EVERY document of `<main>/odd/tasks`,
+// scanned by lib/odd/odd-docs.ts's `listOddDocsLocal` — the `<root>/odd/tasks/*.md`
 // rule (non-recursive, regular files only, dotfiles skipped, absent directory =
 // empty) stays stated in exactly one place — and no document carries a `status`,
 // because against itself nothing is new or modified. Main's copy can still lose the
-// election below to a worktree's newer copy (S3), so a group carries the documents
+// election below to a worktree's newer copy, so a group carries the documents
 // it WON from the lists built here.
 //
 // A WORKTREE group's candidate list is ONLY the documents that are new or modified
@@ -58,8 +57,8 @@
 //   (a) THE BRANCH'S OWN WORK, against the MERGE BASE. A plain working-tree diff
 //       is not enough: once the worktree commits, its tree matches its own HEAD
 //       and the ordinary diff finds nothing. The shape borrowed from
-//       lib/worktree-changes.js (`resolveMergeBase`, `git merge-base HEAD <sha>`)
-//       and lib/files-index.js (the three-dot comparison against the merge base)
+//       lib/worktree/worktree-changes.ts (`resolveMergeBase`, `git merge-base HEAD <sha>`)
+//       and lib/files/files-index.ts (the three-dot comparison against the merge base)
 //       is: resolve main's HEAD once, then ask the WORKTREE for
 //       `git merge-base HEAD <mainHead>`, and name the documents of that branch
 //       with one `git diff --name-status -z --no-renames <base>` — a diff against
@@ -80,7 +79,7 @@
 //       have, `modified` a path it does.
 //
 //   The gate those two comparisons describe is "Git names it, OR main's own listing
-//   has no document at that path" (S4). A path main does not hold is `added` by
+//   has no document at that path". A path main does not hold is `added` by
 //   definition, so the worktree that KEPT it is a candidate even when Git names
 //   nothing — which is exactly what a main-side deletion looks like from a
 //   worktree's branch: the document is untouched there, so no diff and no status
@@ -93,21 +92,21 @@
 //   the file — stays out of the election, so a stale inherited copy can never win on
 //   mtime alone over the copy main deliberately holds.
 //
-// ONE COPY PER NAME (odd-dedupe S1-S5). The two lists above are candidates, not the
+// ONE COPY PER NAME. The two lists above are candidates, not the
 // model: a worktree created from another FEATURE branch inherits that branch's ODD
 // documents, so the same name arrives under `card-file` and under `card-message`,
-// and the panel would draw it twice (S1: one ODD is never repeated). After the
+// and the panel would draw it twice — one ODD is never repeated. After the
 // groups are built, every name with more than one copy is elected:
 //
 //   * identity is CONTENT — the copy's own bytes, hashed with sha256 — read LAZILY,
 //     only for a name that has more than one copy, and an unreadable copy is UNKNOWN
 //     identity, never "identical";
-//   * every identity KNOWN and EQUAL, and main holds a copy: main's copy wins (S2);
-//   * every identity KNOWN and EQUAL, main holds none: the ORIGIN wins (S4) — the
+//   * every identity KNOWN and EQUAL, and main holds a copy: main's copy wins;
+//   * every identity KNOWN and EQUAL, main holds none: the ORIGIN wins — the
 //     grouped checkout NAMED after the ODD, i.e. the worktree that created it — then
 //     the newest copy, then the earlier group;
 //   * otherwise (they differ, or an identity is unknown): the most recently
-//     modified copy wins (S3), with main, then the origin, then the earlier group
+//     modified copy wins, with main, then the origin, then the earlier group
 //     breaking an exact tie.
 //
 // The losers are dropped from their OWN group and nothing else: each group keeps its
@@ -131,7 +130,7 @@
 // `odd/tasks`, a `merge-base`, `diff` or `status` that fails or throws, a main
 // HEAD that cannot be read — each contributes no document. An empty delta is a
 // group with `docs: []`, NOT a missing group: whether an empty group is drawn is
-// the CALLER's decision (S10/S13: a worktree with no difference keeps the panel in
+// the CALLER's decision: a worktree with no difference keeps the panel in
 // its ordinary main-only listing), so this module never makes that call.
 
 const crypto = require('node:crypto');
@@ -146,7 +145,7 @@ const MAIN = 'main';
 // compares against Git's own output.
 const TASKS_POSIX = TASKS_DIR.split(path.sep).join('/');
 
-// S13 (T13): the one listing read whose failure is not a machine with no
+// The one listing read whose failure is not a machine with no
 // worktrees. With `failClosed` a caller that may not degrade to "the session's
 // own checkout, called main" gets `null` instead of a model.
 const WORKTREE_LIST_ARGS = ['worktree', 'list', '--porcelain', '-z'];
@@ -195,7 +194,7 @@ const samePath = (a, b) => a.length > 1 && b.length > 1 && a.replace(/[\\/]+$/, 
  * and then the caller's own root is the only checkout there is, reported as the
  * main one because with no listing nothing can tell the two apart. `scope` is the
  * normalized set of registered roots, or null when the caller scoped nothing and
- * every owned worktree is in play (S13). `all` is the unfiltered scope of S11: every
+ * every owned worktree is in play. `all` is the unfiltered scope: every
  * listed worktree except main, registration and location ignored.
  */
 function checkoutsOf(entries, repoRoot, scope, all) {
@@ -204,7 +203,7 @@ function checkoutsOf(entries, repoRoot, scope, all) {
   const mainRoot = main.root;
   const rest = entries.filter((entry) => entry !== main.entry
     && !(entry && typeof entry.path === 'string' && samePath(entry.path, mainRoot)));
-  // S11: `all` is the ONE unfiltered scope — every listed worktree except main.
+  // `all` is the ONE unfiltered scope — every listed worktree except main.
   // Otherwise registration (or its absence) decides, exactly as before.
   let worktrees = [];
   if (all === true) {
@@ -219,7 +218,7 @@ function checkoutsOf(entries, repoRoot, scope, all) {
   return checkouts;
 }
 
-// T17/F1/T18: WHICH listed entry is main. Git's first record is the main worktree for
+// WHICH listed entry is main. Git's first record is the main worktree for
 // an ordinary repository, but not for every shape: a repository created with
 // `git init --separate-git-dir` is listed with its METADATA directory in that place
 // (Git derives the main record from the COMMON dir), and a bare repository is listed
@@ -231,8 +230,7 @@ function checkoutsOf(entries, repoRoot, scope, all) {
 // git dir writes — resolves to the common dir ITSELF. A linked worktree's marker points
 // inside `<common>/worktrees`, so it never does, which is exactly what tells main apart
 // from every other checkout of the clone. A record equal to or inside the common dir is
-// a METADATA tree, never a checkout, so nothing under its `odd/tasks` is main's — the
-// metadata record is how the directory used to be elected.
+// a METADATA tree, never a checkout, so nothing under its `odd/tasks` is main's.
 //
 // A listed record that owns the repository is main, first one wins (the ordinary
 // repository, every worktree of one, and `/`-separated spellings alike). When NONE does,
@@ -256,11 +254,11 @@ function mainOf(entries, repoRoot) {
     for (const entry of usable) {
       if (entry.bare === true) continue;
       const target = entryPathOf(entry);
-      // T18: the metadata tree is not a checkout, whatever it holds under `odd/tasks`.
+      // The metadata tree is not a checkout, whatever it holds under `odd/tasks`.
       if (insideCommonDir(target, common)) continue;
       if (ownsCommonDir(target, common)) return { root: target, entry };
     }
-    // T18: no record owns the repository, so the working tree is the one on disk.
+    // No record owns the repository, so the working tree is the one on disk.
     return { root: ownerRootOf(repoRoot, common) ?? '', entry: null };
   }
   for (const entry of usable) {
@@ -298,7 +296,7 @@ function isWorkingTree(target) {
   }
 }
 
-// T18: the `.git` marker a checkout root carries, resolved: `{ target, link }`, where
+// The `.git` marker a checkout root carries, resolved: `{ target, link }`, where
 // `link` says it is the FILE a separate git dir writes (whose whole content is the
 // `gitdir:` line) rather than the directory of an ordinary repository. `null` when the
 // directory carries no readable marker, which is also how a metadata tree answers: its
@@ -330,7 +328,7 @@ function gitMarkerOf(root) {
 }
 
 /**
- * T18: the common dir of the repository `root` belongs to, read from disk — the git
+ * The common dir of the repository `root` belongs to, read from disk — the git
  * dir its own marker names, or that dir's `commondir` when it is a LINKED worktree's.
  * `null` when `root` carries no readable marker at all, which is the only shape the
  * previous election still answers.
@@ -348,7 +346,7 @@ function commonDirOf(root) {
 }
 
 /**
- * T18: true when `root` is the working tree that OWNS `common` — the checkout whose own
+ * True when `root` is the working tree that OWNS `common` — the checkout whose own
  * marker resolves to the common dir itself. A linked worktree's marker lands inside
  * `<common>/worktrees`, so it never owns the repository, and a metadata tree carries no
  * marker of its own.
@@ -358,7 +356,7 @@ function ownsCommonDir(root, common) {
   return marker !== null && typeof common === 'string' && samePath(marker.target, common);
 }
 
-/** T18: `target` is `common` itself or sits inside it: a metadata tree, not a checkout. */
+/** `target` is `common` itself or sits inside it: a metadata tree, not a checkout. */
 function insideCommonDir(target, common) {
   const child = normalizedPath(target);
   const parent = normalizedPath(common);
@@ -367,7 +365,7 @@ function insideCommonDir(target, common) {
 }
 
 /**
- * T18: the main working tree read from disk, or null when it cannot be found. The
+ * The main working tree read from disk, or null when it cannot be found. The
  * caller's own root answers first (a session standing in the main checkout), then the
  * common dir's own sibling — the checkout that owns it — and only when exactly one
  * directory there does, so an ambiguous machine answers nothing rather than a guess.
@@ -408,7 +406,7 @@ function normalizedPath(value) {
 }
 
 /**
- * S13: the roots a caller scoped the scan to, as normalized paths — or null when
+ * The roots a caller scoped the scan to, as normalized paths — or null when
  * it scoped nothing at all. Only an array scopes: `roots` absent, null or any other
  * shape keeps the "every owned worktree" behaviour an existing caller relies on.
  */
@@ -427,7 +425,7 @@ function scopeOf(roots) {
 }
 
 /**
- * S13: the listed checkouts a session registered. Git still decides existence — a
+ * The listed checkouts a session registered. Git still decides existence — a
  * registered root it does not list is simply not a checkout — while registration
  * decides scope, so the owned-checkout rule deliberately does not apply here.
  */
@@ -471,7 +469,7 @@ function readMtimeMs(target) {
  * The main group's candidate list: EVERY document of the main checkout, and
  * deliberately no `status` — against itself nothing is new or modified, so the
  * field is absent rather than invented. The election below may still drop one of
- * them when a worktree's copy of the same name is the newer one (S3).
+ * them when a worktree's copy of the same name is the newer one.
  */
 function mainGroup(checkout) {
   return {
@@ -488,7 +486,7 @@ function mainGroup(checkout) {
  * compare costs no git read at all, and a base or a path set it could not read
  * leaves the group empty instead of guessing.
  *
- * The candidate gate is "Git names it OR main has no document at that path" (S4):
+ * The candidate gate is "Git names it OR main has no document at that path":
  * the second half is answered by main's own listing, which is already in hand, so a
  * document main deleted still competes from every worktree that kept it. The first
  * half is the whole rule for a path main HOLDS, so a copy the worktree never touched
@@ -524,7 +522,7 @@ async function deltaOf({ checkout, mainRoot, mainByRel, head, opts }) {
 }
 
 // (a), base half: the merge base of the worktree's branch with main, resolved the
-// way lib/worktree-changes.js resolves it — main's HEAD first, then
+// way lib/worktree/worktree-changes.ts resolves it — main's HEAD first, then
 // `git merge-base HEAD <sha>` INSIDE the worktree — and memoized for the whole
 // call, so one `rev-parse` answers every worktree. Null when either read cannot
 // answer, which leaves the group empty rather than comparing against something
@@ -631,7 +629,7 @@ function identityOf(docPath, identities) {
   return digest;
 }
 
-/** S4: this copy lives in the ODD's ORIGIN — the worktree NAMED after it. */
+/** This copy lives in the ODD's ORIGIN — the worktree NAMED after it. */
 function isOrigin(copy, name) {
   return copy.group.isMain !== true && copy.group.checkoutName === name;
 }
@@ -645,7 +643,7 @@ function compareRank(left, right) {
 }
 
 /**
- * S2-S4: the ONE copy of `name` to draw, out of every group that carries one.
+ * The ONE copy of `name` to draw, out of every group that carries one.
  * `position` is the copy's place in group order, so the earlier group breaks a tie
  * that recency, main and origin all left standing.
  */
@@ -653,15 +651,15 @@ function electCopy(name, copies, identities) {
   const digests = copies.map((copy) => identityOf(copy.doc.docPath, identities));
   const identical = digests.every((digest) => digest !== null && digest === digests[0]);
   const main = copies.find((copy) => copy.group.isMain === true);
-  // S2: identical copies, and main holds one: main's copy is the one shown.
+  // Identical copies, and main holds one: main's copy is the one shown.
   if (identical && main !== undefined) return main;
   const ranked = copies.map((copy) => {
     const origin = isOrigin(copy, name) ? 0 : 1;
     const tie = copy === main ? 0 : 1;
     return {
       copy,
-      // S4 keeps the origin ahead of recency; S3 ranks recency first, then the two
-      // tie rules. Same content with no main copy is S4, everything else S3.
+// Keeps the origin ahead of recency; the rank puts recency first, then the two
+// tie rules. Same content with no main copy ranks next, everything else after.
       rank: identical
         ? [origin, -copy.doc.mtimeMs, copy.position]
         : [-copy.doc.mtimeMs, tie, origin, copy.position],
@@ -672,7 +670,7 @@ function electCopy(name, copies, identities) {
 }
 
 /**
- * S1: ONE copy per ODD name across main and every grouped worktree. A name with a
+ * ONE copy per ODD name across main and every grouped worktree. A name with a
  * single copy costs no read at all; the copies of a repeated name are elected and
  * every loser leaves the group it came from. The groups this module just built are
  * its own, so the filter lands in place: the group array, each group object and
@@ -708,16 +706,16 @@ function electCopies(groups) {
 
 /**
  * The grouped model: one group per checkout in scope, with ONE copy per ODD name
- * across all of them (S1-S5). Main's group starts from its whole list and each
+ * across all of them. Main's group starts from its whole list and each
  * worktree group from what that worktree has that main does not; the election then
  * drops the losing copy of a name that several groups carry. `repoRoot` is the
  * repository the git reads run in; `runAsync` is the package's git seam
  * (`(bin, argv, cwd) => Promise<{status, stdout, stderr, error}>`), defaulting to
  * the shared bounded async spawn wrapper. `roots` — optional — is the registered
- * worktrees to group (S13): absent means every owned worktree, and an array means
+ * worktrees to group: absent means every owned worktree, and an array means
  * only the listed ones, main always first and always whole. `all` — optional — is
- * S11's unfiltered scope: `true` groups EVERY worktree Git lists except main,
- * registered or not, and wins over `roots`. `failClosed` — optional — is S13's
+ * the unfiltered scope: `true` groups EVERY worktree Git lists except main,
+ * registered or not, and wins over `roots`. `failClosed` — optional — is the
  * strict reading of the ONE read that can answer neither: when the listing fails,
  * the default answers a synthetic main made of the caller's own root (what every
  * existing caller relies on), while `failClosed: true` answers `null` — no model
@@ -731,7 +729,7 @@ async function groupOddDocs(input) {
   if (repoRoot === null) return [];
   const scope = scopeOf(opts.roots);
   const entries = await listCheckoutEntries(repoRoot, opts);
-  // S13 (T13): a caller that cannot degrade to a synthetic main asks for
+  // A caller that cannot degrade to a synthetic main asks for
   // `failClosed`; the listing it could not read is no model, never a wrong one.
   if (entries === null && opts.failClosed === true) return null;
   const checkouts = checkoutsOf(entries, repoRoot, scope, opts.all === true);
@@ -750,7 +748,7 @@ async function groupOddDocs(input) {
       docs: await deltaOf({ checkout, mainRoot: main.root, mainByRel, head, opts }),
     });
   }
-  // S1-S5: what the loop built is each group's CANDIDATE list. One copy per name
+  // What the loop built is each group's CANDIDATE list. One copy per name
   // is drawn, and the losers leave the group they came from.
   return electCopies(groups);
 }

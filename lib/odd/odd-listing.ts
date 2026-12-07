@@ -1,15 +1,15 @@
 'use strict';
-// The ONE ODD listing both surfaces draw (odd-rail-section T14, the redesign L11
-// landed after five failed verification rounds).
+// The ONE ODD listing both surfaces draw.
 //
-// The ODD panel's list and the bare `/odd` degraded select menu each derived their
-// own labels and their own order, and every round found the same class of defect on
-// both: two registered worktrees sharing a basename drew the same label and each
-// click opened the first path (L11), a document literally named like a generated
-// label collided with it, and the menu's order drifted from the panel's, so picking
-// its first entry opened a different file than the panel's first row. This module
-// removes the second derivation: `buildListing` answers ONE value — the panel draws
-// its groups and entries from it and the menu IS its `menu`, flattened from the same
+// The ODD panel's list and the bare `/odd` degraded select menu must not derive their own
+// labels and their own order: two registered worktrees sharing a basename would draw the
+// same label and each click would open the first path, a document literally named like a
+// generated label would collide with it, and the menu's order would drift from the panel's,
+// so picking its first entry would open a different file than the panel's first row. This
+// module is that ONE derivation: `buildListing` answers ONE value — the panel draws its
+// groups and entries from it and the menu IS its `menu`, flattened from the same entries in
+// the same order — so labels and order can never diverge, and no two labels can collide. No
+// consumer sorts or labels anything of its own.
 // entries in the same order — so labels and order can never diverge again, and no
 // two labels can collide. No consumer sorts or labels anything of its own.
 //
@@ -35,19 +35,19 @@
 //
 // Order is ONE comparator, `compareEntries`, exported for any consumer that needs
 // it: `mtimeMs` DESCENDING, then `name` ascending, then the CHECKOUT that holds the
-// copy, then `path` — the rule lib/odd-docs.js's `orderDocs` and lib/odd-group.js's
+// copy, then `path` — the rule lib/odd/odd-docs.ts's `orderDocs` and lib/odd/odd-group.ts's
 // `compareDocs` already apply, spelled in code units (never `localeCompare`, so every
 // host and every run agree). The panel draws its rows in exactly that order over the
-// WHOLE listing, newest document first (odd-dedupe S6), and every entry carries the
+// WHOLE listing, newest document first, and every entry carries the
 // checkout it was listed from (`checkout`) so a row can say where its copy lives.
 // The menu is the panel's order flattened group by group: main's group first, then
 // each remaining group in the order given, each group's entries already in
 // comparator order — so the menu's first entry is always the panel's first row.
 //
-// A caller may ALSO hand this module the order it already has (T16, L11): an entry
+// A caller may ALSO hand this module the order it already has: an entry
 // carrying a finite `order` uses it as the PRIMARY sort key, ascending. That is
 // what keeps 53ae2b2's degraded-menu sequence — main's documents in the order
-// lib/odd-docs.js ranks them (commit recency, then name), which is NOT their mtime
+// lib/odd/odd-docs.ts ranks them (commit recency, then name), which is NOT their mtime
 // order in a fresh clone or in two documents of the same commit — so the listing
 // preserves a rank instead of re-deriving one (it never runs git itself).
 // `compareEntries` stays the TIE-BREAK among entries of equal `order` and the whole
@@ -57,10 +57,10 @@
 // Fail closed on junk: a malformed group or entry is skipped, never thrown on; a
 // document whose time cannot be read is the OLDEST (`mtimeMs: 0`) and still
 // appears; and an EMPTY group vanishes from the result — no entries, no group — so a
-// registered worktree with no delta never draws an empty section (S10/S13).
+// registered worktree with no delta never draws an empty section.
 //
 // Pure and total: no fs, no git, no clock, no state between calls, no mutation of
-// the input. `groups` is what lib/odd-group.js's `groupOddDocs` answers; the entry
+// the input. `groups` is what lib/odd/odd-group.ts's `groupOddDocs` answers; the entry
 // fields this module reads (`path`/`name`/`mtimeMs`) are the ones it writes, so a
 // listing handed back in is the same listing.
 
@@ -328,7 +328,7 @@ function buildListing(input) {
   // The checkout each entry was listed from, disambiguated by the SAME rule the
   // labels use: one checkout alone is named as its model named it, and a set of
   // checkouts sharing a basename is named by the shortest trailing segments that
-  // tell them apart. A panel row reads this at its right edge (odd-dedupe S6), so
+// tell them apart. A panel row reads this at its right edge, so
   // two twins can never paint the same meta cell either.
   const disambiguators = disambiguatorsOf(groups);
   for (const group of groups) {

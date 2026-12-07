@@ -152,8 +152,8 @@ function bodyOf(chunks) {
   };
 }
 
-function responseOf(options = {}) {
-  const response = {
+function responseOf(options: any = {}) {
+  const response: any = {
     status: options.status === undefined ? 200 : options.status,
     headers: headerBag(options.headers),
   };

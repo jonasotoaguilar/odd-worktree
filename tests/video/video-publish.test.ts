@@ -138,7 +138,7 @@ describe('the target table', () => {
 
   test('states only shapes this package composes and its own title bound', () => {
     const aspects = Object.keys(PROFILES);
-    for (const [id, target] of Object.entries(PUBLISH.TARGETS)) {
+    for (const [id, target] of Object.entries(PUBLISH.TARGETS) as [string, any][]) {
       assert.equal(target.id, id, `${id} carries its own id`);
       assert.ok(target.shapes.length > 0, `${id} takes at least one shape`);
       for (const shape of target.shapes) {
@@ -151,7 +151,7 @@ describe('the target table', () => {
   });
 
   test('takes the duration cap from the profile, never from a number of its own', () => {
-    for (const [aid, target] of Object.entries(PUBLISH.TARGETS)) {
+    for (const [aid, target] of Object.entries(PUBLISH.TARGETS) as [string, any][]) {
       for (const shape of target.shapes) {
         assert.equal(
           PUBLISH.capFor(target, shape),

@@ -131,7 +131,7 @@ function settingsStore({ global = {}, project = {} } = {}) {
  * with a `done` that resolves the overlay promise — and `ui.select` answers from a queue a test
  * fills. Every notice, confirmation, install, status line and render request is recorded.
  */
-function createHost(options = {}) {
+function createHost(options: any = {}) {
   const store = options.store ?? settingsStore();
   const states = options.states ?? {};
   const confirmation = options.confirmation ?? null;

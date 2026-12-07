@@ -95,7 +95,7 @@ function framesFor({ width, height, channel = 3, count = 2 }) {
   return Array.from({ length: count }, () => ({ width, height, channel, data }));
 }
 
-function fakeBinding({ generate: answer } = {}) {
+function fakeBinding({ generate: answer }: any = {}) {
   const seen = { created: [], generated: [], aborted: 0, closed: 0 };
   const binding = {
     StableDiffusionContext: {
@@ -122,7 +122,7 @@ function fakeBinding({ generate: answer } = {}) {
 
 // The ffmpeg/ffprobe seam: every child is recorded, the encode writes the output file it names so
 // the digest and the probe have a real file, and the probe answers the clip's own numbers.
-function makeTool(overrides = {}) {
+function makeTool(overrides: any = {}) {
   const root = overrides.root ?? scratchDir();
   const workspaceRoot = path.join(root, 'video');
   const cacheRoot = path.join(root, 'cache');
@@ -153,7 +153,7 @@ function makeTool(overrides = {}) {
   const bindingState = overrides.bindingState ?? fakeBinding();
   const binding = bindingState.binding;
   const probes = overrides.probes ?? {};
-  const deps = {
+  const deps: any = {
     env: {},
     roots: { workspaceRoot, cacheRoot, installRoot: path.join(root, 'models') },
     tempRoot,
@@ -191,7 +191,7 @@ function makeTool(overrides = {}) {
 }
 
 const ctx = { cwd: process.cwd() };
-const call = (tool, params, signal) => tool.execute('call-1', params, signal, undefined, ctx);
+const call = (tool, params, signal?) => tool.execute('call-1', params, signal, undefined, ctx);
 
 const REQUEST = Object.freeze({ operation: 'video_generate', slug: 'demo', prompt: PROMPT, confirm: true });
 

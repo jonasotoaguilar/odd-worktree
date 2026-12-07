@@ -70,7 +70,7 @@ const [Q4_MODEL, Q4_ENCODER, VAE_22] = componentsOf(Q4);
 const SMALL_VAE = componentsOf(SMALL)[2];
 
 /** One component on disk, sparse, with its marker: the state an install leaves behind. */
-function layComponent(root, component, options = {}) {
+function layComponent(root, component, options: any = {}) {
   const bytes = options.bytes === undefined ? component.bytes : options.bytes;
   const marker = options.marker === undefined ? component.sha256 : options.marker;
   fs.mkdirSync(modelsDir(root), { recursive: true });

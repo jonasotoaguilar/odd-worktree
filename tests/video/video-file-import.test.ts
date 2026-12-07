@@ -109,7 +109,7 @@ function ownedFile(name, bytes) {
   return { own, file };
 }
 
-function makeTool(overrides = {}) {
+function makeTool(overrides: any = {}) {
   const root = overrides.root ?? scratchDir();
   const workspaceRoot = path.join(root, 'video');
   const cacheRoot = path.join(root, 'cache');

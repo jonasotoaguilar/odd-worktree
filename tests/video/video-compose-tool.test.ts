@@ -108,7 +108,7 @@ const TIMELINE_WITH_AUDIO = Object.freeze({
  * answers the two shapes the real seams ask for: the probe's `key=value` lines and the duration
  * seam's single value.
  */
-function makeTool(overrides = {}) {
+function makeTool(overrides: any = {}) {
   const root = overrides.root ?? scratchDir();
   const workspaceRoot = path.join(root, 'ws');
   const state = overrides.state ?? {};
@@ -180,7 +180,7 @@ function makeTool(overrides = {}) {
 }
 
 /** A production on disk: three recorded assets with real digests, a manifest and a timeline. */
-function production({ root, timeline = TIMELINE }) {
+function production({ root, timeline = TIMELINE }: any) {
   const workspace = openWorkspace({ root: path.join(root, 'ws'), slug: SLUG });
   workspace.ensure();
   const bodies = { 'intro.png': 'png-bytes', 'voice.wav': 'voice-bytes', 'music.mp3': 'music-bytes' };

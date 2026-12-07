@@ -272,7 +272,7 @@ describe('the segment contract', () => {
   test('a transition is a cut with no duration or a crossfade both joined segments can hold', () => {
     const withJunction = (first, second) =>
       timelineModule.validateTimeline({ segments: [first, second], width: 1920, height: 1080, fps: 30 });
-    const image = (id, duration, transition_in) => ({ id, kind: 'image', file: `${id}.png`, duration, transition_in });
+    const image = (id, duration, transition_in?) => ({ id, kind: 'image', file: `${id}.png`, duration, transition_in });
 
     refuses(
       () => withJunction(image('a', 2), image('b', 2, { type: 'cut', duration: 1 })),
@@ -468,7 +468,7 @@ describe('the ffmpeg argv of one cut', () => {
   const UPSCALE = 'scale=3840:2160:flags=lanczos';
 
   /** The exact array, written out here so a change to it has to be a change to this test. */
-  function expectedArgv({ assetsDir, output, subtitlesFile }) {
+  function expectedArgv({ assetsDir, output, subtitlesFile }: any) {
     const graph = [
       `[0:v]${FIT},${PAD},setsar=1,${UPSCALE},` +
         'zoompan=z=1+0.2*on/74:x=iw/2-(iw/zoom/2):y=ih/2-(ih/zoom/2):d=1:s=1920x1080:fps=30,' +
@@ -659,7 +659,7 @@ describe('rendering one cut', () => {
   }
 
   /** The seam every render goes through: the binary, the argv, and the options it was given. */
-  function recorder(outcome) {
+  function recorder(outcome?) {
     const calls = [];
     return {
       calls,

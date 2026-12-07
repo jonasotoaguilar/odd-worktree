@@ -1,8 +1,8 @@
 'use strict';
 // The seam that makes `bash_background`, `monitor`, `job_stop` and `job_list` this package's
-// jobs card (`lib/jobs-card.js`).
+// jobs card (`./jobs-card.ts`).
 //
-// Shaped like `lib/file-card-resolver.js`: the host resolves drawing through
+// Shaped like `../files/file-card-resolver.ts`: the host resolves drawing through
 // `pi.registerToolRenderer((toolName, next) => …)`, where `next()` is what the remaining
 // resolvers and then the registered tool would draw. This module REGISTERS NOTHING, EXECUTES
 // NOTHING and SHADOWS NOTHING: it chooses renderers for the four job tools and hands every
@@ -12,7 +12,7 @@
 // its switch is off; these four tools have NO renderer of their own — Pi draws its own plain
 // fallback for them — so there is nothing to forward to. The card draws that fallback itself
 // while the line says anything but `activity` (the host's box around the host's
-// `createCallFallback()`/`createResultFallback()` text, reproduced in `lib/file-card.js`), and
+// `createCallFallback()`/`createResultFallback()` text, reproduced in `../files/file-card.ts`), and
 // its own rows while the line says `activity`. Both are decided on EVERY paint, inside the
 // component, because Pi resolves a tool's renderers ONCE when it mounts the card
 // (`interactive-mode.js` builds `ToolExecutionComponent` with the definition it resolved) and

@@ -1,7 +1,7 @@
 'use strict';
-// The seam that makes `image_generate` this package's image card (`lib/image-generation/card.ts`).
+// The seam that makes `image_generate` this package's image card (`./card.ts`).
 //
-// Shaped like `lib/jobs-card-resolver.js`, and for the same reason: the host resolves drawing
+// Shaped like `../cards/jobs-card-resolver.ts`, and for the same reason: the host resolves drawing
 // through `pi.registerToolRenderer((toolName, next) => …)`, where `next()` is what the remaining
 // resolvers and then the registered tool would draw. This module REGISTERS NOTHING, EXECUTES NOTHING
 // and SHADOWS NOTHING: it chooses renderers for the one image tool and hands every other row back
@@ -11,7 +11,7 @@
 // switch is off; `image_generate` has NO renderer of its own — Pi draws its own plain fallback for
 // it — so there is nothing to forward to. The card draws that fallback itself while the line says
 // anything but `activity` (the host's box around the host's `createCallFallback()` /
-// `createResultFallback()` text, reproduced in `lib/file-card.js`), and its own rows while the line
+// `createResultFallback()` text, reproduced in `../files/file-card.ts`), and its own rows while the line
 // says `activity`. Both are decided on EVERY paint, inside the component, because Pi resolves a
 // tool's renderers ONCE when it mounts the card (`interactive-mode.js` builds `ToolExecutionComponent`
 // with the definition it resolved) and never asks again: a switch flipped while a card is already on
@@ -133,11 +133,6 @@ function createImageCardResolver(options) {
   }
 }
 
-/**
- * The extension's one-line wiring point: register through the host's hook when it has one and report
- * the outcome rather than throwing. A host without `registerToolRenderer` draws its own rows and
- * loses nothing (no card is registered, no tool is defined, no command is added).
- */
 // The host's own seams for the card: its measurement function and its theme, both optional and both
 // checked where they are read.
 interface ImageCardDeps {
@@ -145,6 +140,11 @@ interface ImageCardDeps {
   theme?: any;
 }
 
+/**
+ * The extension's one-line wiring point: register through the host's hook when it has one and report
+ * the outcome rather than throwing. A host without `registerToolRenderer` draws its own rows and
+ * loses nothing (no card is registered, no tool is defined, no command is added).
+ */
 function registerImageCard(pi, deps: ImageCardDeps = {}) {
   if (typeof pi?.registerToolRenderer !== 'function') return { registered: false, resolver: undefined };
   try {

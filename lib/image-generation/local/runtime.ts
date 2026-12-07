@@ -1,5 +1,5 @@
 'use strict';
-// image-generation T14 (S12): the ONE in-process local generation, through an INJECTED binding.
+// The ONE in-process local generation, through an INJECTED binding.
 //
 // What this module owns: one generation of one image by one curated local model. It never requires
 // the native module, never downloads, never reaches the network and never writes a file: the caller
@@ -41,13 +41,12 @@
 //     per-call argument, so a per-call progress report would mean stealing the host process's
 //     callback. This module does not touch it, and a local generation reports no progress; the
 //     tool's own answer is the only report.
-//   - The three things this build needed are all expressible here: `seed` and `width`/`height` are
-//     per-call options, `sampleParams.sampleSteps` is the step count, and `abort()` stops the run.
-//     Nothing is refused for want of them. What does NOT exist is the shape this module was first
-//     written against and must never assume again: there is no synchronous `loadModel`, no
-//     `cancel(model)` without a context, and no single `'<width>x<height>'` string — the context is
-//     created asynchronously, the catalog's size is split into `width` and `height`, and the stop
-//     path is the context's own `abort()`, with the context always closed afterwards.
+//   - The surface above is all this build needs: `seed` and `width`/`height` are per-call options,
+//     `sampleParams.sampleSteps` is the step count, and `abort()` stops the run. What does NOT
+//     exist, and must never be assumed: there is no synchronous `loadModel`, no `cancel(model)`
+//     without a context, and no single `'<width>x<height>'` string — the context is created
+//     asynchronously, the catalog's size is split into `width` and `height`, and the stop path is
+//     the context's own `abort()`, with the context always closed afterwards.
 // Nothing else of the binding is read, and no adapter error message ever leaves this module: one
 // fixed sentence per failure is.
 //
@@ -61,7 +60,7 @@
 // Where the weights are: the catalog's entry plus the models root the caller injects, resolved
 // through `./store.ts`'s own `listInstalled` — the ONE place that names and validates the files an
 // install wrote — so this module never derives a path of its own, and a model that is not installed
-// is `not_installed` before a context is opened. T29 (S33b): the entry's components are handed to the
+// is `not_installed` before a context is opened. The entry's components are handed to the
 // binding BY ROLE (`modelPath`, `diffusionModelPath`, `vaePath`, `clipLPath`, `clipGPath`,
 // `t5xxlPath`, `llmPath`), its LoRA files travel to `generateImage` as `loras: [{ path, multiplier }]`,
 // its trigger words are prepended to the prompt exactly once, and its own steps, CFG and sampler are
@@ -76,7 +75,7 @@ const zlib = require('node:zlib');
 const { LOCAL_MODELS, localModel } = require('./catalog.ts');
 const store = require('./store.ts');
 
-// T29 (S33b): the binding's OWN option name for each catalog role, read from
+// The binding's OWN option name for each catalog role, read from
 // `stable-diffusion-cpp-node-api` 0.15.0's `ContextOptions` and its `docs/API.md` ("use `modelPath`
 // for single-file models (ckpt, safetensors, full gguf)", "use `diffusionModelPath` only for
 // standalone diffusion-only component files", plus `vaePath`, `clipLPath`, `clipGPath`, `t5xxlPath`
@@ -230,7 +229,7 @@ function isRequest(value) {
 
 // The installed files of one entry, through the store's own listing: the ONE place the catalog's file
 // names and the root's symlink rules are decided, so this module names no path of its own. The listing
-// resolves the entry's whole closure (T29), so a LoRA preset also carries its base checkpoint's file
+// resolves the entry's whole closure, so a LoRA preset also carries its base checkpoint's file
 // and a Z-Image entry carries its VAE and its text encoder. Nothing installed is `null`, which the
 // caller turns into `not_installed`; a root the store refuses is the same refusal.
 function installedAssets(entry, modelsRoot) {
@@ -268,7 +267,7 @@ function loraOptions(loras) {
     : { path: lora.path }));
 }
 
-// T29 (S33b): the entry's own sampler and CFG reach the sampler with the step count. The binding's
+// The entry's own sampler and CFG reach the sampler with the step count. The binding's
 // `SampleParams` (0.15.0) takes `sampleSteps`, `sampleMethod` and `guidance: { txtCfg }`, and its
 // `docs/API.md` documents `txtCfg` as the "Text guidance scale (CFG)". A field the entry leaves
 // `null` is not sent at all, so the binding's own default stays the binding's.
@@ -288,7 +287,7 @@ function sampleParamsOf(entry, steps) {
   return sampleParams;
 }
 
-// T29 (S33b): the entry's trigger words or prompt prefix, prepended EXACTLY once: a prompt that
+// The entry's trigger words or prompt prefix, prepended EXACTLY once: a prompt that
 // already starts with the prefix is not given a second copy.
 function composePrompt(entry, prompt) {
   const prefix = typeof entry.promptPrefix === 'string' ? entry.promptPrefix.trim() : '';

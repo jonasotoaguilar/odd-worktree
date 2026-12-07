@@ -1,12 +1,12 @@
 'use strict';
-// image-generation S3: `image_generate` drawn on this package's card substrate
-// (`lib/shell-card.js`), in whichever style the shell has chosen.
+// `image_generate` drawn on this package's card substrate (`../cards/shell-card.ts`), in whichever
+// style the shell has chosen.
 //
 // The tool ships no renderer of its own, so Pi draws its plain default box and the conversation's
 // card style (neon or float) never reaches it. This module is the drawing half;
-// `lib/image-generation/card-resolver.ts` decides WHEN it is used — only while the shell API's
+// `./card-resolver.ts` decides WHEN it is used — only while the shell API's
 // `Card tool` line answers `activity` for the tool being drawn. It is shaped like the jobs card
-// (`lib/jobs-card.js`), which draws the four job tools for the same reason, and shares its helpers
+// (`../cards/jobs-card.ts`), which draws the four job tools for the same reason, and shares its helpers
 // (tone, expand hint, theme fallback, result text, the bounded body preview), so the cards read as
 // one family.
 //
@@ -31,7 +31,7 @@
 //     only read. No settings document is opened — the card has no model of its own to consult.
 //
 // Rendering never throws: a theme, an argument or an answer that fails hands the row back to Pi's
-// own drawing (`lib/file-card.js` reproduces it) instead of breaking the session's transcript.
+// own drawing (`../files/file-card.ts` reproduces it) instead of breaking the session's transcript.
 
 const {
   CARD_TONE,
@@ -166,8 +166,6 @@ function rememberAnswer(state, answer) {
   state[ANSWER_MARK] = Object.freeze({ model: answer.model });
 }
 
-// ---- the drawing ----
-
 /**
  * The body rows of either half: the caller's PLAIN text, bounded collapsed, whole expanded and
  * withheld at the `minimal` level (`fileResultRows`, the reader every card of this package shares).
@@ -241,8 +239,7 @@ function imageResultCardRows(answer, partial, expanded, context, paint, metrics,
 /**
  * The rows Pi's own drawing states for one half while the line says anything but `activity`, or for
  * an answer this card cannot read: the host's fallback text inside the host's own box, reproduced by
- * `lib/file-card.js` because Pi builds those rows inside its own component and publishes neither.
- */
+ * `../files/file-card.ts` because Pi builds those rows inside its own component and publishes neither. */
 function hostRows(slot, seams, shell, context, paint, width, input) {
   return hostFallbackRows({ slot, tool: IMAGE_TOOL, ...input, width, context, paint, seams, shell });
 }

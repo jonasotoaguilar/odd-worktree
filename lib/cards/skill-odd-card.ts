@@ -1,5 +1,5 @@
 'use strict';
-// T1 (S1): the file a `read`/`edit`/`write` call names — a skill or an ODD artifact —
+// The file a `read`/`edit`/`write` call names — a skill or an ODD artifact —
 // as the card identity that call heads with. Pure classification and the two call
 // shapes a file card states: the line range only a read asked for, and the Markdown
 // document a read, a write or an edit draws.
@@ -41,7 +41,7 @@ const MARKDOWN_NAME = /\.md$/i;
 
 // The three tools a file card claims, and the one source of that claim: this module
 // states which files wear an identity, and a card may only head a call whose path has
-// one. `lib/file-card.js` registers exactly these, and `lib/bash-design.js` asks the
+// one. `../files/file-card.ts` registers exactly these, and `../bash/bash-design.ts` asks the
 // same list so the two designs never disagree about who owns a row.
 const FILE_CARD_TOOLS = Object.freeze(['read', 'edit', 'write']);
 
@@ -106,7 +106,7 @@ function fileCardName(path) {
  * workspace already knows. Components are joined on `/` so a POSIX and a Windows path
  * read alike. The marker is the LAST `skills` folder, which is the one the identity
  * itself comes from, and a path with no such folder (or nothing after it) falls back to
- * the file's own name — exactly what the collapsed heading named before.
+ * the file's own name.
  */
 function fileCardSkillPath(path) {
 	if (typeof path !== 'string') return '';

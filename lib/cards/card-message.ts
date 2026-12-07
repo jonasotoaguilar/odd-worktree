@@ -2,10 +2,10 @@
 // card-message: ONE `Card message` line on the shell API's own `Cards` page, with the values
 // `default` and `chat`, and the reader the user prompt card and the identity prompt ask.
 //
-// WHAT THE LINE DRAWS (S9 of card-message-fixes): the USER'S OWN INPUT, as a card, and nothing
+// WHAT THE LINE DRAWS: the USER'S OWN INPUT, as a card, and nothing
 // else. That one prompt card is the whole coverage of the line.
 //
-// A DESIGN LINE, LIKE `Card file` (D1). The line is a shell API tool-design line (`message`, the row
+// A DESIGN LINE, LIKE `Card file`. The line is a shell API tool-design line (`message`, the row
 // `Card message`) carrying ONE design, `chat`; the shell API adds the reserved `default` itself, owns
 // the row, the preview and the stored choice, and repaints on a change. A user prompt is no tool, so
 // the design names ONE coverage-only tool nobody ever calls (`odd-worktree.message-card`, the way
@@ -13,11 +13,9 @@
 // it, and the prompt card asks it per paint through `api.resolveToolDesignSelection`. `apply` paints
 // nothing: the card draws itself.
 //
-// NOTHING SELECTED ON A FIRST RUN. S8: the line reads `native` (the row's own `default`) until the
-// human picks `chat`; this module writes no selection at all. The line used to be an Off/On row kept in
-// this package's own `card-message` document (`{ schema: 1, on: <boolean> }`), and that retired
-// document is no longer read or mapped onto the line: whatever it once said, an untouched line stays
-// `default`. A choice the human makes on the line is the shell API's to store and to keep.
+// NOTHING SELECTED ON A FIRST RUN. The line reads `native` (the row's own `default`) until the
+// human picks `chat`; this module writes no selection at all. A choice the human makes on the line is
+// the shell API's to store and to keep.
 //
 // READ LIVE, NEVER CACHED, FAIL CLOSED. `cardMessageOn()` asks the shell API inside the prompt
 // card's own paint: only an explicit `design` answer naming this package's design draws a card. No published
@@ -62,7 +60,7 @@ let designDisposer = null;
 /**
  * Register the `chat` design on a shell API that can take a tool design and answer the per-paint
  * reader, and hand back the idempotent disposer, or `null` when it is absent, too old for either, or
- * refuses the registration. Nothing is selected on the first run (S8): the line stays `native`, the
+ * refuses the registration. Nothing is selected on the first run: the line stays `native`, the
  * row's own `default`, until the human picks `chat`. Never throws.
  */
 function registerCardMessageDesign(api) {

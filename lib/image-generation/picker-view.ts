@@ -1,33 +1,31 @@
 'use strict';
-// T27/T31 (S17, S18, S19, S31a, S31b — image-generation): the ONE picker `/image-generation` mounts,
-// built as a pure component: `state + key -> new state / effect` and `render(width) -> lines`, so
-// every rule it owns is provable without a TUI. The host contract is the same one the warp views
-// use — `{ render(width), handleInput(data), invalidate(), state }` — and the only way out is the
+// The ONE picker `/image-generation` mounts, built as a pure component: `state + key -> new state /
+// effect` and `render(width) -> lines`, so every rule it owns is provable without a TUI. The host
+// contract is the same one the warp views use — `{ render(width), handleInput(data), invalidate(), state }` — and the only way out is the
 // injected `done(effect)`, called at most once per mount.
 //
-// SCREENS (S17), opened top to bottom in the `/warp` panel style:
-//   entry     exactly TWO focusable rows — `External providers` and `Local models`. The old flat
-//             list made the two section HEADINGS focusable; they are not rows any more.
+// SCREENS, opened top to bottom in the `/warp` panel style:
+//   entry     exactly TWO focusable rows — `External providers` and `Local models`.
 //   external  one row per external provider, carrying its readiness and the model in effect.
 //   local     one row per catalog model, carrying `installed` / `not installed` and its size.
-//   confirm   (S1) the `Install <model>?` question of one local row, as a page of THIS panel: the
+//   confirm   the `Install <model>?` question of one local row, as a page of THIS panel: the
 //             facts the caller hands in with the row, esc back to the list, enter to answer it.
-// Above them, two header lines (S19): the SELECTED PROVIDER and the SELECTED MODEL. Both are handed
+// Above them, two header lines: the SELECTED PROVIDER and the SELECTED MODEL. Both are handed
 // in by the caller, which reads them with the same resolver the tool uses
-// (`lib/image-generation/selection.ts`), so the header can never disagree with what a call would
-// use. T31: the provider line also names the SCOPE that supplies it — `provider: codex · project`
-// or `· global` — and a resolved (or absent) choice carries no scope suffix. S7: the model line does
+// (`./selection.ts`), so the header can never disagree with what a call would
+// use. The provider line also names the SCOPE that supplies it — `provider: codex · project`
+// or `· global` — and a resolved (or absent) choice carries no scope suffix. The model line does
 // the same for the model's OWN document (`model: gpt-6-astra · project`). A local selection reads
 // `provider: local` and the model is that local model's label.
 //
-// KEYS (S18, S31a, S31b), per screen and exactly as the legend says:
+// KEYS, per screen and exactly as the legend says:
 //   entry     ↑/↓ (and j/k) move, enter opens the focused list, esc closes.
-//   external  ↑/↓ move, enter opens that provider's model choice when it is READY (T31); enter on a
+//   external  ↑/↓ move, enter opens that provider's model choice when it is READY; enter on a
 //             provider that is NOT ready leaves through one `login` effect instead, so the caller
-//             can hand the person to Pi's own `/login` (S31b). `d` makes it the GLOBAL default
+//             can hand the person to Pi's own `/login`. `d` makes it the GLOBAL default
 //             provider, `s` the PROJECT one, esc goes back to the entries.
 //   local     ↑/↓ move, enter installs or removes, `d` the global default, `s` the project one, esc
-//             back. S1: enter on a row that is NOT installed opens its confirmation page first; enter
+//             back. enter on a row that is NOT installed opens its confirmation page first; enter
 //             there answers it and starts the download in this same panel, esc returns to the list.
 //   confirm   enter answers the install question, esc back to the local list.
 // `d` and `s` ask the injected `canSelect` first. When it says no, the refusal sentence is handed
@@ -45,7 +43,7 @@
 // A `d`/`s` refusal is NOT an effect that leaves: `handleInput` returns it so a suite can read it,
 // and the caller's `onRefuse` receives the same sentence.
 //
-// T36 (S36): `enter` on a local row runs its install or removal through the injected `install(id,
+// `enter` on a local row runs its install or removal through the injected `install(id,
 // onProgress)` seam and the panel STAYS MOUNTED, so the block under the list is fed by `update()`
 // while the bytes arrive instead of by remounting per tick. While that runs the panel's one key is
 // the cancel (`cancelInstall`), the block shows the phase and the bar, and the view settles with the
@@ -54,7 +52,7 @@
 // clears it. Nothing about the download is read here: the view draws only what `update` is handed.
 //
 // The module is pure: no fs, no registry, no clock and no timer, and no import of its own beyond the
-// shared palette in `lib/tui-paint.js` and the catalog's one byte formatter, and every row line
+// shared palette in `../shared/tui-paint.ts` and the catalog's one byte formatter, and every row line
 // arrives already composed. Rendering truncates with an ellipsis and never exceeds the width it is
 // given; focus is marked with the monochrome `▸` as well as the theme band, so state is never
 // carried by colour alone.
@@ -63,7 +61,7 @@ const { stripAnsi } = require('../odd/odd-markdown.ts');
 const catalog = require('./local/catalog.ts');
 const palette = require('../shared/tui-paint.ts');
 
-// S17's two entries, spelled once for the rows, the titles and the tests.
+// The two entries of the entry screen, spelled once for the rows, the titles and the tests.
 const EXTERNAL_ENTRY = 'External providers';
 const LOCAL_ENTRY = 'Local models';
 const PANEL_TITLE = 'Image generation';
@@ -75,8 +73,8 @@ const LOCAL_SELECTION_PREFIX = 'local:';
 const MIN_WIDTH = 24;
 const FIXED_ROWS = 7;
 
-// T36 (S36): the install block. 24 cells, filled in the accent role and empty in the dim one, is the
-// shape gentle-shell's own download view draws (`lib/voice-ui.ts`), and the phases are the ones the
+// The install block. 24 cells, filled in the accent role and empty in the dim one, is the
+// shape gentle-shell's own download view draws, and the phases are the ones the
 // store and its transport really enter — `downloading` while bytes arrive, `verifying` while the
 // digest is checked, `publishing` while the `.partial` takes the entry's name.
 const PROGRESS_BAR = 24;
@@ -85,13 +83,13 @@ const DEFAULT_AVAILABLE_ROWS = 24;
 const NO_BINDING = 'That is not an image provider this build knows, so it cannot be the image provider.';
 
 const SCREENS = Object.freeze(['entry', 'external', 'local', 'confirm']);
-// T31 (S31a): which document supplies the effective provider. `resolved` (the resolver's own
+// Which document supplies the effective provider. `resolved` (the resolver's own
 // choice) and `none` carry no scope suffix in the header.
 const SCOPES = Object.freeze(['project', 'global', 'resolved', 'none']);
 
-// T31 (S31a): the footer of each screen, exactly as the legend spells it. `s` is no longer the
-// model key — it selects the PROJECT provider — so `d`/`s` now read `d global` / `s project`.
-// `priority` decides what a narrow legend drops first, and `esc` always outlives the other tokens.
+// The footer of each screen, exactly as the legend spells it: `d` selects the GLOBAL provider and
+// `s` the PROJECT one. `priority` decides what a narrow legend drops first, and `esc` always
+// outlives the other tokens.
 const LEGENDS = Object.freeze({
   entry: Object.freeze([
     Object.freeze({ key: '↑↓', text: '↑↓ move', short: '↑↓', priority: 60 }),
@@ -112,14 +110,14 @@ const LEGENDS = Object.freeze({
     Object.freeze({ key: 's', text: 's project', short: 's project', priority: 30 }),
     Object.freeze({ key: 'esc', text: 'esc back', short: 'esc back', priority: 70 }),
   ]),
-  // S1: the confirmation page offers exactly the two keys it honours.
+  // The confirmation page offers exactly the two keys it honours.
   confirm: Object.freeze([
     Object.freeze({ key: 'enter', text: 'enter install', short: 'enter', priority: 50 }),
     Object.freeze({ key: 'esc', text: 'esc back', short: 'esc back', priority: 80 }),
   ]),
 });
 
-// T36 (S36): while a local install runs, `esc` is the cancel and no other key acts, so the legend
+// While a local install runs, `esc` is the cancel and no other key acts, so the legend
 // says exactly that one key.
 const CANCEL_LEGEND = Object.freeze([
   Object.freeze({ key: 'esc', text: 'esc cancel', short: 'esc cancel', priority: 80 }),
@@ -162,7 +160,7 @@ function measure(helpers, text) {
   return [...stripAnsi(text)].length;
 }
 
-// S19: truncate with an ellipsis rather than wrap, and never past the width given.
+// Truncate with an ellipsis rather than wrap, and never past the width given.
 function fit(helpers, text, width) {
   const clean = String(text).split('\n')[0] ?? '';
   if (measure(helpers, clean) <= width) return clean;
@@ -331,10 +329,10 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
   const state = {
     screen: SCREENS.includes(opts.screen) ? opts.screen : 'entry',
     cursor: 0,
-    // T36 (S36): the last progress report while a local row's install runs, and whether one runs.
+    // The last progress report while a local row's install runs, and whether one runs.
     progress: null,
     installing: false,
-    // S1: the local row whose install question is on screen, with the facts the caller handed in.
+    // The local row whose install question is on screen, with the facts the caller handed in.
     confirm: null,
   };
 
@@ -375,7 +373,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
   function rowsOf(screen) {
     if (screen === 'external') return externals === null ? [] : externals;
     if (screen === 'local') return locals === null ? [] : locals;
-    // S1: a confirmation line is drawn like a row, and none of them is focusable.
+    // A confirmation line is drawn like a row, and none of them is focusable.
     if (screen === 'confirm') {
       const pending = state.confirm;
       if (pending === null) return [];
@@ -400,7 +398,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     return id;
   }
 
-  // S19/T31/S7: the two header lines. `provider: none` / `model: none` when nothing is selected,
+  // The two header lines. `provider: none` / `model: none` when nothing is selected,
   // `local` for a local model's provider half, and the id the tool and the settings document use for
   // an external one. Each half names the SCOPE of its own document (`· project` or `· global`), so a
   // provider stored for the project and a model stored globally read as exactly that; a resolved,
@@ -410,7 +408,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     if (selectedProvider === '') return { provider: 'none', model: 'none' };
     const scope = selectedScope === 'project' || selectedScope === 'global' ? ` · ${selectedScope}` : '';
     if (selectedProvider.startsWith(LOCAL_SELECTION_PREFIX)) {
-      // S7: a local selection has ONE document for both halves, so both halves name that same scope.
+      // A local selection has ONE document for both halves, so both halves name that same scope.
       return {
         provider: `local${scope}`,
         model: `${localLabel(selectedProvider.slice(LOCAL_SELECTION_PREFIX.length))}${scope}`,
@@ -424,7 +422,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     return { provider: `${selectedProvider}${scope}`, model: `${entry.model}${modelScope}` };
   }
 
-  // S8: the root title is the panel's name and nothing else — its two entries are not "sections".
+  // The root title is the panel's name and nothing else — its two entries are not "sections".
   // Each sub-panel counts what it lists, and the confirmation page names the question it asks.
   function title() {
     if (state.screen === 'confirm') {
@@ -474,7 +472,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     return effect;
   }
 
-  // S31b: a provider that is NOT ready cannot open a model choice — the person needs the login
+  // A provider that is NOT ready cannot open a model choice — the person needs the login
   // first. The panel closes and the caller prefills Pi's own `/login` for this provider.
   function handOffToLogin() {
     if (state.screen !== 'external') return undefined;
@@ -485,7 +483,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     return effect;
   }
 
-  // T31: enter on a READY provider opens its model choice, exactly as before; on one that is not
+  // enter on a READY provider opens its model choice; on one that is not
   // connected it hands off to the login instead.
   function enterExternal() {
     const row = focusedRow();
@@ -493,7 +491,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     return row.ready === true ? chooseModel() : handOffToLogin();
   }
 
-  // T36 (S36): the latest progress report, handed in by the caller while the download runs. It only
+  // The latest progress report, handed in by the caller while the download runs. It only
   // replaces state and asks for a repaint: nothing is read, probed or re-listed here.
   function update(progress) {
     if (settled) return;
@@ -503,11 +501,11 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     requestPaint();
   }
 
-  // T36 (S36): enter on a local row runs the install (or the removal) IN the panel, through the
+  // enter on a local row runs the install (or the removal) IN the panel, through the
   // caller's own seam, so the block can be fed while the bytes arrive. The seam's answer is the
   // only thing that ends it, and it ends on one path: clear the block and settle with `refresh`,
   // so the caller mounts the panel again with the ground read fresh and the row telling the truth.
-  // S1: a row whose confirmation THIS panel answered says so, so the caller does not draw that
+  // A row whose confirmation THIS panel answered says so, so the caller does not draw that
   // question a second time behind the panel.
   function runLocal(row, confirmed?) {
     if (install === null || state.installing) return;
@@ -528,7 +526,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     Promise.resolve(started).then(settle, settle);
   }
 
-  // S1: the install question of one local row, as a page of this panel. The facts travel WITH the
+  // The install question of one local row, as a page of this panel. The facts travel WITH the
   // row (the caller composes them from the catalog), so this module still reads nothing.
   function openConfirmation(row) {
     const lines = Array.isArray(row.confirmation)
@@ -588,7 +586,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     requestPaint();
   }
 
-  // S18/S31a: `d` makes the focused entry the GLOBAL default provider and `s` the PROJECT one,
+  // `d` makes the focused entry the GLOBAL default provider and `s` the PROJECT one,
   // each only when it is ready or installed. Otherwise the refusal sentence is posted through
   // `onRefuse` as a one-line notice and NOTHING changes — no effect leaves, so the caller cannot
   // write a provider it was refused.
@@ -650,8 +648,8 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     if (state.screen === 'local' && keyMatches(helpers, data, ['enter', 'return'])) {
       const row = focusedRow();
       if (row !== null) {
-        // S1: a model that is not installed asks first, in this panel; an installed one keeps the
-        // removal question it has always had.
+        // A model that is not installed asks first, in this panel; an installed one asks the
+        // removal question directly.
         if (row.installed === true) runLocal(row);
         else openConfirmation(row);
       }
@@ -702,7 +700,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     return `${border('│')} ${body} ${border('│')}`;
   }
 
-  // T36 (S36): a row whose own roles are already decided — the bar paints its filled and empty cells
+  // A row whose own roles are already decided — the bar paints its filled and empty cells
   // itself — so the frame must not paint over them.
   function blockRow(width, text) {
     return `${border('│')} ${rowBody(width, text)} ${border('│')}`;
@@ -719,7 +717,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
     return null;
   }
 
-  // T36 (S36): the block itself — one line naming the phase and the component being fetched, and,
+  // The block itself — one line naming the phase and the component being fetched, and,
   // when there is a total to divide by, the 24-cell bar under it. A source that declared no length
   // gets no percentage and no bar: nothing here invents a denominator.
   function progressBlock(width) {
@@ -776,7 +774,7 @@ function createImagePickerView(options: ImagePickerViewOptions = {}) {
       return { rows, start: 0, shown: [], up: 0, down: 0, empty: line, cursor: 0 };
     }
     const cursor = state.screen === 'confirm'
-      ? -1 // S1: a confirmation line is not a row a person selects, so none carries the mark.
+      ? -1 // A confirmation line is not a row a person selects, so none carries the mark.
       : Math.min(Math.max(0, state.cursor), total - 1);
     let visible = Math.min(Math.max(1, area), total);
     for (let step = 0; step < 4; step += 1) {

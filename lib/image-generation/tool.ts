@@ -1,8 +1,6 @@
 'use strict';
-// image-generation T3 (S1, S3, S4): the ONE model-facing image tool.
-//
-// What it is: `image_generate`, a single tool whose schema and description are fixed when it
-// registers. Since T26 (S16) it has NO provider and NO model parameter: it always dispatches through
+// The ONE model-facing image tool, `image_generate`, whose schema and description are fixed when it
+// registers. It has NO provider and NO model parameter: it always dispatches through
 // the provider `/image-generation` selected and the model stored for it, which is what makes the choice
 // the person made in Pi the one every call uses. Pi has no model registry when the tool registers
 // (only `ctx.modelRegistry` at the call), so the selection is resolved PER CALL from Pi's own LOCAL
@@ -10,8 +8,8 @@
 // the first ready external provider in roster order, else the first installed local model when the
 // runtime binding resolves, else nothing — and "nothing" is a refusal naming where to configure one.
 // The resolved provider is persisted so it stays until it stops being ready, and a provider that
-// becomes ready later never takes over. Still no per-turn refresh, no model listing tool, no status
-// command and no background probe.
+// becomes ready later never takes over. There is no per-turn refresh, no model listing tool, no
+// status command and no background probe.
 //
 // Where the work lives: the credential resolver is `./auth.ts` — the `codex-images` login Pi
 // lists in its own `/login` menu, or the ChatGPT/Codex account login Pi already stores when that
@@ -27,14 +25,14 @@
 // still loads every other surface of the package, and so a test injects its own seams without
 // touching a credential file or the network.
 //
-// Where the original goes (T7): by DEFAULT Pi's own generated-images directory under the agent
+// Where the original goes: by DEFAULT Pi's own generated-images directory under the agent
 // dir, scoped by session — `<agent dir>/generated-images/<session id>/`, where the agent dir is
 // `PI_CODING_AGENT_DIR` when the environment sets it and `~/.pi/agent` otherwise — so the file
 // survives and is findable. One optional `saveDir` per call puts it where the person wants it,
 // for example inside the project, and wins over the default. A generated name is never reused
 // and an existing file is never overwritten. A call that saves into the repository's own
 // `art/staging`, or into any directory inside it, also ensures the repository's `.gitignore` ignores
-// that directory (S5), because it holds drafts that stay local; no other directory is touched, and a
+// that directory, because it holds drafts that stay local; no other directory is touched, and a
 // negation naming one draft inside it is the person's own exception and is never overridden.
 //
 // What it refuses to do: spend quota on a request it can reject first (validation,
@@ -46,19 +44,18 @@
 // list of codes; anything else is one fixed sentence. A failure never switches provider inside one
 // call: the provider is resolved once, before anything is sent.
 //
-// The local route (T14) writes files the same way the subscription route does — the same
+// The local route writes files the same way the subscription route does — the same
 // destination, the same exclusive reservation, the same bounded PNG check and the same no-overwrite
 // rule — because it reuses those pieces instead of owning a copy of them. It answers with the seed
 // the runtime used, so the same prompt, size, steps and seed reproduce the image, and it is the ONE
 // route that takes `seed`, `size` and `steps`: those three are optional parameters here, passed to
-// the runtime exactly as given (0 and 1 included), while the subscription and provider routes refuse
-// them with one fixed sentence, because there the image is produced by a backend whose sampler, size
-// and seed are not ours to set.
+// the runtime exactly as given (0 and 1 included), while a route whose backend produces the image
+// cannot apply them and says in its answer which values it ignored: that backend's sampler, size and
+// seed are not ours to set, so nobody is left believing a value took effect.
 //
-// T32 (S30) adds the two per-call options the game-assets contract needs, and nothing else: `background`
-// (transparent|opaque|auto) and `outputFormat` (png|jpeg|webp) override the settings block's keys of
-// the same names, so a call beats the stored value and the stored value beats the default (`auto` and
-// `png`). What a route can really do with them is ONE table in `./providers/index.ts`
+// Two per-call options override the settings block's keys of the same names: `background`
+// (transparent|opaque|auto) and `outputFormat` (png|jpeg|webp). A call beats the stored value and the
+// stored value beats the default (`auto` and `png`). What a route can really do with them is ONE table in `./providers/index.ts`
 // (`capabilitiesFor`): the ChatGPT subscription and the `openai` images wire carry a native alpha
 // channel and choose the format, while `google`, `openrouter` and a local model have neither, so
 // `transparent` is refused there BEFORE anything is sent and so is any `outputFormat` those routes
@@ -84,21 +81,21 @@ const { spawnSync } = require("node:child_process");
 
 const TOOL_NAME = "image_generate";
 const TOOL_LABEL = "Image Generate";
-// S13/T26: the subscription provider's own name in the settings block and in the resolution. It is
+// The subscription provider's own name in the settings block and in the resolution. It is
 // NOT a roster entry: it carries routing ids read from Pi's catalog, never an image model of its own.
 const SUBSCRIPTION_PROVIDER = "codex";
-// T14 (S12)/T26: a local model is spelled exactly as the picker stores it, `local:<id>`, and is
-// dispatched through the in-process runtime binding.
+// A local model is spelled exactly as the picker stores it, `local:<id>`, and is dispatched through
+// the in-process runtime binding.
 const LOCAL_PROVIDER = "local";
 const MAX_PROMPT_CHARACTERS = 32000;
 const DEFAULT_DEADLINE_MS = 180000;
 // What a local generation gets, and why it is not the subscription deadline: the one measured figure
 // this package has is about 9.3 s per iteration at 512x512, so the catalog's own default of 30 steps
-// is around 280 s — longer than the 180 s the network routes are bound by, and slower hardware takes
+// is about 280 s — longer than the 180 s the network routes are bound by, and slower hardware takes
 // longer still. One deadline still covers the whole call, and a timeout still saves nothing.
 const LOCAL_DEADLINE_MS = 900000;
 // What the TOOL will hold: one accepted image may be at most 8 MiB, inline in the
-// result and on disk, and that is what it reserves before dispatch. T2's transport
+// result and on disk, and that is what it reserves before dispatch. The transport's own
 // default is 32 MiB, so the tool FORWARDS its own lower bound (`limits`) and the
 // transport stops there: nothing downloads bytes this tool would then refuse.
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -106,7 +103,7 @@ const MAX_RESPONSE_BYTES = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 4 * 1024 * 102
 const RESERVE_BYTES = MAX_IMAGE_BYTES;
 const TRANSPORT_LIMITS = Object.freeze({ maxImageBytes: MAX_IMAGE_BYTES, maxResponseBytes: MAX_RESPONSE_BYTES });
 const MAX_IMAGE_SIDE = 16384;
-// T32 (S30): the two per-call options, their defaults, and the ONE spelling each format is written
+// The two per-call options, their defaults, and the ONE spelling each format is written
 // with. `background` and `outputFormat` are the settings keys of the same names, so a call that omits
 // one uses the stored value and only then the default.
 const DEFAULT_OUTPUT_FORMAT = "png";
@@ -152,7 +149,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const LOGIN_CODES = new Set(["login_required"]);
 const RELOGIN_CODES = new Set(["relogin_required", "login_failed", "account_mismatch"]);
 const ACCOUNT_CODES = new Set(["account_missing"]);
-// T2's codes: which answers are a REJECTION (the credential or the backend refused
+// Which answers are a REJECTION (the credential or the backend refused
 // the request) and which are simply no confirmable image. A code not named here is
 // indeterminate, so a new one never quietly becomes a rejection.
 const AUTH_REJECTED_CODES = new Set(["auth_rejected", "rejected", "unauthorized"]);
@@ -166,7 +163,7 @@ const DESCRIPTION = [
 
 const PROMPT_DESCRIPTION = `The image request, verbatim: exactly what the user asked for, up to ${MAX_PROMPT_CHARACTERS} characters. A blank prompt is refused.`;
 
-// T14 correction (S12): the three per-call generation options. They are declared so an image the
+// The three per-call generation options. They are declared so an image the
 // tool reports can be reproduced from a tool call, and they are the LOCAL route's alone: the
 // subscription and provider routes are produced by a backend that takes none of them, so passing one
 // there is a refusal rather than a silently dropped value.
@@ -177,12 +174,12 @@ const SIZE_DESCRIPTION = "Optional: the image size spelled `<width>x<height>`, o
 // silently lacks the image the caller asked to edit would still spend quota.
 const REFERENCES_DESCRIPTION = "Optional: up to five paths of local png, jpeg or webp images the new image is made from (to edit, restyle or extend them), each at most 20 MiB and 50 MiB together; relative paths resolve against the call's cwd. Only some providers read reference images — the ChatGPT subscription, the `openai` images wire, and an openrouter model that accepts image input — and any other provider refuses the call before anything is sent, so nothing is spent. Pass paths only when the user gave you an image.";
 const SAVE_DIR_DESCRIPTION = "Optional directory to save the original in instead of Pi's generated-images directory: an absolute path, or one resolved against the call's cwd. It wins over the default and is never ignored; a directory that cannot be created is refused before the request is sent.";
-// T32 (S30): the two options, each named with what it overrides and — because this is the only place a
+// The two options, each named with what it overrides and — because this is the only place a
 // caller reads before the call — which routes can really honour them.
 const BACKGROUND_DESCRIPTION = "Optional background, overriding the `background` stored in Pi's image settings: `transparent`, `opaque` or `auto` (the default when neither the call nor the settings names one). `transparent` is dispatched only on a route with native alpha — the ChatGPT subscription or the `openai` images wire — and only with png or webp; on google, openrouter or a local model, and with jpeg, it is refused before anything is sent, and the sentence names the remedy (generate on a flat key colour and run `scripts/key_to_alpha.py`). `opaque` and `auto` are accepted everywhere; a route whose wire has no such option is simply not sent one.";
 const OUTPUT_FORMAT_DESCRIPTION = "Optional output format, overriding the `outputFormat` stored in Pi's image settings: `png` (the default when neither the call nor the settings names one), `jpeg` or `webp`. Only the ChatGPT subscription and the `openai` images wire choose the format; google, openrouter and a local model return png, and asking them for anything else is refused before anything is sent. The saved file's extension and MIME are the format the bytes really are.";
 
-// S16: the schema names no provider and no model, so this is the whole parameter set.
+// The schema names no provider and no model, so this is the whole parameter set.
 function parametersFor() {
   return {
     type: "object",
@@ -204,7 +201,7 @@ function parametersFor() {
 // none of them echoes the value it refused.
 const PROMPT_REQUIRED = "image_generate needs a prompt: pass the user's request in `prompt`.";
 const SAVE_DIR_INVALID = "image_generate takes `saveDir` as a non-empty string: omit it to save under Pi's generated-images directory, or name the directory to save in.";
-// S16: the provider is the one `/image-generation` selected, so a call that names one is refused with a
+// The provider is the one `/image-generation` selected, so a call that names one is refused with a
 // sentence saying exactly that, and nothing is sent.
 const MODEL_PARAMETER = "image_generate has no `model` option: the image provider is the one selected in /image-generation, and its stored model is what a call sends. Nothing was sent.";
 const UNSUPPORTED_PARAMETERS = "image_generate takes only `prompt`, `saveDir`, `background`, `outputFormat` and `referencedImagePaths`, and `seed` and `size` for a local model; it has no quality, count, aspect-ratio or provider control.";
@@ -218,7 +215,7 @@ const REFERENCES_INVALID = "image_generate takes `referencedImagePaths` as one t
 const REFERENCES_UNSUPPORTED = "image_generate cannot use reference images on this provider: only the ChatGPT subscription, the `openai` images wire and an openrouter model that accepts image input can; choose one with /image-generation. Nothing was sent.";
 const REFERENCE_UNREADABLE = "image_generate could not read a referenced image: each path must be a regular png, jpeg or webp file. Nothing was sent.";
 const REFERENCE_TOO_LARGE = "image_generate takes reference images of at most 20 MiB each and 50 MiB together. Nothing was sent.";
-// T32 (S30): the two per-call options are validated like `saveDir` — one fixed sentence, the refused
+// The two per-call options are validated like `saveDir` — one fixed sentence, the refused
 // value never echoed — before a directory, a deadline or a wire exists.
 const BACKGROUND_INVALID = "image_generate takes `background` as transparent, opaque or auto. Nothing was sent.";
 const OUTPUT_FORMAT_INVALID = "image_generate takes `outputFormat` as png, jpeg or webp. Nothing was sent.";
@@ -236,20 +233,20 @@ const ALPHA_PRESENT_NOTE = "The header of this file carries an alpha channel; on
 function formatUnsupported(format) {
   return `image_generate cannot produce ${format} on this provider: it returns png. Nothing was sent.`;
 }
-// S12 through the tool: `seed` and `size` are a local model's alone, and a route whose backend
-// produces the image takes neither. Passing one there no longer stops the call — the image is not
-// reproducible from those values anyway — so the answer names what it ignored, and a person who
-// believes a seed was applied is never left believing it.
+// `seed` and `size` are a local model's alone, and a route whose backend produces the image takes
+// neither, so the answer names what it ignored. Passing one to such a route never stops the call:
+// the image is not reproducible from those values anyway, and a person who believes a seed was
+// applied is never left believing it.
 function ignoredNotice(ignored, routeLabel) {
   const words = ignored.join(" and ");
   const many = ignored.length > 1;
   return `ignored: ${words} — ${routeLabel} produces the image and takes ${many ? "neither" : "no"} ${many ? "of them" : "such value"}; ${words} ${many ? "apply" : "applies"} only to a local model.`;
 }
 const UNKNOWN_PROVIDER = "image_generate cannot send that model: this build has no image provider for it. Nothing was sent.";
-// S20 (a): nothing can generate, which is its own sentence and not a missing login.
+// Nothing can generate, which is its own sentence and not a missing login.
 const NO_PROVIDER = "image_generate has no image provider configured: connect one with /login or add an API key in Pi, or install a local model with /image-generation. Nothing was sent.";
 const MODEL_UNKNOWN = "The image provider does not know the model stored for it: choose another model with /image-generation. Nothing was saved and nothing is retried.";
-// T14 (S12): the two local refusals. The first says the runtime itself is absent, so no local model
+// The two local refusals. The first says the runtime itself is absent, so no local model
 // can generate in this build; the second says the model is not installed. Both say an image was NOT
 // produced, and neither echoes the value it refused.
 const LOCAL_RUNTIME_MISSING = "image_generate cannot generate locally: the local image runtime is not installed, so no generated image was produced.";
@@ -303,7 +300,7 @@ const IO = {
 };
 
 // The name is generated here and is the whole basename: no counter, no reused
-// directory, nothing that could overwrite an original already saved. Since T32 its extension is the
+// directory, nothing that could overwrite an original already saved. Its extension is the
 // format the call asked for — `png`, `jpg` or `webp` — because the saved file's extension and MIME are
 // the format its bytes really are.
 function imageFileName(format = DEFAULT_OUTPUT_FORMAT) {
@@ -340,7 +337,7 @@ function sessionScope(ctx) {
   return cleaned.length > 0 ? cleaned : "";
 }
 
-// S5 (image-ux-fixes): the one directory this tool shares with the skill, `art/staging` at the
+// The one directory this tool shares with the skill, `art/staging` at the
 // repository root, and the entry that keeps it out of version control.
 const STAGING_DIRECTORY = "art/staging";
 const STAGING_ENTRY = "art/staging/";
@@ -545,7 +542,7 @@ function gitIgnoresStaging(root) {
   return true;
 }
 
-// S5: a call that saves into the repository's OWN `art/staging`, or into a directory inside it, makes
+// A call that saves into the repository's OWN `art/staging`, or into a directory inside it, makes
 // sure the repository ignores the directory, because it holds drafts and nothing else. The exception
 // guard comes first and is always: a negation naming a draft inside it means nothing is written and
 // nothing is said. Otherwise git decides with the four probes, and when git cannot answer the file is
@@ -616,11 +613,11 @@ function successText({ file, bytes, kind, model, seed, format, background, alpha
     `image_generate · ${model} · ${mimeType} · ${bytes} bytes`,
     `saved: ${file}`,
   ];
-  // T14 (S12): a local image reports the seed it used, so the person can ask for the same one again.
+  // A local image reports the seed it used, so the person can ask for the same one again.
   if (Number.isInteger(seed)) lines.push(`seed: ${seed} — the same prompt, size and seed reproduce this image.`);
   if (Array.isArray(ignored) && ignored.length > 0) lines.push(ignoredNotice(ignored, model));
   lines.push(`${SAVED_BASE} ${destination}`);
-  // T32 (S30): a requested transparency is answered by the SAVED header, never by the prompt. An
+  // A requested transparency is answered by the SAVED header, never by the prompt. An
   // `absent` file is still returned — it cost a request — with the warning and its path; a `present`
   // header is the only claim made, and the pixels stay `scripts/asset_report.py`'s to prove.
   if (background === "transparent" && alpha === "absent") lines.push(`${ALPHA_ABSENT_WARNING} The file is at ${file}.`);
@@ -723,17 +720,17 @@ function baseSentence(kind, detail, kept, login) {
       return "image generation is unavailable in this build: the image login adapter is missing. Nothing was sent.";
     case "aborted":
       return "image_generate was cancelled before it finished; nothing was saved and nothing is retried.";
-    // S20 (a): nothing is configured, so nothing was resolved, opened or sent.
+    // Nothing is configured, so nothing was resolved, opened or sent.
     case "no-provider":
       return NO_PROVIDER;
-    // S20 (d): an exhausted quota or a rate limit, told apart from a rejection by the status the
+    // An exhausted quota or a rate limit, told apart from a rejection by the status the
     // provider answered with. Nothing is retried, so the person decides when to ask again.
     case "rate-limited":
       return "image generation hit an exhausted quota or a rate limit at the image provider. Nothing was saved and nothing is retried.";
-    // S20 (e): the provider does not know the model stored for it, which the picker can change.
+    // The provider does not know the model stored for it, which the picker can change.
     case "model-unknown":
       return MODEL_UNKNOWN;
-    // T14 (S12): the local route's own deadline, so a timeout never claims a login it never read.
+    // The local route's own deadline, so a timeout never claims a login it never read.
     case "local-timeout":
       return Number.isFinite(detail)
         ? `image_generate timed out after ${detail} ms generating locally; nothing was saved and nothing is retried.`
@@ -742,7 +739,7 @@ function baseSentence(kind, detail, kept, login) {
     // attempt — are this package's words and echo nothing the caller sent, so they are the answer.
     case "local-refused":
       return reason.length > 0 ? reason : LOCAL_RUNTIME_MISSING;
-    // T15 (S11): the roster's own sentence — status and remedy — is the answer for a provider it
+    // The roster's own sentence — status and remedy — is the answer for a provider it
     // refused; it already says nothing was sent and echoes no caller value.
     case "not-ready":
     case "provider-refused":
@@ -814,13 +811,13 @@ function defaultModelFor(provider, registry) {
 
 // One request, read at execution: the schema is the contract, and this is the
 // validation that runs BEFORE a directory is opened or a request is sent. There is no provider and
-// no model parameter (S16): a call that carries `model` is refused with its own sentence, and the
+// no model parameter: a call that carries `model` is refused with its own sentence, and the
 // refused value is never echoed. `saveDir` is optional/absent or a non-empty string, and an empty one
-// is refused rather than treated as "the default". `seed`, `size` and `steps` are optional and belong
+// is refused rather than treated as "the default". `seed` and `size` are optional and belong
 // to the local route alone, read by identity against `undefined` so a supplied 0 or 1 is a value; the
-// local runtime owns their ranges. A key outside the five is refused too — this tool has no quality,
-// count, aspect-ratio or provider control, and silently dropping one would save an image nobody
-// asked for.
+// local runtime owns their ranges. A key outside the accepted set is refused too — this tool has no
+// quality, count, aspect-ratio or provider control, and silently dropping one would save an image
+// nobody asked for.
 // A refusal from one of the checks below: the one sentence the answer carries. The narrow literal
 // `ok` is what lets the caller continue on the success shape alone.
 interface ToolRefusal {
@@ -864,7 +861,7 @@ function readRequest(params): RequestedImage | ToolRefusal {
     if (!valid) return { ok: false, message: REFERENCES_INVALID };
     references = list.slice();
   }
-  // T32 (S30): the two options are read by identity against `undefined`, so an omitted one is
+  // The two options are read by identity against `undefined`, so an omitted one is
   // "use the stored value, then the default" and a named one wins.
   let background;
   if (input.background !== undefined) {
@@ -876,7 +873,7 @@ function readRequest(params): RequestedImage | ToolRefusal {
     if (typeof input.outputFormat !== "string" || !OUTPUT_FORMATS.has(input.outputFormat)) return { ok: false, message: OUTPUT_FORMAT_INVALID };
     outputFormat = input.outputFormat;
   }
-  // T14 correction (S12): `seed` and `size` are read by identity against `undefined`, so a supplied 0
+  // `seed` and `size` are read by identity against `undefined`, so a supplied 0
   // or 1 is a value and never "absent". Whether the resolved route can apply them is decided once the
   // selection is known (see `executeImageGeneration`); on the local route the runtime validates them
   // against the model's own sizes, and no second copy of those rules lives here. The step count is the
@@ -910,7 +907,7 @@ function loadAdapter(name, exported) {
   return adapter;
 }
 
-// T26 (S15) / T31 (S31a): which provider this call dispatches through, decided ONCE from Pi's own
+// Which provider this call dispatches through, decided ONCE from Pi's own
 // LOCAL readiness reads — never a credential resolution, never a network. The PROJECT document's
 // provider is kept while it is still ready or installed, then the GLOBAL document's under the same
 // condition, then the first ready external provider in roster order, then the first installed local
@@ -945,7 +942,7 @@ function selectProvider({ settings, ctx, env, localBinding }): SelectedRoute | T
   } catch {
     block = {};
   }
-  // S31a: the two scopes are resolved from the documents that hold them, not from the merged block,
+  // The two scopes are resolved from the documents that hold them, not from the merged block,
   // because the merge already decided which one wins and cannot say which document to repair.
   let sources = { project: "", global: typeof store.selectedProvider === "function" ? store.selectedProvider(block) : "" };
   if (typeof store.providerSources === "function") {
@@ -985,7 +982,7 @@ function selectProvider({ settings, ctx, env, localBinding }): SelectedRoute | T
   };
 }
 
-// T32 (S30): the effective `background`/`outputFormat`, the stored value used when the call omits the
+// The effective `background`/`outputFormat`, the stored value used when the call omits the
 // parameter and the default only when neither names one. The block a settings read returns is already
 // filtered to valid values, so a stored value outside the enum is ignored rather than dispatched.
 function effectiveOption({ given, stored, allowed, fallback }) {
@@ -994,7 +991,7 @@ function effectiveOption({ given, stored, allowed, fallback }) {
   return fallback;
 }
 
-// T32 (S30): what THIS route can do with the two options, decided once and before a deadline, a
+// What THIS route can do with the two options, decided once and before a deadline, a
 // directory or a request — so a refusal here spends no quota and writes nothing. The table is the
 // roster's own (`capabilitiesFor`), and the sentences are this module's:
 // - `transparent` needs a route with native alpha AND png or webp; with jpeg the format is the blocker,
@@ -1003,7 +1000,6 @@ function effectiveOption({ given, stored, allowed, fallback }) {
 //   file's extension and MIME are the format its bytes really are and this build converts nothing;
 // - `wireFormat`/`wireBackground` are what the wire is actually told, which is nothing on a route whose
 //   wire has no such option (google, openrouter, local) and nothing for a `background` nobody named.
-// What THIS route can do with the two options, and what the wire is actually told.
 interface OutputPlan {
   ok: true;
   background: any;
@@ -1099,7 +1095,7 @@ function loadReferences({ io, ctx, paths }): LoadedReferences | ToolRefusal {
   return { ok: true, images };
 }
 
-// S15/S31a: the resolved choice is persisted so it stays until it stops being ready — only when it
+// The resolved choice is persisted so it stays until it stops being ready — only when it
 // changed, and into the document that held the value it replaced (project replaced -> project, global
 // replaced -> global, nothing stored -> global), so a call never rewrites the document it agrees
 // with. A failed or refused write never blocks generation: the next call resolves the same provider
@@ -1126,7 +1122,7 @@ function localModelsRoot(env) {
 // The runtime binding, decided ONCE when the tool registers: an injected one is used as given —
 // including `null`, which is how a suite proves the absent-runtime state without installing
 // anything — and otherwise this build PROBES whether the native module resolves, beside the package
-// or in the copy `/image-generation` installs under Pi's agent directory (T35). Nothing is a
+// or in the copy `/image-generation` installs under Pi's agent directory. Nothing is a
 // dependency and nothing is cached across registrations.
 function localBindingFor(settings, env) {
   if (Object.prototype.hasOwnProperty.call(settings, "localBinding")) return settings.localBinding;
@@ -1170,7 +1166,7 @@ function defaultResolveAuth(ctx, signal) {
   return loadAdapter("auth.ts", "resolveImageAuth").resolveImageAuth(ctx, signal);
 }
 
-// One fixed endpoint and one bounded transport (T2's adapter), with this tool's own
+// One fixed endpoint and one bounded transport, with this tool's own
 // bound forwarded so the transport refuses first. `fetchImpl` is forwarded only when
 // a caller injected one, so this module never reaches the network itself.
 function defaultRequestImage(settings, request) {
@@ -1217,10 +1213,9 @@ async function resolveCredentials(settings, ctx, signal) {
   if (accessToken.length === 0) throw new ImageFailure("no-login", "");
   const accountId = typeof value.accountId === "string" ? value.accountId.trim() : "";
   if (accountId.length === 0) {
-    // T1 owns the primary rejection of a token that identifies no subscription
-    // account; this is the fail-closed boundary for that same contract, kept because
-    // T2 refuses a blank account id and because a caller may inject `resolveAuth`.
-    // It refuses BEFORE the directory and before any quota, and never borrows an
+    // A token that identifies no subscription account is refused here: the transport refuses a blank
+    // account id and a caller may inject `resolveAuth`, so this is the fail-closed boundary for that
+    // contract. It refuses BEFORE the directory and before any quota, and never borrows an
     // account.
     throw new ImageFailure("no-account", "", routingLogin(value) ?? PREFERRED_LOGIN);
   }
@@ -1264,7 +1259,7 @@ function webpIssue(bytes) {
   return null;
 }
 
-// T32 (S30): the bounded header check of ONE format, never a decode. `null` is a body this tool may
+// The bounded header check of ONE format, never a decode. `null` is a body this tool may
 // save as that format; a string is the one sanitized detail the sentence carries.
 function formatIssue(bytes, format) {
   if (format === "png") return pngIssue(bytes);
@@ -1321,7 +1316,7 @@ function classify(error, deadline, login) {
   if (AUTH_REJECTED_CODES.has(code) || status === 401 || status === 403) {
     return new ImageFailure("rejected", "", login ?? PREFERRED_LOGIN);
   }
-  // S20 (d) and (e): the status the transport mapped, never its body.
+  // The status the transport mapped, never its body.
   if (code === "rate_limited") return new ImageFailure("rate-limited", "");
   if (code === "model_unknown") return new ImageFailure("model-unknown", "");
   if (BACKEND_REFUSED_CODES.has(code)) return new ImageFailure("refused", "");
@@ -1402,7 +1397,7 @@ async function perform(input) {
       // The routing model stored for the subscription provider, or the transport's own default when
       // the document names none: one spelling reaches the wire.
       ...(picked.route.providerModel.length === 0 ? {} : { model: picked.route.providerModel }),
-      // T32 (S30): the Responses `image_generation` tool declaration takes both options, so they are
+      // The Responses `image_generation` tool declaration takes both options, so they are
       // forwarded only when this route's wire really carries them, and `background` only when the call
       // or the settings block named one.
       ...(picked.plan.wireFormat.length === 0 ? {} : { outputFormat: picked.plan.wireFormat }),
@@ -1411,7 +1406,7 @@ async function perform(input) {
       signal: deadline.signal,
       onStage: () => {},
       // The tool's own bound, forwarded so the transport stops at it rather than
-      // downloading bytes this tool would refuse. T2's default is 32 MiB.
+      // downloading bytes this tool would refuse. The transport defaults to 32 MiB.
       limits: { ...TRANSPORT_LIMITS },
     });
     // A timeout or an abort that landed while the body was on its way is never
@@ -1424,7 +1419,7 @@ async function perform(input) {
   }
 }
 
-// T15 (S11): the selected provider. Readiness is enforced HERE, per call, because Pi has no registry
+// The selected provider. Readiness is enforced HERE, per call, because Pi has no registry
 // when the tool registers and because a provider can lose its key at any moment. A provider that
 // cannot generate is refused with its status sentence — the remedy named, nothing echoed, nothing
 // swapped for another provider — and the refusal happens before a directory is opened or a request is
@@ -1460,7 +1455,7 @@ async function performProvider(input) {
   }
 }
 
-// T14 (S12): the local route. The request is validated by the runtime BEFORE the destination is
+// The local route. The request is validated by the runtime BEFORE the destination is
 // claimed and before the binding is touched, so a size or a step count that model cannot render
 // leaves the file system alone. The destination, the reservation, the PNG check and the
 // no-overwrite rule are the ones below this function, shared with both other routes.
@@ -1522,7 +1517,7 @@ function classifyLocal(error, deadline, runtime) {
   return new ImageFailure("indeterminate", "");
 }
 
-// T32 (S30): the roster's request parameters, with the two options ONLY where that provider's own
+// The roster's request parameters, with the two options ONLY where that provider's own
 // wire declares them. `google` and `openrouter` advertise neither, so nothing is sent to them: their
 // route is opaque and their format is png, which is why the plan refused anything else already.
 function providerParams(picked) {
@@ -1561,7 +1556,7 @@ function classifyProvider(error, deadline, provider) {
     if (code === "auth_failed") return new ImageFailure("provider-auth", provider);
     if (code === "unavailable") return new ImageFailure("provider-unavailable", "");
   }
-  // S20 (d) and (e): the wire's own status-derived codes, before any status is read again.
+  // The wire's own status-derived codes, before any status is read again.
   if (code === "rate_limited") return new ImageFailure("rate-limited", "");
   if (code === "model_unknown") return new ImageFailure("model-unknown", "");
   const status = failureStatus(error);
@@ -1575,7 +1570,7 @@ function classifyProvider(error, deadline, provider) {
 // per-call directory, the session scope and the no-overwrite rule stay ONE piece of behaviour.
 function claimDestination({ io, env, ctx, saveDir, state, plan }) {
   const destination = destinationFor({ ctx, env, saveDir });
-  // T32 (S30): the reserved name carries the extension of the format this call will hold — the one it
+  // The reserved name carries the extension of the format this call will hold — the one it
   // asked for, or `png` when the route decides from the bytes — so the placeholder and the saved
   // original never disagree about the format.
   const format = plan !== null && typeof plan === "object" && OUTPUT_FORMATS.has(plan.format) ? plan.format : DEFAULT_OUTPUT_FORMAT;
@@ -1584,7 +1579,7 @@ function claimDestination({ io, env, ctx, saveDir, state, plan }) {
   // the request — never a raw error escaping `execute`, and never a silent fallback to another
   // directory than the one this call resolved.
   storageStep("before-send", () => io.ensureDir(destination.dir));
-  // S5: the directory exists only now, and it is the drafts directory this tool may be asked to
+  // The directory exists only now, and it is the drafts directory this tool may be asked to
   // save into, so the repository's own ignore entry is ensured here — before the image exists.
   ensureStagingIgnored(destination.dir);
   const file = path.join(destination.dir, imageFileName(format));
@@ -1628,7 +1623,7 @@ function keepImage({ io, file, response, state, plan }) {
   return { ...image, file: target };
 }
 
-// T32 (S30): the header read of the SAVED bytes, through `./alpha.ts`. It is required lazily like
+// The header read of the SAVED bytes, through `./alpha.ts`. It is required lazily like
 // every other adapter, and anything it cannot answer is `unverified` — never a claim of transparency
 // this tool did not measure.
 function alphaReading(bytes) {
@@ -1688,16 +1683,16 @@ async function executeImageGeneration(input) {
     return failure(messageFor("aborted"));
   }
 
-  // S15/S16: the provider is resolved ONCE, here, before any deadline, directory or request, from
+  // The provider is resolved ONCE, here, before any deadline, directory or request, from
   // Pi's own local readiness reads. Nothing was opened or sent yet, so the no-provider refusal costs
   // nothing and leaves the file system alone.
   const route = selectProvider(input);
   if (route.ok !== true) return failure(route.message);
-  // S12/S16: `seed` and `size` belong to the local route alone, and the route is known only now. A
+  // `seed` and `size` belong to the local route alone, and the route is known only now. A
   // route that cannot apply them still generates: it says so in the answer instead of stopping work
   // that was already asked for.
   const ignored = route.kind === "local" ? [] : picked.named.slice();
-  // T32 (S30): the two options are resolved the same way — the parameter, then the stored value, then
+  // The two options are resolved the same way — the parameter, then the stored value, then
   // the default — and checked against what this route can really do BEFORE the deadline, the
   // directory and the request, so a refused transparency or format costs nothing and writes nothing.
   const stored = route.block !== null && typeof route.block === "object" ? route.block : {};
@@ -1714,7 +1709,7 @@ async function executeImageGeneration(input) {
     if (loaded.ok !== true) return failure(loaded.message);
     images = loaded.images;
   }
-  // S15: only a request this tool is really going to run persists the resolved provider.
+  // Only a request this tool is really going to run persists the resolved provider.
   persistProvider(input, route);
 
   // A local generation runs on the machine's own CPU, so it gets the local bound; the network routes
@@ -1763,9 +1758,9 @@ function createImageGenerateTool(options) {
   const io = settings.io !== null && typeof settings.io === "object" ? { ...IO, ...settings.io } : IO;
   const env = settings.env !== null && typeof settings.env === "object" ? settings.env : process.env;
   const deadlineMs = Number.isFinite(settings.deadlineMs) && settings.deadlineMs > 0 ? settings.deadlineMs : DEFAULT_DEADLINE_MS;
-  // T26 (S16): the schema is fixed for the life of this registration and holds no provider and no
-  // model, so there is nothing to compose here. T14's ONE registration-time question remains: does
-  // the local runtime binding resolve? That is a `require` in a `try`, never a network or a model
+  // The schema is fixed for the life of this registration and holds no provider and no
+  // model, so there is nothing to compose here. The ONE registration-time question is whether
+  // the local runtime binding resolves: that is a `require` in a `try`, never a network or a model
   // read, and it is what lets the resolution offer an installed local model at all.
   const localBinding = localBindingFor(settings, env);
   return {

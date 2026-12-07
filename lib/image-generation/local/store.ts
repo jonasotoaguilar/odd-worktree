@@ -1,5 +1,5 @@
 'use strict';
-// image-generation T13 (S9), T18 and T29 (S33b): the on-disk half of the local catalog.
+// The on-disk half of the local catalog.
 //
 // What this module owns: ONE root, injected by the caller and never chosen here. Under it, four
 // things and nothing else — list what is installed with the REAL byte size on disk, install one
@@ -7,15 +7,14 @@
 // already present. No suite and no test points at the person's disk, because the root is a parameter
 // of every function.
 //
-// AN ENTRY IS A LIST OF FILES (T29). Each catalog component states its own published file name, its
+// AN ENTRY IS A LIST OF FILES. Each catalog component states its own published file name, its
 // source, its byte count and its SHA-256, and this module builds every path from that name alone:
 // install fetches only the components that are not already there (its requirements' files first, so
 // a LoRA preset pulls its base checkpoint in the same run), verifies each one by its own digest, and
 // publishes the entry as installed only when every component of the closure — its own and its
 // requirements' — is present. Remove deletes only the files THIS entry owns and refuses, with one
 // fixed sentence, while another installed entry requires it. A single-file entry is a one-component
-// entry, and its file name is the very name it always had, so an install from before this unit is
-// still seen as installed.
+// entry.
 //
 // How the root is read: it is resolved ONCE on entry, and it must be a real directory. A link at the
 // root, or anywhere on the path that reaches it, means this store cannot tell which directory it
@@ -28,7 +27,7 @@
 // What it refuses to do:
 // - Reach the network. The transport is injected (`transport`), and a call without one downloads
 //   nothing and installs nothing: the install path asks no question and fetches nothing itself, so
-//   the confirmation S9 owes belongs to the command layer. `catalog.ts` is where the size, the
+//   the confirmation belongs to the command layer. `catalog.ts` is where the size, the
 //   memory, the licence and the components a confirmation states come from.
 // - Resume anything it does not own. A download lands in the `.partial` file beside its component,
 //   which is the transport's own resume state; this module hands over that path and never reads it
@@ -36,7 +35,7 @@
 //   everything else, because a 2% size window on a 4 GB model is ~85 MB of silently wrong weights —
 //   and the rounded published size only when no digest is stated. The install result says which check
 //   decided (`check: 'hash'` or `check: 'size'`).
-// - Report progress as the PHASES it really enters (T36/S36): `downloading` while the transport moves
+// - Report progress as the PHASES it really enters: `downloading` while the transport moves
 //   bytes, `verifying` while the digest is checked and `publishing` while each file takes its name,
 //   with the component's own declared bytes and the whole set's. A source that declared no length
 //   gets no percentage and no set total; nothing here invents a denominator.
@@ -266,8 +265,6 @@ function listInstalled(root, catalog) {
 // `components` is how many files this install fetches, so a caller can tell one file's bytes from a
 // set's, and `label` is the owning entry's — the component a person is really waiting for, which for
 // a preset's base is that base's own name.
-// One progress report, as the store really knows it. The fraction fields exist only where the
-// transport declared a length, so each is optional and none is invented.
 interface LocalProgressEvent {
   phase: any;
   file: any;
@@ -352,7 +349,7 @@ async function installModel(options) {
   let bytes = 0;
   const checks = new Set();
   const written = [];
-  // T36 (S36): the install reports what a panel needs to draw it, phase by phase, and the report is
+  // The install reports what a panel needs to draw it, phase by phase, and the report is
   // best effort — a caller's renderer never decides whether the install happens.
   const onProgress = typeof settings.onProgress === 'function' ? settings.onProgress : null;
   const planFacts = { count: plan.length, total: plannedTotalOf(plan) };

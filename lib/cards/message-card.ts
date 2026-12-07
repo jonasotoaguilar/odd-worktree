@@ -1,14 +1,14 @@
 'use strict';
 // The three advisory message cards: `gentle-pi.exploration-budget` and
 // `gentle-pi.verifier-settle-reminder`, sent by Gentle Shell, and `odd-worktree.skill-trigger`,
-// sent by this package — all drawn on this package's card substrate (`lib/shell-card.js`), in
+// sent by this package — all drawn on this package's card substrate (`./shell-card.ts`), in
 // whichever style the shell has chosen and always in full.
 //
 // None of the three arrives with a renderer registered for its type, so Pi draws its plain
 // default box — the custom type as the title — and the conversation's card style never reaches
 // them. This module is the drawing half, registered through the shell API's message-design
 // surface; the shell API owns Pi's renderer, the customize line and its persistence, exactly as
-// it does for the tool designs (`lib/bash-design.js`, `lib/diff-design.js`).
+// it does for the tool designs (`../bash/bash-design.ts`, `../shared/diff-design.ts`).
 //
 // What a design receives, and what this card owns:
 //   * For a type with NO host renderer the shell API hands `apply` the message's own body plainly
@@ -16,10 +16,10 @@
 //     (shell API `docs/contract.md` §15). The label and the blank row are the shell API's plain-body
 //     decorations, not the message, so they are dropped here: the card's own heading already
 //     names the alert, and the body starts at the message's first row.
-//   * THE BODY IS NEVER CLIPPED (S2). These messages are instructions the agent must read, so
+//   * THE BODY IS NEVER CLIPPED. These messages are instructions the agent must read, so
 //     every row is drawn at any card content level: no `previewRows`, no `minimal`
 //     withholding, no expand hint — nothing is hidden, so a hint would lie. That is the exact
-//     opposite of the jobs card's result body (`lib/jobs-card.js`), and it is this consumer's
+//     opposite of the jobs card's result body (`./jobs-card.ts`), and it is this consumer's
 //     decision: the shell API clips nothing and reads no content level.
 //   * COLOUR is a tone, never a palette: `info` for the budget and `warning` for the reminder,
 //     and the substrate turns each into the theme's own roles. No escape sequence is written
@@ -28,11 +28,11 @@
 //     text, wrapped and clipped, and painted last. Without a usable seam the design throws, and
 //     the shell API's own fallback draws Pi's box — a message the agent must read is never
 //     unmeasured into a frame Pi would refuse.
-//   * THE STYLE is the HOST's, read on every paint by `floatRows` (`lib/card-style.js`), never
-//     `ctx.cardStyle`: that field is the SHELL API's Card style selection, not float/neon chrome
-//     (S3). A mid-session flip therefore repaints a message already on screen.
+//   * THE STYLE is the HOST's, read on every paint by `floatRows` (`./card-style.ts`), never
+//     `ctx.cardStyle`: that field is the SHELL API's Card style selection, not float/neon chrome.
+//     A mid-session flip therefore repaints a message already on screen.
 //
-// THE SWITCH (S1). Every card is selected by the SAME value that already draws this package's
+// THE SWITCH. Every card is selected by the SAME value that already draws this package's
 // tool cards, and this module owns no switch of its own: each design FOLLOWS the tool design line
 // this package registers — `follows: { line: TOOLS_LINE, id: BASH_DESIGN_ID }` — so `Card tool`
 // answering `activity` is what paints them. The shell API resolves that LIVE on every pass, reading
@@ -40,14 +40,12 @@
 // and turns it off again, with no re-registration, no seed and no second store. A following design
 // contributes no value to the customize menu, so the human sees no `Message …` row at all.
 //
-// FOLLOWS NEEDS 0.12.1, AND AN OLDER SHELL API GETS NOTHING. `follows` arrived at 0.12.0, but 0.12.0
-// let a value left in the message document VETO a follow, which turns the one switch this card
-// promises back into a silent second one; 0.12.1 answers the follow first and is the first release
-// that keeps the promise. A shell API below it ignores `follows` while accepting the registration and
-// would silently mint the parallel `Message <type>` switch this card must never have. So the surface
-// is registered only where the release string reads as at least 0.12.1 (a prerelease or build suffix
-// of the cutoff does not meet it), and an unreadable string registers NOTHING — no probe, because a
-// probe cannot tell a refusal for an unrelated reason from a validated `follows`.
+// FOLLOWS NEEDS 0.12.1, AND AN OLDER SHELL API GETS NOTHING. A shell API below it ignores `follows` while
+// accepting the registration and would silently mint the parallel `Message <type>` switch this card must
+// never have, so the surface is registered only where the release string reads as at least 0.12.1 (a
+// prerelease or build suffix of the cutoff does not meet it), and an unreadable string registers
+// NOTHING — no probe, because a probe cannot tell a refusal for an unrelated reason from a validated
+// `follows`.
 //
 // Rendering never breaks the transcript: a hostile message is filtered to plain rows, and a
 // context this card cannot measure through throws into the shell API's own fallback instead of
@@ -65,7 +63,7 @@ const { BASH_DESIGN_ID, TOOLS_LINE } = require('../bash/bash-design.ts');
 /** The three custom types this module paints, in the order the line lists them. */
 const EXPLORATION_TYPE = 'gentle-pi.exploration-budget';
 const VERIFIER_TYPE = 'gentle-pi.verifier-settle-reminder';
-// This package's own message (S4 of `skill-triggers`): the skills it names were never read this
+// This package's own message: the skills it names were never read this
 // session, so the card is a plain instruction and states no number of its own.
 const SKILL_TRIGGER_TYPE = 'odd-worktree.skill-trigger';
 const MESSAGE_TYPES = Object.freeze([EXPLORATION_TYPE, VERIFIER_TYPE, SKILL_TRIGGER_TYPE]);
@@ -95,7 +93,7 @@ const FOLLOWS_VERSION = [0, 12, 1];
 // rows come straight back instead of a heading painted over nothing.
 const MIN_PAINT_WIDTH = 6;
 
-// The attribution name every shell API surface of this package registers under (`lib/bash-design.js`).
+// The attribution name every shell API surface of this package registers under (`../bash/bash-design.ts`).
 const PLUGIN_NAME = 'Odd worktree';
 
 // Each card's mark, title, tone, the theme role its frame and name wear, registration id and the
@@ -269,7 +267,7 @@ function messageCardRows(customType, lines, paint, metrics, width) {
  * One design, as the shell API registers it: the custom type it paints, the switch it follows, and
  * `apply(lines, ctx)` — the shell API's rows in, the rows to draw out.
  *
- * `follows` is the whole switch (S1): the design is selected exactly while this package's tool
+ * `follows` is the whole switch: the design is selected exactly while this package's tool
  * design line answers this package's activity design, resolved by the shell API on every pass. The
  * module registers no value of its own and writes no store, so there is nothing to seed and the
  * customize menu gains no row.

@@ -1,6 +1,6 @@
 'use strict';
-// T31 (S31a — image-generation): TWO stored scopes and the ONE provider a call uses.
-// `image_generate` has no `model` parameter any more, so which provider (and which of its models) a
+// TWO stored scopes and the ONE provider a call uses.
+// `image_generate` has no `provider` parameter, so which provider (and which of its models) a
 // call uses is decided here, once per call, from Pi's own local readiness reads.
 //
 // `d` writes the GLOBAL document and `s` the PROJECT one, and the project value wins. The rule is,
@@ -24,7 +24,7 @@
 // without a host. `externalReadiness` and `canSelect` are the two reads that turn Pi's registry into
 // that input, and they are local only — `getProviderAuthStatus`, never `getProviderAuth`.
 //
-// `canSelect` is the check S18's `d` (and T31's `s`) uses: ok, or the one fixed sentence saying that
+// `canSelect` is the check `d` and `s` use: ok, or the one fixed sentence saying that
 // entry cannot be the image provider, built from the entry's LABEL and never from anything a caller
 // typed.
 //
@@ -35,7 +35,7 @@ const providers = require('./providers/index.ts');
 const settings = require('./settings.ts');
 const catalog = require('./local/catalog.ts');
 
-// The roster order S15 names, and the order this module resolves in.
+// The roster order, and the order this module resolves in.
 const EXTERNAL_ORDER = Object.freeze([
   providers.SUBSCRIPTION_SELECTION_ID,
   'openai',
@@ -86,7 +86,7 @@ function normalise(stored) {
   return typeof stored === 'string' && settings.isValidValue('provider', stored.trim()) ? stored.trim() : '';
 }
 
-// The resolution S31a describes. Pure: everything it decides is a parameter.
+// The resolution described above. Pure: everything it decides is a parameter.
 //
 // The four inputs the caller reads: the two documents' stored providers, and the two readiness
 // tables this build can see. Each is checked before it is trusted.
@@ -134,7 +134,7 @@ function localLabel(locals, id) {
   return known === undefined ? id : known.label;
 }
 
-// S18's `d` check: may this entry become the selected provider? `ok` when it is ready (external) or
+// The `d` check: may this entry become the selected provider? `ok` when it is ready (external) or
 // installed with the runtime binding present (local), otherwise the one fixed sentence naming what
 // is missing. An id this build does not know answers its own sentence and echoes nothing.
 // The two reads `canSelect` is allowed to make: Pi's provider registry and this build's local models.

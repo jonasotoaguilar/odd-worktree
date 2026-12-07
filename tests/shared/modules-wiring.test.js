@@ -129,7 +129,10 @@ describe('Skills+', () => {
   test('off (the default): the two read rules and the trigger refusal are not registered, and no worktree surface moves', async () => {
     const on = await load({ skills: true, worktrees: true, codegraph: true });
     const off = await load({ skills: false, worktrees: true, codegraph: true });
-    assert.equal(toolCallHandlers(on) - toolCallHandlers(off), 3, 'the skill-read guard, the whole-read rule and the skill-trigger refusal');
+    // S4 (T10b): the group's three `tool_call` handlers are one observation now — they live in
+    // `extensions/skills/` and ride the core's channel as pieces, so what `Skills+` adds at
+    // registration is that one observation, and what it removes with the module off is all of them.
+    assert.equal(toolCallHandlers(on) - toolCallHandlers(off), 1, 'the skill-read guard, the whole-read rule and the skill-trigger refusal, behind one observation');
     assert.equal(toolCallHandlers(off), toolCallHandlers(await load({ worktrees: true, codegraph: true })), 'an unset switch and a stored false are the same half');
     for (const loaded of [off, await load({ skills: false, worktrees: true, codegraph: true })]) {
       assert.ok(loaded.tools.has('worktree_create'), 'the worktree tools stay');
@@ -140,8 +143,8 @@ describe('Skills+', () => {
 
   test('on: the two read rules and the trigger refusal register without the worktree half', async () => {
     const on = await load({ skills: true, worktrees: false, codegraph: true });
-    // Two worktree guards gone, the two read rules and the trigger refusal still here.
-    assert.equal(toolCallHandlers(on) - toolCallHandlers(await load({ worktrees: false, codegraph: true })), 3);
+    // Two worktree guards gone, the group's one observation still here.
+    assert.equal(toolCallHandlers(on) - toolCallHandlers(await load({ worktrees: false, codegraph: true })), 1);
     assert.equal(on.commands.has('warp'), false, 'the worktree half is still off');
   });
 });

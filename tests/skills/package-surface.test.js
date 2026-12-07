@@ -89,8 +89,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['files/index.ts', 'image/index.ts', 'odd-worktree-tools.ts', 'video/index.ts'],
-      'exactly four entries — the files, image and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['files/index.ts', 'image/index.ts', 'odd-worktree-tools.ts', 'skills/index.ts', 'video/index.ts'],
+      'exactly five entries — the files, image, skills and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -295,6 +295,7 @@ describe('manifest', () => {
       path.join('extensions', 'odd-worktree-tools.ts'),
       path.join('extensions', 'files', 'index.ts'),
       path.join('extensions', 'image', 'index.ts'),
+      path.join('extensions', 'skills', 'index.ts'),
       path.join('extensions', 'video', 'index.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
       // credential suite that once carried the deleted login name.
@@ -483,13 +484,16 @@ describe('registration', () => {
     }
   });
 
-  test('the skill rules are three more hooks and add no name (invariant 22)', async () => {
+  test('the skill rules are three pieces of one observation per event and add no name (invariant 22)', async () => {
     // Invariant 22: Worktrees+ gates the two worktree guards; Skills+ gates the two read rules and
-    // the skill-trigger refusal of invariant 34.
+    // the skill-trigger refusal of invariant 34. S4 (T10b): those three handlers are
+    // `extensions/skills/`'s now and arrive on the core's channel as pieces, so the core keeps the
+    // POSITION with ONE observation per event — two worktree guards and the one skills `tool_call`.
     const source = stubbedSource();
-    assert.equal(source.split('pi.on("tool_call"').length - 1, 5, 'the two worktree guards, the skill-read guard, the whole-read rule and the trigger refusal');
+    assert.equal(source.split('pi.on("tool_call"').length - 1, 3, 'the two worktree guards and the one skills observation that runs the skill-read guard, the whole-read rule and the trigger refusal');
     assert.ok(source.includes('libRequire("skill-read-guard.js")'), 'the decision comes from lib/skill-read-guard.js');
     assert.ok(source.includes('libRequire("artifact-read-full.js")'), 'the whole-read decision comes from lib/artifact-read-full.js');
+    assert.ok(source.includes('registerPiece("odd-worktree/skills/tool_call"'), 'and the worktree guards decide first because the skills handlers register as pieces of a later observation');
     const { commands, tools } = await loadExtension({});
     for (const gone of ['skill-read', 'skill_read', 'skill-read-guard']) {
       assert.equal(commands.has(gone), false, `the guard adds no /${gone} command`);

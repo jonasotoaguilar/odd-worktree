@@ -706,9 +706,11 @@ describe('the wiring (S4, S7)', () => {
         input: (on.input || 0) - (countsByEvent(off).input || 0),
         tool_call: (on.tool_call || 0) - (countsByEvent(off).tool_call || 0),
       },
-      // The feature's own four observations, plus the two skill-read rules that already followed
-      // `Skills+` before it: three 'tool_call' handlers in total when the module is on.
-      { before_agent_start: 1, tool_result: 2, input: 1, tool_call: 3 },
+      // S4 (T10b): ONE observation per event, and it is the group's. The handlers themselves live in
+      // `extensions/skills/` now and arrive as pieces on the core's channel, so the host sees one
+      // registration per event when `Skills+` is on — the same four the feature always added, and the
+      // two skill-read rules ride the `tool_call` one instead of registering two more.
+      { before_agent_start: 1, tool_result: 1, input: 1, tool_call: 1 },
       'the observations the feature adds and nothing else',
     );
     await fire(off, 'before_agent_start', { systemPromptOptions: { skills: [skill] } }, { cwd: scratch });

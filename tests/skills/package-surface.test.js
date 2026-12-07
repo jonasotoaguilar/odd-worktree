@@ -13,7 +13,7 @@
 // worktree↔issue association.
 //
 // The bash activity is not a preference here: it is a design on this package's own shell
-// API `Card tool` line, so the shipped surface is exactly nine commands, two worktree tools
+// API `Card tool` line, so the shipped surface is exactly ten commands, two worktree tools
 // (plus the one image tool, the image generation picker and the two video tools with their own
 // picker, which are not a worktree surface), TWO
 // sidebar sections and the two designs (`activity`, `color`). `/identity` is the name the person
@@ -89,8 +89,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'skills.ts', 'usage.ts', 'video.ts'],
-      'exactly eight entries — the comments, files, identity, image, skills, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'usage.ts', 'video.ts'],
+      'exactly nine entries — the comments, files, identity, image, settings, skills, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -297,6 +297,7 @@ describe('manifest', () => {
       path.join('extensions', 'files.ts'),
       path.join('extensions', 'identity.ts'),
       path.join('extensions', 'image.ts'),
+      path.join('extensions', 'settings.ts'),
       path.join('extensions', 'skills.ts'),
       path.join('extensions', 'usage.ts'),
       path.join('extensions', 'video.ts'),
@@ -411,14 +412,14 @@ describe('registration', () => {
   // `shellApiExtension(pi)` call is pinned on the stubbed source below. `/image-generation` is the image
   // generation picker (T12), transversal like `/identity`. `/video-generation` is the video sections'
   // picker (T12), transversal for the same reason.
-  test('registers the nine commands, the two worktree tools, the one image tool and the two video tools', async () => {
+  test('registers the ten commands, the two worktree tools, the one image tool and the two video tools', async () => {
     delete process.env.GENTLE_WORKTREE_THREAD;
     // image-generation T17 (S14): the tool is registered even on a host that cannot take the
     // login provider, so an ordinary load registers it; the login entry is asserted separately.
     const { commands, tools, messageRenderers } = await loadExtension({});
     const registered = [...commands.keys()].sort();
-    assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'video-generation', 'warp'],
-      'exactly nine commands');
+    assert.deepEqual(registered, ['files', 'identity', 'image-generation', 'issues', 'odd', 'odd-settings', 'prs', 'tasks', 'video-generation', 'warp'],
+      'exactly ten commands: the package\u2019s own settings panel draws every page it registers, with or without a host');
     assert.equal(stubbedSource().includes('shellApiExtension(pi)'), true, 'and the entry calls that factory plainly');
     assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS, 'exactly the package\u2019s five tools, plus the five native ones wherever the CLI is installed');
     assert.deepEqual([...messageRenderers.keys()], ['worktree-warp']);

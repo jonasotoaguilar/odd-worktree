@@ -513,8 +513,11 @@ function ownStyleRow(style: string): CustomizeRow {
  * The switch's rows for one build: while a host runs, its own choice mirrored; otherwise every value
  * this package owns, editable. Rebuilt per build, so a host that appears or stops is followed on the
  * next menu.
+ *
+ * Exported as a pure builder because the package's own settings panel draws these rows directly: a
+ * PROVIDER would put the line in the host's Customize too, where the host owns the same choice.
  */
-function switchRows(): CustomizeRow[] {
+export function cardStyleSwitchRows(): CustomizeRow[] {
   if (appliedStyle().hosted) return [mirroredStyleRow()];
   return HOST_CARD_STYLE_VALUES.map((style) => ownStyleRow(style));
 }
@@ -530,6 +533,6 @@ export function installCardStyleSwitchRows(): () => void {
   return registerShellApiRows({
     id: CARD_STYLE_SWITCH_ROWS_PROVIDER_ID,
     category: HOST_CARD_STYLE_CATEGORY,
-    rows: () => switchRows(),
+    rows: () => cardStyleSwitchRows(),
   });
 }

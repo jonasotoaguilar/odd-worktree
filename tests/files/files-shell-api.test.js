@@ -453,8 +453,8 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
       },
     },
   });
-  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'video-generation', 'warp'],
-    'the eight commands arrive with the published shell API');
+  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'image-generation', 'issues', 'odd', 'odd-settings', 'prs', 'tasks', 'video-generation', 'warp'],
+    'the ten commands arrive with the published shell API');
   assert.deepEqual([...reloaded.tools.keys()].sort(), expectedAgentTools(['image_generate', 'video_assets', 'video_compose', 'worktree_create', 'worktree_list']),
     'the three tools, plus the four native CodeGraph ones wherever the CLI is installed');
   assert.deepEqual([...reloaded.messageRenderers.keys()], ['worktree-warp'], 'the message renderer');
@@ -479,7 +479,7 @@ test('S18/S19 (T2): a shell API that publishes after the factory is not picked u
 
   // A second announcement is a no-op: nothing registers twice, and no second key.
   for (const entry of nextSubscriptions) entry.handler();
-  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'image-generation', 'issues', 'odd', 'prs', 'tasks', 'video-generation', 'warp'],
+  assert.deepEqual([...reloaded.commands.keys()].sort(), ['files', 'identity', 'image-generation', 'issues', 'odd', 'odd-settings', 'prs', 'tasks', 'video-generation', 'warp'],
     'a repeated announcement registers no second command');
   assert.equal(nextHost.shortcuts.length, 3, 'and binds no second key');
   assert.deepEqual(shellApi.keymaps, [], 'and no second keymap action');

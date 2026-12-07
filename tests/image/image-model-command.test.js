@@ -1129,7 +1129,7 @@ test('15. the command is /image-generation, /image-model is not registered, and 
   const loaded = await loadExtension({});
   assert.equal(loaded.commands.has('image-generation'), true, 'the picker registers under the new name');
   assert.equal(loaded.commands.has('image-model'), false, 'and the old name is not a second command');
-  assert.equal(loaded.commands.size, 9, 'still nine commands: the rename is not a tenth, and the video picker is the ninth');
+  assert.equal(loaded.commands.size, 10, 'ten commands: the rename adds none, the video picker is the ninth and the settings panel the tenth');
 
   const root = path.join(__dirname, '..', '..');
   const offenders = [];

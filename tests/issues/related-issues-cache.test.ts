@@ -35,7 +35,7 @@ function bucket(rows, issueCount) {
   };
 }
 
-function response({ mine = [], assigned = [], involved = [], counts = {} } = {}) {
+function response({ mine = [], assigned = [], involved = [], counts = {} }: any = {}) {
   return {
     ok: true,
     buckets: {

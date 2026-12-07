@@ -16,7 +16,7 @@ const ok = (doc) => ({ status: 0, stdout: JSON.stringify(doc) });
 const prNum = 64;
 const methods = { merge: true, rebase: true };
 const allCaps = { canClosePullRequests: true, canMerge: true, canEditLabels: true, canCreateLabels: true, canEditAssignees: true, canEditLinkedIssues: true };
-const writeCalls = [
+const writeCalls: any = [
   ['close', (c, o) => c.closePullRequest(prNum, o)],
   ['merge', (c, o) => c.mergePullRequest(prNum, { method: 'merge', subject: 'subject', body: '' }, o)],
   ['labels', (c, o) => c.editLabels(prNum, { add: ['support'] }, o)],
@@ -24,9 +24,9 @@ const writeCalls = [
   ['linked', (c, o) => c.editLinkedIssues(prNum, { add: [915] }, o)],
   ['create label', (c, o) => c.createLabel({ name: 'support' }, o)],
 ];
-function client(t, fixture = {}) {
+function client(t, fixture: any = {}) {
   const calls = [], writes = [];
-  const run = async (_bin, argv, opts) => {
+  const run = async (_bin, argv, opts: any) => {
     const env = opts.env || {};
     const target = env.GH_REPO || (fixture.defaultRepo && fixture.defaultRepo()) || 'github.com/amber/widget';
     const call = { argv, target, host: env.GH_HOST };
@@ -75,7 +75,7 @@ for (const [name, lines, eol] of [
   ['tab-indented list continuation', ['- item', '\t```txt', '\tCloses #915', '\t```']],
   ['blockquote', ['> intro', '>', '> ```txt', '> Closes #915', '> ```']],
   ['CRLF list', ['10. item', '    ```txt', '    Closes #915', '    ```'], '\r\n'],
-]) test(`D16: ${name}, remove the panel's own declaration only`, t => removeBody(t, lines.join(eol || '\n'), eol));
+] as any[]) test(`D16: ${name}, remove the panel's own declaration only`, t => removeBody(t, lines.join(eol || '\n'), eol));
 for (const remove of [[], [915]]) test(`D16: open to EOF, add + remove=${remove.length}`, async t => {
   const body = 'Closes #915\r\n\r\n````text\r\nCloses #915';
   const {c,writes} = client(t,{body});
@@ -168,14 +168,14 @@ for (const state of ['MERGED','CLOSED','gone','missing state']) test(`D20 client
 });
 
 const row = (number, state='open') => ({number,title:`Ticket-${number}`,author:'someone-else',state});
-const detail = (number, props = {}) => ({ok:true,pullRequest:{...row(number),body:'Summary',isDraft:false,mergeMethods:methods,mergeDefaults:{merge:{subject:'Subject',body:'Details'}},linkedIssues:[915],...props},permissions:props.permissions||allCaps});
+const detail = (number, props: any = {}) => ({ok:true,pullRequest:{...row(number),body:'Summary',isDraft:false,mergeMethods:methods,mergeDefaults:{merge:{subject:'Subject',body:'Details'}},linkedIssues:[915],...props},permissions:props.permissions||allCaps});
 const page = rows => ({ok:true,rows,hasMore:false,totalCount:rows.length});
 const keys = (v,...inputs)=>inputs.forEach(x=>v.handleInput(x));
 const display = (v,width=130)=>v.render(width).join('\n');
 async function panel(extra={}) {
   const hold=deferred(), writes=[], reads=[], others=Array.from({length:30},(_,i)=>row(100+i));
   let mine=0;
-  let read=(n)=>detail(n);
+  let read: any=(n)=>detail(n);
   const actions=Object.fromEntries(['close','merge','commentPullRequest','editLinkedIssues','editLabels','editAssignees'].map(name=>[name,(...args)=>{writes.push([name,...args]);return {ok:true};}]));
   const v=createPrsView({rowsAvailable:()=>19,
     loadPullRequestPage:({bucketId})=>bucketId==='mine'&&++mine===2?hold.promise:page([row(prNum),...others]),

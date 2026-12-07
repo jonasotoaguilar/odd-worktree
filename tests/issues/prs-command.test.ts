@@ -105,7 +105,7 @@ function makeCheckout() {
   return dir;
 }
 
-async function loadExtension(pi, options = {}) {
+async function loadExtension(pi, options: any = {}) {
   return withGhPath(options && options.gh === false ? 'absent' : 'present', async () => {
     const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-prs-ext-')));
     const copy = path.join(dir, 'odd-worktree-tools.mjs');
@@ -320,7 +320,7 @@ function prDetail(number, overrides = {}) {
 
 // The `gh` double: answers by argv shape, records every call together with the
 // `GH_REPO` it was bound to, and can fail the rail read on demand.
-function makeGithub(options = {}) {
+function makeGithub(options: any = {}) {
   const calls = [];
   const state = {
     gate: options.gate !== false,
@@ -336,7 +336,7 @@ function makeGithub(options = {}) {
   const railReview = options.railReview || [{ number: 70, linkedIssues: [2] }, { number: 69, linkedIssues: [1] }];
   state.railTotals.mine = Number.isInteger(options.railMineTotal) ? options.railMineTotal : railMine.length;
   state.railTotals.review = Number.isInteger(options.railReviewTotal) ? options.railReviewTotal : railReview.length;
-  const runner = async (bin, argv, runOpts = {}) => {
+  const runner = async (bin, argv, runOpts: any = {}) => {
     const env = runOpts.env || {};
     calls.push({
       bin,
@@ -449,7 +449,7 @@ function makeGithub(options = {}) {
 }
 
 function identityGit() {
-  return (argv, opts = {}) => {
+  return (argv, opts: any = {}) => {
     try {
       const stdout = execFileSync('git', argv, {
         cwd: opts.cwd,
@@ -533,7 +533,7 @@ async function waitFor(predicate, timeoutMs = 8000) {
 
 function makeCtx(cwd) {
   const notes = [];
-  const ctx = { cwd, ui: { notify: (text, level) => { notes.push({ text, level }); } } };
+  const ctx: any = { cwd, ui: { notify: (text, level) => { notes.push({ text, level }); } } };
   return { ctx, notes };
 }
 

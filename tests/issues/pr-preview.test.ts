@@ -16,7 +16,7 @@ const plain = (_role, text) => String(text);
 const bold = (text) => String(text);
 const NOW = Date.parse('2026-03-01T00:00:00.000Z');
 
-function render(pullRequest, comments, options = {}) {
+function render(pullRequest, comments?: any, options = {}) {
   return pullRequestDetailLines(pullRequest, comments, {
     width: 80,
     paint: plain,

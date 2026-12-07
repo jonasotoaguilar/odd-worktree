@@ -33,7 +33,7 @@ function clientMock({ permission = 'WRITE', state = 'OPEN', body = 'PR body', re
   // The injected child seam, resolving a call exactly like lib/issues/gh-issues.ts:
   // an explicit pin wins and a bare `owner/name` is qualified with the default
   // host, otherwise the environment's own GH_REPO stands.
-  const runGh = async (argv, opts = {}) => {
+  const runGh = async (argv, opts: any = {}) => {
     const env = opts.env || {};
     const scoped = typeof opts.scope === 'string' && opts.scope !== '';
     const repo = scoped
@@ -259,7 +259,7 @@ const CAPTURED_STEPS = [
 
 // A server-mode view whose first page lands, whose reload is HELD, and whose
 // detail answers each number with the capability and state the case sets.
-function capturedView(step, { permission = () => true, state = () => 'open' } = {}) {
+function capturedView(step, { permission = () => true, state = () => 'open' }: any = {}) {
   const rows = [row(42), row(43)];
   const writes = [];
   const reads = [];

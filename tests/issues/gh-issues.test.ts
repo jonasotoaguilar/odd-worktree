@@ -1582,7 +1582,7 @@ describe('listRelatedIssues: one combined read of the three scoped views', () =>
 
   test('sends exactly ONE gh api graphql call carrying the three aliased searches', async () => {
     const calls = [];
-    ghIssues.setGhRunner(async (bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (bin, argv, runOpts: any = {}) => {
       calls.push({ bin, argv: argv.slice(), env: { ...(runOpts.env || {}) } });
       return okJson(relatedJson({
         mine: [issueNode(1)],
@@ -1707,7 +1707,7 @@ describe('listRelatedIssues: one combined read of the three scoped views', () =>
   // costs nothing extra.
   test('asks for the last events, so the marker window holds the newest ones', async () => {
     const calls = [];
-    ghIssues.setGhRunner(async (bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (bin, argv, runOpts: any = {}) => {
       calls.push({ bin, argv: argv.slice(), env: { ...(runOpts.env || {}) } });
       return okJson(relatedJson({ assigned: [issueNode(31)] }));
     });
@@ -1875,7 +1875,7 @@ describe('listRelatedIssues: one combined read of the three scoped views', () =>
   });
 
   test('every failure shape is { ok: false } and never a throw', async () => {
-    const cases = [
+    const cases: any = [
       ['a rejected child', () => { throw new Error('spawn gh ENOENT'); }],
       ['a non-zero exit', () => ({ status: 1, stdout: '', stderr: 'HTTP 502: bad gateway', error: null })],
       ['a GraphQL errors array', () => okJson(JSON.stringify({ errors: [{ message: 'bad query' }], data: {} }))],

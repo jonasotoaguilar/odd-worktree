@@ -95,7 +95,7 @@ test('S2: an open editor cannot save after a capability is revoked', async () =>
     ['l','canEditLabels','editLabels',['space']],
     ['a','canEditAssignees','editAssignees',['space']],
     ['i','canEditLinkedIssues','editLinkedIssues',['n','1','2','enter']],
-  ]) {
+  ] as any[]) {
     let calls = 0, finish, permission = true;
     const rows = [row(87)];
     const view = createPrsView({

@@ -21,10 +21,10 @@ const GITHUB = 'github.com/amber/widget';
 
 // A recorder over the client's child seam. Reads answer the shapes the client
 // parses; every write is collected instead of run.
-function recorder(t, fixture = {}) {
+function recorder(t, fixture: any = {}) {
   const calls = [];
   const writes = [];
-  const run = async (_bin, argv, opts = {}) => {
+  const run = async (_bin, argv, opts: any = {}) => {
     const env = opts.env || {};
     const call = { argv: argv.slice(), repo: env.GH_REPO, host: env.GH_HOST };
     calls.push(call);
@@ -99,7 +99,7 @@ test('D21: an odd fence total this reader cannot resolve refuses the body edit',
 // gated read and write names the scope's API host, and a github.com scope adds
 // nothing at all.
 // ---------------------------------------------------------------------------
-const GATED_WRITES = [
+const GATED_WRITES: any = [
   ['close', (client, options) => client.closePullRequest(64, options)],
   ['merge', (client, options) => client.mergePullRequest(64, { method: 'merge', subject: 's', body: '' }, options)],
   ['labels', (client, options) => client.editLabels(64, { add: ['support'] }, options)],
@@ -164,7 +164,7 @@ test('D24: an ambient default that moves mid-write cannot redirect the close', a
   let ambient = GITHUB;
   const calls = [];
   const writes = [];
-  setGhRunner(async (_bin, argv, opts = {}) => {
+  setGhRunner(async (_bin, argv, opts: any = {}) => {
     const env = opts.env || {};
     const call = { argv: argv.slice(), repo: env.GH_REPO || ambient };
     calls.push(call);
@@ -202,7 +202,7 @@ const ALL_CAPS = {
   canEditLinkedIssues: true,
 };
 const row = (number, state = 'open') => ({ number, title: `Ticket-${number}`, author: 'someone-else', state });
-const detail = (number, props = {}) => ({
+const detail = (number, props: any = {}) => ({
   ok: true,
   pullRequest: {
     ...row(number),
@@ -219,12 +219,12 @@ const page = (rows) => ({ ok: true, rows, hasMore: false, totalCount: rows.lengt
 const keys = (view, ...inputs) => inputs.forEach((input) => view.handleInput(input));
 const display = (view, width = 130) => view.render(width).join('\n');
 
-async function panel(options = {}) {
+async function panel(options: any = {}) {
   const held = deferred();
   const writes = [];
   const others = Array.from({ length: 30 }, (_, index) => row(100 + index));
   let opens = 0;
-  let read = (number) => detail(number);
+  let read: any = (number) => detail(number);
   const actions = Object.fromEntries(
     ['close', 'merge', 'commentPullRequest', 'editLinkedIssues', 'editLabels', 'editAssignees']
       .map((name) => [name, (...args) => { writes.push([name, ...args]); return { ok: true }; }]),

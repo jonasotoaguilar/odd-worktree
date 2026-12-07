@@ -957,7 +957,7 @@ test('S3: refreshIfStale reads an absent or aged snapshot and nothing else', asy
 // `status` a fourth value a caller can tell from `ready`.
 test('S5 (T10): a failed refresh keeps every ready row and reports it stale', async () => {
   let clock = 1000;
-  let answer = {
+  let answer: any = {
     ok: true,
     identity: IDENTITY,
     issues: [
@@ -1022,7 +1022,7 @@ test('S5 (T10): a failed refresh keeps every ready row and reports it stale', as
 // and `7 issues · stale` while the list is stalled. The number is still the one
 // the last read produced, and no snapshot still means no count at all.
 test('S12 (T10): the heading reads GITHUB and the count reads `7 issues`', async () => {
-  let answer = { ok: true, identity: IDENTITY, issues: issueList(7), truncated: false };
+  let answer: any = { ok: true, identity: IDENTITY, issues: issueList(7), truncated: false };
   const handle = createIssuesSection({
     load: async () => answer,
     open: () => {},
@@ -1044,7 +1044,7 @@ test('S12 (T10): the heading reads GITHUB and the count reads `7 issues`', async
 });
 
 test('S5 (T10): a failed first read is still ONE error row, and a success clears a stale list', async () => {
-  let answer = { ok: false, error: 'cannot resolve this checkout\'s own repository' };
+  let answer: any = { ok: false, error: 'cannot resolve this checkout\'s own repository' };
   const handle = createIssuesSection({
     load: async () => answer,
     open: () => {},
@@ -2053,7 +2053,7 @@ test("S6: a session starting in another checkout drops the previous checkout's a
   // second checkout's gate probe (`gh api user`) is held too.
   const lists = [];
   const gates = [];
-  ghIssues.setGhRunner((_bin, argv, runOpts = {}) => {
+  ghIssues.setGhRunner((_bin, argv, runOpts: any = {}) => {
     const cwd = runOpts.cwd;
     const env = runOpts.env || {};
     if (argv[0] === 'api' && argv[1] === 'user') {
@@ -2064,7 +2064,7 @@ test("S6: a session starting in another checkout drops the previous checkout's a
       return Promise.resolve(okJson(JSON.stringify({ nameWithOwner: 'myfork/ignored' })));
     }
     if (argv[0] === 'api' && argv[1] === 'graphql') {
-      const entry = { cwd, repo: env.GH_REPO, query: graphqlQueryOf({ argv }), settle: null };
+      const entry: any = { cwd, repo: env.GH_REPO, query: graphqlQueryOf({ argv }), settle: null };
       entry.answer = new Promise((resolve) => {
         entry.settle = (payload) => resolve(okJson(JSON.stringify(payload)));
       });
@@ -2152,7 +2152,7 @@ test('S8 (T9): the ONE combined read supplies both the rows and the pull-request
   const loaded = await loadExtension({});
   ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
   const calls = [];
-  ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+  ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
     const env = runOpts.env || {};
     calls.push({ argv: argv.slice(), env: { ...env }, cwd: runOpts.cwd });
     if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
@@ -2262,7 +2262,7 @@ function warningTexts(notices) {
 
 // The section's own read still has to answer: these tests fire a real `session_start`,
 // so no child may ever reach the real `gh`.
-async function shellApiWarnHarness({ events } = {}) {
+async function shellApiWarnHarness({ events }: any = {}) {
   const checkout = makeCheckout();
   // S18 (T14/T2): the shared fixture publishes a default shell API, and this harness is
   // about the ABSENT one, so it opts out: the slot is exactly what the test left.
@@ -2543,7 +2543,7 @@ test('S3: session_shutdown drops the ended rows and clears the session context',
   // its read used: the ended checkout's identity, or the one of whatever cwd
   // the host process happens to have once the session context is gone.
   const calls = [];
-  ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+  ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
     const env = runOpts.env || {};
     calls.push({ argv: argv.slice(), env: { ...env }, cwd: runOpts.cwd });
     if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
@@ -2676,7 +2676,7 @@ test('S9 (T10): a retained row dispatches its number, and the panel proves its o
     sendUserMessage: (text, opts) => { sent.push({ text, opts }); },
   });
   ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
-  ghIssues.setGhRunner((_bin, argv, runOpts = {}) => {
+  ghIssues.setGhRunner((_bin, argv, runOpts: any = {}) => {
     const env = runOpts.env || {};
     if (argv[0] === 'api' && argv[1] === 'user') return Promise.resolve(okJson('{"login":"me"}'));
     if (argv[0] === 'repo' && argv[1] === 'view') {
@@ -2847,7 +2847,7 @@ test('S6: a read in flight at session_shutdown never repaints the rail', async (
       return Promise.resolve(okJson(JSON.stringify({ nameWithOwner: 'myfork/project' })));
     }
     if (argv[0] === 'api' && argv[1] === 'graphql') {
-      const entry = { settle: null };
+      const entry: any = { settle: null };
       entry.answer = new Promise((resolve) => {
         entry.settle = (payload) => resolve(okJson(JSON.stringify(payload)));
       });
@@ -3258,7 +3258,7 @@ test('S10 (T8): a drawn section reads on the extension\'s own 20 s timer, and ac
   // instead of waited for, so the 20 s floor is exercised without 20 idle
   // seconds. Every other delay goes to the host's own `setTimeout`.
   const armed = [];
-  globalThis.setTimeout = (fn, ms, ...rest) => {
+  (globalThis as any).setTimeout = (fn, ms, ...rest) => {
     if (ms === 20000) {
       const timer = { fn, ms, fired: false, cleared: false, issuesFloorTimer: true, unref() {} };
       armed.push(timer);
@@ -3266,7 +3266,7 @@ test('S10 (T8): a drawn section reads on the extension\'s own 20 s timer, and ac
     }
     return realSetTimeout(fn, ms, ...rest);
   };
-  globalThis.clearTimeout = (handle) => {
+  (globalThis as any).clearTimeout = (handle: any) => {
     if (handle && handle.issuesFloorTimer === true) {
       handle.cleared = true;
       return;
@@ -3452,7 +3452,7 @@ function captureFloorTimers() {
   const armed = [];
   const hostSetTimeout = globalThis.setTimeout;
   const hostClearTimeout = globalThis.clearTimeout;
-  globalThis.setTimeout = (fn, ms, ...rest) => {
+  (globalThis as any).setTimeout = (fn, ms, ...rest) => {
     if (ms === 20000) {
       const timer = { fn, ms, cleared: false, issuesFloorTimer: true, unref() {} };
       armed.push(timer);
@@ -3460,7 +3460,7 @@ function captureFloorTimers() {
     }
     return hostSetTimeout(fn, ms, ...rest);
   };
-  globalThis.clearTimeout = (handle) => {
+  (globalThis as any).clearTimeout = (handle: any) => {
     if (handle && handle.issuesFloorTimer === true) {
       handle.cleared = true;
       return;
@@ -3705,7 +3705,7 @@ test('S9 (T14): the first refresh reads 100 per bucket, the next reads 20 and me
         counts: { assigned: 3 },
       }),
     ];
-    ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
       if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
       if (argv[0] === 'repo' && argv[1] === 'view') {
@@ -3781,7 +3781,7 @@ test('S10 (T8): the dispatched session gate never inflates the rail read\'s chil
     const loaded = await loadExtension({});
     ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
-    ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
       if (argv[0] === 'api' && argv[1] === 'user') {
         // The gate's first child straddles the quiet window a barrier-free baseline
@@ -3859,7 +3859,7 @@ test('S9 (T14): an issue that left the assigned set makes the next refresh a ful
         counts: { assigned: 1 },
       }),
     ];
-    ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
       if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
       if (argv[0] === 'repo' && argv[1] === 'view') {
@@ -3927,7 +3927,7 @@ test('S9 (T14): a failed read keeps the cache and the section stale, so the next
         counts: { assigned: 3 },
       }),
     ];
-    ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
       if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
       if (argv[0] === 'repo' && argv[1] === 'view') {
@@ -3994,7 +3994,7 @@ test('S4 (T3): the cache survives a session_shutdown/start pair, so the next rea
       assigned: [{ number: 11, title: 'Eleven', updatedAt: '2024-01-01T00:00:00Z' }],
     }),
   ];
-  ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+  ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
     calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
     if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
     if (argv[0] === 'repo' && argv[1] === 'view') {
@@ -4046,7 +4046,7 @@ test('S3 (T15): a failed refresh starts the activity floor, so the same instant 
     ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     let fail = false;
-    ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
       if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
       if (argv[0] === 'repo' && argv[1] === 'view') {
@@ -4099,7 +4099,7 @@ test('S3 (T15): after a failed refresh the frame TTL is measured from the attemp
     ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
     const calls = [];
     let fail = false;
-    ghIssues.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    ghIssues.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       calls.push({ argv: argv.slice(), env: { ...(runOpts.env || {}) }, cwd: runOpts && runOpts.cwd });
       if (argv[0] === 'api' && argv[1] === 'user') return okJson('{"login":"me"}');
       if (argv[0] === 'repo' && argv[1] === 'view') {
@@ -4200,14 +4200,14 @@ test('S9 (T15): a read in flight at session_shutdown never repopulates the cache
 
   // Every combined read is HELD, so the test decides when each one answers.
   const lists = [];
-  ghIssues.setGhRunner((_bin, argv, runOpts = {}) => {
+  ghIssues.setGhRunner((_bin, argv, runOpts: any = {}) => {
     const env = runOpts.env || {};
     if (argv[0] === 'api' && argv[1] === 'user') return Promise.resolve(okJson('{"login":"me"}'));
     if (argv[0] === 'repo' && argv[1] === 'view') {
       return Promise.resolve(okJson(JSON.stringify({ nameWithOwner: 'original/project' })));
     }
     if (argv[0] === 'api' && argv[1] === 'graphql') {
-      const entry = { repo: env.GH_REPO, query: graphqlQueryOf({ argv }), settle: null };
+      const entry: any = { repo: env.GH_REPO, query: graphqlQueryOf({ argv }), settle: null };
       entry.answer = new Promise((resolve) => {
         entry.settle = (payload) => resolve(okJson(JSON.stringify(payload)));
       });
@@ -4265,14 +4265,14 @@ test('S6/S9 (T16): a checkout switch cuts the previous read out of the cache', a
   ghIssues = require(path.join(LIB_DIR, 'issues/gh-issues.ts'));
 
   const lists = [];
-  ghIssues.setGhRunner((_bin, argv, runOpts = {}) => {
+  ghIssues.setGhRunner((_bin, argv, runOpts: any = {}) => {
     const env = runOpts.env || {};
     if (argv[0] === 'api' && argv[1] === 'user') return Promise.resolve(okJson('{"login":"me"}'));
     if (argv[0] === 'repo' && argv[1] === 'view') {
       return Promise.resolve(okJson(JSON.stringify({ nameWithOwner: 'original/project' })));
     }
     if (argv[0] === 'api' && argv[1] === 'graphql') {
-      const entry = { repo: env.GH_REPO, query: graphqlQueryOf({ argv }), settle: null };
+      const entry: any = { repo: env.GH_REPO, query: graphqlQueryOf({ argv }), settle: null };
       entry.answer = new Promise((resolve) => {
         entry.settle = (payload) => resolve(okJson(JSON.stringify(payload)));
       });

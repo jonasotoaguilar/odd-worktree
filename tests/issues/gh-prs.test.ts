@@ -795,7 +795,7 @@ describe('mutations: their exact argv', () => {
 // the one ungated write S2 names: the comment.
 // ---------------------------------------------------------------------------
 describe('every write re-reads the repository role before it runs', () => {
-  const WRITES = [
+  const WRITES: any = [
     ['closePullRequest', 'does not allow closing pull requests', (client) => client.closePullRequest(87, PINNED)],
     ['createLabel', 'does not allow creating labels', (client) => client.createLabel({ name: 'needs-work' }, PINNED)],
     ['editLabels', 'does not allow editing pull request labels',
@@ -860,7 +860,7 @@ describe('every write re-reads the repository role before it runs', () => {
 // under another.
 // ---------------------------------------------------------------------------
 describe('a write shares one resolved scope with its role read', () => {
-  const CALLS = [
+  const CALLS: any = [
     ['closePullRequest', (client, opts) => client.closePullRequest(87, opts),
       (argv) => argv[0] === 'pr' && argv[1] === 'close'],
     ['editLabels', (client, opts) => client.editLabels(87, { add: ['bug'] }, opts),
@@ -878,17 +878,17 @@ describe('a write shares one resolved scope with its role read', () => {
   function movingCheckout() {
     const resolved = [];
     const children = [];
-    const checkoutRepoScope = async () => {
+    const checkoutRepoScope = async (_options?: any) => {
       resolved.push(`github.com/octo/repo-${resolved.length + 1}`);
       return { ok: true, identity: resolved.at(-1), nameWithOwner: `octo/repo-${resolved.length}` };
     };
-    const runGh = async (argv, opts = {}) => {
+    const runGh = async (argv, opts: any = {}) => {
       let identity = null;
       if (opts.scope !== undefined) {
         identity = opts.scope === null || opts.scope === '' ? null : String(opts.scope);
       } else if (typeof opts.cwd === 'string' && opts.cwd !== '') {
         const scope = await checkoutRepoScope({ ...opts, fresh: opts.freshScope === true });
-        if (scope.ok !== true) return { status: null, stdout: '', stderr: '', error: scope.error };
+        if (scope.ok !== true) return { status: null, stdout: '', stderr: '', error: (scope as any).error };
         identity = scope.identity;
       }
       children.push({ argv: argv.slice(), identity });
@@ -1429,7 +1429,7 @@ describe('repository identity pinning', () => {
 describe('createPrsClient over an injected issue module', () => {
   test('the injected module supplies the seams the client calls', async () => {
     const calls = [];
-    const injected = {
+    const injected: any = {
       setGhRunner(fn) { injected.injectedRunner = fn; },
       normalizeScopeIdentity: () => ({ ok: false, error: 'is on a server this client refuses' }),
       runGh: async (argv) => {
@@ -1719,7 +1719,7 @@ describe('D28: the host travels with every child', () => {
         reportedRepoName: async () => ({ ok: true, nameWithOwner: 'amber/widget', host: 'github.company.example' }),
       },
     });
-    client.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    client.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       const env = runOpts.env || {};
       if (argv.slice(0, 2).join(' ') === 'api graphql') {
         return okJson(JSON.stringify({ data: { repository: { viewerPermission: 'WRITE', pullRequest: { state: 'OPEN' } } } }));
@@ -1740,7 +1740,7 @@ describe('D28: the host travels with every child', () => {
   test('an ambient enterprise repository pins the host its own URL names', async () => {
     const writes = [];
     const client = ghPrsModule.createPrsClient({});
-    client.setGhRunner(async (_bin, argv, runOpts = {}) => {
+    client.setGhRunner(async (_bin, argv, runOpts: any = {}) => {
       const env = runOpts.env || {};
       if (argv.slice(0, 2).join(' ') === 'repo view') {
         return okJson(JSON.stringify({

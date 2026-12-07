@@ -208,7 +208,7 @@ function relatedAnswer({ mine = [], assigned = [], involved = [] } = {}) {
 // `repo` is the repository the read was actually bound to.
 function fakeGithub({ assigned = [], gate = true } = {}) {
   const calls = [];
-  const runner = async (bin, argv, runOpts = {}) => {
+  const runner = async (bin, argv, runOpts: any = {}) => {
     const env = runOpts.env || {};
     calls.push({
       bin,
@@ -264,7 +264,7 @@ function identityGit({
   return {
     calls,
     remoteUrl,
-    run: (argv, opts = {}) => {
+    run: (argv, opts: any = {}) => {
       calls.push(argv.slice());
       if (argv[0] === 'config') {
         configReads += 1;
@@ -395,7 +395,7 @@ async function harness({
 // instead of drawing; `false` models a host with no overlay support at all.
 function commandCtx(cwd, { custom = true, notices = [] } = {}) {
   const customs = [];
-  const ctx = { cwd, ui: { notify: (text, level) => { notices.push({ text, level }); } } };
+  const ctx: any = { cwd, ui: { notify: (text, level) => { notices.push({ text, level }); } } };
   if (custom) {
     ctx.ui.custom = async (factory, options) => {
       customs.push({ factory, options });
@@ -593,7 +593,7 @@ test('S1: the bounded safety interval releases the guard when the host never run
   const unrefd = [];
   const saved = globalThis.setTimeout;
   try {
-    globalThis.setTimeout = (fn, ms) => {
+    (globalThis as any).setTimeout = (fn, ms) => {
       const timer = { fn, ms, ran: false, unref: () => { unrefd.push(timer); }, ref: () => {} };
       timers.push(timer);
       return timer;
@@ -857,7 +857,7 @@ function ghScopesSince(h, marker) {
 // view captured instead of drawn. `cwd` is the checkout the command runs in: the
 // rail's own by default, or a SECOND checkout whose identity scope cache is cold
 // — the only way to see a cached-scope pin cost anything at all.
-async function clickOpen(h, { row, number, cwd } = {}) {
+async function clickOpen(h, { row, number, cwd }: any = {}) {
   const target = row === undefined ? h.rows[0] : row;
   const asked = number === undefined ? numberOf(target.label) : number;
   const sentBefore = h.sent.length;

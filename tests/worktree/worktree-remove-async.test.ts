@@ -258,7 +258,7 @@ describe('a real close removes with git alone', () => {
       if (argv[0] === 'worktree' && argv[1] === 'remove') {
         order.push('remover:start');
         // A slow remover: the window only the caller's own event loop can use.
-        const ticks = await new Promise((resolve) => {
+        const ticks = await new Promise<number>((resolve) => {
           let fired = 0;
           const interval = setInterval(() => { fired += 1; }, 1);
           setTimeout(() => { clearInterval(interval); resolve(fired); }, 25);

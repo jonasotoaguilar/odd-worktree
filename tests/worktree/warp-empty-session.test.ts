@@ -154,6 +154,16 @@ function makeWorld() {
   let created = 0;
 
   class FakeSession {
+    file: any;
+    cwd: any;
+    header: any;
+    entries: any[];
+    name: any;
+    leafId: any;
+    static create: any;
+    static open: any;
+    static forkFrom: any;
+
     constructor({ file = null, cwd = null, header = null, entries = [], name = '' }) {
       this.file = file;
       this.cwd = cwd;

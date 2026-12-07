@@ -156,7 +156,7 @@ const call = (tool, args, theme, context, width) => callRows(tool, args, theme, 
 /** Joining wrapped rows back into one string: only the whitespace the wrap introduced is ignored. */
 const squash = (value) => value.replace(/\s+/g, '');
 
-function textResult(text, isError) {
+function textResult(text, isError?) {
 	return { content: [{ type: 'text', text }], details: {}, ...(isError ? { isError: true } : {}) };
 }
 
@@ -482,7 +482,7 @@ test('a refusal stays fully readable expanded and keeps its reason collapsed', (
 });
 
 test('the tone follows the state: the warp warning once finished or pending, error on failure', () => {
-	const result = (tool, value, options, context) => resultRows(tool, value, options, taggedTheme, context ?? {}, 40);
+	const result = (tool, value, options, context?) => resultRows(tool, value, options, taggedTheme, context ?? {}, 40);
 
 	assert.match(result('worktree_create', textResult(CREATE_TEXT), { expanded: false, isPartial: false })[0], /^<warning>│<\/warning>/, 'a finished result wears the warp tone, not success');
 	assert.match(result('worktree_list', textResult('project: x'), { expanded: false, isPartial: false })[0], /^<warning>│<\/warning>/, 'a list is not a failure and wears the same tone');
@@ -700,11 +700,11 @@ function hostFlag() {
  * host flag arrives as a snapshot — and an `invalidate` that repaints only this
  * row, by running the same render hook again against the same state.
  */
-function hostRow({ flag, tool = 'worktree_create', result = textResult(CREATE_TEXT), withInvalidate = true } = {}) {
+function hostRow({ flag, tool = 'worktree_create', result = textResult(CREATE_TEXT), withInvalidate = true }: any = {}) {
 	const state = {};
 	const counter = { invalidations: 0, renders: 0 };
 	const build = () => {
-		const context = { isPartial: false, expanded: flag.expanded, state };
+		const context: any = { isPartial: false, expanded: flag.expanded, state };
 		if (withInvalidate) context.invalidate = () => { counter.invalidations += 1; };
 		counter.renders += 1;
 		return cards.renderer(tool).renderResult(result, { expanded: flag.expanded, isPartial: false }, plainTheme, context);
@@ -730,7 +730,7 @@ function hostRow({ flag, tool = 'worktree_create', result = textResult(CREATE_TE
 		rows: shown,
 		counter,
 		press: (x, y) => send('press', x, y),
-		click: (x, y, patch) => send('click', x, y, patch),
+		click: (x, y, patch?) => send('click', x, y, patch),
 		repaint: () => build().render(60),
 	};
 }

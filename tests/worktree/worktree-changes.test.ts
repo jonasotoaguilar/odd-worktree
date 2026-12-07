@@ -597,7 +597,7 @@ describe('copyChanges onto a destination built from another base', { concurrency
         ...fs,
         readFileSync(target, ...rest) {
           if (path.resolve(String(target)) === srcFile) {
-            const err = new Error(`EACCES: permission denied, open '${target}'`);
+            const err: any = new Error(`EACCES: permission denied, open '${target}'`);
             err.code = 'EACCES';
             throw err;
           }
@@ -835,7 +835,7 @@ describe('copyChanges: path spelling, partial-copy reporting and deletion diagno
         ...fs,
         mkdirSync(target, ...rest) {
           if (path.resolve(String(target)) === blockedDir) {
-            const err = new Error(`EACCES: permission denied, mkdir '${target}'`);
+            const err: any = new Error(`EACCES: permission denied, mkdir '${target}'`);
             err.code = 'EACCES';
             throw err;
           }
@@ -878,7 +878,7 @@ describe('copyChanges: path spelling, partial-copy reporting and deletion diagno
         ...fs,
         lstatSync(target, ...rest) {
           if (path.resolve(String(target)) === srcFile) {
-            const err = new Error(`EACCES: permission denied, lstat '${target}'`);
+            const err: any = new Error(`EACCES: permission denied, lstat '${target}'`);
             err.code = 'EACCES';
             throw err;
           }
@@ -911,7 +911,7 @@ describe('copyChanges: path spelling, partial-copy reporting and deletion diagno
         ...fs,
         lstatSync(target, ...rest) {
           if (path.resolve(String(target)) === srcFile) {
-            const err = new Error(`ENOENT: no such file or directory, lstat '${target}'`);
+            const err: any = new Error(`ENOENT: no such file or directory, lstat '${target}'`);
             err.code = 'ENOENT';
             throw err;
           }

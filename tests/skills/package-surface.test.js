@@ -215,9 +215,10 @@ describe('manifest', () => {
     assert.equal(PKG.peerDependencies['@earendil-works/pi-tui'], '*');
     assert.ok(!('dependencies' in PKG), 'no runtime dependencies are installed');
     assert.equal(/herdr/i.test(JSON.stringify(PKG)), false, 'the manifest claims no integration the package does not have');
-    // native-shell API T5: `test` is the plain-JS gate it always was, and the shell API's TypeScript
-    // suite is its own script — the same two globs CI runs.
-    assert.equal(PKG.scripts.test, 'node --test tests/*/*.test.js', 'the plain-JS gate runs the grouped suite');
+    // The gate the package ships and the shell API's own script are the two globs CI runs.
+    assert.equal(PKG.scripts.test,
+      "node --test $(find tests \\( -name '*.test.js' -o -name '*.test.ts' \\) -not -path 'tests/shell-api/*')",
+      'the gate runs every suite under tests/ in either language, and leaves shell-api to its own script');
     assert.equal(PKG.scripts['test:shell-api'], 'node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs',
       'the shell API suite has its own script');
   });

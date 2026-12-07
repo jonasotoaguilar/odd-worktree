@@ -77,7 +77,7 @@ after(() => {
 // The module's one entry point over fake seams. Each seam counts its reads, so "read
 // only when the rule needs it" is observable, and a seam may be an Error to prove the
 // guard fails open.
-function harness(options = {}) {
+function harness(options: any = {}) {
   const reads = { identity: 0, defaultBranch: 0, currentBranch: 0 };
   const identity = 'identity' in options
     ? options.identity
@@ -422,7 +422,7 @@ describe('the tool_call handler the extension registers (S4)', () => {
       if (resolved === linked) return linkedIdentity();
       throw new Error(`not a git repository: ${cwd}`);
     };
-    git.runArgv = (_bin, args, opts = {}) => {
+    git.runArgv = (_bin, args, opts: any = {}) => {
       const key = Array.isArray(args) ? args.join(' ') : '';
       const cwd = typeof opts.cwd === 'string' ? path.resolve(opts.cwd) : '';
       if (key === 'rev-parse --verify --quiet refs/heads/main') {

@@ -541,7 +541,7 @@ describe('S7/S8: Ctrl+D checks live sessions before the deletion question', () =
   }
 
   // One registered worktree plus the host double that presses Ctrl+D on it.
-  async function panelFixture(tag, { confirm } = {}) {
+  async function panelFixture(tag, { confirm }: any = {}) {
     const repo = makeRepo(`ctrl-d-${tag}`);
     git(repo, ['branch', 'main', 'HEAD']);
     const created = await tools.get('worktree_create').execute(

@@ -130,7 +130,7 @@ function publishTransport(home, {
   return file;
 }
 
-async function verdictFor(target, options = {}) {
+async function verdictFor(target, options: any = {}) {
   const home = options.home ?? agentHome();
   const env = { PI_CODING_AGENT_DIR: home };
   const presence = await guard.readGentlePresence({ env, now: NOW, maxEntries: options.maxEntries });

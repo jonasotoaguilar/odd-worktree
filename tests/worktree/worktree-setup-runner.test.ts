@@ -95,7 +95,7 @@ const NPM_SEAMS = {
 	hasBinary: async (command) => command === 'npm',
 };
 
-function start(clone, overrides = {}) {
+function start(clone, overrides: any = {}) {
 	return startWorktreeSetup({
 		path: clone.worktreePath,
 		name: 'demo',

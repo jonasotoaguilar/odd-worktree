@@ -106,7 +106,7 @@ function makeRepo() {
 
 // One published header for THIS session. `counts` is the only thing under test;
 // the digest/incarnation shapes are what the reader validates.
-function publishSession({ running = 0, queued = 0, waiting = 0, heartbeat = Date.now(), label = 'Busy session' } = {}) {
+function publishSession({ running = 0, queued = 0, waiting = 0, heartbeat = Date.now(), label = 'Busy session' }: any = {}) {
   fs.mkdirSync(PRESENCE, { recursive: true, mode: 0o700 });
   fs.chmodSync(PRESENCE, 0o700);
   fs.writeFileSync(path.join(PRESENCE, `${SESSION_HASH}.${INCARNATION}.header.json`), JSON.stringify({
@@ -231,7 +231,7 @@ function queuedSurface(ctx, width = 200) {
   return entry.map(plainLine);
 }
 
-function makeCtx(cwd, extra = {}) {
+function makeCtx(cwd, extra = {}): any {
   const ctx = {
     cwd,
     hasUI: true,
@@ -272,6 +272,10 @@ function addJobs(ctx, jobs = [], mode = 'ok') {
 // move a test can drive end to end.
 function makeSessionHost(world) {
   class FakeSession {
+    cwd: any;
+    file: any;
+    header: any;
+
     constructor(cwd, file, header) {
       this.cwd = cwd;
       this.file = file;
@@ -2677,7 +2681,7 @@ describe('warp-queue-boundary: the boundary abort lands between requests', () =>
   // One pending record with every seam injected: a static clock, no real timers,
   // the reported activity as its LAST SAMPLE, and `isIdle` as the host's own
   // state at the boundary. Returns the mutable clock so a test can age the sample.
-  function armed(key, { activity, read, dispatch, isIdle, pollMs = '60000' } = {}) {
+  function armed(key, { activity, read, dispatch, isIdle, pollMs = '60000' }: any = {}) {
     const clock = { now: 1000 };
     const queued = busyLib.queuePendingWarp({
       key,
@@ -2727,7 +2731,7 @@ describe('warp-queue-boundary: the boundary abort lands between requests', () =>
   });
 
   test('the last sampled work wins: a running job or a tool in flight never aborts, even if a re-read would say otherwise', async () => {
-    const cases = [
+    const cases: any[][] = [
       ['a running background job', sample({ jobs: { status: 'ok', active: 1, count: 1 } })],
       ['a tool still executing', sample({ tools: { inFlight: 1 } })],
       ['a running agent task', sample({ running: 1 })],
@@ -2924,7 +2928,7 @@ describe('warp-queue-boundary: the boundary ends the run itself and sends nothin
   // One pending record with every seam injected: a static clock, no real timers,
   // the given activity as its LAST SAMPLE, and `isIdle` as the host's own state
   // at the boundary.
-  function armed(key, { activity, read, isIdle, dispatch } = {}) {
+  function armed(key, { activity, read, isIdle, dispatch }: any = {}) {
     const queued = busyLib.queuePendingWarp({
       key,
       name: 'feat-abort',
@@ -3127,7 +3131,7 @@ describe('warp-queue-boundary: the boundary ends the run itself and sends nothin
   });
 
   test('real work pending means no abort and no message', async () => {
-    const cases = [
+    const cases: any[][] = [
       ['a running background job', sample({ jobs: { status: 'ok', active: 1, count: 1 } })],
       ['a tool still executing', sample({ tools: { inFlight: 1 } })],
       ['a running agent task', sample({ running: 1 })],

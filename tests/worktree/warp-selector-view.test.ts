@@ -137,7 +137,7 @@ const NO_AGES = 'created — · modified —';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function makeView(options = {}) {
+function makeView(options: any = {}) {
   const paints = [];
   const results = [];
   const factCalls = [];

@@ -10,7 +10,7 @@
 // A row is the checkout's absolute path, whose last segment IS the ODD, and the branch Git reports.
 // There is no `odd:` field, no date, no setup line, no hooks line and no stored
 // state: a directory that exists is a worktree and one that does not is simply not
-// listed (S2, S3). Nothing here reads the filesystem or spawns Git, and this module
+// listed. Nothing here reads the filesystem or spawns Git, and this module
 // writes nothing at all.
 
 const { basename } = require('node:path');

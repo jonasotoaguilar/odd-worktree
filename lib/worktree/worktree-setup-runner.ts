@@ -1,12 +1,12 @@
 'use strict';
-// The background setup task of `worktree_create` (T4d, S24).
+// The background setup task of `worktree_create`.
 //
 // `lib/worktree-setup.js` owns the closed command table and its plan. This module runs
 // that plan as ONE tracked task of this process: each command is a child with a fixed
 // argv, its output goes to its own log file under the system temp directory, and the
 // steps run in order, one child at a time.
 //
-// S1/S3: nothing is written down. There is no setup record, no state file and no job
+// Nothing is written down. There is no setup record, no state file and no job
 // registry to describe — the completion notice follows the CHILD PROCESS OUTCOME
 // (exit code, signal, timeout, spawn error) and is the only report the chain makes. The
 // create never waits for a command: `startWorktreeSetup` resolves once the first child
@@ -28,7 +28,7 @@ const {
 	worktreeSetupReadyText,
 } = require('./worktree-setup.ts');
 
-/** S25: a setup that never finishes is terminated after this bound. */
+/** A setup that never finishes is terminated after this bound. */
 const WORKTREE_SETUP_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** How long a terminated child gets before SIGKILL, and before the task settles anyway. */
@@ -48,7 +48,7 @@ function isWorktreeSetupRunning(worktreePath) {
 
 // ---- The plan's two seams ----
 
-/** S21: a PATH presence probe that never runs the binary. */
+/** A PATH presence probe that never runs the binary. */
 function binaryOnPath(command) {
 	const directories = (process.env.PATH || '').split(path.delimiter).filter((directory) => directory.length > 0);
 	if (process.platform !== 'win32') return directories.some((directory) => fs.existsSync(path.join(directory, command)));
@@ -73,7 +73,7 @@ function defaultSeams() {
 
 // ---- The notice ----
 
-/** The task duration as the ported module spells it: seconds, then minutes, then hours. */
+/** The task duration as the notices spell it: seconds, then minutes, then hours. */
 function formatSetupElapsed(ms) {
 	const seconds = Math.max(0, Math.round(ms / 1000));
 	if (seconds < 60) return `${seconds}s`;
@@ -83,7 +83,7 @@ function formatSetupElapsed(ms) {
 }
 
 /**
- * S1/S24: a failure sentence built only from what the child process actually answered.
+ * A failure sentence built only from what the child process actually answered.
  * An exit code speaks for itself; a timeout, a signal or a spawn error names its own
  * reason instead, and no code is ever invented.
  */
@@ -307,7 +307,7 @@ function positiveMs(value, fallback) {
 /**
  * Resolve the plan, then start one tracked task that runs it, without waiting for the
  * first command. A plan with nothing to run (no lockfile, a missing binary) starts
- * nothing and sends no notice — the create does not report setup at all (S1).
+ * nothing and sends no notice — the create does not report setup at all.
  *
  * Returns `{ started, refused, settled }`: `started` says whether a child now runs,
  * `refused` says a task for this checkout was already running, and `settled` resolves

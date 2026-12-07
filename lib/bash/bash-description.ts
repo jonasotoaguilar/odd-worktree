@@ -1,13 +1,13 @@
 'use strict';
-// T6 (S2, S5c, S7, S9): what `bash` is FOR. The declaration description of a shell tool that says only
+// What `bash` is FOR. The declaration description of a shell tool that says only
 // "execute bash commands" reads as an invitation to explore and edit with it — `grep`, `sed`, `head`, `cat`,
-// `find` and `python3` writes were the measured share of the calls (L9, L11) — so the text says the program
+// `find` and `python3` writes are the measured share of the calls — so the text says the program
 // families it is for and names the tools that own the rest. Two rules shape it, and both are visible in the
 // text: the names come from what the session really HOLDS, so nobody reads the name of a tool it lacks, and
-// it states where a need GOES, never what bash is not for (S5c: a prohibition blocks the combined commands
+// it states where a need GOES, never what bash is not for (a prohibition blocks the combined commands
 // that are valid).
 //
-// It is reached through two mechanisms, both proved by the spikes: `prepareLoadout` for the declaration
+// It is reached through two mechanisms: `prepareLoadout` for the declaration
 // description (owned by this package's `explore_code`, so it only runs while a session holds that tool) and
 // the `before_agent_start` tool snippets and guidelines for the `<tools>` line and the rule Pi adds for
 // `bash` on its own. Nothing here reads a file, spawns a process or writes anything.

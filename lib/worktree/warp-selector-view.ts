@@ -1,11 +1,10 @@
 'use strict';
-// Warp selector, redesigned as ONE component with TWO views (warp-popup
-// S1,S2,S5,S6,S9): the warp PANEL and the extended list. The panel is the
-// geometry the host mounts at the bottom of the terminal (S3, L6), so its
-// height is decided HERE, from its own content, and `rowsAvailable` bounds
-// it. PURE: no fs, no git, no registry — every external read arrives as an
-// injected option, so the wiring unit only has to hand over data and a
-// `done`.
+// Warp selector: ONE component with TWO views, the warp PANEL and the extended
+// list. The panel is the geometry the host mounts at the bottom of the
+// terminal, so its height is decided HERE, from its own content, and
+// `rowsAvailable` bounds it. PURE: no fs, no git, no registry — every external
+// read arrives as an injected option, so the wiring unit only has to hand over
+// data and a `done`.
 //
 // Host component contract (the shape the customize panel and the pickers
 // already use): the factory returns
@@ -21,10 +20,10 @@
 //                  `lastActivityReason`. Rows are ordered by that value
 //                  descending, and a checkout whose value is unreadable
 //                  (`null`, missing, `'unavailable'`, unparsable) sorts last
-//                  with its reason kept for the facts line (S12).
+//                  with its reason kept for the facts line.
 //   current        `{ name, path }` (or just the path string) of the
 //                  checkout this session is in: it owns the panel's header
-//                  and is never listed again, in EITHER view (S4b) — warping
+//                  and is never listed again, in EITHER view — warping
 //                  to where the session already is moves it nowhere.
 //   canonicalPath(path)
 //                  OPTIONAL identity reader. Two spellings of one checkout
@@ -37,14 +36,14 @@
 //                  of I/O. Defaults to the path itself, for a caller that
 //                  already hands over canonical paths.
 //   facts(path)    reader for one checkout — the CURRENT one (its header
-//                  data line, S4a) and the FOCUSED one (S4d) — called at
+//                  data line) and the FOCUSED one — called at
 //                  most once per checkout until `r`. Resolves (or returns)
 //                  either
 //                  `null`/`undefined` or an object
 //                    {
 //                      branch:    string,
 //                      changes:   the change size as `{ added, deleted }`
-//                                 line counts (S16); a caller that can only
+//                                 line counts; a caller that can only
 //                                 supply `{ files }` proves a zero when it
 //                                 is 0 and renders `unavailable` otherwise,
 //                      ahead:     commits ahead of the base (integer),
@@ -55,31 +54,30 @@
 //                      lastActivity: the last-activity timestamp in the same
 //                                 forms; rendered as `modified <age>`,
 //                      createdAtReason / lastActivityReason: optional
-//                                 diagnostic strings; S15 keeps them in the
-//                                 row's DATA and never prints them (an
-//                                 unreadable age renders the brief `—`),
+//                                 diagnostic strings; they stay in the row's
+//                                 DATA and are never printed (an unreadable
+//                                 age renders the brief `—`),
 //                    }
 //                    Each field is independently optional: a missing, `null`
-//                  or `'unavailable'` value renders `unavailable` (S9) and
-//                  never `0`, and a missing age renders the brief `—` (S15).
-//                  S1: a worktree carries no issue or ODD association any
-//                  more, so an `issues`/`odd`/`assignedOdd` the reader still
-//                  returns (legacy registry data is preserved, never
-//                  migrated) is IGNORED: no association reaches a rendered
-//                  line, a row or a legend. A measured zero for the
-//                  change size or for one of `↑`/`↓` still disappears from the
-//                  line entirely instead of printing `0`. A rejected read
-//                  degrades to every fact `unavailable`. The read is
-//                  asynchronous and never blocks a frame: a pending read
-//                  renders `reading …`.
+//                  or `'unavailable'` value renders `unavailable` and never
+//                  `0`, and a missing age renders the brief `—`.
+//                  A worktree carries no issue or ODD association, so an
+//                  `issues`/`odd`/`assignedOdd` the reader still returns
+//                  (legacy registry data is preserved, never migrated) is
+//                  IGNORED: no association reaches a rendered line, a row or a
+//                  legend. A measured zero for the change size or for one of
+//                  `↑`/`↓` still disappears from the line entirely instead of
+//                  printing `0`. A rejected read degrades to every fact
+//                  `unavailable`. The read is asynchronous and never blocks a
+//                  frame: a pending read renders `reading …`.
 //   reload()       called on `r`; may return a new checkouts array (or a
 //                  promise of one). Every cached fact is dropped either way.
 //   onToggle(path) OPTIONAL. When supplied the extended list has a toggle,
 //                  so `space` toggles the focused checkout while the filter
-//                  is closed (S6). Without it `space` is an ordinary
+//                  is closed. Without it `space` is an ordinary
 //                  printable and opens the filter.
 //   helpers        `{ visibleWidth, truncateToWidth, matchesKey, isKeyRelease }`.
-//   theme          `{ fg(role, text), bg(role, text), bold(text) }`; S11:
+//   theme          `{ fg(role, text), bg(role, text), bold(text) }`:
 //                  every frame rule, title, key, description, count, label
 //                  and value paints through lib/tui-paint.js, so a shortcut KEY
 //                  is accent+bold while its words are muted and no colour is
@@ -92,57 +90,55 @@
 //   done(value)    the ONLY way out, called at most once:
 //                    `null`          closed with `esc`/`ctrl+c` (panel)
 //                    `{ warp: path }` warp to that checkout (`enter`)
-//                    `{ create: true }` open the create panel (`c`, S6)
+//                    `{ create: true }` open the create panel (`c`)
 //                    `{ delete: path }` ask to DELETE that checkout
 //                                    (`ctrl+d`, both views)
-//                  S1/S4: there is NO edit marker — the worktree edit panel
-//                  was removed together with the issue/ODD association — but
-//                  `ctrl+d` DOES name the focused checkout's own path. The
-//                  component still decides nothing: the path is a request,
-//                  and the extension owns the confirmation, the evidence it
-//                  discloses, the refusals and the removal. So a keypress
-//                  can never remove anything on its own, and this view needs
-//                  no permission mode.
-//                  S20: the extended list is a KEY, not a row — `a` opens it,
-//                  and no `view all worktrees` row exists to select.
+//                  There is NO edit marker: no key edits a worktree.
+//                  `ctrl+d` DOES name the focused
+//                  checkout's own path. The component still decides nothing:
+//                  the path is a request, and the extension owns the
+//                  confirmation, the evidence it discloses, the refusals and
+//                  the removal. So a keypress can never remove anything on its
+//                  own, and this view needs no permission mode.
+//                  The extended list is a KEY, not a row — `a` opens it, and
+//                  no `view all worktrees` row exists to select.
 //
-// Keys, exactly (S5 + docs/keys.md): `↑`/`↓` and `j`/`k` move, `enter`
+// Keys, exactly (docs/keys.md): `↑`/`↓` and `j`/`k` move, `enter`
 // chooses, `c` opens the create flow, `ctrl+d` asks to delete the focused
-// checkout, `a` opens the extended
-// list (S14: never `v`), `r` reloads, `esc`/`ctrl+c` close from the panel
-// or step back from the list. S1/S4: `e` (edit) is
-// deliberately NOT a binding and no legend names it; `ctrl+d` is offered on
+// checkout, `a` opens the extended list (never `v`), `r` reloads,
+// `esc`/`ctrl+c` close from the panel or step back from the list. `e` (edit)
+// is deliberately NOT a binding and no legend names it; `ctrl+d` is offered on
 // the focused checkout row, and only there — every row the cursor can reach
-// is a real checkout (S20). S9 keeps the footer
-// shortcuts and binds no
-// `?` help overlay: the footer already names every key. `↑`/`↓` are
+// is a real checkout. The footer
+// shortcuts are the whole list and no
+// `?` help overlay exists: the footer already names every key. `↑`/`↓` are
 // never repurposed for ahead/behind: both numbers ride the facts line. In the
-// extended list the filter is always active (S6): `↑`/`↓`, `enter`, `esc`
+// extended list the filter is always active: `↑`/`↓`, `enter`, `esc`
 // and `pgUp`/`pgDn` stay bindings, `T` or `/` open an empty filter, any
 // other printable opens it with that character, and once open every
 // printable — `space` included — goes to the text, `backspace` deletes one
-// character and `delete` clears the whole query (S4/S12, and the footer names
+// character and `delete` clears the whole query (and the footer names
 // it while the search is active). `esc` closes the filter
 // keeping the query; the next `esc` steps back to the panel. `ctrl+d` asks to
 // delete only while the filter is closed: while the human is typing, the
 // search footer owns `delete` and no destructive key fires.
 //
-// S5: a selector row is the checkout NAME alone, taking the width the host
+// A selector row is the checkout NAME alone, taking the width the host
 // offers; the branch is not repeated there because the focused checkout's
-// facts line already names it. S4b: the principal is the first row whenever
+// facts line already names it. The principal is the first row whenever
 // it is not the current one, then the rows follow most-recently-modified
-// first. S1: the facts line names no association at all — worktrees stopped
-// receiving issues and ODD documents, so neither an id, a name nor a count of
+// first. The facts line names no association at all — worktrees carry no
+// issues and no ODD documents, so neither an id, a name nor a count of
 // them is rendered anywhere in this component.
 //
-// Layout (S3/S4/S15/S16/S19/S20, pinned top to bottom):
+// Layout (pinned top to bottom):
 //   panel  7 fixed rows — top rule carrying the heading `Warp · n worktrees`
-//          (n = the checkouts the panel's listing holds, S16), the CURRENT
-//          checkout's detail line, the FOCUSED checkout's detail line (S19:
-//          the block is the two detail lines alone — no name line), a blank
+//          (n = the checkouts the panel's listing holds), the CURRENT
+//          checkout's detail line, the FOCUSED checkout's detail line (the
+//          block is the two detail lines alone — no name line), a blank
 //          row, the list, a second blank row, the one-row key legend and the
-//          bottom rule — plus a SCROLLABLE list BLOCK of seven lines (S15,
-//          corrected by L19/L20): five checkout rows when both `↑ n more` and
+//          bottom rule — plus a SCROLLABLE list BLOCK of seven lines: five
+//          checkout rows when both `↑ n more` and
 //          `↓ n more` are drawn, six when only one is, seven when nothing is
 //          hidden. Both are fixed
 //          text OUTSIDE the selection space, so the cursor never lands on
@@ -151,7 +147,7 @@
 //          content's own height, clamped by `rowsAvailable`, so the frame
 //          always fills it exactly. With nothing to list, one
 //          `(no other worktrees)` row takes the window's place.
-//   list   5 fixed rows — top rule carrying `Warp · all n worktrees` (S20: n
+//   list   5 fixed rows — top rule carrying `Warp · all n worktrees` (n
 //          is the panel's rows PLUS the checkouts outside
 //          `<repo-name>-worktrees/`), the filter row (never selectable), a
 //          page of every OTHER checkout (the current one is never a
@@ -161,7 +157,7 @@
 //          checkout the session is already in.
 
 const { stripAnsi } = require('../odd/odd-markdown.ts');
-// S11: the ONE palette the readers share decides which theme role paints each
+// The ONE palette the readers share decides which theme role paints each
 // kind of token (key, title, description, count, label, value, border, error),
 // so a footer KEY is always distinguishable from the words beside it and this
 // view keeps no second copy of the hostile-theme guards.
@@ -170,7 +166,7 @@ const palette = require('../shared/tui-paint.ts');
 // independent-fact row shape are the invariants this view shares.
 const { paginate } = require('./warp-create-picker.ts');
 
-// The role per token kind lives in lib/tui-paint.js (S11); this reads it
+// The role per token kind lives in lib/tui-paint.js; this reads it
 // instead of restating it. `key` and `title` resolve to the palette's own
 // emphasizing painter, everything else to its colour-only one.
 function paintKind(theme, kind, text) {
@@ -181,13 +177,13 @@ function paintKind(theme, kind, text) {
 }
 
 const MIN_WIDTH = 24;
-// S15 (L20): the panel's list BLOCK is seven lines, and the `↑ n more` /
+// The panel's list BLOCK is seven lines, and the `↑ n more` /
 // `↓ n more` lines are drawn out of that same budget: both drawn leaves five
 // checkout rows, one drawn leaves six, and with nothing hidden the block holds
 // seven checkouts (or every one of them, when there are fewer).
 const LIST_BLOCK_LINES = 7;
 // top rule + the current checkout's detail + the focused checkout's detail +
-// blank + blank above the legend + the legend + bottom rule (S19). The list
+// blank + blank above the legend + the legend + bottom rule. The list
 // block comes on top of these.
 const POPUP_FIXED_ROWS = 7;
 // The panel needs its fixed rows plus one list row to be readable at all.
@@ -196,16 +192,16 @@ const LIST_MIN_HEIGHT = 8;
 // top rule + filter row + page indicator + footer + bottom rule.
 const LIST_FIXED_ROWS = 5;
 const UNAVAILABLE = 'unavailable';
-// S2: ONE legend, ONE terminal row. `text` is the full token, `short` the
+// ONE legend, ONE terminal row. `text` is the full token, `short` the
 // compact one used when the full form does not fit, and `priority` decides
 // what a still-too-wide legend drops first (the lowest goes first, ties drop
-// the later token), so `esc` outlives every other hint. S11: `key` is the
+// the later token), so `esc` outlives every other hint. `key` is the
 // exact key spelling the token starts with, so lib/tui-paint.js paints that
 // prefix with the key role (accent+bold) and the rest as its description —
 // the compact spelling keeps the same prefix, so a key never loses its role
-// when the row compacts. S1/S4: the tokens are the surviving bindings —
-// `e edit` is gone, `ctrl+d delete` is back on both views (the extension owns
-// the confirmation, so the token promises a request, never a removal).
+// when the row compacts. The tokens are the bindings that exist: no `e edit`,
+// and `ctrl+d delete` on both views (the extension owns the confirmation, so
+// the token promises a request, never a removal).
 const POPUP_KEYS = [
   { key: '↑↓', text: '↑↓ move', short: '↑↓', priority: 70 },
   { key: 'enter', text: 'enter choose', short: 'enter', priority: 60 },
@@ -223,9 +219,9 @@ const LIST_KEYS = [
   { key: 'r', text: 'r reload', short: 'r reload', priority: 20 },
   { key: 'esc', text: 'esc back', short: 'esc back', priority: 70 },
 ];
-// S12/S4: while the search field is active, Delete clears the WHOLE query and
-// the footer says so (typing it out character by character was the reported
-// annoyance); Backspace keeps its one-character meaning. The hints stay on
+// While the search field is active, Delete clears the WHOLE query and the
+// footer says so (typing it out character by character is the annoyance it
+// removes); Backspace keeps its one-character meaning. The hints stay on
 // the one footer row like every other legend.
 const LIST_FILTER_KEYS = [
   { key: '↑↓', text: '↑↓ move', short: '↑↓', priority: 60 },
@@ -267,7 +263,7 @@ function pad(helpers, text, width) {
   return clipped + ' '.repeat(Math.max(0, width - measure(helpers, clipped)));
 }
 
-// S2/S11: a key legend stays on ONE row and is measured on its PLAIN text, so
+// A key legend stays on ONE row and is measured on its PLAIN text, so
 // painting can never change what fits. The compaction (full token, then the
 // compact one, then the lowest-priority tokens dropped) and the per-token role
 // painting are lib/tui-paint.js `legendRow` — one implementation shared with
@@ -344,7 +340,7 @@ function basename(target) {
   return parts.length > 0 ? parts[parts.length - 1] : String(target);
 }
 
-// S20: the checkouts this package created live under
+// The checkouts this package created live under
 // `<repo-name>-worktrees/<odd>`, so an entry lives in the selector's own
 // LISTING when it is the principal checkout (which stands beside that
 // directory) or when its parent directory is a `…-worktrees` root. Git may
@@ -359,14 +355,14 @@ function inListing(entry) {
   return /-worktrees$/.test(parent);
 }
 
-// S16: the heading's count, with the same plural rule the list footer uses.
+// The heading's count, with the same plural rule the list footer uses.
 function worktreeCount(total) {
   return `${total} ${total === 1 ? 'worktree' : 'worktrees'}`;
 }
 
 // Epoch ms for a timestamp in any of the forms a caller may supply: a finite
 // number, a Date, or an ISO string. Null when it is not a readable timestamp
-// (S9: an unreadable value is never a zero).
+// (an unreadable value is never a zero).
 function toTimestampMs(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
@@ -418,11 +414,11 @@ function normalizeCheckouts(list) {
       lastActivityReason: activity.reason,
     });
   }
-  // S6: the principal leads whenever it is present and not the current
+  // The principal leads whenever it is present and not the current
   // checkout, whatever its activity: the comparator below puts a principal
   // row ahead of every other row regardless of timestamps. Every other row
   // follows most-recent-first; an unreadable value sorts last, and a stable
-  // sort keeps the caller's order among equals (S12).
+  // sort keeps the caller's order among equals.
   out.sort((a, b) => {
     if (a.isPrincipal !== b.isPrincipal) return a.isPrincipal ? -1 : 1;
     if (a.lastActivity === null && b.lastActivity === null) return 0;
@@ -454,17 +450,16 @@ function textFact(value) {
   return missing(value) ? UNAVAILABLE : String(value);
 }
 
-// S1: a worktree no longer carries an issue or ODD association, so the facts
-// line has no association fact at all — not even a placeholder for one. A
-// legacy `issues`/`odd`/`assignedOdd` in the payload is ignored rather than
-// rendered, which is what keeps a stored association from reappearing on
-// screen after the entity stopped owning it.
+// The facts line has no issue or ODD association fact at all — not even a
+// placeholder for one. A legacy `issues`/`odd`/`assignedOdd` in the payload is
+// ignored rather than rendered, which is what keeps a stored association from
+// reappearing on screen after the entity stopped owning it.
 
-// Line counts for the change size (S16). `{ added, deleted }` is the fact's
+// Line counts for the change size. `{ added, deleted }` is the fact's
 // own shape; a caller that supplies only a file count can prove cleanliness
 // (`files: 0` means no changed file could add or delete a line) but never a
-// size, which stays unreadable rather than being faked or rendered as the
-// retired file count.
+// size, which stays unreadable rather than being faked or rendered as a
+// file count that says nothing about lines.
 function changeCounts(value) {
   if (value && typeof value === 'object') {
     const added = Number.isInteger(value.added) && value.added >= 0 ? value.added : null;
@@ -480,9 +475,9 @@ function changeCounts(value) {
 }
 
 // The rendered change size, or `null` when it is a measured zero and the
-// field must not appear at all (S16). `unavailable` is NOT a zero and stays.
+// field must not appear at all. `unavailable` is NOT a zero and stays.
 // A readable size is the bare `+A −D`: the sign already says what the numbers
-// are, so the label in front of it was noise (feedback). The label survives
+// are, so a label in front of it is noise. The label survives
 // ONLY where the size is unreadable, because a bare `unavailable` would not
 // say which fact is missing.
 function changesFact(value) {
@@ -498,7 +493,7 @@ function changesFact(value) {
   return parts.join(' ');
 }
 
-// One direction of ahead/behind (S16): a measured zero is omitted (`null`),
+// One direction of ahead/behind: a measured zero is omitted (`null`),
 // while an unreadable value is not a zero and stays with its glyph.
 function arrowFact(glyph, value) {
   if (missing(value)) return `${glyph}${UNAVAILABLE}`;
@@ -525,8 +520,8 @@ function relativeAge(ms, nowMs) {
   return `${Math.floor(days / 365)}y ago`;
 }
 
-// The brief marker a compact facts row renders for an age it cannot read
-// (S15). The caller's prose reason ("no activity since the checkout was
+// The brief marker a compact facts row renders for an age it cannot read.
+// The caller's prose reason ("no activity since the checkout was
 // created") stays in the row's data, never on screen: a preview line is a
 // value, not an explanation.
 const UNAVAILABLE_AGE = '—';
@@ -541,14 +536,14 @@ function ageFact(raw, nowMs) {
   return at === null ? UNAVAILABLE_AGE : relativeAge(at, nowMs);
 }
 
-// A panel data line (S4a/S4d): every fact of one checkout, one line, each
-// independently honest (S9). S16 renders the change size as line counts and
+// A panel data line: every fact of one checkout, one line, each
+// independently honest. The change size renders as line counts and
 // DROPS a measured zero for the change size and for each of `↑`/`↓`, while
-// `unavailable` always stays. S15 keeps the
-// two ages brief: an unreadable one is `—`, and the diagnostic reason the
+// `unavailable` always stays. The
+// two ages stay brief: an unreadable one is `—`, and the diagnostic reason the
 // caller supplied travels with the row's data instead of this line. Exported
 // so the wiring unit and its tests format exactly what the panel renders.
-// S1: no association fact is rendered (a legacy one in the payload is
+// No association fact is rendered (a legacy one in the payload is
 // ignored). `opts.now` pins the clock both ages use.
 function formatFactsLine(facts, opts) {
   const value = facts && typeof facts === 'object' ? facts : {};
@@ -556,7 +551,7 @@ function formatFactsLine(facts, opts) {
   const nowMs = Number.isFinite(settings.now) ? settings.now : Date.now();
   const parts = [`branch ${textFact(value.branch)}`];
   const changes = changesFact(value.changes);
-  // S16: a readable size stands alone; an unreadable one keeps its label so
+  // A readable size stands alone; an unreadable one keeps its label so
   // the line still names the fact that could not be read.
   if (changes === UNAVAILABLE) parts.push(`changes ${UNAVAILABLE}`);
   else if (changes !== null) parts.push(changes);
@@ -636,12 +631,12 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     checkouts,
     facts: { path: null, status: 'idle' },
   };
-  // path -> { status: 'pending'|'ready'|'error', value }; S9 caches so a
+  // path -> { status: 'pending'|'ready'|'error', value }; the cache is why a
   // frame never re-reads and a move back is instant.
   const factCache = new Map();
   // S4a/S4d: the panel opens with two data lines — the current worktree's
   // and the first focused row's — so both reads start here instead of in
-  // render() (S1: a frame performs no I/O).
+  // render() (a frame performs no I/O).
   startFacts(currentPath);
   startFacts(focusedPopupPath());
 
@@ -709,7 +704,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     return checkouts.filter((entry) => !isCurrent(entry));
   }
 
-  // S20: the panel lists what this package created — its own LISTING, the
+  // The panel lists what this package created — its own LISTING, the
   // principal included — while the extended list adds the worktrees Git knows
   // outside `<repo-name>-worktrees/`. The `a` token is advertised only when
   // such a checkout exists, because only then does the extended list hold
@@ -755,7 +750,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     return id === currentId;
   }
 
-  // S5: a row is the name alone. `describe` appends only the non-branch role
+  // A row is the name alone. `describe` appends only the non-branch role
   // markers (principal); the current checkout is never a row to mark.
   function describe(entry) {
     return entry.isPrincipal ? 'use the local project' : null;
@@ -766,7 +761,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     return `${marker}${entry.name}${desc ? ` · ${desc}` : ''}`;
   }
 
-  // S15/S20: the panel's list area is a BUDGET of seven lines (L20) shared
+  // The panel's list area is a BUDGET of seven lines shared
   // with the `↑ n more` / `↓ n more` lines: the window follows the selection
   // one row at a time, the two lines are fixed text outside the selection
   // space, and a short panel caps the budget at the rows the host offers, so
@@ -826,8 +821,8 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     };
   }
 
-  // S20: the panel's rows are exactly the checkouts its listing holds — there
-  // is no `view all worktrees` row to select any more, so the cursor only ever
+  // The panel's rows are exactly the checkouts its listing holds — there
+  // is no `view all worktrees` row to select, so the cursor only ever
   // lands on a real checkout.
   function popupItems(plan) {
     return plan.list.map((entry) => ({ kind: 'checkout', checkout: entry }));
@@ -865,9 +860,9 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     return factsTextFor(currentPath);
   }
 
-  // S19: the row the cursor sits on, or an empty line when nothing is listed
+  // The row the cursor sits on, or an empty line when nothing is listed
   // (the list area already says why). The selection only ever lands on a real
-  // checkout (S20), so this line always describes one.
+  // checkout, so this line always describes one.
   function factsRowText() {
     const item = focusedPopupItem();
     if (!item) return '';
@@ -903,7 +898,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     const items = popupItems(popupPlan(height));
     if (items.length === 0) return;
     state.cursor = Math.min(items.length - 1, Math.max(0, state.cursor + delta));
-    // S1: a move is what starts the focused checkout's read. render() itself
+    // A move is what starts the focused checkout's read. render() itself
     // never performs I/O.
     if (state.view === 'popup') startFacts(focusedPopupPath());
     requestPaint();
@@ -969,7 +964,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     requestPaint();
   }
 
-  // S12/S4: Delete empties the whole query at once while the search field is
+  // Delete empties the whole query at once while the search field is
   // active. It is a text-editing key here, never the worktree deletion
   // binding (`ctrl+d` owns that).
   function clearFilter() {
@@ -998,7 +993,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     if (state.view === 'popup') startFacts(focusedPopupPath());
   }
 
-  // S1: apply enrichment that arrived AFTER the mount (activity ages, newly
+  // Apply enrichment that arrived AFTER the mount (activity ages, newly
   // readable facts). The rows re-sort, but the focused checkout keeps its
   // identity across the reorder instead of the cursor silently landing on a
   // different row. A settled component ignores late work (only still-alive
@@ -1037,7 +1032,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     finish({ warp: item.checkout.path });
   }
 
-  // S4: `ctrl+d` NAMES the checkout to delete and nothing else. The marker
+  // `ctrl+d` NAMES the checkout to delete and nothing else. The marker
   // carries the focused path, so the extension re-resolves it against a fresh
   // listing and asks its own question; nothing here reads a permission mode,
   // inspects changes or removes anything.
@@ -1080,7 +1075,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
       return;
     }
     if (keyText(helpers, data, ['c'])) {
-      // S6: creation is a hotkey, never one of the list rows.
+      // Creation is a hotkey, never one of the list rows.
       finish({ create: true });
       return;
     }
@@ -1099,7 +1094,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
 
   function handleListInput(data) {
     const open = state.filterOpen;
-    // Navigation and confirmation stay bindings while the filter is open (S6).
+    // Navigation and confirmation stay bindings while the filter is open.
     if (keyText(helpers, data, ['up'])) {
       moveList(-1);
       return;
@@ -1120,7 +1115,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
       if (open) closeFilter();
       else {
         state.view = 'popup';
-        // S1: stepping back into the panel may focus a checkout that has not
+        // Stepping back into the panel may focus a checkout that has not
         // been read yet; start its read now, never inside render().
         startFacts(focusedPopupPath());
         requestPaint();
@@ -1143,7 +1138,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
       reload();
       return;
     }
-    // S4: the delete request is a browsing binding, so the search field owns
+    // The delete request is a browsing binding, so the search field owns
     // the keyboard instead (`delete` there clears the query).
     if (!open && keyText(helpers, data, ['ctrl+d'])) {
       askDeleteList();
@@ -1190,7 +1185,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     }
   }
 
-  // S11: every frame mark takes the palette's border role, so a theme that
+  // Every frame mark takes the palette's border role, so a theme that
   // names one decides the whole frame.
   function border(text) {
     return palette.paint(theme, 'border', text);
@@ -1208,7 +1203,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     return border(`╰${'─'.repeat(Math.max(0, width - 2))}╯`);
   }
 
-  // S11: a row body is either the focused band (the monochrome `▸` still marks
+  // A row body is either the focused band (the monochrome `▸` still marks
   // it when the theme offers no background) or one palette KIND.
   function frameRow(width, text, kind?: string | null, focused?: boolean) {
     const inner = Math.max(1, width - 4);
@@ -1217,25 +1212,23 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     return `${border('│')} ${body} ${border('│')}`;
   }
 
-  // The panel legend's tokens: S20 dropped the offer row, so the `a` token is
-  // a KEY for the extended list and it appears only when that list holds a
-  // checkout the panel's listing does not (one outside
-  // `<repo-name>-worktrees/`). S1/S4: no capability token is conditional any
-  // more — the delete key and its predicate left with the worktree
-  // association.
+  // The panel legend's tokens: the `a` token is a KEY for the extended list
+  // and it appears only when that list holds a checkout the panel's listing
+  // does not (one outside `<repo-name>-worktrees/`). No capability token is
+  // conditional: `ctrl+d delete` is offered on every view.
   function popupLegend() {
     return hasOutside() ? POPUP_KEYS.slice() : POPUP_KEYS.filter((entry) => entry.key !== 'a');
   }
 
-  // S2/S11: the footer legend renders through the frame row, so it is
+  // The footer legend renders through the frame row, so it is
   // compacted to the same inner width the row then pads to — one row, never
   // wrapped — and every key/description pair carries its own role.
   function legendRow(width, entries) {
     return frameRow(width, palette.legendRow(theme, entries, Math.max(1, width - 4), (text) => measure(helpers, text)), null);
   }
 
-  // S3/S4/S15/S16/S19: the panel renders exactly `plan.height` rows — the
-  // heading with its checkout count, the two detail lines (S19: no name line),
+  // The panel renders exactly `plan.height` rows — the
+  // heading with its checkout count, the two detail lines (no name line),
   // the blank row, the scrollable window with its hidden-count lines, the
   // second blank row, the legend and the bottom rule — so a host that anchors
   // it at the bottom of the terminal gets a frame with no loose lines inside
@@ -1255,7 +1248,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     if (plan.list.length === 0) {
       lines.push(frameRow(width, '(no other worktrees)', 'count'));
     } else {
-      // S15: the hidden-count lines are text, not rows: they take their own
+      // The hidden-count lines are text, not rows: they take their own
       // lines only while there is something to announce, and the window never
       // reserves a line it does not draw.
       if (plan.up > 0) lines.push(frameRow(width, `↑ ${plan.up} more`, 'count'));
@@ -1265,14 +1258,14 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
       }
       if (plan.down > 0) lines.push(frameRow(width, `↓ ${plan.down} more`, 'count'));
     }
-    // S19: the blank row above the keybindings.
+    // The blank row above the keybindings.
     lines.push(frameRow(width, ''));
     lines.push(legendRow(width, popupLegend()));
     lines.push(frameBottom(width));
     return lines;
   }
 
-  // S11: the search row paints its static label dim and the live query as a
+  // The search row paints its static label dim and the live query as a
   // value; the focused band marks it while the filter holds the keyboard.
   function filterLine() {
     const prefix = palette.label(theme, 'filter: ');
@@ -1298,7 +1291,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
       });
     }
     const filterText = filterLine();
-    // S16/S20: the heading counts what this list holds — the panel's rows plus
+    // The heading counts what this list holds — the panel's rows plus
     // the checkouts outside `<repo-name>-worktrees/` — from the same listing.
     const lines = [frameTop(width, `Warp · all ${worktreeCount(others().length)}`)];
     lines.push(frameRow(width, filterText, state.filterOpen ? null : 'count', state.filterOpen));
@@ -1307,12 +1300,12 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
       lines.push(entry ? frameRow(width, entry.text, entry.kind, entry.focused) : frameRow(width, ''));
     }
     const total = plan.rows.length;
-    // S11: a static label, a live value and a count — each with its own role.
+    // A static label, a live value and a count — each with its own role.
     lines.push(frameRow(width,
       `${palette.label(theme, 'page ')}${palette.value(theme, `${plan.page + 1}/${plan.pageCount}`)}`
       + `${palette.count(theme, ` · ${total} ${total === 1 ? 'worktree' : 'worktrees'}`)}`,
       null));
-    // S12/S4: an active search names the Delete-clear key; the browsing list
+    // An active search names the Delete-clear key; the browsing list
     // keeps its own legend. Either way it is exactly one footer row.
     lines.push(legendRow(width, state.filterOpen ? LIST_FILTER_KEYS : LIST_KEYS));
     lines.push(frameBottom(width));
@@ -1327,7 +1320,7 @@ function createWarpSelectorView(options: WarpSelectorOptions = {}) {
     if (w < MIN_WIDTH || maxRows < minimum) {
       return [pad(helpers, fit(helpers, 'Warp — enlarge the terminal', w), w)];
     }
-    // S3/S4: the panel takes its own height (never taller than the host
+    // The panel takes its own height (never taller than the host
     // offers); the extended list still fills every row it is given.
     return state.view === 'list' ? renderList(w, maxRows) : renderPopup(w, maxRows);
   }

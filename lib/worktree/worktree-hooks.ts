@@ -1,8 +1,8 @@
 'use strict';
-// The preparation hooks of `worktree_create` (S19, S20).
+// The preparation hooks of `worktree_create`.
 //
 // An ordered chain that runs once Git has created the worktree and before the output
-// is rendered: the submodules, the copy of the untracked inputs, `copy_changes` (S18),
+// is rendered: the submodules, the copy of the untracked inputs, `copy_changes`,
 // the links of build caches and local asset directories, and the slot the setup chain
 // takes. Every step reports `applied`, `skipped: <reason>` or `failed: <reason>`, and a
 // failing step never aborts the chain or the creation: the worktree stays created and
@@ -26,15 +26,15 @@ const { dirname, isAbsolute, join } = require('node:path');
 
 const WORKTREE_HOOKS_FILENAME = 'worktree-hooks.json';
 
-/** S20: the clone-local directory, inside the common directory Git never versions. */
+/** The clone-local directory, inside the common directory Git never versions. */
 const WORKTREE_LOCAL_DIRECTORY = 'gentle-ai';
 
-/** S20: the clone-local file, inside the common directory Git never versions. */
+/** The clone-local file, inside the common directory Git never versions. */
 function worktreeHooksFilePath(commonDir) {
 	return join(commonDir, WORKTREE_LOCAL_DIRECTORY, WORKTREE_HOOKS_FILENAME);
 }
 
-/** S19: directories a package manager owns. No list can make one of these a link. */
+/** Directories a package manager owns. No list can make one of these a link. */
 const WORKTREE_NEVER_LINKED = [
 	'node_modules',
 	'vendor',
@@ -45,18 +45,18 @@ const WORKTREE_NEVER_LINKED = [
 	'.gentle-ai',
 ];
 
-/** S19: build caches, linked only when main has them untracked. */
+/** Build caches, linked only when main has them untracked. */
 const WORKTREE_BUILD_CACHE_LINKS = ['.turbo', '.next/cache', '.parcel-cache', '.pytest_cache', '.ruff_cache'];
 
-/** S19: local asset directories, linked only when main has them untracked. */
+/** Local asset directories, linked only when main has them untracked. */
 const WORKTREE_ASSET_LINKS = ['.agents', '.atl', '.claude', 'odd'];
 
-/** S19: the untracked input family copied by default. */
+/** The untracked input family copied by default. */
 const WORKTREE_INPUT_PREFIX = '.env';
 
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
-// ---- The local configuration (S20) ----
+// ---- The local configuration ----
 
 function emptyWorktreeHooksConfig() {
 	return { copy: [], link: [], setup: false };
@@ -84,7 +84,7 @@ function configuredPaths(value) {
 }
 
 /**
- * S20: an absent or unreadable file keeps the defaults, because a bad local file must
+ * An absent or unreadable file keeps the defaults, because a bad local file must
  * never break a create. Only the two lists and the boolean flag are read: a key naming
  * a command reaches nothing, and neither does a `version` this code does not know.
  */
@@ -109,8 +109,8 @@ function parseWorktreeHooksConfig(text) {
 // Everything a hook may touch. Nothing else is importable from here, so a hook cannot
 // open a file, spawn a process or read the environment on its own: `git` runs Git in
 // `cwd` with the same shape the create flow already uses, `kind` answers from `lstat`
-// what stands at a path, `readdir` lists a directory, `readText` reads the local S20
-// file, `copyFile` is a byte copy, `mkdir` creates with parents, `symlink` creates one
+// what stands at a path, `readdir` lists a directory, `readText` reads the local
+// configuration file, `copyFile` is a byte copy, `mkdir` creates with parents, `symlink` creates one
 // link of the given type and `platform` names the host.
 
 // ---- The chain ----
@@ -148,7 +148,7 @@ async function runWorktreeHooks(input) {
 }
 
 /**
- * S19 in order, with `copy_changes` (S18) between the inputs and the links so the setup
+ * In order, with `copy_changes` between the inputs and the links so the setup
  * chain installs against the copied manifests. Every caller runs this same list, so no
  * caller reorders it.
  */
@@ -168,7 +168,7 @@ async function isIgnored(seams, mainRoot, path) {
 	return ignored !== undefined && ignored.code === 0;
 }
 
-/** S19: the rule a reader can add to silence this path, only while Git really does not ignore it. */
+/** The rule a reader can add to silence this path, only while Git really does not ignore it. */
 async function gitignoreWarning(context, seams, path) {
 	if (await isIgnored(seams, context.mainRoot, path)) return undefined;
 	return `${path} is not ignored; add ${path} to .gitignore`;
@@ -182,7 +182,7 @@ function reasonFor(error) {
 	return error instanceof Error ? error.message : String(error);
 }
 
-// ---- S19 step 1: submodules ----
+// ---- step 1: submodules ----
 
 const submodulesHook = {
 	name: 'submodules',
@@ -200,7 +200,7 @@ const submodulesHook = {
 	},
 };
 
-// ---- S19 step 2: the untracked inputs ----
+// ---- step 2: the untracked inputs ----
 
 const inputsHook = {
 	name: 'inputs',
@@ -237,7 +237,7 @@ async function copyInput(context, seams, path) {
 	return warning === undefined ? { name, status: 'applied' } : { name, status: 'applied', warning };
 }
 
-// ---- S18: the uncommitted changes ----
+// ---- the uncommitted changes ----
 //
 // The delta belongs to the checkout the create was asked from (`context.changesRoot`),
 // never to the canonical main worktree: a session standing in another checkout copies
@@ -254,7 +254,7 @@ const COPY_CHANGES_PATCH_FILENAME = 'gentle-ai-copy-changes.patch';
 const copyChangesHook = {
 	name: 'copy_changes',
 	async run(context, seams) {
-		// S18: omitted or false copies nothing and prints nothing, so the step neither
+		// omitted or false copies nothing and prints nothing, so the step neither
 		// applies, skips nor fails — it never happened.
 		if (!context.copyChanges) return [];
 		const changed = await gitPaths(seams, context.changesRoot, ['diff', '--name-only', '--no-renames', '-z', 'HEAD']);
@@ -296,7 +296,7 @@ const copyChangesHook = {
 			if (outcome === 'copied') copied += 1;
 			else if (outcome === 'failed') failedUntracked.push(path);
 		}
-		// S18: a conflicting patch leaves the worktree exactly as Git created it; the
+		// a conflicting patch leaves the worktree exactly as Git created it; the
 		// failing paths are reported instead of aborting the creation.
 		if (failedTracked.length > 0) await discardFailedChanges(context, seams, failedTracked);
 		const failed = [...failedTracked, ...failedUntracked];
@@ -329,7 +329,7 @@ async function copyChangesPatchPath(context, seams) {
 	return path.length === 0 ? undefined : join(path, COPY_CHANGES_PATCH_FILENAME);
 }
 
-/** S18: one tracked path, patched from the asking checkout and applied with `--3way` in the worktree. */
+/** One tracked path, patched from the asking checkout and applied with `--3way` in the worktree. */
 async function applyChangedFile(context, seams, patchPath, path) {
 	const patch = await seams.git(context.changesRoot, ['diff', '--binary', '--no-renames', `--output=${patchPath}`, 'HEAD', '--', path]);
 	if (patch === undefined || patch.code !== 0) return false;
@@ -352,7 +352,7 @@ async function copyUntrackedFile(context, seams, path) {
 }
 
 /**
- * S18: `--3way` implies `--index`, so a conflict leaves unmerged entries and conflict
+ * `--3way` implies `--index`, so a conflict leaves unmerged entries and conflict
  * markers behind. The index is reset to the worktree's own HEAD and the failing paths
  * are written back from it; both are plumbing over a checkout this hook never owned,
  * so the worktree is usable and clean again.
@@ -362,7 +362,7 @@ async function discardFailedChanges(context, seams, failed) {
 	await seams.git(context.path, ['checkout-index', '-f', '--', ...failed]);
 }
 
-// ---- S19 step 4: the build caches and the local asset directories ----
+// ---- step 4: the build caches and the local asset directories ----
 
 const symlinksHook = {
 	name: 'symlinks',
@@ -408,10 +408,10 @@ async function linkPath(context, seams, path) {
 	return { name, status: 'failed', detail: `could not link ${relative}: ${firstFailure ?? 'no link type was attempted'}` };
 }
 
-// ---- S16 and S7: what the output prints and the record stores ----
+// ---- what the output prints and the record stores ----
 
 /**
- * S16: the one `hooks:` line. It summarises the counts, names everything that failed and
+ * The one `hooks:` line. It summarises the counts, names everything that failed and
  * carries the `.gitignore` advice, and it is absent when nothing applied and nothing
  * failed, because an empty line would claim a chain that never ran.
  */
@@ -429,7 +429,7 @@ function worktreeHooksSummary(results) {
 	return `hooks: ${parts.join(', ')}`;
 }
 
-/** S18: the one dedicated line, present only when the request passed copy_changes. */
+/** The one dedicated `copy_changes` line, present only when the request passed that option. */
 function worktreeCopyChangesLine(results) {
 	const result = results.find((entry) => entry.name === 'copy_changes');
 	if (result === undefined) return undefined;
@@ -442,7 +442,7 @@ function worktreeCopyChangesLine(results) {
 	return `copy_changes: ${outcome.copied} changes copied`;
 }
 
-/** S7: the outcome as the record stores it, with the advice folded into its detail. */
+/** The outcome as the record stores it, with the advice folded into its detail. */
 function worktreeHookRecords(results) {
 	return results.map((result) => {
 		const detail = [result.detail, result.warning].filter((part) => part !== undefined).join('; ');

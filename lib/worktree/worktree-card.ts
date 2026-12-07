@@ -1,5 +1,5 @@
 'use strict';
-// Native Pi card renderer for the `/warp` confirmation message (T6/S13).
+// Native Pi card renderer for the `/warp` confirmation message.
 //
 // `createWarpMessageRenderer(deps)` returns the renderer the extension
 // registers for the `worktree-warp` customType via
@@ -15,7 +15,7 @@
 // level. The level is read at paint time, from the caller's injected reader or —
 // with none — from the process-wide slot gentle-shell publishes.
 //
-// S5/S6: the style is NOT decided here. Every render composes the card's parts
+// The style is NOT decided here. Every render composes the card's parts
 // (`head`, `body`, `bottom`) and hands them to `floatRows` of
 // lib/shell-card.js, which reads the style the shell chose ONCE per render
 // (lib/card-style.js) and draws the whole card in it, so this card can never be
@@ -24,12 +24,9 @@
 // substrate's. Content, order, truncation, the expanded wrapping and the
 // ctrl+o hint are the same text in both styles; only the chrome differs.
 //
-// S5/S9 (T6): the two agent tools that used to share this module's tool cards
-// are no longer registered — only `worktree_create` and `worktree_list` are,
-// and they draw on lib/worktree-cards.js — so the per-tool call/result
-// renderer, its summaries, its ordered detail rows and the model-facing
-// formatter it fed are gone with them. What remains is the one surface this
-// module still serves: the warp confirmation message.
+// The two agent tools' own cards belong to lib/worktree-cards.js: only
+// `worktree_create` and `worktree_list` are registered there, and this module
+// serves one surface — the warp confirmation message.
 //
 // The tone is the documented `warning` role: the installed Pi theme schema
 // exposes no orange role, so the closest documented match — `warning` (yellow
@@ -274,7 +271,7 @@ function padCount(context) {
   return Math.floor(pad);
 }
 
-// S39 expanded wrapping: in the expanded form NOTHING may be cut — long
+// Expanded wrapping: in the expanded form NOTHING may be cut — long
 // lines wrap to the inner width instead of truncating with an ellipsis.
 // Only the compact (collapsed) row may clip. Wrapping is character based
 // on visible columns, so every emitted line fits its budget.
@@ -351,18 +348,18 @@ function warpLines({ helpers, theme, rows, hint, expanded, withheld, elapsed, co
   return lines.map((line) => `${margin}${line}${margin}`);
 }
 
-// Warp confirmation message renderer (customize-command T13/S20).
+// Warp confirmation message renderer.
 //
 // The warp is a COMMAND, so it never passes through a tool card: its one
 // visible confirmation is this custom-message renderer, which the
 // extension registers for the `worktree-warp` customType via
 // `pi.registerMessageRenderer`. Compact shows the capitalised label plus
-// the two S42 name-only rows; expanded appends exactly `path: now in
-// "<path>"` and `branch: now in "<branch>"` in that order (S41/S42: the
+// the two name-only rows; expanded appends exactly `path: now in
+// "<path>"` and `branch: now in "<branch>"` in that order (the
 // long prose notice never enters the card body). Warp failures never send
 // a message (they notify instead), so `error` never appears here.
 //
-// S5/S6: the card is drawn on the transcript's substrate, so it follows the
+// The card is drawn on the transcript's substrate, so it follows the
 // style Gentle Shell chose — the neon frame or the float rail — through the
 // same `floatRows` call the tool cards use, with the theme's `warning` role as
 // the accent. Only the two styles' chrome differs; the heading, the rows, their
@@ -402,7 +399,7 @@ function warpMessageText(message) {
   return '';
 }
 
-// S42 warp compact: EXACTLY two name-only rows — `moved: <source name>`
+// Warp compact: EXACTLY two name-only rows — `moved: <source name>`
 // then `to: <target name>` — with no branch and no path on either row.
 // The source name travels explicitly as details.fromName; details written
 // before that field fall back to the name segment of fromDesc (the text
@@ -425,7 +422,7 @@ function warpCompactRows(message) {
   return [oneLine(warpMessageText(message), EMPTY_TEXT)];
 }
 
-// S42: the rows one card shows, at the expansion this message is displaying now.
+// The rows one card shows, at the expansion this message is displaying now.
 // Expanded adds exactly the two row kinds below, after the compact pair, in this
 // order — and nothing else (never the prose notice).
 function warpRows(message, expanded) {
@@ -455,7 +452,7 @@ function createWarpMessageRenderer(deps) {
     const elapsed = cardElapsed(asRecord(message.details).durationMs);
     return cardComponent({
       onClick: () => flipCardExpanded(message, hostExpanded),
-      // S5/S6: one `floatRows` call inside draws the whole card in the style the
+      // One `floatRows` call inside draws the whole card in the style the
       // shell chose, with the same content in both. The expansion is resolved
       // HERE, on every render, because the host repaints a claimed click without
       // rebuilding this component — and ctrl+o moves the host flag past an earlier

@@ -1,8 +1,7 @@
 'use strict';
 // Which checkouts this package owns — answered from the directory, with no file.
 //
-// The versioned list this module used to keep (`<git-common-dir>/pi-worktrees.json`)
-// is gone (S3, S4): a create always lands at
+// There is no versioned list to keep: a create always lands at
 // `<repo-parent>/<repo-name>-worktrees/<odd>`, so the canonical directory IS the
 // record and the path already tells a checkout this package made from one that was
 // made outside it. Nothing here reads, writes, locks or caches a file: the only
@@ -16,7 +15,7 @@
 
 const { basename, dirname, isAbsolute, join, normalize, relative, resolve } = require('node:path');
 
-/** S3: `<repo-parent>/<repo-name>-worktrees` — the one directory this package writes. */
+/** `<repo-parent>/<repo-name>-worktrees` — the one directory this package writes. */
 function worktreeDirectoryPath(mainRoot) {
 	return join(dirname(mainRoot), `${basename(mainRoot)}-worktrees`);
 }
@@ -45,7 +44,7 @@ function entryPath(entry) {
 }
 
 /**
- * S3: the checkouts this package created — the ones under the canonical directory.
+ * The checkouts this package created — the ones under the canonical directory.
  * The main checkout is never one of them, even if the clone itself happens to sit
  * there; callers pass the listing without it.
  */
@@ -57,7 +56,7 @@ function ownedCheckouts(entries, mainRoot) {
 	});
 }
 
-/** S2/S3: the worktrees Git knows outside the canonical directory. */
+/** The worktrees Git knows outside the canonical directory. */
 function outsideCheckouts(entries, mainRoot) {
 	const directory = worktreeDirectoryPath(mainRoot);
 	return (Array.isArray(entries) ? entries : []).filter((entry) => {

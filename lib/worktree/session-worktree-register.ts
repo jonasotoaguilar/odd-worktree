@@ -1,6 +1,5 @@
 'use strict';
-// Session worktree registration for the worktree tools (customize-command
-// T41/S50).
+// Session worktree registration for the worktree tools.
 //
 // gentle-shell registers a host tool named `session_worktree_register`
 // (extensions/gentle-shell.ts:1875, default `direct` exposure so it is

@@ -1,34 +1,34 @@
 'use strict';
-// Focused-checkout facts for the warp selector (warp-popup W1 — S2, S4, S9).
+// Focused-checkout facts for the warp selector.
 //
 // One call yields everything the selector's footer shows for ONE checkout:
 // the branch, when the checkout was created, its last activity, its
 // uncommitted-change summary (the file count plus the added/deleted LINE
-// counts of the tracked diff and of every untracked file, S16), and the
-// commits it is ahead of / behind a base branch. S1: a worktree no longer
-// receives issues or ODD documents, so the payload carries NO association
-// field at all, and S3 removed the stored record the `createdAt` fact used to
+// counts of the tracked diff and of every untracked file), and the
+// commits it is ahead of / behind a base branch. A worktree carries no
+// issues or ODD documents, so the payload carries NO association
+// field at all, and there is no stored record for `createdAt` to
 // read from.
 //
 // Each fact is its own envelope — `{available:true, value, reason:null}` or
-// `{available:false, value:null, reason}` — because S9 forbids rendering an
-// unreadable value as a number. A failing git read is therefore "unavailable",
+// `{available:false, value:null, reason}` — because an unreadable value must
+// never render as a number. A failing git read is therefore "unavailable",
 // never zero and never an empty list. Facts fail independently.
 // Two facts are about TIME, and what they answer
-// depends on the KIND of checkout (S12) rather than on one rule for all: the
+// depends on the KIND of checkout rather than on one rule for all: the
 // PRINCIPAL is the checkout git lists first, so its `createdAt` is when its
 // git history began (the oldest root commit, `source:'root-commit'`), while a
 // linked worktree reports when THAT checkout was created — its directory's
 // birth time (`source:'birthtime'`), because nothing is stored that could say
 // otherwise. `lastActivity` is the
-// winning side of `last commit` vs `newest uncommitted file` for either kind
-// (S12), and S8 adds its provenance: an inherited commit older than the
+// winning side of `last commit` vs `newest uncommitted file` for either kind,
+// and its provenance rides along: an inherited commit older than the
 // checkout's own creation is not local modification and is dropped, while a
 // later commit or a dirty mtime stays honest. A checkout whose kind cannot be
 // established is never treated as the principal, so git's beginning is never
 // claimed without evidence.
 //
-// Cost control (S9 again): the expensive reads — `summarizeChanges` spawns
+// Cost control: the expensive reads — `summarizeChanges` spawns
 // two git processes, ahead/behind spawns up to two more, the last-commit
 // read one, and the oldest-root-commit read one more but ONLY for the
 // principal — only ever run for the checkout the caller names, and the whole
@@ -42,10 +42,10 @@
 //
 // Reuse, not duplication: the dirty summary comes from
 // lib/worktree-changes.js, the branch from `listWorktrees`, and the comparison from
-// lib/worktree-git.js's `aheadBehind`. There is no stored record to read (S3): a
-// linked worktree's creation time is its directory's birth time, and every
-// net-capable or heavier read, the repository listing included, is async so it never
-// blocks the host event loop.
+// lib/worktree-git.js's `aheadBehind`. Nothing is stored where a creation time
+// could be read: a linked worktree's creation time is its directory's birth time,
+// and every net-capable or heavier read, the repository listing included, is
+// async so it never blocks the host event loop.
 
 const path = require('node:path');
 const fs = require('node:fs');
@@ -130,14 +130,14 @@ function createCheckoutFacts(opts: CheckoutFactsOptions = {}) {
     : (checkout) => gitLib.firstCommitTime(checkout, runAsync ? { runAsync } : {});
   const repoIdentity = typeof opts.repoIdentity === 'function' ? opts.repoIdentity : null;
 
-  // Repository identity of ONE checkout, resolved through the ASYNC twin
-  // (worktree-issues S11). `summarizeChanges` resolves the repository root
+  // Repository identity of ONE checkout, resolved through the ASYNC twin.
+  // `summarizeChanges` resolves the repository root
   // itself, and it can only do that synchronously — `git rev-parse
   // --show-toplevel` plus `--git-common-dir` through `spawnSync`, i.e. two
   // children that freeze the host for their whole lifetime, per checkout. The
-  // selector loads every row's facts at once, so N checkouts froze the host N
-  // times over while the panel was merely reading. The answer here is the same
-  // one, and it is read before `summarizeChanges` runs, so the identity is
+  // selector loads every row's facts at once, so N checkouts would freeze the
+  // host N times over while the panel is merely reading. The answer here is the
+  // same one, read before `summarizeChanges` runs, so the identity is
   // handed to it instead of re-spawned.
   function identityFor(checkout) {
     const read = repoIdentity !== null
@@ -204,7 +204,7 @@ function createCheckoutFacts(opts: CheckoutFactsOptions = {}) {
     }
   }
 
-  // Which KIND of checkout this is (S12). The PRINCIPAL is the one git lists
+  // Which KIND of checkout this is. The PRINCIPAL is the one git lists
   // FIRST — `git worktree list` documents the main worktree first — never the
   // calling checkout and never a branch name, so the answer does not depend on
   // where the session runs or on `main`/`master` being called that. A listing
@@ -232,14 +232,14 @@ function createCheckoutFacts(opts: CheckoutFactsOptions = {}) {
     return { ...available(entry.branch), detached: entry.detached === true };
   }
 
-  // When the checkout was created (S12). The answer depends on the KIND:
+  // When the checkout was created. The answer depends on the KIND:
   //   principal  — when its git HISTORY began: the oldest root commit. Git
   //                records nothing older, so an unreadable history stays
   //                unavailable instead of borrowing the directory's birth
   //                time (which is when the folder was made, not when the
   //                project started).
   //   worktree   — when THAT checkout was created: the directory's birth time.
-  //                Nothing is stored that could say otherwise (S3).
+  //                Nothing is stored that could say otherwise.
   // `source` names which answer came back — 'root-commit' or 'birthtime' — and
   // with none readable the fact stays unavailable.
   function birthTimeMs(checkout) {
@@ -285,7 +285,7 @@ function createCheckoutFacts(opts: CheckoutFactsOptions = {}) {
 
   // The shared summary measures each untracked file from disk and reports an
   // UNREADABLE one as zero added lines — indistinguishable from an empty
-  // file. S16 forbids counting that as a zero, so the untracked entries the
+  // file. That is not a zero, so the untracked entries the
   // summary measured as zero lines are re-opened here: a file that still
   // exists but cannot be read makes the whole fact unavailable, naming the
   // path, instead of a fake zero. Binary files are labelled, not counted, and
@@ -366,7 +366,7 @@ function createCheckoutFacts(opts: CheckoutFactsOptions = {}) {
     return { ok: true, ms };
   }
 
-  // Last activity (S12/S8): the greater of the last commit timestamp and the
+  // Last activity: the greater of the last commit timestamp and the
   // mtime of the most recently modified uncommitted file. `source` records
   // which side won; with neither readable the fact is unavailable, never a
   // zero time. An inherited pre-checkout commit — one older than the
@@ -398,7 +398,7 @@ function createCheckoutFacts(opts: CheckoutFactsOptions = {}) {
     // The base is resolved against the repository listing, which this read
     // already awaited for the branch fact, so the shared helper is handed the
     // principal's branch instead of spawning its own `git worktree list` once
-    // per checkout (worktree-issues S11). An injected `aheadBehind` seam is
+    // per checkout. An injected `aheadBehind` seam is
     // called exactly as before.
     const listed = await listingRead;
     const principalBranch = principalBranchFor(checkout, listed);
@@ -437,7 +437,7 @@ function createCheckoutFacts(opts: CheckoutFactsOptions = {}) {
     return typeof first.branch === 'string' && first.branch.length > 0 ? first.branch : null;
   }
 
-  // One repository listing per root while it is PENDING (S23): the branch
+  // One repository listing per root while it is PENDING: the branch
   // fact and the checkout KIND need the same `git worktree list`, and a
   // selector entry lists every checkout at once, so N concurrent checkouts
   // must not spawn N identical listings. Ownership is published before the

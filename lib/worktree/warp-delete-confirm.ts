@@ -1,5 +1,5 @@
 'use strict';
-// S4 (UI consistency round 3): the warp keyboard delete's ONE confirmation.
+// The warp keyboard delete's ONE confirmation.
 //
 // Both keyboard surfaces — the panel's `ctrl+d` and the extended list's
 // `Ctrl+D` — emit the same `{ delete: path }` marker, so a single builder
@@ -34,11 +34,9 @@
 //     identical while the work is different, so the counts alone would
 //     authorize deleting something the human never saw.
 //   - `ignored`, the files git ignores (build output, `.env`, `node_modules/`…).
-//     A2 used to name them in the question; the human's objection was that they
-//     are untracked, ignored files and announcing them is noise, so the reading
-//     stays — the path list and its fingerprint are the safety net the
-//     post-answer comparison uses — and the question no longer discloses them.
-//     They are still deleted with the checkout, and nothing warns about them.
+//     The reading is what the post-answer comparison uses; the question does not
+//     announce them, because they are untracked, ignored files and naming them is
+//     noise. They are still deleted with the checkout, and nothing warns about them.
 
 const crypto = require('node:crypto');
 const os = require('node:os');
@@ -58,8 +56,8 @@ const MAX_FINGERPRINT_BYTES = 32 * 1024 * 1024;
 // One bounded read buffer, reused for every hashed file. Nothing else about a
 // file's size reaches memory: the bytes are hashed as they arrive.
 const READ_CHUNK_BYTES = 64 * 1024;
-// The ignored-file reading keeps a few sample paths: they are no longer
-// disclosed in the question (A2 amendment), but the reading is what the
+// The ignored-file reading keeps a few sample paths: the question does not
+// disclose them, but the reading is what the
 // post-answer comparison and the moved-facts report use.
 const IGNORED_SAMPLES = 3;
 
@@ -98,7 +96,7 @@ async function runGitAsync(git, args, cwd, timeoutMs) {
   }
 }
 
-// A2: the files git IGNORES under the checkout. `git status` never shows them,
+// The files git IGNORES under the checkout. `git status` never shows them,
 // so a checkout holding them reads clean; removing the directory deletes them
 // anyway. Their NAMES travel to the dialog and into the reading.
 async function readIgnored(checkoutPath, git, timeoutMs) {
@@ -212,7 +210,7 @@ async function readPendingPatch(checkoutPath, git, timeoutMs, budget) {
   }
 }
 
-// A1: the pending work ITSELF, not its size. Two readings with the same
+// The pending work ITSELF, not its size. Two readings with the same
 // `+A/-D` and different bytes must not compare equal, or a confirmation would
 // authorize deleting content nobody saw. The fingerprint is the tracked patch
 // (`--binary`, so binary edits count) plus every untracked file's own bytes.
@@ -383,13 +381,13 @@ function changesLine(changes) {
   return ` Uncommitted changes: unknown (${reason}).`;
 }
 
-// A2 (amended): ignored files are deleted with the checkout while the working
-// tree reads clean, and the human asked that the question stop naming them —
-// they are untracked, ignored files, so announcing them is noise. The READING
+// Ignored files are deleted with the checkout while the working
+// tree reads clean, and the question does not name them — they are untracked,
+// ignored files, so announcing them is noise. The READING
 // stays (`readIgnored`), and `warpDeleteEvidenceKey` still carries it, so an
 // ignored file that appears between the answer and the removal still refuses
-// the deletion; only the body line is gone. Nothing warns about those paths any
-// more, which is the accepted consequence of this change.
+// the deletion; only the body line is absent. Nothing warns about those paths,
+// which is the accepted consequence of that reading.
 function aheadLine(aheadMain) {
   if (!aheadMain || typeof aheadMain !== 'object') return ' Commits ahead of main: unknown.';
   if (aheadMain.status === 'ahead') return ` Commits ahead of main: ${aheadMain.ahead}.`;

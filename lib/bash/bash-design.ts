@@ -43,7 +43,7 @@
 // no colour, no filesystem — the heading keeps the host's own paint.
 
 const { SHELL_ACTIVITY_IDENTITY, inferBashActivity } = require('./bash-activity.ts');
-// S6: the file card's own identity rule, reused and never copied — a path it claims is
+// The file card's own identity rule, reused and never copied — a path it claims is
 // the file card's row, so this design must leave it alone.
 const { fileCardIdentity, FILE_CARD_TOOLS } = require('../cards/skill-odd-card.ts');
 // The four background-job tools: the jobs card (`lib/jobs-card.js`) draws them, and it is painted
@@ -57,10 +57,9 @@ const { cardElapsed, charColumns, elapsedRow, paintFrame, rowColumns, sgrBefore,
 
 const TOOL_NAME = 'bash';
 // The shell API line every covered tool is switched by. The shell API names the row `Card <line>` — a line
-// has no label of its own — so this key IS the row: `Card tools` -> `Card activity` (S10) -> `Card activity`
-// (S3 of modular-tools, the human's own call on the name) -> `Card tool` (S1: the line covers eleven
-// tools, so the row names what it covers). The stored choice follows in `carryOverLineSelection`, once
-// per rename.
+// has no label of its own — so this key IS the row: `Card tool`, because the line covers eleven
+// tools, so the row names what it covers. The stored choice of the earlier line keys follows in
+// `carryOverLineSelection`, once per rename.
 const TOOLS_LINE = 'tool';
 // The line keys this package shipped before, newest first. Read only by the one-time carry-over.
 const PREVIOUS_TOOLS_LINES = Object.freeze(['activity', 'tags', 'tools']);
@@ -94,30 +93,30 @@ const READ_TOOL_GLYPHS = new Map([
   ['ls', '☷'],
 ]);
 const EXPLORING = 'exploring';
-// S1: a read is declared for coverage alone, exactly like `write` below and for the same reason — the
+// A read is declared for coverage alone, exactly like `write` below and for the same reason — the
 // file card draws a read only while this line answers that this design draws the tool, and the shell API
 // derives that answer from the line's own `tools`. So `read` is DECLARED here and painted by nothing:
 // `exploring` names what a shell command does and a read is not one, so `READ_TOOL_GLYPHS` has no mark
 // for it, `toolHeadingSpec` finds no spec and `computeActivity` hands the host's own rows back
 // untouched.
 const READ_TOOL = 'read';
-// S1: the file card draws `write` as a document too, and it is painted only while the shell API's
+// The file card draws `write` as a document too, and it is painted only while the shell API's
 // `Card tool` line answers that this design draws the tool being drawn — an answer the shell API
 // derives from the line's own `tools`. So `write` is DECLARED here, for that question alone: the
 // design paints nothing for it, because `computeActivity` knows only bash and the read-only shell
 // marks and answers `undefined` for any other tool, which hands the host's rows back untouched.
 const WRITE_TOOL = 'write';
-// S3: `edit` is the third tool the file card owns, and until a scoped claim existed the shell API could
+// `edit` is the third tool the file card owns, and without a scoped claim the shell API could
 // not let this line name it without also taking every edit in the session. It is declared for the
 // same reason as `write`, and scoped with it (`FILE_CARD_SCOPE`), so an edit of a skill or an ODD
-// artifact wears the file card for the first time and every other edit stays another line's call.
+// artifact wears the file card and every other edit stays another line's call.
 const EDIT_TOOL = 'edit';
 // The tools of the line, in the order they have always been declared; the scoped shape appends the
 // tool that only a scoped claim can carry.
 // The background-job tools are declared for the same reason as `read` and `write`: the jobs card is the
 // only surface that draws them, and it is painted only while this line resolves to this design for them.
 // `computeActivity` knows no mark for them, so the design itself returns their rows exactly as drawn.
-// The two CodeGraph tools are declared for the same reason (modular-tools S11): the CodeGraph card is a
+// The two CodeGraph tools are declared for the same reason: the CodeGraph card is a
 // DESIGN, so the line is what claims the tool it paints, and `not-covered` would be a card nobody
 // could ever switch on. `computeActivity` answers no mark for them either, so the design paints
 // nothing of its own there.
@@ -128,7 +127,7 @@ const LINE_TOOLS = [
   WRITE_TOOL,
   ...JOB_TOOLS,
   ...CODEGRAPH_TOOLS,
-  // image-generation S3: the image card is a DESIGN of this line too, and the shell API derives the
+  // The image card is a DESIGN of this line too, and the shell API derives the
   // answer from the tools a line names, so the ONE image tool is declared here for that question
   // alone. `computeActivity` knows no mark for it and returns its rows exactly as drawn.
   'image_generate',
@@ -137,20 +136,20 @@ const LINE_TOOLS = [
 // The shell API keeps ONE persisted value per tool, in its own store (`bridge-tool-designs` →
 // `selections` → `{ "bash": <design id> }`, documented in the shell API's contract), and one per LINE
 // under the reserved `$lines` key of that same document (`selections.$lines[lineKey]`). It has no
-// notion of a default design: an absent value reads `native`. S8: nothing this package adds to
+// notion of a default design: an absent value reads `native`. Nothing this package adds to
 // `/gentle:customize` selects itself on a first run, so this module writes NOTHING there until the
 // human picks a value — a first run reads `native`, the row's own `default`.
 const LEGACY_TOOL_DESIGN_STORE_ID = 'bridge-tool-designs';
 const SHELL_SELECTION_KEY = 'selections';
 // The reserved key INSIDE that value holding the per-line map: a tool name can never be `$lines`, so
-// the per-tool map and the per-line one are one document and one `get` (the shell API's own choice, D6).
+// the per-tool map and the per-line one are one document and one `get` (the shell API's own choice).
 const SHELL_LINES_KEY = '$lines';
 
 // The outline frame's side and closing rules: a `$` on such a row is output, never a heading.
 const FRAME_BODY_STARTS = new Set(['│', '╰']);
 
 /**
- * S3: the scope of this line's claim on `write` and `edit` — exactly the calls whose path the FILE
+ * The scope of this line's claim on `write` and `edit` — exactly the calls whose path the FILE
  * CARD claims, which is `lib/skill-odd-card.js`'s own rule and never a path test copied here. ONE
  * object for both tools, so the two claims can never come to disagree about which files those are.
  * Cheap and pure, and it reads only the stable `args.path` (never a body Pi rewrites while the call
@@ -529,7 +528,7 @@ function hasRenderedArguments(render) {
  * and a finished call's duration on its closing rule; or a copy of them exactly as given when
  * anything is unproven. Any other tool's rows are returned untouched.
  *
- * S6: a call whose `path` is a skill or an ODD artifact is the FILE card's row — that card draws its
+ * A call whose `path` is a skill or an ODD artifact is the FILE card's row — that card draws its
  * own heading and its own frame — so both parts come back exactly as the host drew them, whichever
  * resolver runs first. The classification is `lib/skill-odd-card.js`'s, so the two surfaces can never
  * disagree about which paths those are, and so is the list of tools that card claims (`read`, `edit`,
@@ -544,7 +543,7 @@ function computeActivity(lines, ctx) {
     const render = ctx.render !== null && typeof ctx.render === 'object' ? ctx.render : undefined;
     const path = render?.args?.path;
     // Only the tools the file card claims can be its row; every other tool's path is this
-    // design's to head and frame as it always did.
+    // design's to head and frame.
     if (FILE_CARD_TOOLS.includes(ctx.tool) && fileCardIdentity(path) !== undefined) return unchanged();
     const spec = toolHeadingSpec(ctx.tool, render);
     if (spec === undefined) return unchanged();
@@ -592,7 +591,7 @@ function applyBashActivityHeading(lines, ctx) {
 }
 
 // The read-only picture `/gentle:customize` draws while `activity` is highlighted.
-// S4 (modular-tools): the preview's TITLE is the line's own name — what the shell API shows for the
+// The preview's TITLE is the line's own name — what the shell API shows for the
 // `default` value — so the two options of one line read as one line, and the SAMPLE is what tells
 // them apart. The shell API derives the row from the line key (`Card <line>`), so the title is derived
 // from the same key here and can never drift from it.
@@ -643,12 +642,12 @@ interface ToolsActivityDesign {
  * (`Card tool`), keeps `default` first and stores the choice under its own reserved key, so the
  * per-tool value stays where an older shell API put it.
  *
- * `read`, `write` and `edit` are on the line so the file card can ask about them (S1/S3): the card is
+ * `read`, `write` and `edit` are on the line so the file card can ask about them: the card is
  * the only surface that draws them, and it is painted only while this line answers for that tool.
  * This design never heads a read, a write or an edit itself — `computeActivity` answers `undefined`
  * for a tool it knows no mark for, so their rows come back exactly as the host drew them.
  *
- * `{ scopes: false }` is the registration a shell API older than 0.9.0 can take (S6): today's tools, no
+ * `{ scopes: false }` is the registration a shell API older than 0.9.0 can take: today's tools, no
  * scope, so `write` keeps its whole claim there and `edit` is not registered at all.
  */
 function toolsActivityDesign(options) {
@@ -688,7 +687,7 @@ function probeToolLines(api) {
       tools: [PROBE_TOOL],
       id: PROBE_DESIGN_ID,
       label: 'probe',
-      // S7 (preview is required): a compliant shell API refuses a design that cannot show a preview,
+      // A compliant shell API refuses a design that cannot show a preview,
       // which would make this probe answer "no grouped line" for a shell API that has one. It is
       // registered and disposed at once, so nobody ever sees this sample.
       preview: () => ({ title: `Cards · ${PROBE_LINE}`, sample: 'probe' }),
@@ -706,7 +705,7 @@ function probeToolLines(api) {
  * cannot be read as one. Read defensively: another copy of the shell API, or a host that publishes no
  * release, must never be mistaken for a newer one.
  *
- * S6: a release string carrying a prerelease or a build suffix (`0.9.0-rc.1`, `0.9.0+build.7`) does
+ * A release string carrying a prerelease or a build suffix (`0.9.0-rc.1`, `0.9.0+build.7`) does
  * NOT meet a cutoff its own numbers equal. Semver puts a prerelease BELOW its release, and a refused
  * registration is worse than a missing row. Its numbers still clear a LOWER cutoff (`0.9.0-rc.1` is
  * above 0.6.0, so the grouped line stays), and a string that cannot be read at all stays `undefined`
@@ -743,7 +742,7 @@ function shellApiSupportsScopes(api) {
 }
 
 /**
- * S10: carry a line value stored under an OLD line key over to the new one, ONCE, and report whether
+ * Carry a line value stored under an OLD line key over to the new one, ONCE, and report whether
  * it wrote. `Card tools` became `Card activity`, `Card activity` became `Card tool`, because the shell API
  * derives the row from the line key and has no rename or alias path of its own. The keys are read
  * NEWEST FIRST: the most recent rename wins, and a present-but-invalid value is no migration at all
@@ -797,7 +796,7 @@ let designDisposer = null;
  * take one, today's single `Card bash` design on anything older. The line-key carry-over runs BEFORE the
  * registration too, because a 0.6.0 shell API inherits a joining tool's legacy per-tool choice into the
  * line's own value at REGISTRATION time — a choice written after would be missed, and a line value left
- * under the old key would be replaced there by that inherited legacy choice. S8: nothing is SELECTED
+ * under the old key would be replaced there by that inherited legacy choice. Nothing is SELECTED
  * here — a line with nothing stored stays `native` — so the only write this module can make is that
  * carry-over of a choice the human already made under an old key.
  */

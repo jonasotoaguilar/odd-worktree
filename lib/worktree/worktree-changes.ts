@@ -1,5 +1,5 @@
 'use strict';
-// Reusable pending-changes helper (customize-command S61/T47): dirty
+// Pending-changes helper: dirty
 // summary (N files +N/-N) plus the safe working-tree copy warp and the
 // tool use. One module, never two implementations: the warp command,
 // the worktree_warp tool and the close/delete confirmations all read
@@ -41,7 +41,6 @@
 // re-diffing against its own HEAD: the committed source-branch delta stays
 // behind, the pending edit travels, destination-only content survives, and a
 // real conflict refuses with zero mutation and says how to get unstuck.
-// `Divergent-base transfer` below is that leg.
 
 const path = require('node:path');
 const fs = require('node:fs');
@@ -168,7 +167,7 @@ function resolveRepoRoot(checkoutPath, git) {
 // checkouts of one repository (principal or linked worktrees) share,
 // while two repositories never do.
 function repoCommonDir(checkoutPath, git) {
-  // S22 (round 3): the shared memoized resolver when the caller passed the
+  // The shared memoized resolver when the caller passed the
   // real git module; an injected test double keeps its own `repoIdentity`.
   const commonDir = typeof git.commonDirFor === 'function'
     ? git.commonDirFor(checkoutPath)
@@ -450,8 +449,8 @@ function matchSelection(summary, mode, paths) {
   return { ok: true, entries: summary.entries.filter((entry) => picked.has(entry.path)) };
 }
 
-// ---------------------------------------------------------------------------
-// Divergent-base transfer (the second leg of a copy).
+// The second leg of a copy: what happens when the destination no longer holds
+// the source's own HEAD blob for a selected file.
 //
 // The plain transfer is ONE patch: `git diff HEAD` in the source, applied to
 // the destination working tree. That is exact while the destination still

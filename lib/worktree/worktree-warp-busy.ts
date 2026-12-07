@@ -1,5 +1,5 @@
 'use strict';
-// S4/S5/S9: a warp waits for THIS session's own background work — the tools it
+// a warp waits for THIS session's own background work — the tools it
 // is executing, its agent tasks, AND its background jobs — and the request is
 // QUEUED while that work runs.
 //
@@ -65,14 +65,14 @@
 // It is also the SAME sentence the queued answer carries (`queuedText`), so the
 // row and the answer can never describe different work or different state.
 //
-// ONE SURFACE PER REQUEST (S8, warp-queue-boundary). The record keeps the answer
+// ONE SURFACE PER REQUEST. The record keeps the answer
 // the painter gave it (`painted`): true only when a surface actually took the
 // line — the row above the editor, or the durable fallback entry. The queued
 // answer reports that fact back to its own front, so a line the human can already
 // see is never printed a second time in the chat; only a host with no surface at
 // all falls back to the one notice.
 //
-// THE DISPATCH BOUNDARY (S2, warp-queue-boundary). A dispatch is only ever
+// THE DISPATCH BOUNDARY. A dispatch is only ever
 // attempted into an IDLE host: the record holds an `isIdle` seam (the bound
 // `ctx.isIdle`), and a host that reports a live run leaves the record PENDING,
 // with its dispatch slot released and its poller re-armed, instead of claiming
@@ -83,23 +83,23 @@
 // handler, which is exactly the "it only moved after I stopped it" symptom.
 // Absent or unknown blocks nothing, exactly like the other best-effort sources.
 //
-// THE TURN BOUNDARY (S1/S13/S17, warp-queue-boundary). Pi delivers a queued
+// THE TURN BOUNDARY. Pi delivers a queued
 // input at the end of the current assistant turn — after its tool calls, before
 // the next model call — and a pending warp takes effect at that SAME boundary.
 // On the host's `turn_end` event, when the ONLY thing still blocking the record
 // is the run itself (no tool executing, no running or queued agent task, no
 // active job) AND the turn that just ended executed tools, the extension ends the
 // run through the host's own abort, ONCE, so the move lands where a queued input
-// would. NOTHING is ever sent to the agent (S17): an instruction to a model is
-// probabilistic — the human's own session watched the model answer it with a long
-// text turn instead of ending its run, and a text turn produces no later boundary
+// would. NOTHING is ever sent to the agent: an instruction to a model is
+// probabilistic — a model answers it with a long text turn instead of ending its
+// run, and a text turn produces no later boundary
 // for a safety net to fire on — while the abort is deterministic. One abort per
 // record, never twice, and a record with real workload pending is never aborted.
 // A turn that executed no tool is the agent's final answer — the run settles by
 // itself and the settle tick dispatches the record — so such a boundary does
 // nothing at all.
 //
-// NOTHING LANDS AFTER A READ (S13). An abort that fires after an awaited read
+// NOTHING LANDS AFTER A READ. An abort that fires after an awaited read
 // arrives too late: the host has already started the next provider request, and
 // ending the run there cuts an assistant message that carried tool calls, which
 // the host repaints as failed `Operation aborted` results. So the
@@ -410,7 +410,7 @@ function jobsUnknownText(activity) {
   return `the background-job state is unknown (${reason}), so confirm any bash_background or monitor job finished`;
 }
 
-// The ONE line every queued answer prints (S3/S4, warp-queue-boundary): one brief
+// The ONE line every queued answer prints: one brief
 // sentence, exactly the row above the editor, and never a claim that the session
 // moved. No second sentence, no `queue:` caveat row, no join with `;` — the queue
 // is not a log. The unknown-job disclosure lives in the expiry notice alone,
@@ -419,7 +419,7 @@ function queuedText(name, activity) {
   return pendingSteeringLine(name, activity);
 }
 
-// S8/S9 (warp-idle-gate): the ONE line a queued warp shows in the zone above the
+// The ONE line a queued warp shows in the zone above the
 // editor, in the shape of Pi's own steering row. `Queued:` is the state and
 // `waiting for …` is the reason, so it reads as a request standing in line and
 // never as a finished move — nothing here says moved, switched or done. The
@@ -473,10 +473,6 @@ function expiredText(name, minutes, activity) {
   const line = `worktree warp: the pending warp to ${checkout} expired after ${minutes} min with nothing moved; warp again when this session's tools, agent tasks and background jobs finish`;
   return unknown.length > 0 ? `${line} (${unknown})` : line;
 }
-
-// ---------------------------------------------------------------------------
-// The queued warp: one pending request per session.
-// ---------------------------------------------------------------------------
 
 // The queue is keyed by the session id, which both the tool and the command can
 // read, and falls back to the checkout the session stands in when the host
@@ -621,7 +617,7 @@ function settle(record) {
 // queue keeps only the last text it asked for, so a two-second poll does not
 // repaint an identical row for half an hour. A host whose paint throws cannot
 // fail the queue, exactly like `notify`. Returns whether a surface actually took
-// the line (S8): the painter's own answer, and `false` when the host has no
+// the line: the painter's own answer, and `false` when the host has no
 // surface to paint it on.
 function setSteering(record, text) {
   const next = typeof text === 'string' && text.length > 0 ? text : null;
@@ -680,13 +676,13 @@ async function tick(record) {
     activity = null;
   }
   if (pendingWarps.get(record.key) !== record) return { status: 'none' };
-  // S2 (warp-queue-boundary): the dispatch is only ever attempted into an idle
+  // The dispatch is only ever attempted into an idle
   // host. A host that reports a live run releases the slot and re-arms instead
   // of marking a dispatch it could not accept.
   activity = withHostIdle(activity, readHostIdle(record));
   // The last answer is what the expiry notice can honestly say: an unknown job
   // state is reported only when it was actually seen. `lastActivityAt` is when it
-  // was sampled, so the turn boundary knows how far to trust it (S13).
+  // was sampled, so the turn boundary knows how far to trust it.
   record.lastActivity = activity;
   record.lastActivityAt = record.deps.now();
   if (activity && activity.busy === true) {
@@ -739,7 +735,7 @@ function activityBlocks(activity) {
   return running > 0 || queued > 0 || jobs > 0 || tools > 0;
 }
 
-// How far the record's last sample is trusted (S13): one poll interval, because
+// How far the record's last sample is trusted: one poll interval, because
 // that is how often the queue re-samples the workloads. A sample older than that
 // may describe work that already drained, so the boundary re-reads instead of
 // deciding on it — never the other way round, because the abort must not wait.
@@ -767,7 +763,7 @@ function abortRecordRun(record, abort) {
 // boolean or null: an unknown answer is never read as "the agent finished",
 // because that would silently drop the boundary. `abort` is the host's own abort
 // and the ONLY thing this boundary ever does to the run — nothing is ever sent to
-// the agent (S17).
+// the agent.
 function boundarySeams(options) {
   const opts = options && typeof options === 'object' ? options : {};
   return {
@@ -785,7 +781,7 @@ function boundaryGuards(record) {
   return null;
 }
 
-// The step taken once the run is the only thing left (S1/S13/S17). A turn that
+// The step taken once the run is the only thing left. A turn that
 // executed no tool is the agent's final answer: the run settles by itself, so
 // nothing is ended. Otherwise the run is ended for it, ONCE, through the host's
 // own abort — the deterministic step, taken before any await so it lands between
@@ -799,7 +795,7 @@ function endRunStep(record, seams) {
 }
 
 // The SYNC decision for ONE record, taken in the `turn_end` path before this
-// module awaits anything (S1/S13/S17, warp-queue-boundary): while a warp is
+// module awaits anything: while a warp is
 // pending and the run itself is the only thing still blocking it, the run is
 // ended for it, so the move lands where Pi would deliver a queued input. Nothing
 // here can suspend, so the abort can only ever land between provider requests.
@@ -849,7 +845,7 @@ async function turnBoundaryFallback(record, seams) {
 // The turn boundary for EVERY pending record, from the host's `turn_end`
 // handler: the one place that knows a turn just ended, whether that turn
 // executed tools, and whether the run is still the only blocker. EVERY record is
-// decided in ONE synchronous pass before this function's first await (S13), so
+// decided in ONE synchronous pass before this function's first await, so
 // the abort can never arrive after the host has started the next request; only
 // records whose sample is too old fall back to an awaited re-read, and those are
 // resolved afterwards. `options` carries the two seams of the boundary: `abort`
@@ -908,11 +904,11 @@ function queuePendingWarp(options: QueuePendingWarpOptions = {}) {
     turning: false,
     timer: null,
     steering: null,
-    // S8 (warp-queue-boundary): whether a surface actually took the line, so the
+    // Whether a surface actually took the line, so the
     // queued answer knows it must not print the same sentence again.
     steeringPainted: false,
     lastActivity: opts.activity && typeof opts.activity === 'object' ? opts.activity : null,
-    // S13: when that sample was taken. A sample is trusted at the turn boundary
+    // When that sample was taken. A sample is trusted at the turn boundary
     // for one poll interval, the rate at which the queue re-samples; an older one
     // (or none) sends the boundary through its awaited fallback instead.
     lastActivityAt: opts.activity && typeof opts.activity === 'object' ? queuedAt : null,
@@ -920,7 +916,7 @@ function queuePendingWarp(options: QueuePendingWarpOptions = {}) {
       read: typeof opts.read === 'function'
         ? opts.read
         : () => sessionActivity({ env, host: opts.host }),
-      // S2 (warp-queue-boundary): the host's own idle state is a seam the RECORD
+      // The host's own idle state is a seam the RECORD
       // holds, read on every tick, so a dispatch is never attempted into a
       // streaming host. Null (no seam) blocks nothing.
       isIdle: typeof opts.isIdle === 'function' ? opts.isIdle : null,
@@ -938,7 +934,7 @@ function queuePendingWarp(options: QueuePendingWarpOptions = {}) {
   // request is visible the moment it is queued instead of after one interval.
   setSteering(record, pendingSteeringLine(record.name, record.lastActivity));
   arm(record, record.deps.poll);
-  // S8: `painted` is the painter's own answer, never a guess — a host with no row
+  // `painted` is the painter's own answer, never a guess — a host with no row
   // and no durable entry reports `false`, and only then does the front speak.
   return { ok: true, pending: pendingInfo(record), painted: record.steeringPainted === true, line: record.steering };
 }

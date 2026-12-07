@@ -1,5 +1,5 @@
 'use strict';
-// Shared git plumbing for the worktree tools (P2-S1 foundation).
+// Shared git plumbing for the worktree tools.
 //
 // Every external process is spawned with a fixed argv array — no shell
 // string is ever built, so branch names and paths cannot inject commands.
@@ -86,7 +86,7 @@ function runArgv(bin, args, opts: RunArgvOptions = {}) {
 // 120000 like the longest creation pole; pass a smaller bound for
 // network CLIs.
 //
-// Ownership (S63 follow-up): on timeout — or on `opts.signal` abort — the
+// Ownership: on timeout — or on `opts.signal` abort — the
 // runner SIGTERMs the owned process, waits a bounded `killGraceMs` for
 // the `close` event, then SIGKILLs and waits the same bound again before
 // settling, so settlement never precedes cleanup and the await never hangs
@@ -303,7 +303,7 @@ function finishRepoIdentity(repoRoot, root, common) {
   // BOTH spellings (the caller's path and git's toplevel): a synchronous
   // caller that runs after an identity read — the registry store and the
   // change summary, which cannot await — then reads it instead of spawning
-  // its own pair of `git rev-parse` probes (worktree-issues S11).
+  // its own pair of `git rev-parse` probes.
   rememberCommonDir(repoRoot, commonDir);
   rememberCommonDir(root, commonDir);
   return { root, commonDir, repoName: path.basename(root), parentDir: path.dirname(root) };
@@ -325,11 +325,10 @@ async function repoIdentityAsync(repoRoot, opts: AsyncReadOptions = {}) {
   return finishRepoIdentity(repoRoot, root, common);
 }
 
-// S22 (round 3): the shared git common dir of a checkout.
+// The shared git common dir of a checkout.
 //
-// Every registry read/write and every warp-session read used to call
-// `repoIdentity`, i.e. two `spawnSync` git probes (~19 ms here) — several
-// times per tool event and per repaint once the callers are added up. The
+// Resolving it through `repoIdentity` costs two git probes — several times per
+// tool event and per repaint once the callers are added up. The
 // answer is stable for a checkout inside one process, so it is resolved once
 // and shared by every lib that needs the directory. Bounded and
 // most-recently-used: an interactive session touches a handful of checkouts,
@@ -387,7 +386,7 @@ function resetCommonDirCache() {
   commonDirCache.clear();
 }
 
-// L23: the git common dir from the FILESYSTEM alone, synchronously and with no child
+// The git common dir from the FILESYSTEM alone, synchronously and with no child
 // process. The tasks board's PR capture reads the journal the instant a `gh pr create`
 // result arrives and cannot await `repoIdentityAsync`; `repoIdentity`/`commonDirFor` are
 // synchronous but spawn two `git rev-parse` children, and blocking the host's event loop
@@ -447,7 +446,7 @@ function commonDirFromFs(repoRoot) {
   return common;
 }
 
-// L24: whether two spellings name the SAME git common dir, i.e. the same board.
+// Whether two spellings name the SAME git common dir, i.e. the same board.
 //
 // The PR capture locates its target from the filesystem (`commonDirFromFs`) and then has git
 // CONFIRM the repository asynchronously; the two answers only have to agree, and they can be
@@ -701,10 +700,8 @@ function matchesAnyCheckout(identity, resolved, entries) {
 
 
 
-// ---------------------------------------------------------------------
-// Commits ahead of / behind a base branch (warp-popup W1).
-//
-// Nothing else in the repository computes this. The answer is one fixed
+// Commits ahead of / behind a base branch. Nothing else in the repository
+// computes this. The answer is one fixed
 // argv call — `git rev-list --left-right --count <base>...HEAD` — whose
 // output is `<behind>\t<ahead>`: the left side is what the base has and
 // HEAD does not, the right side is what HEAD has and the base does not.
@@ -843,10 +840,8 @@ async function aheadBehind(checkoutPath, opts: AheadBehindOptions = {}) {
   }
 }
 
-// ---------------------------------------------------------------------
-// Last commit timestamp of a checkout (warp-popup W7 — S12).
-//
-// One fixed argv read — `git log -1 --format=%ct HEAD` — the committer
+// Last commit timestamp of a checkout. One fixed argv read —
+// `git log -1 --format=%ct HEAD` — the committer
 // timestamp in whole seconds. Kept a SEPARATE export from `aheadBehind` so
 // a caller that only needs recency pays for one spawn, never the ref
 // listing plus the rev-list comparison.
@@ -877,10 +872,8 @@ async function lastCommitTime(checkoutPath, opts: AsyncReadOptions = {}) {
   }
 }
 
-// ---------------------------------------------------------------------
-// Oldest root commit timestamp of a checkout (worktree UI S12).
-//
-// "When the project's git history began" is the only beginning git
+// Oldest root commit timestamp of a checkout. "When the project's git
+// history began" is the only beginning git
 // records: the commit(s) with no parent. One fixed argv read —
 // `git log --max-parents=0 --format=%ct HEAD` — prints the committer
 // timestamp (whole seconds) of EVERY root commit reachable from HEAD, so a
@@ -935,8 +928,8 @@ async function principalBranchOf(checkout, runAsync) {
   return typeof principal.branch === 'string' && principal.branch.length > 0 ? principal.branch : null;
 }
 
-// Parse `git worktree list --porcelain -z` output. Split out from
-// `listWorktrees` so the async paths reuse the exact same parsing.
+// Parse `git worktree list --porcelain -z` output; every listing path reuses
+// this same parsing.
 function parseWorktreeList(stdout) {
   // With -z every line is NUL-terminated; a blank token ends a record.
   const tokens = String(stdout || '').split('\0');

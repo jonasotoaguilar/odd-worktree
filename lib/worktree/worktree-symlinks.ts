@@ -1,6 +1,6 @@
 'use strict';
-// Principal-entry symlinks for the worktree tools (S51/T42, re-scoped by
-// round-3 S3/L4: ignore-gated and never destructive).
+// Principal-entry symlinks for the worktree tools: ignore-gated and never
+// destructive.
 //
 // On every worktree creation, each name in `LINK_NAMES` — `.agents`, `.pi`,
 // `.claude` and `odd` — is linked from the PRINCIPAL checkout into the new

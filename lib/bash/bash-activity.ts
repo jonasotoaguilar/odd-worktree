@@ -1,14 +1,8 @@
 'use strict';
-// S2 / S3 / S4 (T2): which named ACTIVITY a `bash` call is, decided from its command
-// alone — the classifier the bash card's heading wears.
-//
-// Ported from the user's own gentle-shell branch (`cards-bash-v2`,
-// `lib/odd-phase-inference.ts`, read read-only): the shell families, the mark and
-// theme role each one wears, the quote-aware segmenter every family is decided with,
-// and the reference's conservatism. What is NOT ported is that module's ODD *phase*
-// inference — "which step of the protocol does this tool imply" — because this
-// package answers one question only: which activity family does this command name,
-// or none at all.
+// Which named ACTIVITY a `bash` call is, decided from its command alone — the
+// classifier the bash card's heading wears. It answers one question only: which
+// activity family does this command name, or none at all. No ODD phase inference
+// rides beside it.
 //
 // The whole module is one rule: never guess. An unknown program, a composition with
 // a segment nothing can name, a command hidden in a substitution the segmenter
@@ -30,8 +24,7 @@
 //     separator inside a commit message as a command boundary and disagree with the
 //     identity the same call wears.
 //
-// Plain CommonJS and Node builtins only: this package ships no dependency, and the
-// reference's classifier carries no Node API either.
+// Plain CommonJS and Node builtins only: this package ships no dependency.
 
 // The two readings a family alone cannot decide: a database client's statements, which
 // arrive through a pipe or a heredoc, and the segment that deletes something. The
@@ -322,9 +315,9 @@ const PUBLISHING_COMMANDS = [
 // an argument to the code it runs.
 //
 // The deleting programs are listed with the rest because their usage page is the same
-// query, even though their own family arrives with T3: `rm --help` prints help and
-// removes nothing, and the destructive seam below reads only what is left after this
-// reading. No other table here resolves a destructive program.
+// query: `rm --help` prints help and removes nothing, and the destructive seam below
+// reads only what is left after this reading. No other table here resolves a
+// destructive program.
 const HELP_AWARE_COMMANDS = new Set([
   'git', 'gh',
   'node', 'npx', 'pnpx', 'bunx', 'pnpm', 'npm', 'yarn', 'bun', 'deno',
@@ -1078,7 +1071,7 @@ function shellCommandSegments(command) {
       // A heredoc hands its body to the command as data, so the body belongs to the
       // segment that opens it: its own newlines and separators are never commands of
       // their own. A body this reader cannot delimit is left in place, and the split below
-      // reads it exactly as it always did.
+      // reads it as plain text.
       const end = heredocEnd(command, i);
       const header = HEREDOC_HEADER.exec(command.slice(i));
       const newline = header === null ? -1 : command.indexOf('\n', i + header[0].length);

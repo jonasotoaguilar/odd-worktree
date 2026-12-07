@@ -1,34 +1,34 @@
 'use strict';
-// identity-command (S1-S4): the user's own name, in ONE persisted document, read by the prompt card
-// and appended to the orchestrator's prompt as a single line.
+// The user's own name, in ONE persisted document, read by the prompt card and appended to the
+// orchestrator's prompt as a single line.
 //
-// WHERE IT LIVES (D1). The shell API's own store, the same one `lib/modules.js` writes: plugin id
+// The shell API's own store, the same one `lib/shared/modules.ts` writes: plugin id
 // `odd-worktree` → document key `identity` → `{ schema: 1, name: "<name>" }`. It is persisted (a
 // stored name survives a restart of Pi) and read SYNCHRONOUSLY through the shell API's published
-// object (`shellApi()` from `lib/file-card-resolver.js`), which is exactly what lets a paint read
-// it. A missing, malformed, wrong-version or unreadable document is NO NAME: never a guess and
+// object (`shellApi()` from `lib/files/file-card-resolver.ts`), which is exactly what lets a paint
+// read it. A missing, malformed, wrong-version or unreadable document is NO NAME: never a guess and
 // never a throw. Clearing overwrites that one document and touches no other key, so the `modules`
 // document in the same store is never disturbed.
 //
-// WHAT A NAME MAY BE (D2). Trimmed, internal whitespace runs collapsed to one space, C0/C1 control
+// Trimmed, internal whitespace runs collapsed to one space, C0/C1 control
 // characters dropped, 1 to 40 CODE POINTS after that. The name reaches a system prompt, so it stays
 // one printable line; a value that does not normalize is refused, never repaired.
 //
-// WHERE IT IS INJECTED (D4). `systemPromptOptions.appendSystemPrompt`, append-only, with the same
-// guards the `## ODD worktrees` section follows (`lib/odd-worktrees-prompt.js`): a
+// `systemPromptOptions.appendSystemPrompt`, append-only, with the same guards the `## ODD worktrees`
+// section follows (`lib/odd/odd-worktrees-prompt.ts`): a
 // `GENTLE_PI_AGENTS_CHILD=1` session and a named-agent event get nothing, because this line is the
-// orchestrator's. TWO things decide it, and both must hold (S4 of card-message): a stored name AND
-// this package's `Card message` switch On (`cardMessageOn()`, `lib/card-message.js`). With either
+// orchestrator's. TWO things decide it, and both must hold: a stored name AND this package's
+// `Card message` switch On (`cardMessageOn()`, `lib/cards/card-message.ts`). With either
 // missing, nothing is appended. `/identity` itself is untouched by that switch: the name is still
-// stored, reported and cleared whatever `Card message` says (S3).
+// stored, reported and cleared whatever `Card message` says.
 //
-// THE TEXT IS PROSE ON DISK (S4). The block lives in `assets/prompts/identity/user-identity.md`, next to
+// The block lives in `assets/prompts/identity/user-identity.md`, next to
 // the worktree and CodeGraph rule files, so it can be read and edited without touching code; the
 // `{{name}}` placeholder is what the normalized name replaces. A missing file, or one that does not
 // open with the heading, falls back to the same text in code here (read ONCE, at load).
 //
-// The store name is the literal `lib/modules.js` owns (that module keeps the one store name for this
-// package), repeated here with this comment rather than exported from there.
+// The store name is the literal `lib/shared/modules.ts` owns: that module keeps the one store name
+// for this package, so it is repeated here rather than exported from there.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -104,7 +104,7 @@ function normalizeIdentityName(value) {
   return [...cleaned].length > MAX_NAME_LENGTH ? undefined : cleaned;
 }
 
-// The store `lib/modules.js` creates, or `null` when the api cannot make one.
+// The store `lib/shared/modules.ts` creates, or `null` when the api cannot make one.
 function storeOf(api) {
   if (api === null || typeof api !== 'object' || typeof api.createStore !== 'function') return null;
   return api.createStore(OWN_STORE);
@@ -195,7 +195,7 @@ function identitySection(name) {
   return line === '' ? '' : `${SECTION_MARKER}\n\n${line}`;
 }
 
-// The names a named-agent event may carry, copied from `lib/odd-worktrees-prompt.js`: `agent` itself
+// The names a named-agent event may carry, copied from `lib/odd/odd-worktrees-prompt.ts`: `agent` itself
 // is listed because a plain string there is a named agent too, and an object is read through `.name`.
 function namedAgentOf(event) {
   if (!event || typeof event !== 'object') return null;
@@ -264,7 +264,7 @@ function appendUserIdentitySection(event, deps: UserIdentityDeps = {}) {
     const section = identitySection(name);
     // No stored name, no block: the name itself is the first switch.
     if (section === '') return;
-    // And no card, no block: `Card message` Off appends nothing (S4).
+    // And no card, no block: `Card message` Off appends nothing.
     if (!cardMessageSelected(effectiveDeps)) return;
 
     const options = event && event.systemPromptOptions;

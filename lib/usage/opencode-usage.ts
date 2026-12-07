@@ -208,7 +208,7 @@ function readinessOf(reason) {
 /**
  * The source's `plan` field: the schedule of the fetch's own instant, peak or off-peak. This
  * provider serves the peak-priced DeepSeek family, so the field describes the registry's
- * `deepseek` window — the same schedule, now read from the provider-agnostic engine.
+ * `deepseek` window — the same schedule, read from the provider-agnostic engine.
  */
 function withPlan(usage, now) {
   return { ...usage, plan: panelSchedule(peakStateFor(providerById('deepseek'), now), now) };

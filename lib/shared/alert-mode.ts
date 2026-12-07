@@ -1,5 +1,5 @@
 'use strict';
-// The peak alerts' switches (S5, S8): ONE stored boolean PER provider, Off by default. The
+// The peak alerts' switches: ONE stored boolean PER provider, Off by default. The
 // booleans `/gentle:customize` → `Alert` → `Deepseek peak` / `Claude peak` write are the
 // same booleans the peak rows above the input read, which is what keeps a switch and the
 // row it governs from ever disagreeing.

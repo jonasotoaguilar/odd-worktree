@@ -1,14 +1,11 @@
 'use strict';
 // Shared layout for the full-screen readers (issues-view, odd-view). One place
 // decides how wide the left list is and how many of its wrapped rows fit the
-// real body budget, so the two readers cannot drift apart the way they did when
-// each kept its own 34/36-column cap and its own fixed page size (S3, S5, S8,
-// D3).
+// real body budget, so the two readers cannot drift apart.
 //
-// S3 also decides HOW the list moves: the issues and ODD readers scroll one
-// continuous window (`scrollWindow`/`shiftWindow`) with no page navigation. The
-// discrete `paginate` bounds the retired full-screen worktree detail was built
-// on stay exported for the layout tests and any paginated caller.
+// The issues and ODD readers scroll one continuous window
+// (`scrollWindow`/`shiftWindow`) with no page navigation. The discrete `paginate`
+// bounds stay exported for the layout tests and any paginated caller.
 //
 // Everything here is pure and injected: width measurement arrives through the
 // caller's TUI helpers, and no module-level state exists.
@@ -25,11 +22,11 @@ const DIVIDER = 3;
 const PREVIEW_MIN = 24;
 // The left pane never drops below this while the terminal has room for it.
 const LIST_MIN = 8;
-// The default share is the 40% list / 60% preview split (S5) the retired
-// full-screen worktree detail was built on; the readers pass their own below.
+// The default share is the 40% list / 60% preview split; the readers pass their
+// own below.
 const LIST_SHARE = 0.4;
-// The issues and ODD readers ask for the smaller 30% share instead (S3): their
-// list is a short index of titles, so the reading pane gets the room.
+// The issues and ODD readers ask for the smaller 30% share instead: their list is a
+// short index of titles, so the reading pane gets the room.
 const READER_LIST_SHARE = 0.3;
 
 function num(value) {
@@ -66,9 +63,8 @@ function innerWidth(width) {
  * The two pane widths for one inner width.
  *
  * `options.listShare` selects the list's share of the inner width; it defaults
- * to the 40% the retired full-screen worktree detail was built on, and the
- * issues and ODD readers pass `READER_LIST_SHARE` for their smaller 30% index
- * (S3). The floors below
+ * to 40%, and the issues and ODD readers pass `READER_LIST_SHARE` for their
+ * smaller 30% index. The floors below
  * only speak on a terminal too narrow for the split: both panes stay positive
  * and the list keeps its minimum before the divider does.
  *
@@ -95,7 +91,7 @@ function paneWidths(inner, options: { listShare?: number } = {}) {
  * ONE list label's break opportunities.
  *
  * Whitespace separates words, and a hyphen ends a segment too, so a
- * hyphenated name splits at its own separators instead of mid-word (S17).
+ * hyphenated name splits at its own separators instead of mid-word.
  * `glue` says the piece attaches directly to the one before it — a hyphen
  * stays with the piece it closes, which is what makes the join lossless.
  */
@@ -117,7 +113,7 @@ function labelAtoms(text) {
  * continuation row, both measured out of the available text width so the
  * first row never loses a cell to the marker. Rows break at spaces and at
  * hyphens; only a segment wider than the whole pane is hard-broken, because a
- * title is never truncated to fit a row budget (S3, S17).
+ * title is never truncated to fit a row budget.
  */
 function wrapLabel(helpers, text, width, options: { first?: string; rest?: string } = {}) {
   const first = String(options.first ?? '  ');
@@ -173,13 +169,12 @@ function rowCost(helpers, text, width, options = {}) {
 /**
  * Page bounds for a list whose items cost `rowCosts[i]` screen rows.
  *
- * The discrete page bounds are kept from the retired full-screen worktree
- * detail; the issues and ODD readers use `scrollWindow`/`shiftWindow` below
- * instead (S3). A page holds as many
+ * The discrete page bounds stay exported for a paginated caller; the issues and
+ * ODD readers use `scrollWindow`/`shiftWindow` below instead. A page holds as many
  * whole items as fit `budget` rows; an item is never split across pages, an
  * item taller than the budget still gets its own page, and every item lands on
- * exactly one page (S8: capacity follows the wrapped titles and the real body
- * height, never a fixed item count).
+ * exactly one page: capacity follows the wrapped titles and the real body
+ * height, never a fixed item count.
  *
  * @returns {Array<{start: number, end: number, rows: number}>}
  */
@@ -274,7 +269,7 @@ function windowStartFor(costs, index, budget) {
  *
  * The reader keeps its scroll position as the index of the first painted item
  * (`start`), and this decides the window that paints `index` without leaving
- * blank rows at the bottom while items remain above it (S3). The focused item
+ * blank rows at the bottom while items remain above it. The focused item
  * is always inside the returned window: a selection below the window pushes it
  * down until the focused row sits on its last row, and a selection above it
  * pulls it back up.
@@ -317,7 +312,7 @@ function scrollWindow(rowCosts, options: { budget?: number; index?: number; star
  * A forward step begins at the item just past the last visible one, a backward
  * step returns to the screen above it, and a step that would run past either
  * end clamps to the first or the last FULL window — so scrolling never parks on
- * a half-empty screen (S3).
+ * a half-empty screen.
  *
  * @param {number[]} rowCosts the screen rows each item needs, in list order.
  * @param {{budget?: number, start?: number, step?: number}} [options]

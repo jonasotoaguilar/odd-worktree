@@ -1,5 +1,5 @@
 'use strict';
-// External opener (key-consistency K3/S5): `o` in the odd viewer opens the
+// External opener: `o` in the odd viewer opens the
 // focused document through `$VISUAL`/`$EDITOR`.
 //
 // Fixed argv, no shell, injectable spawn, honest result: the promise never

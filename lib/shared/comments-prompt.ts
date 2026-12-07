@@ -1,5 +1,5 @@
 'use strict';
-// The `## Code comments` section of the system prompt (S1-S6).
+// The `## Code comments` section of the system prompt.
 //
 // It is appended to `systemPromptOptions.appendSystemPrompt` and nowhere else: a
 // handler-returned `systemPrompt` is dropped by the host, and replacing the option
@@ -10,7 +10,7 @@
 // child reads its instructions from the orchestrator that launched it, so the rule is
 // the orchestrator's and the worker's, and nobody else's.
 //
-// The switch is the only control (S6): `ODD_WORKTREE_PROMPT` keeps disabling only the
+// The switch is the only control: `ODD_WORKTREE_PROMPT` keeps disabling only the
 // blocks that already honour it, so this one never reads it.
 
 const fs = require('node:fs');
@@ -28,7 +28,7 @@ const PROMPT_DIR = path.join(__dirname, '..', '..', 'assets', 'prompts', 'commen
 const PROMPT_FILE = path.join(PROMPT_DIR, 'code-comments.md');
 const FALLBACK = SECTION_MARKER;
 
-// The one child agent the block reaches (S4).
+// The one child agent the block reaches.
 const WORKER_AGENT = 'gentle-ai-worker';
 const SUBAGENT_DIR_PREFIX = 'gentle-pi-subagent-';
 // The host builds the child's directory as `gentle-pi-subagent-<agent>-<mkdtemp suffix>`
@@ -37,7 +37,7 @@ const SUBAGENT_DIR_PREFIX = 'gentle-pi-subagent-';
 const RANDOM_TOKEN = /^[A-Za-z0-9]+$/;
 
 // The file the host hands a child: its own prompt, inside the directory it made for this
-// child. The shared parser in `lib/codegraph-rules.js` answers a ROLE and matches by
+// child. The shared parser in `lib/codegraph/codegraph-rules.ts` answers a ROLE and matches by
 // prefix on purpose, so `gentle-ai-worker-review` reads as the worker there; this block
 // reaches the worker alone, so the agent is read here from that one argument.
 const INSTRUCTIONS_BASENAME = 'instructions.md';
@@ -97,7 +97,7 @@ function sectionFromFile(file, fallback) {
 
 const SECTION = sectionFromFile(PROMPT_FILE, FALLBACK);
 
-// The names a named-agent event may carry, as `lib/odd-worktrees-prompt.js` reads them:
+// The names a named-agent event may carry, as `lib/odd/odd-worktrees-prompt.ts` reads them:
 // `agent` itself is listed because a plain string there is a named agent too, and an
 // object is read through `.name`.
 function namedAgentOf(event) {

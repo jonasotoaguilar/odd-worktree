@@ -1,11 +1,11 @@
 'use strict';
-// The `Alert` page of `/gentle:customize` (S3, S5, S7) and its switches (S4, S8): one
+// The `Alert` page of `/gentle:customize` and its switches: one
 // Off/On pair PER provider the peak registry declares, in the registry's declaration order,
 // each under its own setting label (`Deepseek peak`, then `Claude peak`), all Off by
 // default. The page sits immediately after `Notifications` and before `Layout`, so it is the
 // `Alert` category every menu that lists both host pages shows between them.
 //
-// The page is built from `lib/peak-providers.js`, so a provider added to the registry gets
+// The page is built from `lib/shared/peak-providers.ts`, so a provider added to the registry gets
 // its pair here with no change to this file or to the extension.
 //
 // Unlike the module switches, these are applied to the RUNNING session: the extension
@@ -13,7 +13,7 @@
 // the write and nothing here says "restart" or "/reload". A store that refuses the write
 // THROWS instead of returning quietly — the customize menu's own busy guard reports a row's
 // error, and a switch that silently keeps the old value while the peak row keeps drawing is
-// exactly the disagreement `lib/alert-mode.js` exists to prevent.
+// exactly the disagreement `lib/shared/alert-mode.ts` exists to prevent.
 //
 // The rows are a plain shell API provider (`registerRows`): two consecutive rows sharing one
 // `choice.setting` make one `Off  On` line. Pure over the injected shell API and callbacks;
@@ -44,7 +44,7 @@ function clockHour(hour) {
 }
 
 /**
- * The read-only depiction of one value (S7): the row this switch lets the shell draw, and, when it
+ * The read-only depiction of one value: the row this switch lets the shell draw, and, when it
  * is Off, the fact that no row is drawn at all. Plain text on purpose — a sample is never an
  * application and never carries the widget's own color — and it names the provider's published
  * window, because the switch covers that window and nothing else.

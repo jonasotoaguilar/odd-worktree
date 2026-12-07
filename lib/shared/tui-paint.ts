@@ -1,6 +1,6 @@
 'use strict';
-// Shared palette for the full-screen readers (issues-view S11, odd-viewer S11,
-// customize S11).
+// Shared palette for the full-screen readers (issues-view, odd-viewer,
+// customize).
 //
 // ONE place decides which theme role paints each kind of token — a shortcut KEY
 // versus its description, a frame title, a count, a static label, a live search
@@ -15,10 +15,8 @@
 // distinguishable in a monochrome terminal too, where roles collapse to one
 // colour.
 //
-// S13/S16 («fijate en los titulos, usa un color secundario … para los botones
-// usa el principal del tema»): the reference is the Pi **Agents** view the reader
-// screenshotted, and its source lives in the installed `gentle-pi` package — no
-// colour is inferred here.
+// The reference is the Pi **Agents** view, and its source lives in the installed
+// `gentle-pi` package — no colour is inferred here.
 //
 //   - TITLE = `customMessageLabel`. That view declares its role table at
 //     `gentle-pi/lib/agents-view.ts:42` —
@@ -39,10 +37,9 @@
 //   - `dim` stays what that table calls `META`/`KEY_TEXT`/`EMPTY`: small
 //     metadata, key descriptions and placeholders — which is also our `label`.
 //
-// Rejected earlier candidates: a `dim` title (a grey heading reads as metadata,
-// not as the panel's name, and the reader explicitly called a grey title wrong),
-// and `mdHeading`, which is a Markdown document heading role and therefore not a
-// UI title role at all.
+// `dim` and `mdHeading` are not title roles: a grey heading reads as metadata
+// rather than as the panel's name, and `mdHeading` is a Markdown document heading
+// role, not a UI title role at all.
 
 // The role per token kind. `key` and `title` are painted AND emphasized;
 // `description`, `count` and `label` are colour-only, which is exactly what
@@ -100,7 +97,7 @@ function emphasize(theme, text) {
 /**
  * The focused-row form: a selected-background band when the theme offers one,
  * otherwise the accent role. This is what tells a SELECTED row apart from the
- * ordinary `text` rows the palette paints (S13): focus never depends on the row
+ * ordinary `text` rows the palette paints: focus never depends on the row
  * already being a different colour. It stays visible on a theme that answers
  * neither because the callers also mark the row with `▸`.
  */
@@ -126,8 +123,8 @@ function key(theme, text) {
 /**
  * A frame title: the role the Pi Agents view paints its own title with
  * (`customMessageLabel`) + bold, named for what it is. A title is never painted
- * with the primary `key` role (S13), never with `dim` (the grey the reader
- * rejected) and never with a Markdown heading role.
+ * with the primary `key` role, never with `dim` and never with a Markdown heading
+ * role.
  */
 function title(theme, text) {
   return emphasize(theme, paint(theme, ROLES.title, text));
@@ -157,21 +154,19 @@ function value(theme, text) {
   return paint(theme, ROLES.value, text);
 }
 
-// The legend joins its kept entries with this separator (the same one the
-// one-row footer always used).
+// The legend joins its kept entries with this separator.
 const LEGEND_SEPARATOR = ' · ';
 
-// S14: one scroll GROUP is every hint that pages the same target — the primary
+// One scroll GROUP is every hint that pages the same target — the primary
 // pair, the always-available page pair, the half-page pair, the printable
-// fallback. The reader reported the alternates as noise («alguna key generidad
-// como el page o half estan demas»), so the legend spends ONE token on the
-// group and says what it does (`ctrl+j/k scroll`); the list keys that also
-// scroll keep working unadvertised. Callers pass their own target word.
+// fallback. The legend spends ONE token on the group and says what it does
+// (`ctrl+j/k scroll`); the list keys that also scroll keep working unadvertised.
+// Callers pass their own target word.
 const DEFAULT_SCROLL_LABEL = 'scroll';
 
 /**
  * Collapse one scroll group's hints into the SINGLE legend entry that names
- * the target it scrolls (S14).
+ * the target it scrolls.
  *
  * The group's FIRST entry decides both the key spelling and the priority: it is
  * the binding the caller considers primary (the one the terminal can actually
@@ -192,8 +187,8 @@ function scrollHint(entries, target) {
   const primary = list[0];
   const keys = textOf(primary.key) || textOf(primary.short) || textOf(primary.text);
   if (keys === '') return null;
-  // The target survives compaction: an unlabelled key pair is exactly the
-  // ambiguity S14 reported, so `short` carries the label too.
+  // The target survives compaction: an unlabelled key pair could not say what it
+  // scrolls, so `short` carries the label too.
   const token = `${keys} ${textOf(target) || DEFAULT_SCROLL_LABEL}`;
   return {
     key: keys,

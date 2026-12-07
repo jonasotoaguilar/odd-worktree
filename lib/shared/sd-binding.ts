@@ -1,5 +1,5 @@
 'use strict';
-// L9 (video-providers-local): the ONE npm binding both slices install, stated once.
+// The ONE npm binding both slices install, stated once.
 //
 // `stable-diffusion-cpp-node-api` 0.15.0 is the in-process runtime the image slice's local generation
 // loads and the runtime the video slice's Wan generation will load. Both want it in the SAME place —
@@ -7,11 +7,10 @@
 // installs nothing for video and the reverse.
 //
 // Therefore the name, the version, the prefix, the automation's fixed argv and the exact command a
-// person runs by hand live HERE, outside both slices (like `lib/gpu-detect.js`): this module requires
-// neither slice, so the two cannot depend on each other through it, and `--ignore-scripts` (S23) is
+// person runs by hand live HERE, outside both slices (like `lib/shared/gpu-detect.ts`): this module
+// requires neither slice, so the two cannot depend on each other through it, and `--ignore-scripts` is
 // spelled once for both. `lib/image-generation/local/runtime-install.ts` re-exports these names
-// unchanged, so every existing text and test of that slice stays identical; the video slice reads
-// them directly.
+// unchanged, so that slice keeps its own import surface; the video slice reads them directly.
 //
 // Nothing here runs a command, reads a file or touches a network. It is constants and two pure
 // builders, and `bindingPrefix` answers `null` — never a relative path — when no agent directory was

@@ -1,5 +1,5 @@
 'use strict';
-// The module switches (modular-tools): which of this package's optional halves a user
+// The module switches: which of this package's optional halves a user
 // wants. `Codegraph+` is everything CodeGraph (the prompt text and the session wiring); `Worktrees+` is everything worktree (the prompt text, the two tools,
 // `/warp` and the worktree guards, the active-session guard included); `Skills+` is the
 // two skill-read rules (the bash reader refusal and the whole-read rewrite of a skill's
@@ -132,17 +132,16 @@ function cliNotice(setting, cli) {
   return `${setting} needs the ${cli} CLI on PATH · install it first`;
 }
 
-/** A PATH walk that never runs the binary (`lib/which-command.js`), asked fresh each time it matters. */
+/** A PATH walk that never runs the binary (`lib/shared/which-command.ts`), asked fresh each time it matters. */
 function defaultHasCli(cli) {
   return whichCommand(cli, { env: process.env }) !== null;
 }
 
 /**
  * The shell API provider for the `Tools` page. `notify(text)` carries the restart notice to
- * the session's UI and `onChange(key, on)` is told after a switch was kept;
- * the session's UI; a change to the value a module already has writes nothing and says
- * nothing, and a store that cannot write says nothing either, so the notice is never
- * promised for a change that was not kept.
+ * the session's UI and `onChange(key, on)` is told after a switch was kept. A change to the
+ * value a module already has writes nothing and says nothing, and a store that cannot write
+ * says nothing either, so the notice is never promised for a change that was not kept.
  */
 function moduleRowsProvider({ api, notify, hasCodegraphCli, onChange }) {
   const hasCli = (cli) => {
@@ -159,8 +158,9 @@ function moduleRowsProvider({ api, notify, hasCodegraphCli, onChange }) {
       // A dead UI never fails the row.
     }
   };
-  // What a switch wires beyond its own value (the CodeGraph entries). Runs only after the value was kept, and a failing
-  // wiring never fails the row: the session-start check corrects it on the next load.
+  // What a switch wires beyond its own value (the CodeGraph entries). Runs only after the value was
+  // kept, and a failing wiring never fails the row: the session-start check corrects it on the next
+  // load.
   const changed = async (key, on) => {
     try {
       if (typeof onChange === 'function') await onChange(key, on);

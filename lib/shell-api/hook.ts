@@ -1,5 +1,5 @@
 /**
- * Hook backend (S4): prefer a real host registry over patching anything.
+ * Hook backend: prefer a real host registry over patching anything.
  *
  * ⚠️  UNVERIFIED BRANCH. No host has been observed exposing
  * `globalThis[Symbol.for("gentle-pi.customize-row-providers")]`; the key arrives from the
@@ -43,7 +43,7 @@ import {
   type RowBuildFailure,
 } from "./rows.ts";
 
-/** The host registry key from S4. Read only; the shell API never creates it. */
+/** The host registry key. Read only; the shell API never creates it. */
 const HOOK_REGISTRY = Symbol.for("gentle-pi.customize-row-providers");
 /** Best-effort non-enumerable marker on the registry: this package pushed its fan-out provider. */
 const HOOK_ARMED = Symbol.for("odd-worktree.hook.armed.v1");
@@ -142,7 +142,7 @@ function readRegistry(): { registry: unknown; error?: string } {
   }
 }
 
-/** Diagnostics snapshot for `status` (S6) and for this backend's tests. */
+/** Diagnostics snapshot for `status` and for this backend's tests. */
 export function getHookDiagnostics(): HookDiagnostics {
   const state = hookState();
   const { registry, error } = readRegistry();
@@ -160,7 +160,7 @@ export function getHookDiagnostics(): HookDiagnostics {
   return diagnostics;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. The registry marker stays. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. The registry marker stays. */
 export function resetHookStateForTests(): void {
   const state = hookState();
   state.installed = false;
@@ -306,8 +306,8 @@ function createFanOutProvider(state: HookState): HookFanOutProvider {
       // behaves identically on either backend.
       const built = buildRows(contextFromHost(hostCtx));
       // This backend never sees the host array, so it has no host categories to honour. The resolver
-      // still orders each category by S2, and every `start`/`after` falls back to the end with the
-      // reason the diagnostics record reports: this backend must not claim host-relative placement (S6).
+      // still orders each category, and every `start`/`after` falls back to the end with the reason the
+      // diagnostics record reports: this backend must not claim host-relative placement.
       const plan = planRowPlacement([], built.providers, built.blocks);
       recordObservedHostCategories(plan.hostCategories);
       state.lastFailures = built.failures;

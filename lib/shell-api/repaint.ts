@@ -1,5 +1,5 @@
 /**
- * Repaint triggers (R3) and per-surface bookkeeping (R4): the half of a shell API-owned write that
+ * Repaint triggers and per-surface bookkeeping: the half of a shell API-owned write that
  * makes it visible.
  *
  * ## Why a write needs to ask for a frame
@@ -28,13 +28,12 @@
  *    changed and leaves every other component's cache — and the terminal's differential state —
  *    alone.
  *
- * ## Why the tree is never invalidated (S19/T35-T36)
+ * ## Why the tree is never invalidated
  *
- * T4 also called `tui.invalidate()` and forced the frame. Measuring both halves on real pi
- * components says neither is needed by EITHER kind of caller, and that they are what the freeze
- * was:
+ * `tui.invalidate()` and a forced frame, beside the differential frame, measure worse for BOTH
+ * kinds of caller on real pi components:
  *
- * | 600 children, one switch        | shell API row, today | differential only | invalidate + force |
+ * | 600 children, one switch        | shell API row     | differential only | invalidate + force |
  * | ------------------------------- | ----------------- | ----------------- | ------------------ |
  * | card style → example `plain`     | 697 ms            | 420 ms            | 721 ms             |
  * | card style → the host's `float`  | 306 ms            |  16 ms            | 307 ms             |
@@ -44,7 +43,7 @@
  * next frame re-parses every Markdown message of the transcript. The force is the other half: it
  * resets the renderer's differential state and rewrites the whole buffer.
  *
- * Neither buys the shell API anything, proven per surface (S19/T35, `test/surface-repaint-cost.ts`):
+ * Neither buys the shell API anything, proven per surface (`tests/shell-api/surface-repaint-cost.ts`):
  *
  * - the CONVERSATION repaints the selected style in the wrapper, on the host's ALREADY rendered
  *   rows, on every pass (`./card-style-wiring.ts` → `./card-style-transform.ts`), so a cache that
@@ -61,12 +60,12 @@
  *
  * The control that proves this is not vacuous: with a host frame key that does NOT include the
  * style, the differential path draws the previous card and only the invalidation repairs it
- * (`test/surface-repaint-cost.test.ts` counts that case). So a future surface that genuinely caches
- * its own value can be given a LOCAL invalidate of that component — never the whole tree, and not
- * without the measured byte comparison this module's history records.
+ * (`tests/shell-api/surface-repaint-cost.test.ts` counts that case). So a future surface that
+ * genuinely caches its own value can be given a LOCAL invalidate of that component — never the whole
+ * tree, and not without the measured byte comparison the tables above record.
  *
  * Nothing else: no timer, no poll, no retry. A repaint that cannot happen is RECORDED and reported
- * by the diagnostics record , because "the toggle did nothing" must always have an answer.
+ * by the diagnostics record, because "the toggle did nothing" must always have an answer.
  *
  * ## Surfaces
  *
@@ -75,7 +74,7 @@
  * The reach of each is recorded where the attach is attempted, so a report can say "the rail was
  * never reached, and why" instead of only "no frame".
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { isRecord } from "./rows.ts";
@@ -189,7 +188,7 @@ export function getSurfaceReach(surface: PaintSurface): SurfaceReach | undefined
   return reach === undefined ? undefined : { ...reach };
 }
 
-/** Diagnostics snapshot for the diagnostics record (R4) and for this module's own tests. */
+/** Diagnostics snapshot for the diagnostics record and for this module's own tests. */
 export function getRepaintDiagnostics(): RepaintDiagnostics {
   const state = repaintState();
   const reach: Partial<Record<PaintSurface, SurfaceReach>> = {};
@@ -204,7 +203,7 @@ export function getRepaintDiagnostics(): RepaintDiagnostics {
   };
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetRepaintForTests(): void {
   const state = repaintState();
   delete state.tui;
@@ -242,16 +241,16 @@ function invalidateHostSidebar(tui: Record<string, unknown>): void {
 }
 
 /**
- * The one place a frame is asked for, shared by every repaint path (T4, S19/T36).
+ * The one place a frame is asked for, shared by every repaint path.
  *
  * One kind of caller, both kinds of value: a SHELL-API-owned row (`./card-style-rows.ts`,
  * `./sections-rows.ts`) and a plugin's own (`api.requestRepaint()`). Both change a value that a
  * wrapper re-reads on top of the host's rows on every pass, so one differential frame
  * (`requestRender()`, `tui.js:665-672`) draws the changed rows and leaves every other component's
- * cache — and the terminal's differential state — alone. Measuring the two halves that used to be
- * here is why (the table at the top of this module): `tui.invalidate()` re-parsed every Markdown
- * message of the transcript and `requestRender(true)` rewrote the whole buffer, and neither changed
- * a single row the switch had not already changed.
+ * cache — and the terminal's differential state — alone. The tables at the top of this module are
+ * why `tui.invalidate()` and `requestRender(true)` are not used: they re-parse every Markdown message
+ * of the transcript and rewrite the whole buffer, and neither changes a single row the switch had not
+ * already changed.
  *
  * Order matters and is asserted by the tests: the host's terminal-side cache revision is bumped
  * first, then the frame is asked for. Returns the trigger it recorded, including the reason the
@@ -290,17 +289,17 @@ function requestFrame(input: {
 }
 
 /**
- * Ask the host for a frame after a write to shell-API-owned state (R3), retuned by S19/T36.
+ * Ask the host for a frame after a write to shell-API-owned state.
  *
  * Runs synchronously, before the caller's action returns: the host's sidebar revision is bumped
  * exactly as `invalidateSidebar(tui)` does (`lib/shell-sidebar-layout.ts:105-107`) and one
- * DIFFERENTIAL frame is requested. T4 also dropped every mounted component's frame cache and forced
- * the frame; measuring the restored example `plain` style, the way back to a host style, and a
- * section toggle on real pi-tui and pi's `ToolExecutionComponent` (50/200/600 children) says those
- * two halves cost 697/306/99 ms against 420/16/3 ms, and that the rows they draw are byte-identical
- * on the conversation, on a rail host panel, and on a shell API section collapsed, expanded and hidden
- * (`test/surface-repaint-cost.test.ts` bounds the work; the tables in this module's header record
- * the numbers).
+ * DIFFERENTIAL frame is requested. Dropping every mounted component's frame cache and forcing the
+ * frame instead measures 697/306/99 ms against 420/16/3 ms — the restored example `plain` style, the
+ * way back to a host style, and a section toggle on real pi-tui and pi's `ToolExecutionComponent`
+ * (50/200/600 children) — and the rows drawn are byte-identical on the conversation, on a rail host
+ * panel, and on a shell API section collapsed, expanded and hidden
+ * (`tests/shell-api/surface-repaint-cost.test.ts` bounds the work; the tables in this module's header
+ * hold the numbers).
  *
  * Records the trigger — cause, surfaces, outcome — so the diagnostics record can report the last one,
  * including the reason a repaint could not happen.
@@ -313,23 +312,23 @@ export function requestSurfaceRepaint(input: {
 }
 
 /**
- * Ask for a repaint of everything the host draws (T4), retuned from measurements (S13/T23): the
- * plugin-facing request behind `api.requestRepaint()`.
+ * Ask for a repaint of everything the host draws: the plugin-facing request behind
+ * `api.requestRepaint()`.
  *
- * T4 assumed a plugin's setting could only reach the cards already on screen through
- * `tui.invalidate()` + `requestRender(force = true)`. Measuring real pi-tui and pi's
- * `ToolExecutionComponent` on transcripts of 50/200/600 children says those two calls ARE the cost,
- * and that a plugin whose wrapper reads its value on every render pass does not need them:
+ * A plugin's setting could reach the cards already on screen through `tui.invalidate()` +
+ * `requestRender(force = true)`. Measuring real pi-tui and pi's `ToolExecutionComponent` on
+ * transcripts of 50/200/600 children says those two calls ARE the cost, and that a plugin whose
+ * wrapper reads its value on every render pass does not need them:
  *
  * | 600 children, one switch        | frame | written |
  * | ------------------------------ | ----- | ------- |
  * | `requestRender()` (this path)    |  21 ms | 0 B (only the rows the diff finds) |
  * | `tui.invalidate()` + frame       | 730 ms | 0 B (every Markdown message re-parsed) |
  * | `requestRender(true)`            |  33 ms | 6.9 MB (whole buffer cleared and rewritten) |
- * | invalidate + force (old T4)      | 753 ms | 6.9 MB |
+ * | invalidate + force               | 753 ms | 6.9 MB |
  *
- * A shell API-owned row makes the same claim, and measuring it is what S19/T35 added: the rows it
- * changes are repainted by the same wrapper, on top of the host's already rendered rows, so the
+ * A shell API-owned row makes the same claim: the rows it changes are repainted by the same wrapper,
+ * on top of the host's already rendered rows, so the
  * drawn card changes without any cache being dropped either — and the one cache that could replay
  * old chrome, the host card's `ToolCardRows`, is keyed on the HOST's own style
  * (`cards-bash-v2` `extensions/quiet-tools.ts:942-965`), which a shell API style never touches.

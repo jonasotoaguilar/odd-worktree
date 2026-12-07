@@ -1,20 +1,20 @@
 /**
- * The INTEGRATIONS line (I1–I7): exactly one footer row per plugin that registers with this shell API.
+ * The INTEGRATIONS line: exactly one footer row per plugin that registers with this shell API.
  *
  * Pi renders an extension's own `ctx.ui.setStatus(key, text)` map: a row is the WHOLE opaque status
  * string the extension set (`extensions/gentle-shell.ts:357-385`, `lib/shell-bar.ts:289-298`). So a
  * plugin that contributes ten rows, sections, styles and transforms still gets ONE line here — this
  * module owns that line, and the plugin never writes one.
  *
- * ## Attribution without configuration (I2, I8, I11)
+ * ## Attribution without configuration
  *
  * A registration arrives through `./bus.ts`, which captures the calling module from the stack ONCE
  * per registration: the first frame outside this package's `lib/shell-api/`. That module is then resolved to
  * its owning package by walking up from its directory to the nearest `package.json` with a non-empty
  * `name`, and BOTH that answer and the plugin IDENTITY it implies are cached per module — a
  * plugin's second registration costs one map lookup, never another stack walk or disk read. The
- * identity is the package root, or the registering module when no package owns it (I8); the record,
- * and the footer key, are keyed from it, never from a display name (I10).
+ * identity is the package root, or the registering module when no package owns it; the record, and
+ * the footer key, are keyed from it, never from a display name.
  *
  * Four outcomes:
  *
@@ -23,7 +23,7 @@
  *   directory (`lib/shell-api/`, the module that captured the caller) is plumbing: its providers,
  *   sections and fallbacks never claim a footer row, because they are odd-worktree's own code
  *   registered on a plugin's behalf.
- * - **the Pi distribution** (I11): the package that owns the running `pi` entry point, or one whose
+ * - **the Pi distribution**: the package that owns the running `pi` entry point, or one whose
  *   manifest declares the `pi` executable, is never a plugin identity. A shared extensions
  *   directory inside the Pi installation therefore fails closed exactly like an unattributable
  *   module, and only an explicit name gives it a row.
@@ -32,7 +32,7 @@
  *   FAIL CLOSED. No line is set, and the report says why. The only way such a module gets a line is
  *   the author naming it explicitly, which is not an invented name.
  *
- * ## The name (I3, I9)
+ * ## The name
  *
  * The name obeys the same shape rule as every other row name (`./row-names.ts`): one to three plain
  * words with no arrow, colon, dot, pipe, slash or bracket. A derived name is cleaned from the
@@ -47,13 +47,13 @@
  * the conflict is reported in the plugin report. That is deliberate — a name is attribution, not
  * mutable state, and a rename ships as an edit plus `/reload`, a new registration lifetime.
  *
- * ## The state (I4)
+ * ## The state
  *
  * `ready` is derived, never promised: one rejected registration — an invalid id, a row label that
  * broke the shape rule — and the same key is repainted as `degraded`. The report names the
  * rejected items.
  *
- * ## The lifecycle (I5, I6)
+ * ## The lifecycle
  *
  * The line is painted when the plugin first registers, or on `session_start` when the registration
  * happened before any `ctx.ui` existed; every later change repaints the SAME key, so the host updates
@@ -67,7 +67,7 @@
  * (`lib/shell-bar.ts:151-155`) and it is painted with the host's own status role. So the shell API puts
  * any glyph INSIDE the text (`Name · ready`), never in colour: colour belongs to the host.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { createHash } from "node:crypto";
@@ -108,7 +108,7 @@ export type PluginSurface =
   | "tool design"
   | "message design";
 
-/** One registration the shell API refused, reported by the plugin report (I4). */
+/** One registration the shell API refused, reported by the plugin report. */
 export interface PluginRejection {
   surface: PluginSurface;
   /** The registration's id as the author wrote it, for finding the call. */
@@ -116,7 +116,7 @@ export interface PluginRejection {
   reason: string;
 }
 
-/** A later registration that declared a different name for an identity whose name was fixed (I9). */
+/** A later registration that declared a different name for an identity whose name was fixed. */
 export interface PluginNameConflict {
   surface: PluginSurface;
   id: string;
@@ -135,12 +135,12 @@ export interface PluginLineRecord {
   nameSource?: "derived" | "explicit";
   /** The owning package's `name`, when there is one. Diagnostics. */
   packageName?: string;
-  /** The module that registered. Diagnostics — never a row name (I2). */
+  /** The module that registered. Diagnostics — never a row name. */
   modulePath: string;
   status: "ready" | "degraded";
   accepted: number;
   rejected: PluginRejection[];
-  /** Later registrations that declared a different name; the first name was kept (I9). */
+  /** Later registrations that declared a different name; the first name was kept. */
   nameConflicts: PluginNameConflict[];
   /** What the shell API last did with the key: painted, cleared with `undefined`, or never set. */
   line: "set" | "not-set" | "cleared";
@@ -168,7 +168,7 @@ type Attribution =
   | Extract<Owner, { kind: "shell-api" }>;
 
 /**
- * What a plugin IS (I8, I10): its owning package root, or the registering module when no package
+ * What a plugin IS: its owning package root, or the registering module when no package
  * owns it. Resolved once per module and cached with the attribution; the row key hashes THIS, never
  * the display name, so renaming never produces a second key.
  */
@@ -182,20 +182,20 @@ interface PluginIdentity {
 /** The parts of a `package.json` attribution needs. */
 interface PackageManifest {
   name: string;
-  /** `bin`, as declared; a `pi` executable means this package provides Pi (I11). */
+  /** `bin`, as declared; a `pi` executable means this package provides Pi. */
   bin?: unknown;
 }
 
 interface PluginRecordInternal extends PluginLineRecord {
   /** Package root or module path: two registrations of one plugin share it. */
   identity: string;
-  /** A name is sticky: the first usable explicit declaration fixes it for the identity (I9). */
+  /** A name is sticky: the first usable explicit declaration fixes it for the identity. */
   seenRegistration: boolean;
   /** Why no usable name exists; formatted for the report, never used as a name. */
   nameProblem?: string;
-  /** Set when the host's `setStatus` threw for this key (I6). */
+  /** Set when the host's `setStatus` threw for this key. */
   paintError?: string;
-  /** The text last handed to the host for this key, so an unchanged state is not repainted (I5). */
+  /** The text last handed to the host for this key, so an unchanged state is not repainted. */
   paintedText?: string;
 }
 
@@ -257,7 +257,7 @@ function slug(text: string): string {
 }
 
 /**
- * The derived display name (I3): package scope dropped, every separator and mark a word break,
+ * The derived display name: package scope dropped, every separator and mark a word break,
  * first word capitalised, clamped to the row-name word limit. `undefined` means nothing usable was
  * left, which is a no line — never an invented one.
  */
@@ -279,7 +279,7 @@ export function derivePluginName(packageName: string): string | undefined {
 /**
  * The footer key for an identity: the package root (or module path) is hashed in, so two packages
  * with the same derived name still get two rows and one plugin keeps the same key forever — a
- * rename, of the package or of an explicit name, repaints THIS key (I10).
+ * rename, of the package or of an explicit name, repaints THIS key.
  */
 function pluginLineKey(identity: PluginIdentity): string {
   const stem = slug(basename(identity.seed, extname(identity.seed)));
@@ -337,7 +337,7 @@ function sameDirectory(a: string, b: string): boolean {
   }
 }
 
-/** Whether a `bin` declaration provides the `pi` executable (I11) — a declaration, not a name guess. */
+/** Whether a `bin` declaration provides the `pi` executable — a declaration, not a name guess. */
 function declaresPiBinary(bin: unknown): boolean {
   if (typeof bin === "string") {
     const file = basename(bin);
@@ -380,7 +380,7 @@ function isPiDistribution(root: string, manifest: PackageManifest): boolean {
   return declaresPiBinary(manifest.bin);
 }
 
-/** Walk up from the module to its owning package (I8). No manifest means no owner: fail closed. */
+/** Walk up from the module to its owning package. No manifest means no owner: fail closed. */
 function resolveOwner(modulePath: string): Owner {
   let dir = dirname(modulePath);
   for (;;) {
@@ -402,7 +402,7 @@ function resolveAttribution(modulePath: string): Attribution {
   const owner = resolveOwner(modulePath);
   if (owner.kind === "shell-api") return owner;
   if (owner.kind === "package") return { ...owner, identity: packageIdentity(owner.root) };
-  // A Pi-owned module fails closed exactly like an unattributable one (I11), so its plugin is the
+  // A Pi-owned module fails closed exactly like an unattributable one, so its plugin is the
   // module itself, never the Pi distribution's package root.
   return { ...owner, identity: moduleIdentity(modulePath) };
 }
@@ -516,7 +516,7 @@ function explicitNameOf(registration: unknown): ExplicitName {
   return typeof candidate === "string" ? { kind: "text", value: candidate } : { kind: "invalid" };
 }
 
-/** The row-name rejection this registration just produced, if any (I4). */
+/** The row-name rejection this registration just produced, if any. */
 function rowNameRejectionFor(
   surface: RowNameSurface,
   id: string,
@@ -556,7 +556,7 @@ function ensureRecord(attribution: Exclude<Attribution, { kind: "shell-api" }>):
       record.nameSource = "derived";
     }
   } else if (attribution.kind === "pi") {
-    // I11: the Pi installation is not a plugin. Its name is not a row name and nothing is derived
+    // The Pi installation is not a plugin. Its name is not a row name and nothing is derived
     // from it; only an explicit `name` from the module itself can give the row one.
     record.packageName = attribution.name;
     record.nameProblem =
@@ -564,7 +564,7 @@ function ensureRecord(attribution: Exclude<Attribution, { kind: "shell-api" }>):
       "package that provides `pi`; the Pi distribution is never a plugin identity, so no row is " +
       "derived from it. Pass `name` on a registration to name the plugin explicitly";
   } else {
-    // Fail closed (I2): a copied single file has no owning package, so there is no name to derive
+    // Fail closed: a copied single file has no owning package, so there is no name to derive
     // and nothing is invented. Only an explicit `name` can name it.
     record.nameProblem =
       "no package.json was found above the module, so there is no owning package name; pass " +
@@ -576,7 +576,7 @@ function ensureRecord(attribution: Exclude<Attribution, { kind: "shell-api" }>):
 }
 
 /**
- * Honour an explicit `name` for the identity, whichever registration declares it first (I9). The
+ * Honour an explicit `name` for the identity, whichever registration declares it first. The
  * first usable declaration fixes the name for the identity's single row; a repeat inherits it, and
  * a DIFFERENT later name never renames — it is reported as a conflict and the first name stands.
  */
@@ -627,7 +627,7 @@ function applyExplicitName(
   });
 }
 
-/** Report a name that was declared too late to apply, once per (surface, id, name) (I9). */
+/** Report a name that was declared too late to apply, once per (surface, id, name). */
 function recordConflict(
   record: PluginRecordInternal,
   surface: PluginSurface,
@@ -643,7 +643,7 @@ function recordConflict(
   record.nameConflicts.push({ surface, id, name, kept });
 }
 
-/** A rejected explicit name is reported, and produces NO line — never a rejected name (I3). */
+/** A rejected explicit name is reported, and produces NO line — never a rejected name. */
 function rejectExplicitName(
   record: PluginRecordInternal,
   surface: PluginSurface,
@@ -663,15 +663,15 @@ function rejectExplicitName(
   });
 }
 
-/** The row text: the name and the derived state, both INSIDE the opaque string (I7). */
+/** The row text: the name and the derived state, both INSIDE the opaque string. */
 function lineText(record: PluginRecordInternal): string {
   return `${record.name ?? "plugin"} · ${record.status}`;
 }
 
 /**
  * Paint one plugin's line, or record why it cannot be painted. The derived status is recomputed
- * here so every repaint uses the same key with the current answer (I4, I5), and every host call is
- * contained: a footer that throws must cost the row, never the plugin's registration (I6).
+ * here so every repaint uses the same key with the current answer, and every host call is
+ * contained: a footer that throws must cost the row, never the plugin's registration.
  */
 function paint(record: PluginRecordInternal): void {
   const state = pluginLinesState();
@@ -687,7 +687,7 @@ function paint(record: PluginRecordInternal): void {
     return;
   }
   const text = lineText(record);
-  // I5: repaint only when the derived status actually changed. The host's `setStatus` asks for a
+  // Repaint only when the derived status actually changed. The host's `setStatus` asks for a
   // frame, so a no-op registration must not cost one; the row is already right.
   if (record.line === "set" && record.paintedText === text) return;
   try {
@@ -728,9 +728,9 @@ function readSetStatus(ui: unknown): SetStatusRead {
 }
 
 /**
- * Take the session's `ctx.ui` and paint every plugin already registered (I5): a plugin that
+ * Take the session's `ctx.ui` and paint every plugin already registered: a plugin that
  * registered before any context existed gets its line now, and a UI without `setStatus` is recorded
- * as the feature's unavailability instead of throwing (I6). Returns whether the host surface exists.
+ * as the feature's unavailability instead of throwing. Returns whether the host surface exists.
  */
 export function installPluginStatus(ui: unknown): boolean {
   const state = pluginLinesState();
@@ -751,7 +751,7 @@ export function installPluginStatus(ui: unknown): boolean {
   return read.kind === "available";
 }
 
-/** Clear every key this module painted with `undefined`, and forget the session's UI (I5). */
+/** Clear every key this module painted with `undefined`, and forget the session's UI. */
 export function clearPluginStatus(): void {
   const state = pluginLinesState();
   const setStatus = state.ui;
@@ -816,7 +816,7 @@ export function getPluginLineReport(): PluginLineReport {
 }
 
 /**
- * The attribution boundary every registration goes through (`./bus.ts`, I2–I4).
+ * The attribution boundary every registration goes through (`./bus.ts`).
  *
  * `store` is the real registration: this function wraps it so a failure still lands in the plugin's
  * record before it propagates (a plugin's invalid id must keep throwing exactly as before), and a
@@ -865,7 +865,7 @@ export function attributeRegistration(
   return disposer;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetPluginLinesForTests(): void {
   const state = pluginLinesState();
   state.plugins.length = 0;

@@ -1,5 +1,5 @@
 /**
- * The transform pipeline (S2, S3, S4): the general ordered pass the conversation wrapper runs
+ * The transform pipeline: the general ordered pass the conversation wrapper runs
  * BEFORE the rows reach the host's frame loop, and after the card-style repaint.
  *
  * ## Why the pipeline lives here, and not in each plugin
@@ -14,25 +14,25 @@
  * ## What the pipeline guarantees
  *
  * - **Order.** `snapshotTransforms()` decides the sequence (`./bus.ts`); each transform receives the
- *   PREVIOUS transform's output, so two plugins compose without knowing about each other (S2).
+ *   PREVIOUS transform's output, so two plugins compose without knowing about each other.
  * - **Identity.** With no transform registered the input array itself is returned, which is what
  *   keeps a session that never used the feature byte-identical — the same promise the card-style
- *   transformer makes for `native` (S2).
+ *   transformer makes for `native`.
  * - **Isolation.** A transform that throws, or that returns something which is not an array of
  *   strings, loses only its own contribution: the lines that were in force are kept, the failure is
- *   recorded with the transform's id and message, and the remaining transforms still run (S3).
+ *   recorded with the transform's id and message, and the remaining transforms still run.
  *   Nothing here can throw into the host's render, and a frame is never left without an array.
  * - **Width.** Whatever a transform returns is clipped to the width the host rendered at, with the
  *   same `clipToWidth` the card styles use, so a transform cannot make the frame wider than the
- *   terminal (S4).
+ *   terminal.
  *
  * ## Diagnostics
  *
  * The outcome of the most recent frame is kept per transform, replacing the previous frame's record
- * — a report is about "now", not a history. the diagnostics record keeps it. A session
- * that registered no transform records nothing at all, which is what keeps its report unchanged.
+ * — a report is about "now", not a history. The diagnostics record keeps it. A session that
+ * registered no transform records nothing at all, which is what keeps its report unchanged.
  *
- * ## Frame telemetry (F1, F4)
+ * ## Frame telemetry
  *
  * Each frame's entry is more than an outcome: it also carries the COUNTS of what that transform did
  * with it — the lines it received, plus whatever the transform reported through `ctx.report(...)`:
@@ -47,7 +47,7 @@
  * guarded, so telemetry cannot throw into the frame and cannot cost one; the counts are collected
  * from the same call that produces the output, with no second pass.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { snapshotTransforms } from "./bus.ts";
@@ -59,7 +59,7 @@ import type { RowOrigin, TransformContext, TranscriptTransform } from "./types.t
 export type TransformFrameStatus = "applied" | "skipped" | "failed";
 
 /**
- * One transform's telemetry for the frame that just ran (F1): counts, and nothing of the frame.
+ * One transform's telemetry for the frame that just ran: counts, and nothing of the frame.
  *
  * `lines` is what the pipeline handed the transform (the number of rows in force at that point, so
  * it shrinks and grows with the card-style repaint and the transforms before it); the rest is what
@@ -85,7 +85,7 @@ export interface TransformFrameOutcome {
   status: TransformFrameStatus;
   /** Only for `failed`: what went wrong, verbatim, for the diagnostics record. */
   message?: string;
-  /** F1: this frame's counts. Never any line, text or content of the frame. */
+  /** This frame's counts. Never any line, text or content of the frame. */
   counts: TransformFrameCounts;
 }
 
@@ -140,7 +140,7 @@ export function getTransformFrameOutcomes(): TransformFrameOutcome[] {
   });
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetTransformPipelineForTests(): void {
   delete pipelineHost()[PIPELINE_STATE];
 }
@@ -160,10 +160,6 @@ function describeValue(value: unknown): string {
   return typeof value;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Telemetry: counts in, counts out, and never a line of the frame
-// ---------------------------------------------------------------------------------------------
-
 /** One count: a finite, non-negative integer, clamped so a report cannot bloat the record. */
 function countOf(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
@@ -171,7 +167,7 @@ function countOf(value: unknown): number {
 }
 
 /**
- * The shape names a transform reported, keeping only the ones that ARE names (F1).
+ * The shape names a transform reported, keeping only the ones that ARE names.
  *
  * This is the rule that makes "counts only" true rather than promised: a name with a space could be
  * a line of the user's output, one with an escape could paint, and a long one could be a paragraph.
@@ -235,7 +231,7 @@ function readShapes(value: unknown): Array<{ name: string; count: number }> {
   return names;
 }
 
-/** This frame's entry counts: the lines the transform received plus what it reported (F1). */
+/** This frame's entry counts: the lines the transform received plus what it reported. */
 function frameCounts(lines: number, reported: ReportedCounts | undefined): TransformFrameCounts {
   const base = reported ?? { candidates: 0, recognised: 0, rewritten: 0, shapes: [] };
   return {
@@ -248,13 +244,13 @@ function frameCounts(lines: number, reported: ReportedCounts | undefined): Trans
 }
 
 /**
- * The transform's output, clipped to the host's width (S4). Returns `undefined` when nothing
+ * The transform's output, clipped to the host's width. Returns `undefined` when nothing
  * changed, so the caller keeps the array it already had and identity survives a no-op.
  *
  * The same ARRAY means the transform touched nothing: it is handed back without measuring or
- * clipping a single row. That is the rule a real TUI needed (W2-1): the example returns `lines` in
- * `default` mode, and clipping the host's own rows afterwards cut them on the right, because the
- * clip's model disagreed with the host's about hyperlinks and grapheme clusters.
+ * clipping a single row. A transform returns `lines` unchanged in `default` mode, and clipping the
+ * host's own rows afterwards would cut them on the right, because the clip's model disagrees with
+ * the host's about hyperlinks and grapheme clusters.
  */
 function clipResult(next: readonly string[], current: readonly string[], width: number): string[] | undefined {
   if (next === current) return undefined;
@@ -266,13 +262,13 @@ function clipResult(next: readonly string[], current: readonly string[], width: 
 }
 
 /**
- * Run the registered transforms over the frame, in order, and return the rows to draw (S2, S3, S4).
+ * Run the registered transforms over the frame, in order, and return the rows to draw.
  *
- * `rows` is the frame's row origin (S1, `./row-origin.ts`): which host child drew each row, one entry
+ * `rows` is the frame's row origin (`./row-origin.ts`): which host child drew each row, one entry
  * per row, or an empty array when the origin is unknown. It is handed to every transform in `ctx`
  * and never READ here — the pipeline is a pass-through for it, so a transform that ignores the field
- * produces the same bytes it did before the field existed, and a frame whose origin is unknown is
- * simply a frame with no identity (never a skipped frame, never a throw).
+ * changes nothing, and a frame whose origin is unknown is simply a frame with no identity (never a
+ * skipped frame, never a throw).
  *
  * The returned array is the input instance whenever the frame was not changed: no transform
  * registered, every transform a no-op, or every transform failing. The frame's outcome record is
@@ -297,14 +293,14 @@ export function applyTransforms(
   let current = lines;
 
   for (const transform of transforms) {
-    // The count the pipeline owns (F1): the rows in force when this transform was handed the frame.
+    // The count the pipeline owns: the rows in force when this transform was handed the frame.
     const received = current.length;
     let reported: ReportedCounts | undefined;
     const ctx: TransformContext = {
       width,
       rows,
       report: (counts): void => {
-        // F4: telemetry is diagnostics. Sanitising reads primitives only, and this guard means no
+        // Telemetry is diagnostics. Sanitising reads primitives only, and this guard means no
         // report — however malformed — can reach the frame the host is waiting for.
         try {
           reported = reportedCounts(counts);
@@ -326,8 +322,8 @@ export function applyTransforms(
       }
       next = produced;
     } catch (error) {
-      // S3: this transform is skipped for the frame, and the remaining ones still run. F1: the
-      // counts it reached before the throw are what the report shows, never lost.
+      // This transform is skipped for the frame, and the remaining ones still run. The counts it
+      // reached before the throw are what the report shows, never lost.
       outcomes.push({
         id: transform.id,
         status: "failed",

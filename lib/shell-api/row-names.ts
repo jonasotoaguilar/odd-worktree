@@ -1,12 +1,11 @@
 /**
- * The row-name SHAPE (N7–N9): one rule, one enforcement point per boundary.
+ * The row-name SHAPE: one rule, one enforcement point per boundary.
  *
  * A row name is what a human reads where a setting line's name goes — an entry provider's
  * `choice.setting`, or the label of the row a provider, a section or a card style contributes. The
  * host names its own rows in one to three plain words (`Card style`, `stats`); a shell API row read
- * `Bash card → Bash rendering`, which is a breadcrumb with an arrow and a repeated qualifier, not a
- * name. Third instance of one class of defect, so the rule is stated once here and applied by both
- * boundaries that can create a row name:
+ * `Bash card → Bash rendering` is a breadcrumb with an arrow and a repeated qualifier, not a name.
+ * The rule is stated once here and applied by both boundaries that can create a row name:
  *
  * - **registration** (`./bus.ts`): a section's or a card style's row label is checked before the
  *   registration is stored. Nothing is stored when it fails, so the rejected entry can never reach
@@ -22,7 +21,7 @@
  * `ROW_NAME_MARKS`: an arrow, a colon, a dot, a pipe, a slash or a bracket. Those are the characters
  * that make a name read as a path, a key or a breadcrumb instead of a name.
  *
- * ## The required preview (S7)
+ * ## The required preview
  *
  * A second rule lives here for the same reason the row-name shape does: it needs ONE report. Every row
  * the shell API puts in the menu carries a `preview()` — the read-only depiction showing what the value
@@ -32,7 +31,7 @@
  * preview that is present but throws is NOT this case: that row stays and falls back to what the shell
  * API draws for it.
  *
- * ## The one reserved category (S15)
+ * ## The one reserved category
  *
  * A third, unrelated rule lives here because it needs the SAME report: `Keymaps` is the host's own
  * interaction (key capture, `keymaps.json`, a category footer promising `Enter assign`) and is
@@ -56,7 +55,7 @@
  * replaces its own record, and a build that now produces a conforming name clears the stale one, so
  * the report always describes the current state instead of accumulating history.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 /** A row name is at most this many words. One word is a name (`stats`); four is a sentence. */
@@ -64,7 +63,8 @@ export const MAX_ROW_NAME_WORDS = 3;
 
 /**
  * Characters that make a name read as a structure rather than a name: arrows, the colon, the dot,
- * the pipe, both slashes and the bracket family. The docs list them (N9), so they stay one list.
+ * the pipe, both slashes and the bracket family. They stay one list, so both boundaries apply the
+ * same set.
  */
 export const ROW_NAME_MARKS: readonly string[] = [
   "→",
@@ -86,7 +86,7 @@ export const ROW_NAME_MARKS: readonly string[] = [
 
 /**
  * The ways a row can be refused, with `reason` naming it in words: a structural `mark`, the
- * `words` limit, the `preview` a row must carry (S7), or the `reserved category` rule (S15).
+ * `words` limit, the `preview` a row must carry, or the `reserved category` rule.
  */
 export type RowNameRule = "mark" | "words" | "preview" | "reserved category";
 
@@ -107,12 +107,12 @@ export type RowNameSurface = "rows" | "section" | "card style";
 
 /**
  * Which part of a row carried it: `choice.setting`, the row's visible label, the `preview` it must
- * carry (S7), or the `category` it asked for (the one reserved-category case).
+ * carry, or the `category` it asked for (the one reserved-category case).
  */
 export type RowNameField = "line name" | "row label" | "preview" | "category";
 
 /**
- * The categories the host owns and works differently (S15): `Keymaps` captures keys and writes
+ * The categories the host owns and works differently: `Keymaps` captures keys and writes
  * `keymaps.json`, and its page footer promises `Enter assign` (`lib/visual-customize-view.ts:40`,
  * `lib/keymaps-customize.ts:49-68`). A plugin row there would be advertised as an assignable binding
  * and could never honour it, so the whole page is closed until the host opens it.
@@ -135,13 +135,13 @@ export function reservedCategory(category: unknown): string | undefined {
 }
 
 /**
- * Why a row must carry a preview, quoted by every refusal so the reason stands on its own (S7).
+ * Why a row must carry a preview, quoted by every refusal so the reason stands on its own.
  */
 export const ROW_PREVIEW_RULE =
   "a plugin row must carry a preview(): { title, sample } so /gentle:customize shows what the value does instead of a placeholder";
 
 /**
- * Drop one provider row that carries no `preview` function, and record the refusal (S7). Returns
+ * Drop one provider row that carries no `preview` function, and record the refusal. Returns
  * `true` when the row was refused, so the caller drops exactly that row and keeps its siblings. A row
  * with a callable preview records nothing and returns `false` — a preview that THROWS is a different
  * failure, answered at draw time and never by dropping the row.
@@ -172,7 +172,7 @@ function previewText(preview: unknown): string {
 }
 
 /**
- * Drop one provider row that asked for a reserved category, and record the refusal verbatim (S15).
+ * Drop one provider row that asked for a reserved category, and record the refusal verbatim.
  * Returns `true` when the row was refused, so the caller drops exactly that row and keeps its
  * siblings. A conforming category records nothing and returns `false`.
  */
@@ -318,7 +318,7 @@ export function getRowNameRejections(): RowNameRejection[] {
   return rowNameState().rejections.map((rejection) => ({ ...rejection }));
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetRowNameRejectionsForTests(): void {
   rowNameState().rejections.length = 0;
 }

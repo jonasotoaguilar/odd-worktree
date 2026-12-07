@@ -1,6 +1,6 @@
 /**
  * The host's own `Card style` line: where it is, how it is extended, and the ONE place its name
- * lives (S1).
+ * lives.
  *
  * gentle-shell builds the line itself (`extensions/gentle-shell.ts:3398-3419`): two rows in
  * category `Cards` sharing `choice.setting === "Card style"`, values `neon` and `float`, each with
@@ -83,9 +83,9 @@ export function findCardStyleLine(rows: readonly CustomizeRow[]): CardStyleLineR
 
 /**
  * Splice the registered value rows into the host's line, in place, keeping the host's own rows at
- * their index. `adaptHostRow` may return a replacement for a host row (S13 wraps `current()`), and
- * receives the row itself so the caller can build a shallow clone; returning the row unchanged is
- * the identity default.
+ * their index. `adaptHostRow` may return a replacement for a host row (the shell API wraps
+ * `current()`), and receives the row itself so the caller can build a shallow clone; returning the
+ * row unchanged is the identity default.
  *
  * Returns the range the line now covers, or `undefined` when the line could not be located OR the
  * array refuses the edit (frozen, sealed, not extensible) — both mean "use the separate line", and

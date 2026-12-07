@@ -1,5 +1,5 @@
 /**
- * Adopting the custom messages Pi already mounted (S3, S4): the capture point the host actually offers.
+ * Adopting the custom messages Pi already mounted: the capture point the host actually offers.
  *
  * ## Why this pass exists, and why it is not an API patch
  *
@@ -19,7 +19,7 @@
  * the host had, then `invalidate()` so the stored renderer is re-resolved. Pi keeps its frame, its
  * `box`, its padding and its theme, and only the rows change.
  *
- * ## Nobody claimed the type: nobody is touched (S4)
+ * ## Nobody claimed the type: nobody is touched
  *
  * A child is ours only when its `message.customType` is claimed by a live design. Everything else is
  * `ignored`: no renderer replaced, no `invalidate()`, no store read. The claim test is a registry
@@ -38,7 +38,7 @@
  * replaced — all are counted, and the ones the user should know about are reported through the design
  * bus's one failure channel.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import {
@@ -101,7 +101,7 @@ interface AdoptionState {
   /**
    * How many messages currently carry the design renderer. The pass answers "no claim and nothing
    * adopted" BEFORE it reads a child, which is what makes an unclaimed session cost nothing per
-   * frame (S4). A host that drops an adopted component without a pass seeing it can only make this
+   * frame. A host that drops an adopted component without a pass seeing it can only make this
    * number too high, which costs a read and never a wrong answer.
    */
   liveAdoptions: number;
@@ -154,7 +154,7 @@ export function getMessageDesignAdoptionDiagnostics(): MessageDesignAdoptionDiag
   };
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetMessageDesignAdoptionForTests(): void {
   const state = adoptionState();
   state.adoptedMessages.length = 0;
@@ -212,7 +212,7 @@ export function adoptCustomMessages(container: unknown): AdoptCustomMessagesResu
     ignored: 0,
     failed: 0,
   };
-  // S4's cost bound: with nothing claimed and nothing adopted, a message is not even looked at.
+  // The cost bound: with nothing claimed and nothing adopted, a message is not even looked at.
   if (!hasMessageDesignClaims() && adoptionState().liveAdoptions === 0) return result;
   let children: unknown;
   try {
@@ -260,7 +260,7 @@ export function adoptCustomMessages(container: unknown): AdoptCustomMessagesResu
   // A message this container no longer holds is a message the host removed: only THIS container may
   // conclude that, which is why the ownership sets exist at all. `liveAdoptions` is the process total,
   // so one container losing a child reopens the fast path and a container that never saw an adoption
-  // cannot close it (S4).
+  // cannot close it.
   for (const child of owned) {
     if (!seen.has(child)) {
       owned.delete(child);
@@ -299,10 +299,10 @@ function adoptMessage(child: unknown, perPass: Map<string, boolean>): MessageOut
 
   // A message this pass adopted, whose type nobody claims any more: put the host's own renderer back
   // and rebuild once. Otherwise the message would keep calling a design renderer that now answers
-  // `default` — and would read the store on every frame for a type nobody claims (S4).
+  // `default` — and would read the store on every frame for a type nobody claims.
   if (adopted !== undefined && !claimed) return restore(child, customType, adopted);
 
-  // Recognition is by CLAIM, never by the drawn frame (S4): a message nobody declared a design for is
+  // Recognition is by CLAIM, never by the drawn frame: a message nobody declared a design for is
   // not ours to touch, and this is the only check that keeps an unclaimed session byte-identical.
   if (!claimed) return "ignored";
   // A component, and nothing else: a message object that is not renderable is not a message Pi drew.

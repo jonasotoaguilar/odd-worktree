@@ -1,5 +1,5 @@
 /**
- * Arm lifecycle (S3 bullet 1, S4): one entry point that picks a backend and arms it.
+ * Arm lifecycle: one entry point that picks a backend and arms it.
  *
  * Pi keeps ONE `ctx.ui` object per runner but rebuilds it on every bind
  * (`runner.ts:895-898`, `:573`, `:577-587`), so the shell API arms from `session_start` — possibly
@@ -24,7 +24,7 @@ import { installHookBackend } from "./hook.ts";
 export type ArmBackend = "hook" | "capture" | "none";
 
 /**
- * What arming decided. `status` (S6) reports this verbatim, so every branch that ends in "no rows
+ * What arming decided. `status` reports this verbatim, so every branch that ends in "no rows
  * appeared" has a name here.
  */
 export type ArmOutcome =

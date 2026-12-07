@@ -1,5 +1,5 @@
 /**
- * The message-design registry (S1, S4): ONE registration point for Pi custom messages, and the
+ * The message-design registry: ONE registration point for Pi custom messages, and the
  * selection the wiring resolves on every pass.
  *
  * ## Why this exists
@@ -25,11 +25,11 @@
  *
  * ## Declining costs nothing
  *
- * With no design registered for a type the wiring never even installs a renderer for it (S4): Pi's own
+ * With no design registered for a type the wiring never even installs a renderer for it: Pi's own
  * output is byte-identical and no pass pays for this surface. Resolving reads the store ONCE per call,
  * never once per candidate.
  *
- * This module is internal: `src/index.ts` re-exports only `registerMessageDesign`,
+ * This module is internal: `./index.ts` re-exports only `registerMessageDesign`,
  * `resolveMessageDesignSelection` and their types.
  */
 
@@ -117,13 +117,13 @@ interface MessageDesignState {
   failures: MessageDesignFailure[];
   /**
    * How many times the persisted selections were read since the last reset. One read is one logical
-   * read of the shell API's store, which is what a cost test bounds instead of timing (S4).
+   * read of the shell API's store, which is what a cost test bounds instead of timing.
    */
   selectionReads: number;
   /**
    * The rows line's installer, set by `./message-design-rows.ts` when the shell API arms. It is called
    * when a design appears, so the line is registered THEN and never before: with no design there is
-   * no provider, no row and nothing added to the diagnostics record (S4).
+   * no provider, no row and nothing added to the diagnostics record.
    */
   rowsInstaller?: () => void;
 }
@@ -153,7 +153,7 @@ function messageDesignState(): MessageDesignState {
 }
 
 /**
- * Let the rows line install itself the moment a design exists (S4), and withdraw that request when
+ * Let the rows line install itself the moment a design exists, and withdraw that request when
  * the shell API disarms. Passing `undefined` unsubscribes. The installer is the shell API's own, never a
  * plugin's, so it is never attributed and its failures are the shell API's own.
  */
@@ -198,10 +198,6 @@ function recordConflict(conflict: MessageDesignConflict): void {
   state.conflicts.push(conflict);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Validation: everything is checked BEFORE anything is stored, so a refusal never half-registers
-// ---------------------------------------------------------------------------------------------
-
 const RESERVED_LABELS = new Set([MESSAGE_DESIGN_DEFAULT_LABEL, MESSAGE_DESIGN_NATIVE]);
 
 function assertLabel(id: string, label: unknown): void {
@@ -230,7 +226,7 @@ function assertApply(id: string, apply: unknown): void {
 }
 
 /**
- * S7: the customize preview is how the human sees what a value does before choosing it, so it is a
+ * The customize preview is how the human sees what a value does before choosing it, so it is a
  * REQUIRED member and a registration that cannot show one is refused whole — beside the `apply`
  * refusal, and nothing is stored. A preview that later THROWS is not this case: that design keeps its
  * value and the shell API draws its own picture.
@@ -359,10 +355,6 @@ function assertTypesAreFree(
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Registration
-// ---------------------------------------------------------------------------------------------
-
 function registerStored(design: MessageDesignRegistration): () => void {
   assertRegistrationId("message design", design.id);
   const { scope, line, types } = normalizeRegistration(design.id, design);
@@ -391,7 +383,7 @@ function registerStored(design: MessageDesignRegistration): () => void {
   }
 
   // A design now exists, so the `Cards` line that shows it must exist too. Idempotent, and it runs
-  // ONLY here: with no design the shell API registers no provider at all (S4).
+  // ONLY here: with no design the shell API registers no provider at all.
   state.rowsInstaller?.();
 
   let disposed = false;
@@ -436,13 +428,9 @@ export function registerMessageDesign(
   };
 }
 
-// ---------------------------------------------------------------------------------------------
-// The lines, as the menu and the diagnostics record read them
-// ---------------------------------------------------------------------------------------------
-
 /**
  * Whether ANY live design exists. The conversation pass asks this before it looks at a child, so a
- * session with no message design reads no message at all (S4's cost bound, not only its output).
+ * session with no message design reads no message at all.
  */
 export function hasMessageDesignClaims(): boolean {
   return messageDesignState().entries.length > 0;
@@ -450,7 +438,7 @@ export function hasMessageDesignClaims(): boolean {
 
 /**
  * Whether a custom type is claimed by a live design right now. A registry walk with NO persistence
- * read, which is what lets a conversation pass skip unclaimed messages for free (S4).
+ * read, which is what lets a conversation pass skip unclaimed messages for free.
  */
 export function isMessageTypeClaimed(customType: string): boolean {
   return messageDesignState().entries.some((entry) => entry.types.includes(customType));
@@ -460,7 +448,7 @@ export function isMessageTypeClaimed(customType: string): boolean {
 export const MESSAGE_DESIGN_FOLLOW_NONE = "none";
 
 /**
- * What one follow answers RIGHT NOW (S1, 0.12.0): which tool-design line answered, what it answered,
+ * What one follow answers RIGHT NOW: which tool-design line answered, what it answered,
  * and whether that is the id this design waits for.
  *
  * READ ONLY. It never writes the tool document and never needs a seed: the value the user already
@@ -507,10 +495,6 @@ export function messageDesignLines(): MessageDesignLine[] {
   return lines;
 }
 
-// ---------------------------------------------------------------------------------------------
-// The selection: one persisted value per line
-// ---------------------------------------------------------------------------------------------
-
 interface SelectionState {
   /** The ungrouped selections: custom type -> design id. */
   types: Record<string, unknown>;
@@ -525,7 +509,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 /**
  * The persisted selections, read live. An unreadable or malformed file reads as empty, so a hand-edited
  * file can never select a design the user did not choose. ONE logical read of the shell API's store per
- * call, which is what the cost bound counts (S4).
+ * call, which is what the cost bound counts.
  */
 function readSelections(): SelectionState {
   messageDesignState().selectionReads += 1;
@@ -599,14 +583,14 @@ export function resolveMessageDesignSelection(customType: string): MessageDesign
   if (claim === undefined) {
     // No live claim on the type. A value still stored for it names a design that was disposed, and
     // saying so is what lets the wiring draw the host's own output and REPORT it instead of quietly
-    // reading as the host's default (S4). This is the one path that must open the document.
+    // reading as the host's default. This is the one path that must open the document.
     const orphan = storedId(readSelections().types, customType);
     return orphan === MESSAGE_DESIGN_NATIVE ? { kind: "native" } : { kind: "missing", id: orphan };
   }
   const lineEntries = state.entries.filter(
     (entry) => entry.scope === claim.scope && entry.line === claim.line,
   );
-  // A design that FOLLOWS a tool switch is decided by that switch and by nothing else (S1). It is
+  // A design that FOLLOWS a tool switch is decided by that switch and by nothing else. It is
   // answered FIRST, before the message document is even opened, because no stored value there may
   // veto it — a stale id left by a design that is gone must not turn off a design whose switch is on.
   // The first active follow in registration order wins, the same rule the line's own values follow.
@@ -619,7 +603,7 @@ export function resolveMessageDesignSelection(customType: string): MessageDesign
   if (activeFollow !== undefined) return { kind: "design", design: activeFollow };
 
   // Nothing but follows claims this type, and none of them is on: the host's own output, and the
-  // message document is never opened. That is what keeps a claimed-but-inactive alert free (S4).
+  // message document is never opened. That is what keeps a claimed-but-inactive alert free.
   const ownEntries = lineEntries.filter(
     (entry) => entry.types.includes(customType) && entry.design.follows === undefined,
   );
@@ -644,14 +628,10 @@ export function resolveMessageDesignSelection(customType: string): MessageDesign
   return { kind: "design", design: chosen.design };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Applying a design
-// ---------------------------------------------------------------------------------------------
-
 /**
  * Hand one pass's rows to a design and take back the rows to draw. `undefined` means "draw what was
  * passed in": a design that throws, or that answers something which is not an array of strings, loses
- * its own output only — the host's rows stay on screen and the failure is reported (S5).
+ * its own output only — the host's rows stay on screen and the failure is reported.
  */
 export function applyMessageDesign(
   design: MessageDesignRegistration,
@@ -701,10 +681,6 @@ function rowsAreStrings(value: readonly unknown[]): boolean {
   return true;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Diagnostics
-// ---------------------------------------------------------------------------------------------
-
 /** Record one design that failed to paint, once per (type, id, message). Read by the diagnostics record. */
 export function recordMessageDesignFailure(
   customType: string,
@@ -735,12 +711,12 @@ export function getMessageDesignConflicts(): MessageDesignConflict[] {
   return messageDesignState().conflicts.map((conflict) => ({ ...conflict }));
 }
 
-/** How many persisted-selection reads happened since the last reset (S4's cost bound). */
+/** How many persisted-selection reads happened since the last reset. */
 export function getMessageDesignSelectionReads(): number {
   return messageDesignState().selectionReads;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetMessageDesignSelectionReads(): void {
   messageDesignState().selectionReads = 0;
 }

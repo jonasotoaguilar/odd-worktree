@@ -1,5 +1,5 @@
 /**
- * The section's panel drawing (N11): the host's header and row builders, reached when they are
+ * The section's panel drawing: the host's header and row builders, reached when they are
  * reachable and reproduced byte for byte when they are not.
  *
  * ## What the host draws, and why we must draw it too
@@ -29,16 +29,16 @@
  *    terminal's sidebar state — for the host's two builder functions (`notePanelCandidate`);
  * 2. uses them when they are found, and reports `host` in the diagnostics record;
  * 3. otherwise draws with the local port of the same algorithm (`renderSectionHeader` /
- *    `renderSectionRow`), which `test/section-panel.test.ts` compares byte for byte against the
- *    host's code transcribed into the test, and reports `fallback` with what was looked for and what
- *    was found (N15).
+ *    `renderSectionRow`), which `tests/shell-api/section-panel.test.ts` compares byte for byte
+ *    against the host's code transcribed into the test, and reports `fallback` with what was looked
+ *    for and what was found.
  *
- * Width is not a difference any more (N17): both sides measure the way pi-tui's `visibleWidth`
+ * Width is measured the same way on both sides: both measure the way pi-tui's `visibleWidth`
  * measures, because the host's card frame and its rail gate read the row with that model —
  * `hostColumns` ports it (a TAB is three columns, a grapheme cluster is charged as a whole), so a
  * row fitted to `width` here is never wider than `width` to the host.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { hostColumns } from "./card-style-transform.ts";
@@ -126,7 +126,7 @@ function panelState(): PanelState {
   return created;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetSectionPanelForTests(): void {
   const state = panelState();
   delete state.theme;
@@ -159,7 +159,7 @@ export function getSectionTheme(): PanelTheme | undefined {
 }
 
 /**
- * Look for the host's panel builders on one object the shell API was handed (N11, N15). Called with the
+ * Look for the host's panel builders on one object the shell API was handed. Called with the
  * rail part, the Pi theme and the terminal's sidebar state — every object in this package's reach —
  * so the answer in the diagnostics record is a measurement of this run, not a claim in a comment.
  */
@@ -197,10 +197,6 @@ export function getPanelReport(): PanelReport {
   };
 }
 
-// ---------------------------------------------------------------------------------------------
-// The drawing
-// ---------------------------------------------------------------------------------------------
-
 /** Clips plain-or-ANSI `text` to `width` host columns with an ellipsis; SGR codes are kept. */
 function clipPanelText(text: string, width: number): string {
   if (width <= 0) return "";
@@ -218,8 +214,8 @@ function clipPanelText(text: string, width: number): string {
 }
 
 /**
- * One author-written row, fitted to `width` HOST columns (N17): a row that already fits keeps its
- * exact bytes (N10), a wider one is cut with an ellipsis, and nothing is ever appended — padding is
+ * One author-written row, fitted to `width` HOST columns: a row that already fits keeps its exact
+ * bytes, a wider one is cut with an ellipsis, and nothing is ever appended — padding is
  * the panel's business, and the panel pads to the same number the host measures.
  */
 export function clipSectionRow(row: string, width: number): string {
@@ -295,10 +291,6 @@ export function renderSectionRow(
   return fitPanelLine(`${" ".repeat(PANEL_ROW_INDENT)}${left}`, meta, width);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Row validation (N10)
-// ---------------------------------------------------------------------------------------------
-
 /** One accepted body row: a plain string, or a validated structured row. */
 export type AcceptedRow = string | SectionRow;
 
@@ -314,7 +306,7 @@ export function checkSectionRows(value: unknown): RowCheck {
     return { ok: false, message: "lines() must return an array of rows (a string or a { label } object)" };
   }
   // Index by index, NOT `every`/`map`: those skip array holes, and a hole reaches the clipping code
-  // as `undefined` (B1).
+  // as `undefined`.
   const rows: unknown[] = value;
   const accepted: AcceptedRow[] = [];
   for (let index = 0; index < rows.length; index += 1) {

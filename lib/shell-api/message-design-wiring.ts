@@ -1,5 +1,5 @@
 /**
- * The ONE renderer policy for a custom message somebody claimed with a design (S2, S3, S4).
+ * The ONE renderer policy for a custom message somebody claimed with a design.
  *
  * ## What Pi lets an extension do here, and what it does not
  *
@@ -26,8 +26,8 @@
  *
  * The host's renderer runs FIRST and is the only source of the frame, so `float` stays `float` and
  * `neon` stays `neon`: the design never sees a byte of the chrome, only the rows it can rewrite
- * (S3). When the type has no host renderer at all, there is no frame to preserve and the design owns
- * the box (S2): it receives no rows and draws the whole message, `ctx.render.message` in hand.
+ * When the type has no host renderer at all, there is no frame to preserve and the design owns
+ * the box: it receives no rows and draws the whole message, `ctx.render.message` in hand.
  *
  * ## The decision is live, the escape hatch is Pi's own
  *
@@ -49,9 +49,9 @@
  * With nothing selected — `native`, a design that was disposed (`missing`), a line whose selected
  * design never claimed this type (`not-covered`) — the answer is the host's own component, BY
  * IDENTITY, or `undefined` when there is none, which is exactly what makes Pi draw its default box.
- * That is S4's byte-stability: a type nobody claimed never reaches this module at all.
+ * That is the byte-stability: a type nobody claimed never reaches this module at all.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { resolveCardStyleSelection } from "./card-styles.ts";
@@ -199,7 +199,7 @@ function bodyLines(content: unknown): string[] {
  * Hard-wrap rows to `width`, by code point, for the rows THIS module fabricates. Nothing is dropped:
  * a 190-column row at width 24 becomes eight rows. Only the plain body and Pi's box take this path —
  * a design's own rows are handed back untouched, because the shell API does not measure what a design
- * chose to draw (L7).
+ * chose to draw.
  */
 function wrapToWidth(rows: readonly string[], width: number): string[] {
   if (!Number.isFinite(width) || width <= 0) return [...rows];
@@ -219,9 +219,9 @@ function wrapToWidth(rows: readonly string[], width: number): string[] {
  * The component a design draws through: the host's rows in, the design's rows out, the live
  * selection read on every pass.
  *
- * With no design selected it answers the host's own rows, byte for byte (S4). A design that throws
+ * With no design selected it answers the host's own rows, byte for byte. A design that throws
  * or answers something that is not rows loses its own output only — the host's rows are what the
- * user sees, and the failure is reported in the diagnostics record (S5's failure isolation).
+ * user sees, and the failure is reported in the diagnostics record.
  */
 function designComponent(args: {
   customType: string;
@@ -245,7 +245,7 @@ function designComponent(args: {
       const rows = fromHost ?? plain;
       // `default`, a disposed design, or a design that never claimed this type: nothing is rewritten.
       if (selection.kind !== "design") return rows;
-      // S1/S22: resolved ON ACCESS and at most ONCE per pass, so a design that never reads it pays
+      // Resolved ON ACCESS and at most ONCE per pass, so a design that never reads it pays
       // nothing and one that reads it twice cannot draw a card that is half of each style.
       let cardStyle: CardStyleSelection | undefined;
       const ctx: MessageDesignContext = {
@@ -267,11 +267,11 @@ function designComponent(args: {
       // rows when there are any (the frame this design was only allowed to rewrite). Only a host-less
       // message needs the box handed over by the adoption pass, because its `rows` are the plain body
       // and Pi's own frame is what the user would have seen. The plain body is the last resort, so a
-      // message the agent must read is never the thing that gets dropped (S2 + L7).
+      // message the agent must read is never the thing that gets dropped.
       if (host !== undefined) return rows;
       // The rows this module fabricates are the only ones it may measure: Pi's main screen ABORTS the
       // frame on a row wider than the terminal, and a message the agent must read cannot be the thing
-      // that crashes it. Wrapping withholds nothing; the design's own rows are never measured (L7).
+      // that crashes it. Wrapping withholds nothing; the design's own rows are never measured.
       return wrapToWidth(fallbackRows?.(width) ?? plain, width);
     },
     invalidate(): void {
@@ -310,10 +310,10 @@ function designComponent(args: {
  * - the host's renderer runs first, with Pi's own arguments, and a throw from it stays the host's to
  *   report (Pi's `rebuild()` catches it and draws its default box, byte-identical to before);
  * - with no design selected, its answer is returned as-is — the same component, or `undefined` so Pi
- *   draws its default box (S4);
+ *   draws its default box;
  * - with a design selected, a component is returned whose `render(width)` re-reads the selection,
- *   renders the host at THAT width and hands the rows to the design (S3), or hands it no rows at all
- *   when the type has no host renderer, so the design owns the box (S2).
+ *   renders the host at THAT width and hands the rows to the design, or hands it no rows at all
+ *   when the type has no host renderer, so the design owns the box.
  */
 export function messageDesignRenderer(
   customType: string,
@@ -349,7 +349,7 @@ export function messageDesignRenderer(
         hostComponent = undefined;
       }
     }
-    // Nothing to draw through: the host's own answer, including `undefined` (S4).
+    // Nothing to draw through: the host's own answer, including `undefined`.
     if (selection.kind !== "design") return hostComponent;
     // A design that already failed here is not retried on every frame: answering `undefined` is what
     // lets Pi run its OWN default path, which is the only thing that populates the box a message shows

@@ -1,5 +1,5 @@
 /**
- * Row origin (T1): WHICH host child drew each row of a frame the conversation just rendered.
+ * Row origin: WHICH host child drew each row of a frame the conversation just rendered.
  *
  * ## Why the map is derived, never guessed
  *
@@ -32,7 +32,7 @@
  * `reason`, because a partial map would attribute rows to the wrong child — a plugin would restyle
  * the wrong card, or cut a card in half. Nothing here throws into the host's render loop.
  *
- * This module is internal: `src/index.ts` does not re-export it. The TYPE it produces (`RowOrigin`)
+ * This module is internal: `./index.ts` does not re-export it. The TYPE it produces (`RowOrigin`)
  * is part of the public contract (`./types.ts`), because a transform receives it through `ctx.rows`.
  */
 

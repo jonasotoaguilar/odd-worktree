@@ -46,13 +46,17 @@ import shellApiExtension from "../lib/shell-api/extension.ts";
 import { libModule, libRequire, libRunner } from "../lib/extension-support/lib-seam.ts";
 import { issuesSidebarShellApi, subscribeShellReady } from "../lib/extension-support/shell-api.ts";
 import { oddChildSession, toolCwd } from "../lib/extension-support/context.ts";
+import { resolveCardMetrics, setCardMetricsOverride } from "../lib/extension-support/card-metrics.ts";
 import { checkoutState, isLiveGitRecord, notGitRepositoryLine } from "../lib/extension-support/checkouts.ts";
+import { diffDesignSeam, setDiffDesignSeam } from "../lib/extension-support/diff-design-seam.ts";
 import { openExternalSuspended } from "../lib/extension-support/host-terminal.ts";
 import { filesAgentModule, filesAgentSeam, filesCloseOverlay, filesRepaint, filesSessionWorktreeRoots as sessionWorktreeRootsOf, filesTerminalRows, filesTuiHelpers, setFilesAgentLoader, setFilesTuiLoader } from "../lib/extension-support/files-seams.ts";
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
 import { setPromptRepaint } from "../lib/extension-support/prompt-repaint.ts";
 import { skillTriggerSessionSlot } from "../lib/extension-support/skill-trigger-session.ts";
 import { syncUsageAlert } from "../lib/extension-support/usage-alert.ts";
+import { setWarpHandoffHost, warpHandoffHost } from "../lib/extension-support/warp-handoff.ts";
+import { memoizedDefaultBranch, memoizedRepoIdentity } from "../lib/extension-support/worktree-git-caches.ts";
 import { createRequire } from "node:module";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -698,14 +702,16 @@ async function runPortedWorktreeCreate(input, ctx) {
 // module the same hooks answer PLAIN TEXT — the tool's own call name and its own
 // result text — so a missing TUI package only costs the frame, never the answer,
 // and nothing can throw while the extension loads.
-let worktreeToolCardMetricsOverride;
-let worktreeToolCardMetricsAuto;
-let worktreeToolCardMetricsResolved = false;
+//
+// The measurement itself sits on the process-wide slot in
+// `lib/extension-support/card-metrics.ts`: the file card, the message cards, the jobs,
+// image and CodeGraph cards and the CodeGraph session ask for the SAME measurement from
+// entries of their own, and a module variable here would be one measurement per entry.
 let worktreeToolCardsCache;
 
 /** The measurement seam tests inject; `undefined` restores the runtime lookup. */
 function setWorktreeToolCardMetrics(metrics) {
-  worktreeToolCardMetricsOverride = metrics;
+  setCardMetricsOverride(metrics);
 }
 
 function loadRuntimeToolCardMetrics() {
@@ -728,13 +734,10 @@ function loadRuntimeToolCardMetrics() {
   }
 }
 
+// The measurement every card renders with, read through the same process-wide slot they read:
+// the injected one if a suite set one, otherwise the runtime lookup, which runs once per process.
 function resolveWorktreeToolCardMetrics() {
-  if (worktreeToolCardMetricsOverride !== undefined) return worktreeToolCardMetricsOverride || null;
-  if (!worktreeToolCardMetricsResolved) {
-    worktreeToolCardMetricsResolved = true;
-    worktreeToolCardMetricsAuto = loadRuntimeToolCardMetrics();
-  }
-  return worktreeToolCardMetricsAuto || null;
+  return resolveCardMetrics(loadRuntimeToolCardMetrics);
 }
 
 // One factory per metrics identity, so a render never rebuilds the cards. The
@@ -2187,9 +2190,9 @@ const WARP_HANDOFF_MAX_TOKEN = 2048;
 const WARP_HANDOFF_MAX_NAME = 200;
 
 // The host API captured at load: `sendUserMessage` is the only supported way
-// to re-dispatch the queued `/warp` command from the queue's own timer. Null
-// until the extension loads.
-let warpHandoffPi = null;
+// to re-dispatch the queued `/warp` command from the queue's own timer. It lives on the
+// process-wide slot in `lib/extension-support/warp-handoff.ts`, so the entry that ends up
+// owning the queue dispatches through the same host this surface registered.
 
 // The ONE token contract, shared by the encode and the decode side: a non-empty
 // base64url spelling within the length cap. Anything else is refused, and never
@@ -2367,7 +2370,7 @@ function decodeWarpHandoff(raw) {
 // the route, or one that throws synchronously, refuses here with nothing
 // dispatched. Never throws.
 function dispatchWarpHandoff(prepared) {
-  const pi = warpHandoffPi;
+  const pi = warpHandoffHost();
   if (!pi || typeof pi.sendUserMessage !== 'function') {
     return { ok: false, error: 'the host cannot dispatch the warp command here' };
   }
@@ -2495,25 +2498,12 @@ function oddEventCwd(event, ctx) {
   return process.cwd();
 }
 
-// Bash and write guards reuse the repository identity for a checkout.
-const REPO_IDENTITY_CACHE_LIMIT = 32;
-const repoIdentityCache = new Map();
-
+// Bash and write guards reuse the repository identity for a checkout. The memo is the
+// process-wide one in `lib/extension-support/worktree-git-caches.ts`, so an entry that judges the
+// same checkout never asks git for an identity another entry already knows.
 function cachedRepoIdentity(git, cwd) {
   const key = String(cwd);
-  const hit = repoIdentityCache.get(key);
-  if (hit !== undefined) {
-    // Refresh recency so the checkout in use is never the one evicted.
-    repoIdentityCache.delete(key);
-    repoIdentityCache.set(key, hit);
-    return hit;
-  }
-  const value = git.repoIdentity(key);
-  repoIdentityCache.set(key, value);
-  if (repoIdentityCache.size > REPO_IDENTITY_CACHE_LIMIT) {
-    repoIdentityCache.delete(repoIdentityCache.keys().next().value);
-  }
-  return value;
+  return memoizedRepoIdentity(key, () => git.repoIdentity(key));
 }
 
 function oddSessionId(ctx) {
@@ -2790,28 +2780,14 @@ function resolveDefaultBranch(git, root) {
   return undefined;
 }
 
-// The default branch memo, bounded and most-recently-used exactly like
-// `repoIdentityCache` above: a session switches branches in a handful of checkouts,
-// and a `bash` call must never pay a spawn per call. The answer is a random-access
-// fact of the checkout, so it is resolved once per root per process; an entry wraps
-// the value because "no resolvable default" is itself an answer worth caching.
-const DEFAULT_BRANCH_CACHE_LIMIT = 32;
-const defaultBranchCache = new Map();
-
+// The default branch memo is the process-wide one in
+// `lib/extension-support/worktree-git-caches.ts`, bounded and most-recently-used exactly like the
+// repository identity above: a session switches branches in a handful of checkouts, and a `bash`
+// call must never pay a spawn per call. The answer is a random-access fact of the checkout, so it is
+// resolved once per root per process, and "no resolvable default" is itself an answer worth caching.
 function cachedDefaultBranch(git, root) {
   const key = String(root);
-  const hit = defaultBranchCache.get(key);
-  if (hit !== undefined) {
-    defaultBranchCache.delete(key);
-    defaultBranchCache.set(key, hit);
-    return hit.value;
-  }
-  const value = resolveDefaultBranch(git, key);
-  defaultBranchCache.set(key, { value });
-  if (defaultBranchCache.size > DEFAULT_BRANCH_CACHE_LIMIT) {
-    defaultBranchCache.delete(defaultBranchCache.keys().next().value);
-  }
-  return value;
+  return memoizedDefaultBranch(key, () => resolveDefaultBranch(git, key));
 }
 
 // S4: the branch that checkout is on RIGHT NOW, read fresh at each judgement and
@@ -3174,7 +3150,7 @@ function warpSteeringPainter(ctx) {
 // load. A host without the seam, or one that throws, simply shows nothing — the
 // queue itself never depends on presentation.
 function warpAppendQueueEntry(line) {
-  const pi = warpHandoffPi;
+  const pi = warpHandoffHost();
   if (!pi || typeof pi.appendEntry !== "function") return false;
   try {
     pi.appendEntry(WARP_QUEUE_ENTRY_TYPE, { line: String(line) });
@@ -10529,11 +10505,12 @@ function uninstallUserPromptCard() {
 // registered synchronously: the facade hands whatever has resolved by the frame that
 // asks, and answers `undefined` before it does, so the pane is drawn plain rather
 // than not at all. Nothing here imports the host theme or names a colour.
-const diffDesignSeam = { current: {} };
-
+//
+// The holder is the process-wide one in `lib/extension-support/diff-design-seam.ts`: the file card
+// asks for the same facade from its own entry, and the resolution is warmed once for both.
 function diffDesignSeamFacade() {
   const read = (name) => {
-    const seam = diffDesignSeam.current;
+    const seam = diffDesignSeam().current;
     const member = seam && typeof seam === "object" ? seam[name] : undefined;
     return typeof member === "function" ? member : undefined;
   };
@@ -10578,7 +10555,7 @@ function registerDiffDesignRows(api) {
     Promise.resolve()
       .then(() => filesAgentSeam())
       .then((seam) => {
-        diffDesignSeam.current = seam && typeof seam === "object" ? seam : {};
+        setDiffDesignSeam(seam);
       })
       .catch(() => {});
   } catch {
@@ -11272,7 +11249,7 @@ export default function (pi) {
 function registerOddWorktreeSurfaceEntries(pi) {
   // `/warp` is the ONE entry point of the warp queue (S3): no agent surface
   // moves the session, so the command is where a handoff waits and lands.
-  warpHandoffPi = pi;
+  setWarpHandoffHost(pi);
   // modular-tools: the four module switches are read ONCE, here. `Worktrees+` off leaves
   // out everything worktree below — the tools, `/warp` with its card and bookkeeping, the
   // worktree guards (the active-session guard included) and the prompt text; `Codegraph+`

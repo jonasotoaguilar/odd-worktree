@@ -89,7 +89,7 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['comments/index.ts', 'files/index.ts', 'identity/index.ts', 'image/index.ts', 'odd-worktree-tools.ts', 'skills/index.ts', 'usage/index.ts', 'video/index.ts'],
+    assert.deepEqual(discovered.sort(), ['comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'skills.ts', 'usage.ts', 'video.ts'],
       'exactly eight entries — the comments, files, identity, image, skills, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
@@ -293,13 +293,13 @@ describe('manifest', () => {
       path.join('docs', 'codebase', 'invariants.md'),
       path.join('lib', 'image-generation', 'auth.ts'),
       path.join('extensions', 'odd-worktree-tools.ts'),
-      path.join('extensions', 'comments', 'index.ts'),
-      path.join('extensions', 'files', 'index.ts'),
-      path.join('extensions', 'identity', 'index.ts'),
-      path.join('extensions', 'image', 'index.ts'),
-      path.join('extensions', 'skills', 'index.ts'),
-      path.join('extensions', 'usage', 'index.ts'),
-      path.join('extensions', 'video', 'index.ts'),
+      path.join('extensions', 'comments.ts'),
+      path.join('extensions', 'files.ts'),
+      path.join('extensions', 'identity.ts'),
+      path.join('extensions', 'image.ts'),
+      path.join('extensions', 'skills.ts'),
+      path.join('extensions', 'usage.ts'),
+      path.join('extensions', 'video.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
       // credential suite that once carried the deleted login name.
       path.join('tests', 'image', 'image-auth.test.js'),
@@ -331,7 +331,7 @@ describe('manifest', () => {
 
     // S4 (T10): image generation is its own entry now, so the claim is read in the file that
     // registers it. The monolith no longer holds a line of it.
-    const extension = read('extensions', 'image', 'index.ts');
+    const extension = read('extensions', 'image.ts');
     // Pi 1.8's confirmed contract: the factory has no registry and a queued factory provider write is
     // applied blind, so the factory writes the TOOL only and one session_start event registers the
     // native login after asking `ctx.modelRegistry.getProvider`. Nothing is ever removed.
@@ -490,7 +490,7 @@ describe('registration', () => {
   test('the skill rules are three pieces of one observation per event and add no name (invariant 22)', async () => {
     // Invariant 22: Worktrees+ gates the two worktree guards; Skills+ gates the two read rules and
     // the skill-trigger refusal of invariant 34. S4 (T10b): those three handlers are
-    // `extensions/skills/`'s now and arrive on the core's channel as pieces, so the core keeps the
+    // `extensions/skills.ts`'s now and arrive on the core's channel as pieces, so the core keeps the
     // POSITION with ONE observation per event — two worktree guards and the one skills `tool_call`.
     const source = stubbedSource();
     assert.equal(source.split('pi.on("tool_call"').length - 1, 3, 'the two worktree guards and the one skills observation that runs the skill-read guard, the whole-read rule and the trigger refusal');

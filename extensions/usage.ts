@@ -1,5 +1,5 @@
 // @ts-nocheck
-// extensions/usage/index.ts — the USAGE group as its own Pi extension.
+// extensions/usage.ts — the USAGE group as its own Pi extension.
 //
 // S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one as
 // an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call, in
@@ -29,17 +29,17 @@
 // Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
 // `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
 // node. Everything below the header is moved byte-for-byte from the monolith.
-import { libRequire } from "../../lib/extension-support/lib-seam.ts";
-import { registerPiece } from "../../lib/extension-support/process-slot.ts";
-import { issuesSidebarShellApi } from "../../lib/extension-support/shell-api.ts";
-import { setUsageAlertSync } from "../../lib/extension-support/usage-alert.ts";
+import { libRequire } from "../lib/extension-support/lib-seam.ts";
+import { registerPiece } from "../lib/extension-support/process-slot.ts";
+import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
+import { setUsageAlertSync } from "../lib/extension-support/usage-alert.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). Pi's discovery
 // is a directory listing, not a sorted walk, so this entry may be the first one loaded and the
 // monolith's own import has not run yet: without this the gate would answer "absent", and a group the
 // monolith registered inside that same gate would silently not register. It publishes the object and
 // does nothing else — the shell surfaces are still armed by the monolith's own factory.
-import "../../lib/shell-api/api.ts";
+import "../lib/shell-api/api.ts";
 
 // opencode-usage-alert: the OpenCode Go usage source this package carries, and the peak
 // rows above the editor that the `Alert` page owns. The two halves are one story:

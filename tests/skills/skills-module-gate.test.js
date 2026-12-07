@@ -1,7 +1,7 @@
 'use strict';
 // modular-tools (`Skills+`) and S4 (T10b): the switch gates the SKILLS group at registration, and
 // after the extraction that gate has two sides — the core's one observation per event, and the
-// pieces `extensions/skills/` registers. Both read the SAME store at the SAME moment, so a test of
+// pieces `extensions/skills.ts` registers. Both read the SAME store at the SAME moment, so a test of
 // the switch has to see both halves of that answer, which is what this file isolates: the core is
 // loaded while `Skills+` is On and the skills entry while it is Off, so the observation exists and
 // the group behind it registers nothing.
@@ -20,7 +20,7 @@ const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = requ
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
-const SKILLS = path.join(ROOT, 'extensions', 'skills', 'index.ts');
+const SKILLS = path.join(ROOT, 'extensions', 'skills.ts');
 
 const SKILL_ONLY = 'cat skills/x/SKILL.md';
 const WORKTREE_ONLY = 'git worktree add ../odd-b';

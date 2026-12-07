@@ -4,7 +4,7 @@
 // `setFilesTuiLoader` / `setFilesAgentLoader` replace the module the picker loads its TUI helpers
 // and Pi's highlighter from; 15 test call sites set them, through the monolith's own exports. They
 // are the one piece of `/files` two entries touch — the monolith exports the setters, the
-// `extensions/files/` entry reads them — and Pi gives each entry its own module instances, so a
+// `extensions/files.ts` entry reads them — and Pi gives each entry its own module instances, so a
 // module variable would be two variables. `processSlot` makes it one object on `globalThis`.
 //
 // Everything else here is stateless: the two overlay plumbing helpers, the session's registered

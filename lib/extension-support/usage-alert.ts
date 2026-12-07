@@ -1,6 +1,6 @@
 // The one sync the `Alert` page's switches may ask for, behind ONE process-wide slot.
 //
-// `extensions/usage/` owns the peak rows above the editor: the widget binding, the one timer and the
+// `extensions/usage.ts` owns the peak rows above the editor: the widget binding, the one timer and the
 // sync that paints a provider's row. The switch row that shows or hides that row lives in the core
 // extension instead — `registerAlertRows`, the `Alert` page of `/gentle:customize`, registered beside
 // the other pages on the published shell API — and its `onChange` re-syncs the rows the moment the

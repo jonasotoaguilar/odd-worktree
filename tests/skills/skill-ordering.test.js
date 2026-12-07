@@ -1,6 +1,6 @@
 'use strict';
 // Invariant 22 and S4 (T10b): WHERE the skill observations sit is a contract, and extracting the
-// group into `extensions/skills/` must not be able to move it.
+// group into `extensions/skills.ts` must not be able to move it.
 //
 // Pi discovers entries with `readdirSync` and loads each one with its own module instances, so the
 // order two entries register in is not something either can promise. The mechanism is therefore the
@@ -24,7 +24,7 @@ const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = requ
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
-const SKILLS = path.join(ROOT, 'extensions', 'skills', 'index.ts');
+const SKILLS = path.join(ROOT, 'extensions', 'skills.ts');
 
 const savedEnv = { libDir: process.env.GENTLE_WORKTREE_LIB_DIR, shellApi: globalThis[SHELL_SLOT] };
 after(() => {

@@ -1,6 +1,6 @@
 // The one repaint `/identity` may ask for, behind ONE process-wide slot.
 //
-// `extensions/identity/` registers the command, so the call site is its own; what a repaint MEANS is
+// `extensions/identity.ts` registers the command, so the call site is its own; what a repaint MEANS is
 // not: only the session that is still live may ask the shell API for one, and that is the prompt
 // card's lifecycle in the core extension (`requestPromptCardRepaintNow`, which `/identity` shares
 // with the card's own install). Pi gives each entry its own module instances, so a function in the

@@ -1,5 +1,5 @@
 // @ts-nocheck
-// extensions/image/index.ts — image generation as its own Pi extension.
+// extensions/image.ts — image generation as its own Pi extension.
 //
 // S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one
 // as an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call),
@@ -12,16 +12,16 @@
 // Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
 // `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
 // node. Everything below the header is moved byte-for-byte from the monolith.
-import { libRequire } from "../../lib/extension-support/lib-seam.ts";
-import { issuesSidebarShellApi } from "../../lib/extension-support/shell-api.ts";
+import { libRequire } from "../lib/extension-support/lib-seam.ts";
+import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). The import is
 // here because Pi imports AND activates each entry before it looks at the next one, and
-// `extensions/image/index.ts` sorts before `extensions/odd-worktree-tools.ts`: without this, the
+// `extensions/image.ts` sorts before `extensions/odd-worktree-tools.ts`: without this, the
 // monolith would not have published anything yet and the gate would answer "absent", leaving image
 // generation silently unregistered. It publishes the object and does nothing else — the shell
 // surfaces are still armed by the monolith's own factory.
-import "../../lib/shell-api/api.ts";
+import "../lib/shell-api/api.ts";
 
 // image-generation (S1, S3, S4, S14): image generation is NOT a worktree surface, but it
 // is still a SURFACE — so it registers inside the shell API gate (invariant 32: nothing

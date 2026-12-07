@@ -1,5 +1,5 @@
 // @ts-nocheck
-// extensions/files/index.ts — the file picker as its own Pi extension.
+// extensions/files.ts — the file picker as its own Pi extension.
 //
 // S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one
 // as an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call),
@@ -12,18 +12,18 @@
 // Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
 // `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
 // node. Everything below the header is moved byte-for-byte from the monolith.
-import { issuesSidebarShellApi } from "../../lib/extension-support/shell-api.ts";
-import { isLiveGitRecord, notGitRepositoryLine } from "../../lib/extension-support/checkouts.ts";
-import { openExternalSuspended } from "../../lib/extension-support/host-terminal.ts";
-import { filesAgentSeam, filesCloseOverlay, filesRepaint, filesSessionWorktreeRoots as sessionWorktreeRootsOf, filesSettle, filesTerminalRows, filesTuiHelpers } from "../../lib/extension-support/files-seams.ts";
-import { toolCwd } from "../../lib/extension-support/context.ts";
-import { libRequire, libRunner } from "../../lib/extension-support/lib-seam.ts";
+import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
+import { isLiveGitRecord, notGitRepositoryLine } from "../lib/extension-support/checkouts.ts";
+import { openExternalSuspended } from "../lib/extension-support/host-terminal.ts";
+import { filesAgentSeam, filesCloseOverlay, filesRepaint, filesSessionWorktreeRoots as sessionWorktreeRootsOf, filesSettle, filesTerminalRows, filesTuiHelpers } from "../lib/extension-support/files-seams.ts";
+import { toolCwd } from "../lib/extension-support/context.ts";
+import { libRequire, libRunner } from "../lib/extension-support/lib-seam.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). This entry
 // sorts BEFORE the monolith, so nothing has published it yet on a fresh load: without this the gate
 // would answer "absent" and the picker would silently not register. It publishes the object and does
 // nothing else — the shell surfaces are still armed by the monolith's own factory.
-import "../../lib/shell-api/api.ts";
+import "../lib/shell-api/api.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 

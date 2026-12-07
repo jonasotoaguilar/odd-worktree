@@ -1,5 +1,5 @@
 // @ts-nocheck
-// extensions/skills/index.ts — the SKILLS group as its own Pi extension.
+// extensions/skills.ts — the SKILLS group as its own Pi extension.
 //
 // S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one
 // as an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call, in
@@ -23,18 +23,18 @@
 // Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
 // `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
 // node. Everything below the header is moved byte-for-byte from the monolith.
-import { oddChildSession } from "../../lib/extension-support/context.ts";
-import { libRequire } from "../../lib/extension-support/lib-seam.ts";
-import { registerPiece } from "../../lib/extension-support/process-slot.ts";
-import { issuesSidebarShellApi } from "../../lib/extension-support/shell-api.ts";
-import { skillTriggerSessionSlot } from "../../lib/extension-support/skill-trigger-session.ts";
+import { oddChildSession } from "../lib/extension-support/context.ts";
+import { libRequire } from "../lib/extension-support/lib-seam.ts";
+import { registerPiece } from "../lib/extension-support/process-slot.ts";
+import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
+import { skillTriggerSessionSlot } from "../lib/extension-support/skill-trigger-session.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). Pi's discovery
 // is a directory listing, not a sorted walk, so this entry may be the first one loaded and the
 // monolith's own import has not run yet: without this the gate would answer "absent", `Skills+` would
 // read as Off and the group would silently not register. It publishes the object and does nothing
 // else — the shell surfaces are still armed by the monolith's own factory.
-import "../../lib/shell-api/api.ts";
+import "../lib/shell-api/api.ts";
 
 // invariant 22: the skill-read guard, the second `tool_call` observation that REFUSES a
 // `bash` call — a reader (`cat`, `sed -n`, `head`, …) pointed at a skill file, which the

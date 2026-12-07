@@ -3,7 +3,7 @@
 // `session_start`, the row re-sync of `turn_end` and the teardown of `session_shutdown` — and WHERE
 // each one sits among the other owners' lines of the same host handler.
 //
-// WHY THIS SUITE EXISTS. The group is the `extensions/usage/` entry now, and Pi discovers entries with
+// WHY THIS SUITE EXISTS. The group is the `extensions/usage.ts` entry now, and Pi discovers entries with
 // `readdirSync` and loads each one with its own module instances, so nothing promises that it loaded
 // before the core. An entry that registered its own `session_start`/`turn_end`/`session_shutdown` could
 // paint the peak row BEFORE the rail was re-registered at a session boundary, re-sync it after the warp
@@ -29,7 +29,7 @@ const { PEAK_WIDGET_KEY } = require('../../lib/shared/peak-labels.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
-const USAGE = path.join(ROOT, 'extensions', 'usage', 'index.ts');
+const USAGE = path.join(ROOT, 'extensions', 'usage.ts');
 
 // The one slot another entry shares with the core, read through its `Symbol.for` key exactly like the
 // two entries read it: the process-wide object is the contract, never a module instance.

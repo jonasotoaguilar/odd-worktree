@@ -707,7 +707,7 @@ describe('the wiring (S4, S7)', () => {
         tool_call: (on.tool_call || 0) - (countsByEvent(off).tool_call || 0),
       },
       // S4 (T10b): ONE observation per event, and it is the group's. The handlers themselves live in
-      // `extensions/skills/` now and arrive as pieces on the core's channel, so the host sees one
+      // `extensions/skills.ts` now and arrive as pieces on the core's channel, so the host sees one
       // registration per event when `Skills+` is on — the same four the feature always added, and the
       // two skill-read rules ride the `tool_call` one instead of registering two more.
       { before_agent_start: 1, tool_result: 1, input: 1, tool_call: 1 },

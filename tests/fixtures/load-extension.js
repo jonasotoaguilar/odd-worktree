@@ -5,7 +5,7 @@
 // points the copied module at this package's own lib/ directory.
 //
 // S4 (T10): `extensions/` may hold SEVERAL entry points, and Pi discovers every
-// top-level `extensions/*.ts` and every `extensions/*/index.ts` as its own
+// top-level `extensions/*.ts` and every `extensions/*.ts` as its own
 // extension loaded on its own. So the loader loads each of them, one scratch copy
 // per entry, all against the SAME fake `pi`, in alphabetical order of path, and
 // merges what they register in that load order. With one entry — today's tree — it
@@ -88,7 +88,7 @@ const IMPORTS_TO_STUB = [
   // the gate answers the same way whatever order the host picked. A plain-JS suite cannot import a
   // `.ts` graph, and the fixture publishes the slot itself unless a suite opted out
   // (`installDefaultShellApi`), so the import is dropped here exactly like `extension.ts` above.
-  ['import "../../lib/shell-api/api.ts";', ''],
+  ['import "../lib/shell-api/api.ts";', ''],
 ];
 
 function stubOnce(source, needle, replacement) {

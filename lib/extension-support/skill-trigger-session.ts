@@ -1,6 +1,6 @@
 // The skill-trigger state machine of the CURRENT session, behind ONE process-wide slot.
 //
-// `extensions/skills/` owns the machine — it builds it, reads it and writes it — but the boundary
+// `extensions/skills.ts` owns the machine — it builds it, reads it and writes it — but the boundary
 // that ends it is not its own: the session teardown is the core extension's single
 // `session_shutdown` handler, and Pi loads every entry with its own module instances, so a `let` in
 // the skills entry would be invisible to that handler. The slot carries the one value both sides

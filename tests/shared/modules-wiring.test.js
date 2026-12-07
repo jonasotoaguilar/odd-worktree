@@ -130,7 +130,7 @@ describe('Skills+', () => {
     const on = await load({ skills: true, worktrees: true, codegraph: true });
     const off = await load({ skills: false, worktrees: true, codegraph: true });
     // S4 (T10b): the group's three `tool_call` handlers are one observation now — they live in
-    // `extensions/skills/` and ride the core's channel as pieces, so what `Skills+` adds at
+    // `extensions/skills.ts` and ride the core's channel as pieces, so what `Skills+` adds at
     // registration is that one observation, and what it removes with the module off is all of them.
     assert.equal(toolCallHandlers(on) - toolCallHandlers(off), 1, 'the skill-read guard, the whole-read rule and the skill-trigger refusal, behind one observation');
     assert.equal(toolCallHandlers(off), toolCallHandlers(await load({ worktrees: true, codegraph: true })), 'an unset switch and a stored false are the same half');

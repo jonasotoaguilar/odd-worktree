@@ -10,7 +10,7 @@
 //   /issues    read this checkout's GitHub issues, with label/assignee,
 //              comment and close actions when the repository permits them
 //
-// `/files` is the `extensions/files/` entry (S4, T10): its command, its `alt+p` key
+// `/files` is the `extensions/files.ts` entry (S4, T10): its command, its `alt+p` key
 // and the seams it shares with this file load as their own extension.
 //
 // The bash heading is not a preference of this package either: it contributes one DESIGN
@@ -2827,7 +2827,7 @@ function readCurrentBranch(git, root) {
   return readGitTextSync(git, root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
 }
 
-// S4 (T10b): the SKILLS group is `extensions/skills/` now — its handlers, its session machine and
+// S4 (T10b): the SKILLS group is `extensions/skills.ts` now — its handlers, its session machine and
 // every helper only they use moved there whole — but WHERE its observations sit is this file's, and
 // that is the contract (invariant 22): the skill-read refusal comes after the two worktree guards, and
 // the `input` observation after every input guard this package registers. Pi loads entries in
@@ -2846,8 +2846,8 @@ function runSkillPieces(event, payload, ctx) {
   return undefined;
 }
 
-// S4 (T10): two of the four prompt blocks are their own entries now — `extensions/comments/` and
-// `extensions/identity/` — and WHERE each block sits is this file's, exactly like the skills
+// S4 (T10): two of the four prompt blocks are their own entries now — `extensions/comments.ts` and
+// `extensions/identity.ts` — and WHERE each block sits is this file's, exactly like the skills
 // observations above. Pi loads entries in `readdirSync` order with separate module instances, so no
 // entry can promise a position; the position stays here, and the append itself arrives as a piece on
 // that block's own channel (`lib/extension-support/process-slot.ts`), run at the point the monolith
@@ -2862,7 +2862,7 @@ function runPromptPieces(name, event, ctx) {
 }
 
 // S4 (T10): the USAGE group — the two usage sources and the peak rows above the editor — is the
-// `extensions/usage/` entry now, and WHERE each of its three moments sits is this file's, exactly like
+// `extensions/usage.ts` entry now, and WHERE each of its three moments sits is this file's, exactly like
 // the skills observations and the prompt blocks above. Pi loads entries in `readdirSync` order with
 // separate module instances, so a handler of the entry's own could not promise it: the sources and the
 // widget binding ride the ONE `session_start` handler at the point the monolith ran them, the teardown
@@ -7238,7 +7238,7 @@ function registerOddCommand(pi) {
 }
 
 // ---------------------------------------------------------------------------
-// `/files` (T7: S9, S14, S17) is the `extensions/files/` entry now — S4 (T10): the command, the
+// `/files` (T7: S9, S14, S17) is the `extensions/files.ts` entry now — S4 (T10): the command, the
 // `alt+p` key and the two test seams it reads are one independent extension, which passes the same
 // shell API gate itself. What this file still reads of it — the registered worktree roots the ODD
 // rail and `/odd` draw, Pi's highlighter seam the `Card file` design and the file card paint
@@ -10461,7 +10461,7 @@ function requestPromptCardRepaintNow() {
   }
 }
 
-// S4 (T10): `/identity` is `extensions/identity/`'s entry now, and the one repaint it asks for is
+// S4 (T10): `/identity` is `extensions/identity.ts`'s entry now, and the one repaint it asks for is
 // still this file's — a repaint belongs to the live session, and the prompt card's lifecycle is what
 // knows which session that is. The seam is a plain holder: the entry asks, this file decides.
 setPromptRepaint(requestPromptCardRepaintNow);
@@ -10639,7 +10639,7 @@ function registerCardMessageRows(api) {
 }
 
 // opencode-usage-alert: the usage group — the two usage sources and the peak rows above the
-// editor — is the `extensions/usage/` entry (S4, T10). It keeps THIS page's switches: the
+// editor — is the `extensions/usage.ts` entry (S4, T10). It keeps THIS page's switches: the
 // `deepseek`/`claude` rows below are the `Alert` page's, registered beside the other pages on the
 // published object, and each one re-syncs the rows through the process slot the entry fills
 // (`lib/extension-support/usage-alert.ts`) — the timer and the widget seam are the entry's, and a
@@ -11268,7 +11268,7 @@ export default function (pi) {
     // The shell API is this package's own code, but its failure still leaves the rest alone.
   }
   // S4 (T10): `image-generation` and `video-generation` are not registered anywhere in this file
-  // any more — they are the `extensions/image/` and `extensions/video/` entries, which read the same
+  // any more — they are the `extensions/image.ts` and `extensions/video.ts` entries, which read the same
   // slot themselves. Every remaining surface below still passes the same slot check.
   // S18 (T14): the slot check. The object is read after its own schema and version
   // gate; an absent or INCOMPATIBLE slot (another plugin published first) leaves this
@@ -11300,14 +11300,14 @@ function registerOddWorktreeSurfaceEntries(pi) {
     oddModules = { codegraph: false, worktrees: false, skills: false, comments: false };
   }
   // S4 (T10): image generation and the video slice are NOT registered here any more. They are
-  // the `extensions/image/` and `extensions/video/` entries, each its own extension with its own
+  // the `extensions/image.ts` and `extensions/video.ts` entries, each its own extension with its own
   // factory, and neither shares in-memory state with this one (Pi loads each entry separately with
   // `moduleCache: false`). They keep the same precondition they had at this point of the factory —
   // a compatible published slot, and never the `Worktrees+` switch — but they read it themselves.
   // The order this factory used to impose is gone with them: they register when their own entry
   // loads, not when this surface does.
   // opencode-usage-alert and claude-usage: the OpenCode Go source and the Anthropic ids are NOT
-  // registered here any more. They are the `extensions/usage/` entry (S4, T10), which emits both at its
+  // registered here any more. They are the `extensions/usage.ts` entry (S4, T10), which emits both at its
   // own load and re-targets them at every session start through the `session_start` pieces this file
   // asks for below; a session switch still re-targets the same providers, and either load order works.
   // `registerAlertRows` below stays: the `Alert` page's switches re-sync the entry's rows through the
@@ -11334,12 +11334,12 @@ function registerOddWorktreeSurfaceEntries(pi) {
   registerOddRail(pi);
   if (oddModules.worktrees) registerWarpCommand(pi);
   registerOddCommand(pi);
-  // S4 (T10): the file picker is NOT registered here any more — it is the `extensions/files/`
+  // S4 (T10): the file picker is NOT registered here any more — it is the `extensions/files.ts`
   // entry, which passes the same slot gate itself, registers `/files` and binds its own `alt+p`
   // (S36/S41, `GENTLE_PI_FILES_KEY`). The order this factory used to impose is gone with it.
   // identity-command (S1/S2/S4): the user's own name, transversal like the picker — it is registered
   // wherever the shell API is and takes no module switch. S4 (T10): it is NOT registered here any
-  // more — `/identity` and its prompt line are the `extensions/identity/` entry, which passes the
+  // more — `/identity` and its prompt line are the `extensions/identity.ts` entry, which passes the
   // same slot gate itself and owns the one repaint it asks for through
   // `lib/extension-support/prompt-repaint.ts`.
   // tasks-board (S1, S2): the board is the seventh command, transversal like the
@@ -11442,7 +11442,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     if (!ISSUES_GH_CLI_ABSENT) dispatchIssuesGate(ctx);
     // opencode-usage-alert and claude-usage: the sources are re-targeted at every session boundary,
     // and the rows above the editor belong to the session that draws them. The four lines are the
-    // `extensions/usage/` entry's now — the widget binding, both sources and the sync — and they run
+    // `extensions/usage.ts` entry's now — the widget binding, both sources and the sync — and they run
     // HERE, in the order the monolith ran them, whichever order Pi loaded the entries in.
     runUsagePieces("session_start", event, ctx);
   });
@@ -11491,14 +11491,14 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // ended session leaves none behind for a frame drawn before the next start.
     oddAssociated = new Set();
     // opencode-usage-alert: the schedule timer and the rows belong to the session that armed
-    // them, so the ended session leaves neither behind. The teardown is `extensions/usage/`'s now
+    // them, so the ended session leaves neither behind. The teardown is `extensions/usage.ts`'s now
     // and it stays HERE, before the skills machine below is cleared, exactly where it ran before.
     runUsagePieces("session_shutdown", event, ctx);
     // S7: the prompt card's teardown belongs to the lifecycle pair the factory registers —
     // the same owner as its install, so a session whose install never landed still closes.
     // S5 (skill-triggers): the reminder states are this session's alone, so the ended session
     // leaves none of its `pending`/`read`/`notified` skills behind for the next one. The machine
-    // lives in `extensions/skills/`, and this teardown is the one boundary it cannot own: the value
+    // lives in `extensions/skills.ts`, and this teardown is the one boundary it cannot own: the value
     // both sides touch is the process slot that entry reads.
     skillTriggerSessionSlot().session = null;
   });
@@ -11510,7 +11510,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   });
   // opencode-usage-alert: a turn can cross a peak boundary, and the next one re-reads
   // the clock. It also settles the row right after the switch's own action. The re-sync is
-  // `extensions/usage/`'s now, and the observation stays here — in its own registration, ahead of the
+  // `extensions/usage.ts`'s now, and the observation stays here — in its own registration, ahead of the
   // warp boundary's — so the row settles before the boundary decides anything.
   pi.on("turn_end", (event, ctx) => runUsagePieces("turn_end", event, ctx));
   // S1/S3/S4/S9: the worktree guard, the first `tool_call` observation that refuses a
@@ -11522,7 +11522,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // sibling of the bash guard, not a part of it: the two read different inputs, and a
   // `bash` call and a file write are refused for different reasons.
   if (oddModules.worktrees) pi.on("tool_call", (event, ctx) => guardWorktreeWriteCall(event, ctx));
-  // invariant 22 / S4 (T10b): the SKILLS group is `extensions/skills/` now, so its three `tool_call`
+  // invariant 22 / S4 (T10b): the SKILLS group is `extensions/skills.ts` now, so its three `tool_call`
   // handlers arrive as PIECES on `odd-worktree/skills/tool_call`, in priority order: the skill-read
   // guard — a `bash` reader pointed at a skill file is refused, sharing the same
   // `ODD_WORKTREE_GUARD=0` switch — then the whole-read rewrite, then the trigger refusal. The
@@ -11697,7 +11697,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // S4 (comments-plus) / S4 (T10): the inline-comment rules ride the same append-only channel, for
     // the primary session and for a `gentle-ai-worker` child only
     // (`assets/prompts/comments/code-comments.md`). `Comments+` is their only switch, so nothing here
-    // reads `ODD_WORKTREE_PROMPT`. The block itself is `extensions/comments/`'s now: it arrives as ONE
+    // reads `ODD_WORKTREE_PROMPT`. The block itself is `extensions/comments.ts`'s now: it arrives as ONE
     // piece on `odd-worktree/prompt/comments`, asked at this exact point so it stays after the two
     // blocks above and before the name below whatever order Pi loaded the entries in. The switch is
     // still read here, at the same moment the monolith read it — with `Comments+` off the channel is
@@ -11706,7 +11706,7 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // identity-command (D4) / S4 (T10): the user's own name, one line, last of the four blocks.
     // TRANSVERSAL on purpose: no module switch gates it, and the stored name itself is the switch — a
     // child session and a named-agent event get nothing, because the line is the orchestrator's. The
-    // block is `extensions/identity/`'s now, a piece on `odd-worktree/prompt/identity` asked here, so
+    // block is `extensions/identity.ts`'s now, a piece on `odd-worktree/prompt/identity` asked here, so
     // it keeps its position and its own try/catch at the other end.
     runPromptPieces("identity", event, ctx);
   });

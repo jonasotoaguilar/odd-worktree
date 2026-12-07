@@ -3,8 +3,8 @@
 // appends them — the ODD worktrees rules, the CodeGraph section with the `bash` line, the
 // `## Code comments` rules and the user's own name.
 //
-// WHY THIS SUITE EXISTS. Two of the four are their own entries now (`extensions/comments/`,
-// `extensions/identity/`), and Pi discovers entries with `readdirSync` and loads each one with its own
+// WHY THIS SUITE EXISTS. Two of the four are their own entries now (`extensions/comments.ts`,
+// `extensions/identity.ts`), and Pi discovers entries with `readdirSync` and loads each one with its own
 // module instances, so nothing promises that either loaded before the core. An entry that registered
 // its own `before_agent_start` could therefore land its block in front of the worktree rules. The
 // mechanism is the core's: it keeps the ONE `before_agent_start` handler and, at the exact point each
@@ -26,8 +26,8 @@ const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = requ
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
-const COMMENTS = path.join(ROOT, 'extensions', 'comments', 'index.ts');
-const IDENTITY = path.join(ROOT, 'extensions', 'identity', 'index.ts');
+const COMMENTS = path.join(ROOT, 'extensions', 'comments.ts');
+const IDENTITY = path.join(ROOT, 'extensions', 'identity.ts');
 
 // The four blocks, in the order the prompt carries them. Each marker is the block's own heading,
 // which is also what makes a block idempotent.

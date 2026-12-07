@@ -1,5 +1,5 @@
 // @ts-nocheck
-// extensions/video/index.ts — video generation as its own Pi extension.
+// extensions/video.ts — video generation as its own Pi extension.
 //
 // S4 (T10): `extensions/` holds several extensions grouped by what they do, and Pi loads each one
 // as an INDEPENDENT extension (its own jiti load with `moduleCache: false`, its own factory call),
@@ -11,15 +11,15 @@
 // Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
 // `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
 // node. Everything below the header is moved byte-for-byte from the monolith.
-import { libRequire } from "../../lib/extension-support/lib-seam.ts";
-import { issuesSidebarShellApi } from "../../lib/extension-support/shell-api.ts";
+import { libRequire } from "../lib/extension-support/lib-seam.ts";
+import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
 // it at module load (first publish wins; every later copy hands back the same object). This entry
 // sorts AFTER the monolith, so the monolith has usually published it already — but "usually" is not
 // a contract: Pi's discovery is a directory listing, not a sorted walk, so this import is what makes
 // the gate answer the same way whatever order the host chose. It publishes the object and does
 // nothing else — the shell surfaces are still armed by the monolith's own factory.
-import "../../lib/shell-api/api.ts";
+import "../lib/shell-api/api.ts";
 
 // video-generation T9 (S8, S9): the SECOND model-facing slice of this package, beside image
 // generation and wired in exactly the same two moments for exactly the same reasons. It is not a

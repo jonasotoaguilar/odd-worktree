@@ -91,7 +91,7 @@ function bodyOf(chunks, hangAt = -1) {
   };
 }
 
-function responseOf(options = {}) {
+function responseOf(options: any = {}) {
   return {
     status: options.status === undefined ? 200 : options.status,
     redirected: options.redirected === true,
@@ -484,7 +484,7 @@ function fixture() {
 }
 
 // The host's picker, scripted: one answer per call, in order.
-function picker(script = {}) {
+function picker(script: any = {}) {
   const selects = Array.isArray(script.selects) ? [...script.selects] : [];
   const confirms = Array.isArray(script.confirms) ? [...script.confirms] : [];
   const selectCalls = [];

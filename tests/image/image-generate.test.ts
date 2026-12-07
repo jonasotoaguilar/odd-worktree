@@ -134,7 +134,7 @@ function sessionCtx(sessionId = SESSION_ID, cwd = process.cwd()) {
  * `agentRoot` is the agent directory the host reports through `PI_CODING_AGENT_DIR`:
  * every fixture is a scratch directory under the OS temp area, never the real home.
  */
-function makeTool(overrides = {}) {
+function makeTool(overrides: any = {}) {
   const agentRoot = overrides.agentRoot ?? scratchRoot();
   const env = overrides.env ?? { PI_CODING_AGENT_DIR: agentRoot };
   const seen = { auth: 0, request: 0, prompts: [], payloads: [], stages: [] };
@@ -158,7 +158,7 @@ function makeTool(overrides = {}) {
   return { tool, seen, agentRoot, env, seams };
 }
 
-function run(tool, params, options = {}) {
+function run(tool, params, options: any = {}) {
   const ctx = options.ctx ?? sessionCtx();
   return tool.execute('call-1', params, options.signal, options.onUpdate, ctx);
 }
@@ -572,7 +572,7 @@ describe('a selected model is dispatched through the roster', () => {
 
   // The registry a READY provider answers from: the local status, Pi's own key, and — for
   // openrouter only — Pi's image catalog and its own generation call.
-  function readyRegistry({ statuses, auths = {}, models = [], generated = [], oauth = {} } = {}) {
+  function readyRegistry({ statuses, auths = {}, models = [], generated = [], oauth = {} }: any = {}) {
     const calls = { auth: [], generateImages: [] };
     return {
       calls,
@@ -953,7 +953,7 @@ describe('a request is validated before any directory or quota is spent', () => 
     // `size` and `seed` are the local route's, and a route whose backend produces the image takes
     // neither. Passing one there no longer stops work that was already asked for: the call runs, and
     // the answer names what it ignored, so nobody believes a seed was applied when it was not.
-    const cases = [
+    const cases: any[] = [
       [{ prompt: 'a red fox', size: '1536x1024' }, 'size'],
       [{ prompt: 'a red fox', seed: 7 }, 'seed'],
     ];
@@ -1042,7 +1042,7 @@ describe('the login is resolved on invocation and never guessed', () => {
     const { tool, seen, agentRoot } = makeTool({
       requestImage: async () => {
         seen.request += 1;
-        const error = new Error('the subscription refused this token');
+        const error: any = new Error('the subscription refused this token');
         error.kind = 'rejected';
         throw error;
       },
@@ -1509,7 +1509,7 @@ describe("the default destination is Pi's generated-images directory, scoped by 
         reserve(file) {
           takenPath = file;
           fs.writeFileSync(file, existing, { flag: 'wx', mode: 0o600 });
-          const error = new Error('EEXIST and this OS text must never be printed');
+          const error: any = new Error('EEXIST and this OS text must never be printed');
           error.code = 'EEXIST';
           throw error;
         },
@@ -1533,7 +1533,7 @@ describe("the default destination is Pi's generated-images directory, scoped by 
 });
 
 describe('the bytes are bounded and only a truthful PNG is accepted', () => {
-  const cases = [
+  const cases: any[] = [
     ['an empty body', () => Buffer.alloc(0), /empty/],
     ['bytes that are not bytes', () => ({}), /something other than image bytes/],
     ['a signature that is not PNG', () => Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(40)]), /PNG/],
@@ -1571,7 +1571,7 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
       agentRoot,
       io: {
         reserve() {
-          const error = new Error('an adapter-looking message that is never printed');
+          const error: any = new Error('an adapter-looking message that is never printed');
           error.code = 'ENOSPC';
           throw error;
         },
@@ -1593,7 +1593,7 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
         agentRoot,
         io: {
           ensureDir() {
-            const error = new Error(`the OS said ${code} and this text must never be printed`);
+            const error: any = new Error(`the OS said ${code} and this text must never be printed`);
             error.code = code;
             throw error;
           },
@@ -1633,7 +1633,7 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
       agentRoot,
       io: {
         write() {
-          const error = new Error('EIO and this text must never be printed');
+          const error: any = new Error('EIO and this text must never be printed');
           error.code = 'EIO';
           throw error;
         },
@@ -1663,7 +1663,7 @@ describe('storage is reserved before dispatch, so a retry never costs quota', ()
           fs.writeFileSync(file, data, { mode: 0o600 });
         },
         size() {
-          const error = new Error('EIO and this OS text must never be printed');
+          const error: any = new Error('EIO and this OS text must never be printed');
           error.code = 'EIO';
           throw error;
         },
@@ -1857,7 +1857,7 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
   // Pi's registry, faked: every provider id it is asked about is recorded. T26 (S15) reads the LOCAL
   // status of each provider to resolve the selection, so `openai-codex` answers as the OAuth login it
   // is; the CREDENTIAL reads stay the ones that say which login was really used.
-  function registry({ apiKey, source, throws, configured }) {
+  function registry({ apiKey, source, throws, configured }: any) {
     const asked = [];
     const authReads = [];
     const statusReads = [];
@@ -1921,7 +1921,7 @@ describe('the tool fails closed or sends the Codex credential exactly once', () 
     assert.equal(init.headers.authorization === `Bearer ${expectedToken}`, true, 'the credential is a Bearer token');
     assert.equal(init.headers['chatgpt-account-id'], ACCOUNT_ID, 'beside the account id the token claims');
     assert.deepEqual(
-      Object.entries(init.headers).filter(([, value]) => value.includes(expectedToken)).map(([name]) => name),
+      Object.entries(init.headers).filter(([, value]: any) => value.includes(expectedToken)).map(([name]) => name),
       ['authorization'],
       'no second header carries it',
     );
@@ -2553,7 +2553,7 @@ describe('T32 (S30): the two output options, and the header the answer is read f
   test('a reference that is missing, not an image or too large is refused before anything is sent or written', async () => {
     const work = scratchRoot();
     const notImage = writeReference(work, 'notes.png', Buffer.from('plain text pretending'));
-    const cases = [
+    const cases: any[] = [
       [[path.join(work, 'missing.png')], REFERENCE_UNREADABLE, {}],
       [[work], REFERENCE_UNREADABLE, {}],
       [[notImage], REFERENCE_UNREADABLE, {}],
@@ -2718,7 +2718,7 @@ describe('T32 (S30): the two output options, and the header the answer is read f
   });
 
   test('a value the two options do not accept is refused before anything is sent, and never echoed', async () => {
-    const cases = [
+    const cases: any[] = [
       [{ background: 'blurry' }, 'blurry', 'image_generate takes `background` as transparent, opaque or auto. Nothing was sent.'],
       [{ outputFormat: 'gif' }, 'gif', 'image_generate takes `outputFormat` as png, jpeg or webp. Nothing was sent.'],
       [{ background: 7 }, '7', 'image_generate takes `background` as transparent, opaque or auto. Nothing was sent.'],

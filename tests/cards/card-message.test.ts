@@ -14,8 +14,8 @@ const SHELL_STORE = 'bridge-tool-designs';
 
 // A shell API whose `createStore` keeps one in-memory document per plugin id, like the real one, plus the
 // two members the line needs: `registerToolDesign` (recording what it is given) and the reader.
-function fakeShellApi({ documents: initial = {}, answer, register } = {}) {
-  const documents = new Map(Object.entries(initial));
+function fakeShellApi({ documents: initial = {}, answer, register }: any = {}) {
+  const documents: Map<string, any> = new Map(Object.entries(initial));
   const registrations = [];
   const disposed = [];
   const createStore = (id) => ({
@@ -217,7 +217,7 @@ describe('the gate both cards ask', () => {
   });
 
   test('it is read on every call, never cached: a flip is the next paint', () => {
-    let current = { kind: 'native' };
+    let current: any = { kind: 'native' };
     publish(fakeShellApi({ answer: () => current }).api);
     assert.equal(cardMessage.cardMessageOn(), false);
     current = { kind: 'design', design: { id: cardMessage.DESIGN_ID } };

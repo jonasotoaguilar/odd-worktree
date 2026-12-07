@@ -299,7 +299,7 @@ test('6. settings writes splice only the model bytes, roll back on failure, and 
   const failingFs = {
     ...fs,
     renameSync() {
-      const error = new Error('injected rename failure');
+      const error: any = new Error('injected rename failure');
       error.code = 'EIO';
       throw error;
     },

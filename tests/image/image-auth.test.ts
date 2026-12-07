@@ -141,7 +141,7 @@ function loginAnswerOfSize(size) {
 
 /** An interaction that answers the manual-code prompt with `answer`, or with a callback URL that
  * carries the state the flow just announced. */
-function manualInteraction(options = {}) {
+function manualInteraction(options: any = {}) {
   const events = [];
   const prompts = [];
   const controller = new AbortController();
@@ -185,7 +185,7 @@ async function announcedEvent(interaction) {
   throw new Error('login never announced an auth_url');
 }
 
-async function rejectsSanitized(promise, options = {}) {
+async function rejectsSanitized(promise, options: any = {}) {
   await assert.rejects(promise, (error) => {
     // ONE helper decides what a sanitized refusal is: own type, fixed code, fixed sentence, no
     // stack and no native field. Its failure names the broken rule, never the error it looked at.
@@ -1253,7 +1253,7 @@ describe('the loopback callback listener', () => {
   // that is the only Host this listener answers. Every request below carries it unless a test is
   // deliberately probing another one.
   function request(port, path, host = CALLBACK_AUTHORITY) {
-    return new Promise((resolve, reject) => {
+    return new Promise<any>((resolve, reject) => {
       const req = http.request({ host: CALLBACK_HOST, port, path, method: 'GET', headers: { host } }, (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));
@@ -1389,7 +1389,7 @@ describe('the loopback callback listener', () => {
 
   test('a port that is already bound rejects with the same fixed, stackless refusal', async () => {
     // Hold a real port in this process, then ask the listener for it: the OS refuses the bind.
-    const blocker = await new Promise((resolve) => {
+    const blocker = await new Promise<any>((resolve) => {
       const server = http.createServer(() => {});
       server.listen(0, CALLBACK_HOST, () => resolve(server));
     });

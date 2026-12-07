@@ -187,10 +187,10 @@ function registry(state) {
 // The one outbound seam. A 401 answer is the backend rejecting the credential it was sent.
 function stubFetch(status) {
   const calls = [];
-  globalThis.fetch = async (url, init) => {
+  globalThis.fetch = (async (url, init) => {
     calls.push({ url, init });
     return { status, ok: status >= 200 && status < 300, text: async () => 'native transport detail', body: { cancel: () => {} } };
-  };
+  }) as any;
   return calls;
 }
 

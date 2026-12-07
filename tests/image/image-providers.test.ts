@@ -72,9 +72,9 @@ const REAL_SOURCES = Object.freeze([
 // The two ids whose only credential is an OAuth login: this is also the reader's fixed fallback rule.
 const OAUTH_ONLY_IDS = Object.freeze(['codex-images', 'openai-codex']);
 
-function registry({ statuses = {}, auths = {}, models = [], oauth = {}, withOAuth = true } = {}) {
+function registry({ statuses = {}, auths = {}, models = [], oauth = {}, withOAuth = true }: any = {}) {
   const calls = { status: [], auth: [], list: 0, generate: [], oauth: [] };
-  const stub = {
+  const stub: any = {
     calls,
     getProviderAuthStatus(provider) {
       calls.status.push(provider);
@@ -114,7 +114,7 @@ function registry({ statuses = {}, auths = {}, models = [], oauth = {}, withOAut
   return stub;
 }
 
-function readyRegistry(overrides = {}) {
+function readyRegistry(overrides: any = {}) {
   return registry({
     statuses: {
       openai: { configured: true, source: 'environment' },
@@ -134,7 +134,7 @@ function readyRegistry(overrides = {}) {
   });
 }
 
-function response(body, { status = 200, text } = {}) {
+function response(body, { status = 200, text }: any = {}) {
   const payload = text ?? JSON.stringify(body);
   return {
     ok: status >= 200 && status < 300,
@@ -467,7 +467,7 @@ describe('without isUsingOAuth the reader falls back to the fixed rule per provi
 
   test('an isUsingOAuth that throws or answers a non-boolean falls back too, never guesses', () => {
     for (const answer of [() => { throw new Error('host failure'); }, () => 'yes', () => undefined]) {
-      const partial = registry({ statuses, withOAuth: false });
+      const partial: any = registry({ statuses, withOAuth: false });
       partial.isUsingOAuth = answer;
       assert.equal(providers.subscriptionStatus(partial), 'ready');
       assert.equal(providers.statusFor(providers.DEFINITIONS[0], partial), 'ready');
@@ -883,7 +883,7 @@ describe('image settings read Pi documents and write one key atomically', () => 
     const failingFs = {
       ...fs,
       renameSync() {
-        const error = new Error('injected rename failure');
+        const error: any = new Error('injected rename failure');
         error.code = 'EIO';
         throw error;
       },

@@ -12,8 +12,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    anything else in that directory changes what the host loads. `lib/shell-api/` has no
    manifest of its own: it is ordinary package code, reached through the entries' own
    imports and never loaded as a second package (invariant 32).
-2. **No customize / plugin-tools / Herdr-panel surface, and CodeGraph only as
-   invariants 18 and 19 allow.** No customize COMMAND, no plugin-tools toggles, no
+2. **No customize surface of its own beyond one command and its own pages, no
+   plugin-tools toggles and no Herdr panel, and CodeGraph only as
+   invariants 18 and 19 allow.** No plugin-tools toggles, no
    Herdr plugin management, no `worktree-mode` file, no perf tracing, and no
    `herdr-gentle:` command name. This package owns exactly SIX preferences, each an
    Off/On row registered through the shell API and stored in its own store:
@@ -26,18 +27,25 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    line on a published object older than 0.6.0, and a `Card file` line on 0.9.0 and later
    (invariant 3). The skill/ODD file cards obey the `activity` design's line
    (invariant 23) and contribute no row of their own, and never the `color` one; neither design is a
-   preference here, because the shell API owns those choices and its store. It registers no customize
-   COMMAND, no settings file of its own and no key of its own beyond the TWO host shortcuts, the file
-   picker's `alt+p` and the issues panel's `alt+i` (invariant 3): its two menu pages (`Tools`, `Alert`)
-   are row providers on the shell API's menu, never a command and never a store of this package's own. CodeGraph
+   preference here, because the shell API owns those choices and its store. Its two menu pages
+   (`Tools`, `Alert`) are row providers on the shell API's menu, and the one customize COMMAND it
+   registers is its OWN: `/odd-settings` draws every page it contributes, plus its `Card style`
+   switch, with or without a host (invariant 3). It keeps no settings store of its own, and it
+   writes no preference document of its own: the one preference file it writes is the host's own
+   strict `<home>/card-style.json`, and only while no live host owns that choice — the
+   `float`/`neon` switch mirrors the host read-only while it runs, and with no host it writes that
+   same document, atomically, leaving `float` the default (invariant 3). Its only keys of its own
+   beyond those pages are the TWO host shortcuts, the file
+   picker's `alt+p` and the issues panel's `alt+i` (invariant 3). CodeGraph
    adds no command and no model-facing tool: no `/codegraph-*` command, no tool
    named `codegraph`, no override of another extension's tool.
    `tests/skills/package-surface.test.js` asserts the loaded surface, the entry set
    the host discovers under `extensions/`, the closed list of
    `lib/codegraph/codegraph-*` modules and what each may do.
-3. **The shipped surface is exactly nine commands, five tools, TWO sidebar
+3. **The shipped surface is exactly ten commands, five tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs`, `/tasks` — nine, with no diagnostics command among
+   `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs`, `/tasks` and
+   `/odd-settings` — ten, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create` and `worktree_list`, the
    worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
@@ -419,11 +427,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    true for a pull request that is not a draft in a repository that allows at least
    one merge method, with the merge form's chosen method re-checked against the freshly read `mergeMethods` before the seam. A refused key paints no hint and reaches no seam;
    `tests/issues/prs-view.test.js` pins every refusal sentence and that no seam is called.
-8. **The package ships `extensions`, `lib`, `skills`, `tools` and `README.md`.** `files[]` is exactly
-   `["extensions", "lib", "skills", "tools", "README.md"]`. Adding a
+8. **The package ships `assets`, `docs`, `extensions`, `lib`, `skills`, `tests` and
+   `README.md`.** `files[]` is exactly
+   `["assets", "docs", "extensions", "lib", "skills", "tests", "README.md"]`. Adding a
    shipped path means changing `files[]` and the package-surface test together.
-   `docs/` is repo-only — it is not in the tarball — so a plugin author reads
-   `docs/shell-api/` in the repository (the README links those GitHub paths), while
+   `docs/` ships inside the package too, so a plugin author reads `docs/shell-api/`
+   from an installation as well as from the repository (the README links those paths), while
    the suites ship beside the code they test, under `tests/`. `skills/` ships TWO skills, declared
    once through `pi.skills` (`./skills`), because two model-facing contracts are reused across
    sessions. `skills/image-generation/` is the image workflow, and it is not a single file: `SKILL.md`

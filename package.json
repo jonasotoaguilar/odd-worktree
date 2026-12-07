@@ -29,6 +29,7 @@
   },
   "files": [
     "assets",
+    "docs",
     "extensions",
     "lib",
     "skills",

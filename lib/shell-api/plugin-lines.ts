@@ -9,7 +9,7 @@
  * ## Attribution without configuration (I2, I8, I11)
  *
  * A registration arrives through `./bus.ts`, which captures the calling module from the stack ONCE
- * per registration: the first frame outside this package's `src/`. That module is then resolved to
+ * per registration: the first frame outside this package's `lib/shell-api/`. That module is then resolved to
  * its owning package by walking up from its directory to the nearest `package.json` with a non-empty
  * `name`, and BOTH that answer and the plugin IDENTITY it implies are cached per module — a
  * plugin's second registration costs one map lookup, never another stack walk or disk read. The

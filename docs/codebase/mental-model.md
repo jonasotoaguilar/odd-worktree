@@ -8,7 +8,9 @@ starts, which rule each change must preserve, and where to begin.
 One Pi extension package, `pi-odd-worktree`: five agent tools (`worktree_create`,
 `worktree_list`, `image_generate`, `video_assets` and `video_compose`), six panels (`/warp`, `/odd`, `/files`, `/issues`, `/prs`, `/tasks`), the
 `/identity` command, `/image-generation` and `/video-generation` (the two pickers beside the two
-model-facing slices), two
+model-facing slices), `/odd-settings` (its own panel over every page it registers, `Card style`
+switch included: mirrored from the host while one runs, editable and written as
+`<home>/card-style.json` when none does), two
 optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — and two tool designs on the shell API — the `activity`
 value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
 `ls`, `read`, `write` and `edit`, the last two through a scope limited to
@@ -64,14 +66,15 @@ never added — every other surface keeps working.
 - Every other customize surface, plugin-tools toggle and companion-app
   integration: the bash activity is a design on the shell API, the `color` design is the
   second one, the file cards read the `activity` design's line and never the
-  `color` one, and this package owns no
-  preference at all (invariants 2, 3, 23).
+  `color` one, and every preference this package owns is a row of its own settings
+  panel (`/odd-settings`): six Off/On switches, and the `float`/`neon` card style that
+  mirrors a running host read-only (invariants 2, 3, 23).
 - Any child process through a shell string: fixed argv, always (invariant 9).
 
 ## Main Flow
 
 1. `extensions/` — one independent extension per group: the core `odd-worktree-tools.ts` and the
-   group entries `comments.ts`, `files.ts`, `identity.ts`, `image.ts`, `skills.ts`, `usage.ts` and
+   group entries `comments.ts`, `files.ts`, `identity.ts`, `image.ts`, `settings.ts`, `skills.ts`, `usage.ts` and
    `video.ts`. Pi discovers every file there as its own extension, in `readdirSync` order, each
    with its own module instances, so no entry may rely on another having loaded first. The core's
    factory calls the shell API's factory first (`lib/shell-api/`, imported as
@@ -88,9 +91,10 @@ never added — every other surface keeps working.
    lifecycle. It also KEEPS THE POSITION of every shared host event: the `tool_call`, `tool_result`,
    `before_agent_start`, `input`, `session_start`, `session_shutdown` and `turn_end` handlers stay
    here, and the ones a group contributes to run the pieces the other entries register, in priority
-   order, while shared state crosses entries through the slots in `lib/extension-support/`. The seven group entries register what the
+   order, while shared state crosses entries through the slots in `lib/extension-support/`. The eight group entries register what the
    core does not, each on its own: `/files` and its `alt+p` (`files.ts`), `/identity`
-   (`identity.ts`), the `## Code comments` block (`comments.ts`), the skill read rules and the
+   (`identity.ts`), the `## Code comments` block (`comments.ts`), `/odd-settings`
+   (`settings.ts`), the skill read rules and the
    skill-trigger reminders under `Skills+` (`skills.ts`), the usage sources and the peak rows
    (`usage.ts`), `/image-generation` with `image_generate` and its login (`image.ts`), and
    `/video-generation` with both video tools and their six logins (`video.ts`). The THIRD tool,
@@ -160,7 +164,7 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 | Area | Responsibility | Start here |
 | --- | --- | --- |
 | Extension entry point | The core: registration, renderers, the optional shell API surfaces and the one handler per shared event | `extensions/odd-worktree-tools.ts` |
-| Extension entries | One entry per group — the file picker, the identity line, the comment rules, the skill rules, the usage sources and the two generation slices | `extensions/files.ts`, `extensions/identity.ts`, `extensions/comments.ts`, `extensions/skills.ts`, `extensions/usage.ts`, `extensions/image.ts`, `extensions/video.ts` |
+| Extension entries | One entry per group — the file picker, the identity line, the comment rules, the package's own settings panel, the skill rules, the usage sources and the two generation slices | `extensions/files.ts`, `extensions/identity.ts`, `extensions/comments.ts`, `extensions/settings.ts`, `extensions/skills.ts`, `extensions/usage.ts`, `extensions/image.ts`, `extensions/video.ts` |
 | Extension support | The slots two entries share and the seams they must not re-implement: the lib seam, the shell API's one reader, the piece registry, the `/files` seams, three plain holders and the stateless checkout, terminal and context questions | `lib/extension-support/` |
 | Shell API | This package's own extension point for gentle-shell — the slot and every compat key, rows, the rail, card styles and transforms, tool and message designs, the store — plus its own suite and docs | `lib/shell-api/index.ts`, `lib/shell-api/extension.ts`, `docs/shell-api/` |
 | Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, the issue field the board keeps to ONE rule with its create mark (`issuePair`: a card relates an issue or creates its own, never both, and an edit sets or clears the mark it shows), the PR capture and the issue capture (each only in this checkout's own repository), the claim tag the `input` hook verifies on a consumed text (only when it STARTS with the tag, and then whole), and the deep brief a send dispatches (`tasks-brief.ts`: the claim tag, the card's own words and the brief, with no heading and no issue marker; the exploration is delegated to the read-only explorer first, with the four Depth questions, and a closing half that settles the questions and turns the work into an ODD document to implement — with one clause for a card marked as one that must create its issue, the prose being one file per language with Spanish as the default, and `lib/tasks/tasks-language.ts` deciding which one a dispatch carries). A busy agent is intentionally unsupported: `x` only says to retry, so there is no queue, no marker and no grace | `lib/tasks/tasks-board.ts` |
@@ -183,13 +187,13 @@ for each is in [`invariants.md`](invariants.md).
 | # | Rule a change must preserve |
 | --- | --- |
 | [1](invariants.md) | Several independent extension entries: `pi.extensions` is exactly `["./extensions"]`, and each file there is its own extension with its own module instances, so none may rely on another having loaded first. |
-| [2](invariants.md) | No customize command, plugin-tools toggle or Herdr panel surface; CodeGraph only as 18 and 19 allow. |
-| [3](invariants.md) | The shipped surface is exactly nine commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs` and `/tasks`), five tools (`worktree_create`, `worktree_list`, the transversal `image_generate` and the transversal `video_assets` and `video_compose`), two sidebar sections and two tool designs. |
+| [2](invariants.md) | No customize surface of its own beyond one command and its own pages, no plugin-tools toggle and no Herdr panel; the six switches and the `Card style` switch are its whole preference surface; CodeGraph only as 18 and 19 allow. |
+| [3](invariants.md) | The shipped surface is exactly ten commands (`/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs`, `/tasks` and `/odd-settings`), five tools (`worktree_create`, `worktree_list`, the transversal `image_generate` and the transversal `video_assets` and `video_compose`), two sidebar sections and two tool designs. |
 | [4](invariants.md) | Deletion refuses on a live session and discloses every caveat it could not resolve. |
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
 | [7](invariants.md) | `/issues` capabilities fail closed: anything but a literal `true` means no mutation. |
-| [8](invariants.md) | The package ships `assets`, `extensions`, `lib`, `skills`, `tests` and `README.md` only: two skills, `image-generation` (which may carry its own `references/`, `assets/`, `hooks/` and Pillow-only `scripts/`) and `video-generation` (which carries its `NOTICE.md`, `references/`, `assets/` and `hooks/`, and no `scripts/`). |
+| [8](invariants.md) | The package ships `assets`, `docs`, `extensions`, `lib`, `skills`, `tests` and `README.md` only: two skills, `image-generation` (which may carry its own `references/`, `assets/`, `hooks/` and Pillow-only `scripts/`) and `video-generation` (which carries its `NOTICE.md`, `references/`, `assets/` and `hooks/`, and no `scripts/`). |
 | [9](invariants.md) | Fixed argv, never a shell string, with a bounded timeout; every npm install carries `--ignore-scripts`, the shared `<agent dir>/npm` prefix is detected and never rewritten, and the video frames reach ffmpeg through a temporary file. |
 | [10](invariants.md) | There is no worktree document: the path is the whole record. |
 | [11](invariants.md) | The listing is read-only and has no state. |
@@ -252,6 +256,8 @@ it is TypeScript.
 | A file card or the `Card tool` line it obeys | `lib/files/file-card.ts`, `lib/cards/skill-odd-card.ts`, `lib/files/file-card-markdown.ts`, `lib/files/file-card-resolver.ts` |
 | The card of a background-job tool | `lib/cards/jobs-card.ts`, `lib/cards/jobs-card-resolver.ts` |
 | The two advisory message cards | `lib/cards/message-card.ts` |
+| The `/odd-settings` panel, its pages or its keys | `lib/settings/settings-panel.ts`, `lib/shell-api/settings-rows.ts`, and the row provider behind the page |
+| The card style switch, its mirror or the document it writes | `lib/shell-api/card-style-rows.ts` (`cardStyleSwitchRows`), `lib/cards/card-style.ts` (`writeCardStyle`) |
 | The `opencode-go` usage source, or the peak rows above the editor | `lib/usage/opencode-usage.ts`, `lib/shared/peak-schedule.ts`, `lib/shared/peak-providers.ts`, `lib/shared/peak-labels.ts` |
 | The `Alert` page or one of its peak switches | `lib/shared/alert-rows.ts`, `lib/shared/alert-mode.ts` |
 | Prompt text the model reads | `assets/prompts/worktree/odd-worktrees.md`, `assets/prompts/codegraph/*.md`, `assets/prompts/comments/code-comments.md` and `assets/prompts/tasks/tasks-brief.md` with its Spanish `tasks-brief.es.md` beside it, via `lib/odd/odd-worktrees-prompt.ts`, `lib/codegraph/codegraph-rules.ts`, `lib/shared/comments-prompt.ts` and `lib/tasks/tasks-brief.ts` |

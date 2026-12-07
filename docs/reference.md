@@ -102,7 +102,9 @@ pending-changes question), `/image-generation` and `/video-generation` take the 
 input line is replaced while the panel is open and the panel's rows are laid out
 in the screen, so its frame is opaque and the terminal's background shows behind
 it. An overlay instead composites its cells over the transcript, which reads as a
-box painted on top of the input.
+box painted on top of the input. [`/odd-settings`](#odd-settings-this-packages-own-settings-panel)
+takes that overlay form: centred, 80% of the width with a 60-column floor and at most 90% of the
+height.
 
 `/warp` selector — the footer legend is the key reference. Its top rule carries
 the heading `Warp · n worktrees`, `n` being the checkouts its listing holds; the
@@ -1524,7 +1526,10 @@ the elapsed time are identical in both; only the chrome differs.
   malformed, wrong-schema or unknown-style document reads as `float`; nothing
   throws and nothing is guessed. While no host runs the document is read on every
   render, so an edit is visible on the next card — no watcher, and no cached copy
-  between renders.
+  between renders. This is also the document the `Card style` switch of
+  [`/odd-settings`](#odd-settings-this-packages-own-settings-panel) writes while no host runs, so a
+  pick and a hand edit reach the same place; with a live host that switch mirrors it read-only and
+  the write is refused.
 - **The tone is a theme role, never a colour.** A card paints the state's own
   theme role everywhere: the frame — the neon `╭ ╮ ╰ ╯` rule and the `float` `▎`
   rail alike — carries `warning` for the two worktree tools, running or settled, and
@@ -1816,9 +1821,12 @@ edit that leaves no non-whitespace text at all (a pure deletion) is no document 
 rows it has, the diff the host carries (`details.diff`) — its own text when it carries
 none — and expanding it shows the whole diff.
 
-**The switch is the shell API's.** The card owns no preference of its own. It is
+**The switch is the shell API's.** The card owns no switch of its own. It is
 painted while the shell API's `Card tool` line answers that this package's activity
-design (`odd-worktree.bash-activity`) draws the tool being painted, and only then.
+design (`odd-worktree.bash-activity`) draws the tool being painted, and only then. The
+one look it takes — the rounded `neon` box or the `float` rail — is the shell's `Card style`
+choice, or this package's own switch when no host owns it
+([`/odd-settings`](#odd-settings-this-packages-own-settings-panel)).
 
 - **The question** is `api.resolveToolDesignSelection(tool, args)` on the shell API's
   published object (shell API 0.7.0; the call's own `args` travel with it from
@@ -2313,6 +2321,58 @@ of `<agent dir>/mcp.json`, so the native tools replace it, and the CodeGraph age
 `<config home>/tools.json` ([the agents' `tools.json`](#the-agents-toolsjson)). Choosing Off takes those names out of
 `tools.json` and leaves the user's MCP configuration alone. `Worktrees+` needs nothing and wires nothing.
 
+## `/odd-settings`: this package's own settings panel
+
+`/odd-settings` is the package's OWN settings command: one in-TUI panel over every page this
+package registers, so those pages are reachable with or without a host.
+
+**What it draws.** The rows the package's own providers contribute, one page per category, plus the
+`Card style` switch at the end of the `Cards` page — the `Tools` module switches (`Codegraph+`, `Worktrees+`,
+`Skills+`, `Comments+`), the `Alert` peak rows (`Deepseek peak`, `Claude peak`) and the `Cards`
+lines this package supplies (`Card tool`, `Card file`, `Card message`). With a host (`gentle-pi`
+present) the same rows keep going to its `/gentle:customize` as well; without one this panel is the
+only place they appear. Nothing is drawn twice there: the `Card style` switch has no host
+provider on purpose, because a provider would put a second line for a choice the host already owns
+in its own Customize. A page is built when the command opens, so a page the core registers on
+`session_start` is in the very next open, and a provider that throws loses only its own rows.
+
+**The keys.**
+
+| Key | Effect |
+| --- | --- |
+| `tab` / `shift+tab` | next / previous page |
+| `↑` / `↓` | previous / next row |
+| `←` / `→` | previous / next value of the focused line |
+| `enter` | runs that row's own action, exactly once |
+| `esc`, `ctrl+c` | closes the panel |
+
+A TOGGLE line is the consecutive run of values that share one setting: `●` marks the value in
+force, `›` the cursor, and a line opens on that value. A BUTTON line is one row that applies on
+`enter`. A landed action needs no announcement, because the next frame reads the row's own state;
+a refusal is that row's own sentence under the list, and the focused row's preview, when it has
+one, sits on the line under it. Nothing here writes a store or a document directly: every write is
+the row's own, so the panel can never invent a preference. It needs an overlay — a session without
+one gets `odd-settings: the settings panel needs an interactive session with overlay support`, and
+an unexpected failure opening it is one line in the chat, never a throw into the command dispatch.
+
+**The `Card style` switch.** Two modes, decided on every build:
+
+- **With a host**, it is a read-only row naming the style the host applies, and its note and its
+action say the value is `changed in the host's Customize`. The host rereads `<home>/card-style.json`
+only at its startup or after its own Customize save, so a write from here would not take effect and
+would drift from the style the cards show.
+- **With no host**, every value is offered and editable, and a pick writes the host's own strict
+document — `<home>/card-style.json`, `{ "schema": "gentle-pi.card-style/v1", "style": "neon" |
+"float" }` and nothing else — atomically, as a temporary file renamed over the document, so a
+concurrent read sees the old preference or the new one and a host started later reads the same file
+it wrote itself.
+
+`float` stays the DEFAULT everywhere: an absent host, an absent document and every malformed
+document read as `float`, and the switch writes nothing until a person picks. A write that cannot
+land is reported with its reason and changes no document: `host` (a live host owns the choice),
+`invalid` (the value is not a card style) and `io` (no `<home>` resolves, or the file could not be
+written).
+
 ## Skill triggers
 
 This package's own skill uses one: `skills/image-generation/hooks/triggers.json` declares twenty `prompt` phrases, English and Spanish, and no tool rule — a person who runs those scripts or opens the design file has already read the skill, so a `bash` or `write` guard would only refuse work that is already informed.
@@ -2603,7 +2663,7 @@ on every paint and every dispatch reads it at that instant, and a missing, malfo
 or unreadable document is `es`, the default, never an error.
 
 Apart from those four documents in the shell API's own store (`identity`, `modules`, `card-message`
-and `language`), this package writes no preference document of its own: the file cards obey the
+and `language`), this package writes no preference store of its own: the file cards obey the
 shell API's `Card tool` choice, which belongs to the shell API and lives in its own
 store ([the cards](#the-cards-the-activity-design-paints)), and
 [the file cards](#the-file-cards) own no switch, no document and no customize
@@ -2611,8 +2671,13 @@ row. Nothing else in user configuration is written by this package, except — w
 the `codegraph` CLI installed — the native names it adds to the agents in
 `<config home>/tools.json` and the one `codegraph` entry it takes out of
 `<agent dir>/mcp.json` (see [CodeGraph:
-index, daemon and MCP entry](#codegraph-index-daemon-and-mcp-entry)); Gentle
-Shell's own `card-style.json` is read here, never written.
+index, daemon and MCP entry](#codegraph-index-daemon-and-mcp-entry)). The host's
+own `<home>/card-style.json` is read here on every render, and written in exactly ONE case: the
+`Card style` switch of [`/odd-settings`](#odd-settings-this-packages-own-settings-panel) while no
+live host owns that choice. The write keeps the host's strict document and lands atomically (a
+temporary file renamed over it), so a host started later reads it unchanged; a running host
+refuses it with `host`, a value that is not a style with `invalid`, and a home or a write that
+cannot land with `io`, leaving an existing document exactly as it was.
 
 ## The `bash` guards
 
@@ -4197,20 +4262,24 @@ determinism rules of this slice.
 
 This package is the worktree / ODD / files / issues / pull requests surface plus the two
 model-facing slices: five agent tools (`worktree_create`, `worktree_list`, `image_generate`,
-`video_assets` and `video_compose`), six panels, one optional rail section and two tool designs on
+`video_assets` and `video_compose`), six panels, two optional rail sections and two tool designs on
 the shell API,
-no preference of its own, no customize panel, no plugin-tools
+no plugin-tools
 toggles, no CodeGraph command or tool (only the prompt advice above), no
 companion-app integration, and no worktree↔issue association. Its
 customize-side contribution is the two values of the shell API's `Cards` page — `activity` on
 the `Card tool` line (or its `Card bash` line, on a shell API older than 0.6.0) and `color` on
 the `Card file` line — which the skill/ODD file cards obey as well, plus a
 third line of its own on that page, [`Card message`](#the-card-message-switch) (`default` |
-`chat`), which gates the user prompt card and the identity line. It adds no command or tool of its own, and the file
+`chat`), which gates the user prompt card and the identity line. And it owns ONE customize surface
+of its own: [`/odd-settings`](#odd-settings-this-packages-own-settings-panel) draws every page this
+package registers, with or without a host, so the six Off/On switches and the `Card style` switch
+are the preferences here and nothing else. It
+contributes no tool to any shell surface, and the file
 picker's `alt+p` and the issues panel's `alt+i` are bound on the host directly
 rather than contributed to any shell surface. There is
-nothing to configure here, and `/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs` and `/tasks` are
-always on: nine commands, and no diagnostics command among them — what the shell API has to say
+nothing else to configure, and `/warp`, `/odd`, `/files`, `/identity`, `/image-generation`, `/video-generation`, `/odd-settings`, `/issues`, `/prs` and `/tasks` are
+always on: ten commands, and no diagnostics command among them — what the shell API has to say
 it says as one notice, once per process (invariant 32). Paths,
 branches and arguments reach `git` and `gh` as fixed argv arrays,
 never as a shell string.

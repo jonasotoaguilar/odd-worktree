@@ -108,8 +108,8 @@ describe('manifest', () => {
     // may hold: its router, its references, its three assets and the Python scripts its workflow
     // runs; T38/T39 (S37, S39) make that router six kind references wide, so the exact file list is
     // pinned below and nothing else can ride along.
-    assert.deepEqual(PKG.files, ['assets', 'extensions', 'lib', 'skills', 'tests', 'README.md'],
-      'files ships assets, extensions, lib, skills, tests and README.md');
+    assert.deepEqual(PKG.files, ['assets', 'docs', 'extensions', 'lib', 'skills', 'tests', 'README.md'],
+      'files ships assets, docs, extensions, lib, skills, tests and README.md');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation', 'video-generation'],
       'exactly two skill directories');

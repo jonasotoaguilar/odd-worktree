@@ -1155,7 +1155,11 @@ Card style  ○ neon ● float ○ cute
 The host's own rows keep the host's `current()` and `action()`, wrapped in exactly two ways:
 `current()` reports `false` while a registered style is selected (one bullet at a time), and
 `action()` also returns the shell API to native rendering (below). The shell API never reimplements
-`neon`/`float` and never writes the host's `card-style.json`.
+`neon`/`float`, and the style selection this line stores never writes the host's `card-style.json`.
+This package's OWN `Card style` switch — the one `/odd-settings` draws, deliberately no provider
+among these rows — is a different choice: it mirrors the host while one runs, and with no host it
+writes that document through `lib/cards/card-style.ts`'s `writeCardStyle` (the `/odd-settings`
+section of `docs/reference.md`).
 
 ### Which surfaces a style reaches
 

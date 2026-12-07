@@ -24,7 +24,7 @@
 // substrate's. Content, order, truncation, the expanded wrapping and the
 // ctrl+o hint are the same text in both styles; only the chrome differs.
 //
-// The two agent tools' own cards belong to lib/worktree-cards.js: only
+// The two agent tools' own cards belong to lib/worktree/worktree-cards.ts: only
 // `worktree_create` and `worktree_list` are registered there, and this module
 // serves one surface — the warp confirmation message.
 //

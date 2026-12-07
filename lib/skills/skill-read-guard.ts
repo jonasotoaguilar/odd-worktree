@@ -1,5 +1,5 @@
 'use strict';
-// invariant 22 (the `bash` guards read text, fail open and add no surface): the
+// One of the `bash` guards (they read text, fail open and add no surface): the
 // skill-read guard, decided from one `bash` command string.
 //
 // A skill file is read with `read`. A reader typed into `bash` — `cat`, `sed -n`, … —
@@ -7,7 +7,7 @@
 // command runs, the call that reads one.
 //
 // The rule, exactly as implemented: the command is split by the package's ONE
-// segmenter (`shellCommandSegments`, `lib/bash-activity.js`), which never splits
+// segmenter (`shellCommandSegments`, `lib/bash/bash-activity.ts`), which never splits
 // inside quotes and keeps a heredoc body in the segment that opened it. Per segment
 // the command position names the program — leading `VAR=value` assignments and the
 // `env`/`time`/`nice` wrappers come before it — and only a program that PRINTS a
@@ -18,7 +18,7 @@
 // segment it appears in.
 //
 // Every non-option argument word of such a program is a path, and the path is a
-// SKILL file when `fileCardIdentity` (`lib/skill-odd-card.js`) says so: that module
+// SKILL file when `fileCardIdentity` (`lib/cards/skill-odd-card.ts`) says so: that module
 // decides on the FOLDERS alone, so a path below a `skills` component is a skill
 // (`~/.agents/skills/x/SKILL.md`, `…/skills/x/references/y.md`) while `docs/SKILL.md`
 // and `notes/SKILL.md` are ordinary files, and a path whose closest marker is `odd` is
@@ -42,9 +42,9 @@
 //
 // Nothing here spawns a child, reads a file or caches anything: the decision is a pure
 // function over the command TEXT, and it never throws, because a throwing `tool_call`
-// handler blocks the tool fail-safe (invariant 22). `ODD_WORKTREE_GUARD=0` — the
+// handler blocks the tool fail-safe. `ODD_WORKTREE_GUARD=0` — the
 // worktree guard's own switch — turns it off, and the guard registers no command, no
-// tool, no option and no setting of its own (invariant 3).
+// tool, no option and no setting of its own.
 
 const path = require('node:path');
 const { shellCommandSegments } = require('../bash/bash-activity.ts');
@@ -386,7 +386,7 @@ function decideSkillReadGuard(command) {
 		}
 		return undefined;
 	} catch {
-		// invariant 22: a command this reader cannot judge simply passes.
+		// A command this reader cannot judge simply passes.
 		return undefined;
 	}
 }

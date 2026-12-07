@@ -1,9 +1,9 @@
 'use strict';
-// S1: ONE decision for the preview scroll bindings the full-screen readers
+// ONE decision for the preview scroll bindings the full-screen readers
 // share, and ONE honest guard about the byte the terminal actually sends.
 //
-// The default pair is ctrl+j/k — the user asked for it to be printed whatever
-// the terminal reports — and the legend names it in both readers. ctrl+shift+j/k
+// The default pair is ctrl+j/k, and the legend names it in both readers
+// whatever the terminal reports. ctrl+shift+j/k
 // and the printable Shift+J/K stay working alternatives for a host that only
 // negotiates the extended keyboard protocol or only delivers printable keys;
 // their hints leave the row so the footer does not list every alias.
@@ -168,8 +168,8 @@ function resolveScrollAction(helpers, data) {
 /**
  * The footer entries for the scroll keys the readers share.
  *
- * The legend always names ctrl+j/k: it is the default pair the user asked to
- * see, and the alternates (ctrl+shift+j/k, PgUp/PgDn, J/K, ctrl+d/u) keep
+ * The legend always names ctrl+j/k, the default pair, and the alternates
+ * (ctrl+shift+j/k, PgUp/PgDn, J/K, ctrl+d/u) keep
  * working without a token. Only the first entry reaches the one collapsed
  * `scroll` token, so the footer stays a single labelled target.
  *

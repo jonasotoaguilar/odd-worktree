@@ -1,6 +1,6 @@
 'use strict';
-// System clipboard writer for the issues viewer (key-consistency S6/K4:
-// `y` copies the issue number, `Y` its URL).
+// System clipboard writer for the issues viewer (`y` copies the issue number,
+// `Y` its URL).
 //
 // Tries the platform clipboard tools in order with fixed argv arrays and
 // NO shell string — the text travels on stdin, never interpolated into a
@@ -30,8 +30,6 @@ const CLIPBOARD_TOOLS = [
 
 let runnerOverride = null;
 
-// Test seam: inject `fn(bin, argv, {text})` (may be sync or async), or
-// `null`/`undefined` to restore the default runner.
 function setClipboardRunner(fn) {
   if (fn === null || fn === undefined) {
     runnerOverride = null;

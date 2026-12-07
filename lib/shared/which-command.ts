@@ -1,7 +1,7 @@
 'use strict';
 // A LOCAL executable lookup: does this process's PATH hold this command?
 //
-// S13 (issues-startup-performance T11): the issues surfaces have to know whether
+// The issues surfaces have to know whether
 // `gh` exists BEFORE they spend a child process finding out. Running a missing
 // binary costs a fork and answers ENOENT, and the answer was already on disk — it
 // is the PATH walk below. So this is the whole probe: stat/access over the

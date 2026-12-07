@@ -1,5 +1,5 @@
 'use strict';
-// S1/S5 (skill-read-full): a skill's or an ODD's Markdown is read WHOLE.
+// A skill's or an ODD's Markdown is read WHOLE.
 //
 // The host's `read` tool takes `offset` and `limit`, and a caller that pages through a
 // long file cuts a skill in half — the half that is read then states an incomplete
@@ -13,7 +13,7 @@
 // Markdown is left byte-identical.
 //
 // "A skill's or an ODD's Markdown" is the file card's identity, reused and never copied
-// (`lib/skill-odd-card.js`): the FOLDER decides, by path components, so
+// (`lib/cards/skill-odd-card.ts`): the FOLDER decides, by path components, so
 // `lib/skillset/notes.md` and `docs/oddity.md` are ordinary files. The host still applies its own read
 // budget (2000 lines or 50 KB); a skill is far below both, and a file that size is not
 // a skill anyone can follow.

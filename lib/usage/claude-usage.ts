@@ -11,7 +11,7 @@
 //
 // The route is undocumented. Only an OAuth access token can call it: a Console `sk-ant-api…` key
 // and a `setup-token` are rejected there, which is why this file never sends one. The credentials
-// file is READ and never refreshed or written (L4): its refresh token is single-use and rotates, so
+// file is READ and never refreshed or written: its refresh token is single-use and rotates, so
 // touching it would silently break the human's `claude` login.
 //
 // The source this file hands the shell is one payload with four keys — `schema`, `provider`,
@@ -54,20 +54,20 @@ const CREDENTIALS_FILE = path.join('.claude', '.credentials.json');
 const CREDENTIALS_PATH_ENV = 'CLAUDE_CREDENTIALS_PATH';
 
 // The two headers that are not cosmetic: the beta flag is what opens the OAuth route, and the
-// `claude-code/<version>` User-Agent keeps it from answering a persistent 429 (L5).
+// `claude-code/<version>` User-Agent keeps it from answering a persistent 429.
 const ANTHROPIC_BETA = 'oauth-2025-04-20';
 const USER_AGENT = 'claude-code/2.0.55';
 
-// A Console key can never call this route (L5), so one is never sent. The prefix is checked, not
+// A Console key can never call this route, so one is never sent. The prefix is checked, not
 // the whole shape: an OAuth access token (`sk-ant-oat…`) passes, a Console key does not.
 const CONSOLE_KEY_PREFIX = 'sk-ant-api';
 
 // The credentials file's `subscriptionType` is an undocumented, unstable value (`pro`/`max`/`team`
-// today). It is printed only when it reads as a plain plan word, never guessed at (S4).
+// today). It is printed only when it reads as a plain plan word, never guessed at.
 const TIER_PATTERN = /^[a-z0-9][a-z0-9_-]{0,23}$/;
 
-// The row name and window labels mirror the shell's own header parser (L3), so a header-driven
-// snapshot and a fetched one draw the same rows.
+// The row name and window labels mirror the shell's own header parser, so a header-driven snapshot
+// and a fetched one draw the same rows.
 const LIMIT_NAME = 'claude';
 
 // The peak schedule this provider rides: the registry entry, not a second copy of its hours.
@@ -161,7 +161,7 @@ function usableToken(value) {
 
 /**
  * Whether the credentials file's scope list rules its token out. A `setup-token` carries no
- * `user:profile` scope and the route answers it with a 403 (L5), so a token whose explicit, non-empty
+ * `user:profile` scope and the route answers it with a 403, so a token whose explicit, non-empty
  * `scopes` array lacks that scope can only produce a failure. A missing or empty array proves nothing —
  * older files do not carry scopes at all — so it keeps the token.
  */
@@ -190,14 +190,14 @@ function normalizeTier(value) {
 
 /**
  * The token to send, first usable candidate wins: the Claude Code credentials file, then the host's
- * own `apiKey`. An expired or scope-less credential is not a usable candidate (L4/L5): this file never
+ * own `apiKey`. An expired or scope-less credential is not a usable candidate: this file never
  * refreshes it, so the request would only fail — and, when nothing else is available, that is reported
  * as `expired-token` or `unusable-token` rather than as a missing one.
  *
  * The same string arriving back from the host is that same rejected credential, not a second chance:
  * sending it again can only produce the same failure, so nothing is sent.
  *
- * The tier travels with the file's token and with nothing else (L6): a token the host held says
+ * The tier travels with the file's token and with nothing else: a token the host held says
  * nothing about which subscription the account is on.
  */
 function resolveToken(apiKey, now) {
@@ -227,7 +227,7 @@ function parseWindow(value, label, windowSeconds) {
   if (!isRecord(value)) return undefined;
   const percent = value.utilization;
   if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) return undefined;
-  // `resets_at: null` is what the route sends while no such window is running (S1): a real window
+  // `resets_at: null` is what the route sends while no such window is running: a real window
   // with nothing used yet, so it parses with no reset instant. The key must be PRESENT and null —
   // absent is drift — and any other non-string value is drift too.
   if (value.resets_at === null) return { label, usedPercent: percent, windowSeconds, resetAt: null };

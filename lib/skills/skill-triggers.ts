@@ -1,26 +1,25 @@
 'use strict';
-// S1-S11 (skill-triggers): a skill declares, next to its `SKILL.md`, the tool calls that should
-// remind the model to read it, and this module turns that declaration into ONE reminder per
-// session, only while the skill is still unread.
+// A skill declares, next to its `SKILL.md`, the tool calls that should remind the model to read it,
+// and this module turns that declaration into ONE reminder per session, only while the skill is still
+// unread.
 //
-// The manifest is DATA (`<baseDir>/hooks/triggers.json`, S1/S2). It is parsed and validated here,
+// The manifest is DATA (`<baseDir>/hooks/triggers.json`). It is parsed and validated here,
 // and nothing under a skill directory is ever executed: a skill can arrive from an npm or git
 // package, another repository or a project, so running discovered code at session start would run
 // third-party code with the session's privileges on every start. A missing, unreadable,
-// unparseable or invalid file is SILENT and contributes NO trigger at all (S8): the reminder is
+// unparseable or invalid file is SILENT and contributes NO trigger at all: the reminder is
 // advisory, so a bad manifest costs the reminder and nothing else, never a tool call.
 //
-// The manifest is keyed by TOOL (S3/S11). `bash` entries match the whole command text; `read`,
+// The manifest is keyed by TOOL. `bash` entries match the whole command text; `read`,
 // `write` and `edit` entries match the PATH the call names, as a glob — `**/auth/**` for a folder,
 // `login.*` for a file name wherever it lives, and `docs/*.md` for that folder in THIS checkout or in
 // any other, because the glob is matched against the path's own segments, so which checkout the file
 // lives in does not decide — the session relative form is tried beside them, for the patterns that
-// name it. `prompt` entries match a PHRASE of the user's
-// prompt, whole words only. Every tool entry declares WHEN it acts: `before` runs on the call's
-// preflight and refuses it once, so the
-// skill is read BEFORE the command or the write; `after` runs on its result and sends a message.
-// `after` is the default because most triggers describe what just happened; a skill that needs both
-// declares two entries, one per moment.
+// name it. `prompt` entries match a PHRASE of the user's prompt, whole words only. Every tool entry
+// declares WHEN it acts: `before` runs on the call's preflight and refuses it once, so the skill is
+// read BEFORE the command or the write; `after` runs on its result and sends a message. `after` is
+// the default because most triggers describe what just happened; a skill that needs both declares two
+// entries, one per moment.
 //
 // Nothing here is a regular expression a skill author supplies, and neither are the command
 // fragments: a `bash` fragment is a literal substring of the command, and a `prompt` fragment is a
@@ -28,18 +27,17 @@
 // collapsed, and a phrase's edges must fall on a word boundary,
 // so `pr` is not read inside `chained-pr`. Both are because an author-supplied pattern runs
 // synchronously inside an awaited handler where one catastrophic backtrack stalls the run and no
-// length cap bounds the time. A path entry is a glob the author
-// writes as data and this module walks (S11), never a pattern handed to a regex engine — the same
-// reason, one layer down.
+// length cap bounds the time. A path entry is a glob the author writes as data and this module walks,
+// never a pattern handed to a regex engine — the same reason, one layer down.
 //
-// A skill ends in exactly one of three states per session (S5): `pending` (still worth reminding),
-// `read` (the session read the `SKILL.md` or invoked `/skill:<name>`, S6) or `notified` (the
-// reminder was already sent). Only `pending` is ever matched, the skill is REMOVED from the index
-// on either transition so the matchers never visit it again, and a session with nothing pending
-// returns before matching anything. Both signals are exact, which invariant 22 makes safe: a
-// `bash` reader pointed at a skill file is refused and redirected to the `read` tool.
+// A skill ends in exactly one of three states per session: `pending` (still worth reminding),
+// `read` (the session read the `SKILL.md` or invoked `/skill:<name>`) or `notified` (the reminder was
+// already sent). Only `pending` is ever matched, the skill is REMOVED from the index on either
+// transition so the matchers never visit it again, and a session with nothing pending returns before
+// matching anything. Both signals are exact: the `bash` guards refuse a reader pointed at a skill file
+// and redirect it to the `read` tool.
 //
-// Skills whose frontmatter sets `disable-model-invocation: true` contribute no reminder (S9):
+// Skills whose frontmatter sets `disable-model-invocation: true` contribute no reminder:
 // Pi already told the model not to select them on its own.
 //
 // Everything here is pure over its arguments: no host import, no file read outside the injected
@@ -51,11 +49,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-/** The manifest's own location below a skill's `baseDir` (S1). */
+/** The manifest's own location below a skill's `baseDir`. */
 const MANIFEST_DIR = 'hooks';
 const MANIFEST_NAME = 'triggers.json';
 
-/** The keys this version understands (S3, S11); any other key rejects the manifest. */
+/** The keys this version understands; any other key rejects the manifest. */
 const BASH_KIND = 'bash';
 const READ_KIND = 'read';
 const WRITE_KIND = 'write';
@@ -65,22 +63,22 @@ const PROMPT_KIND = 'prompt';
 const PATH_KINDS = Object.freeze([READ_KIND, WRITE_KIND, EDIT_KIND]);
 const KINDS = Object.freeze([BASH_KIND, ...PATH_KINDS, PROMPT_KIND]);
 
-/** The two moments a tool entry can act at (S10): the preflight or the result. */
+/** The two moments a tool entry can act at: the preflight or the result. */
 const WHEN_BEFORE = 'before';
 const WHEN_AFTER = 'after';
 const WHENS = Object.freeze([WHEN_BEFORE, WHEN_AFTER]);
 
-/** How Pi spells an invocation of a skill: the input that starts with this is a read (S6). */
+/** How Pi spells an invocation of a skill: the input that starts with this is a read. */
 const INVOCATION_PREFIX = '/skill:';
 
 /**
- * S8: the largest manifest read. A manifest is a handful of entries; anything past this is not one,
+ * The largest manifest read. A manifest is a handful of entries; anything past this is not one,
  * and reading it synchronously inside an awaited handler is work nobody asked for.
  */
 const MAX_MANIFEST_BYTES = 16 * 1024;
 
 /**
- * S8: a manifest's text, or `null` when the path is not a small REGULAR file. Everything is decided
+ * A manifest's text, or `null` when the path is not a small REGULAR file. Everything is decided
  * on ONE open descriptor: `open` accepts a non-blocking open so a FIFO cannot wait for a writer,
  * `fstat` answers for the inode actually opened — a pathname stat/read pair lets the file be
  * replaced or grown in between — and the read stops one byte past the cap, so a file that grows
@@ -120,7 +118,7 @@ function nonEmptyString(value) {
 }
 
 /**
- * S6: the host expands a leading `~` before a tool sees a path, so the same expansion here keeps a
+ * The host expands a leading `~` before a tool sees a path, so the same expansion here keeps a
  * path comparison honest. Nothing else is expanded or read.
  */
 function expandHome(value) {
@@ -130,7 +128,7 @@ function expandHome(value) {
 }
 
 /**
- * S11: whether one path glob fits one text. `**` spans any depth, `*` and `?` stay inside one
+ * Whether one path glob fits one text. `**` spans any depth, `*` and `?` stay inside one
  * segment, and everything else is literal. This is a memoized walk over (pattern, text) pairs and NOT
  * a compiled regular expression: translating `**` to `.*` would hand an author-supplied document a
  * backtracking engine inside an awaited handler, the exact defect the `prompt` kind had, and a pattern
@@ -161,7 +159,7 @@ function globMatches(pattern, text) {
 }
 
 /**
- * S11: whether a glob fits the path a call names. The entry is matched against the ABSOLUTE path and
+ * Whether a glob fits the path a call names. The entry is matched against the ABSOLUTE path and
  * against EVERY SUFFIX of it that starts at a path-segment boundary, so `docs/*.md` means that folder
  * in this checkout or in any other one — a worktree, a sibling repository — and `login.*` means a file
  * called `login.<ext>` anywhere, since the file NAME is the last of those suffixes. A suffix is never a
@@ -212,7 +210,7 @@ function ruleList(value) {
   return rules;
 }
 
-/** `prompt` is a plain list of literals: it has no before/after, only a run start (S3). */
+/** `prompt` is a plain list of literals: it has no before/after, only a run start. */
 function fragmentList(value) {
   if (Array.isArray(value) === false) return null;
   for (const item of value) {
@@ -222,7 +220,7 @@ function fragmentList(value) {
 }
 
 /**
- * S2/S8: the manifest as one list per kind, or `null` for a file that must contribute nothing.
+ * The manifest as one list per kind, or `null` for a file that must contribute nothing.
  * Unknown keys reject the WHOLE document, inside an entry too; a kind the file leaves out is empty.
  */
 function parseTriggersManifest(text) {
@@ -254,11 +252,11 @@ function emptyManifest() {
 }
 
 /**
- * The trigger index (S1/S3/S8/S9/S11): one entry per eligible skill, in the order Pi handed them
- * in, frozen, with every entry compiled once — a `bash` fragment lowercased, a path glob as a
- * regular expression, a prompt fragment lowercased. A skill whose manifest is missing, unreadable
- * or invalid still gets an entry, but with no triggers, so it is silent and costs nothing. A skill
- * with no name or no paths is skipped, and a `disable-model-invocation` skill never enters.
+ * The trigger index: one entry per eligible skill, in the order Pi handed them in, frozen, with every
+ * entry settled once — a `bash` and a `prompt` fragment folded to the form the matcher compares in, a
+ * path glob left as its author wrote it. A skill whose manifest is missing, unreadable or invalid
+ * still gets an entry, but with no triggers, so it is silent and costs nothing. A skill with no name
+ * or no paths is skipped, and a `disable-model-invocation` skill never enters.
  *
  * `readManifest` is the seam every suite injects; it defaults to the bounded descriptor read.
  */
@@ -274,23 +272,23 @@ function buildTriggerIndex(skills, options) {
       if (nonEmptyString(filePath) === false) continue;
       if (nonEmptyString(baseDir) === false) continue;
       if (skill.disableModelInvocation === true) continue;
-      // S8: one call, one decision. The reader owns the regular-file and size rules, so no
-      // pathname is ever checked and then read separately.
+      // One call, one decision. The reader owns the regular-file and size rules, so no pathname is
+      // ever checked and then read separately.
       const text = readManifest(manifestFileIn(baseDir));
       const manifest = typeof text === 'string' ? parseTriggersManifest(text) : null;
       const read = manifest === null ? emptyManifest() : manifest;
       const rulesOf = (kind) => Object.freeze(read[kind].map((rule) => Object.freeze({
         when: rule.when,
-        // A path entry stays the pattern its author wrote; the matcher walks it (S11).
+        // A path entry stays the pattern its author wrote; the matcher walks it.
         fragments: Object.freeze(rule.match.map((fragment) =>
           (PATH_KINDS.includes(kind) ? fragment : fold(fragment)))),
       })));
       index.push(Object.freeze({
         name,
-        // S4: the reminder names this exact path, as Pi loaded it.
+        // The reminder names this exact path, as Pi loaded it.
         path: filePath,
-        // S6: the comparison path, resolved against the skill's own directory so a relative
-        // `filePath` needs no process state and an absolute one is taken as written.
+        // The comparison path, resolved against the skill's own directory so a relative `filePath`
+        // needs no process state and an absolute one is taken as written.
         absPath: path.resolve(baseDir, filePath),
         bash: rulesOf(BASH_KIND),
         read: rulesOf(READ_KIND),
@@ -299,14 +297,14 @@ function buildTriggerIndex(skills, options) {
         prompt: Object.freeze(read.prompt.map((fragment) => fold(fragment))),
       }));
     } catch {
-      // S8: an unreadable manifest contributes no trigger and never breaks its siblings.
+      // An unreadable manifest contributes no trigger and never breaks its siblings.
     }
   }
   return index;
 }
 
 /**
- * The per-session state machine (S5). `pending` holds only skills that are still worth matching;
+ * The per-session state machine. `pending` holds only skills that are still worth matching;
  * `settled` remembers the names that are `read` or `notified` — including a `/skill:<name>` the
  * user typed BEFORE the skill list was known — and `known` remembers every skill the index already
  * judged, so a session reads each manifest at most once.
@@ -315,7 +313,7 @@ function createTriggerSession() {
   return { pending: new Map(), settled: new Set(), known: new Set() };
 }
 
-/** S5: whether any skill is still `pending`; nothing else is ever matched. */
+/** Whether any skill is still `pending`; nothing else is ever matched. */
 function hasPending(session) {
   try {
     return isPlainObject(session) && session.pending instanceof Map && session.pending.size > 0;
@@ -325,7 +323,7 @@ function hasPending(session) {
 }
 
 /**
- * S4/S5: the text Pi delivers, composed for the WHOLE moment: one sentence naming every skill that
+ * The text Pi delivers, composed for the WHOLE moment: one sentence naming every skill that
  * matched together, each with the exact `SKILL.md` path the session still has to read. Two skills
  * matched by one command are one instruction, not two messages. The sentence states no condition,
  * because it only fires for a skill this session never read.
@@ -340,8 +338,8 @@ function reminderText(reminders) {
 }
 
 /**
- * S4: the record of one reminder — the skill's name and its path, which is all the sentence needs.
- * A reminder settles the skill (S5) and prunes it from the index, so no later match reaches it.
+ * The record of one reminder — the skill's name and its path, which is all the sentence needs.
+ * A reminder settles the skill and prunes it from the index, so no later match reaches it.
  */
 function remind(session, entry) {
   session.pending.delete(entry.name);
@@ -359,9 +357,9 @@ function setSkills(session, skills, options) {
   const added = [];
   try {
     if (isPlainObject(session) === false || session.pending instanceof Map === false) return added;
-    // S5/S8: the filter comes FIRST, so a skill this session already judged never reaches the
-    // index. That is what keeps each manifest read at most once per session, instead of once per
-    // run: `buildTriggerIndex` reads `<baseDir>/hooks/triggers.json` synchronously.
+    // The filter comes FIRST, so a skill this session already judged never reaches the index. That
+    // is what keeps each manifest read at most once per session, instead of once per run:
+    // `buildTriggerIndex` reads `<baseDir>/hooks/triggers.json` synchronously.
     const fresh = (Array.isArray(skills) ? skills : []).filter((skill) =>
       isPlainObject(skill) && nonEmptyString(skill.name) && session.known.has(skill.name) === false);
     if (fresh.length === 0) return added;
@@ -374,16 +372,16 @@ function setSkills(session, skills, options) {
       session.pending.set(entry.name, entry);
       added.push(entry.name);
     }
-    // S5: a skill whose manifest was MISSING or unreadable produced no entry at all, so it has to be
+    // A skill whose manifest was MISSING or unreadable produced no entry at all, so it has to be
     // marked here as well — `known` is what keeps a broken manifest from being re-read on every run.
     for (const skill of fresh) session.known.add(skill.name);
   } catch {
-    // S8: a list this module cannot read leaves the session exactly as it was.
+    // A list this module cannot read leaves the session exactly as it was.
   }
   return added;
 }
 
-/** The skill name an input invokes, or `null`: `input.startsWith("/skill:<name>")` (S6). */
+/** The skill name an input invokes, or `null`: `input.startsWith("/skill:<name>")`. */
 function invokedSkillName(text) {
   if (typeof text !== 'string' || text.startsWith(INVOCATION_PREFIX) === false) return null;
   const rest = text.slice(INVOCATION_PREFIX.length);
@@ -393,7 +391,7 @@ function invokedSkillName(text) {
 }
 
 /**
- * S6: a successful read that resolves to a skill's `SKILL.md` marks that skill `read`. A read of
+ * A successful read that resolves to a skill's `SKILL.md` marks that skill `read`. A read of
  * any other path settles nothing, so the reminder stays available. `cwd` resolves a relative read
  * path the way the `read` tool received it, and a `~` the host expanded is expanded here too.
  */
@@ -417,7 +415,7 @@ function noteSkillRead(session, readPath, cwd) {
 }
 
 /**
- * S3/S5/S6: one user input, and the ONLY thing it decides is an invocation. An input that starts
+ * One user input, and the ONLY thing it decides is an invocation. An input that starts
  * with `/skill:<name>` is a read of that skill, so it is settled before anything is matched (a
  * not-yet-known name too, which the next skill list then skips). The prompt entries are NOT matched
  * here: this event fires before a turn exists, so its only possible delivery is a steered message
@@ -433,12 +431,12 @@ function noteUserInput(session, text) {
       session.settled.add(invoked);
     }
   } catch {
-    // S8: an input is never stopped by a reminder rule.
+    // An input is never stopped by a reminder rule.
   }
 }
 
 /**
- * S3: the form every `bash` and `prompt` fragment is compared in, and the form the command or the
+ * The form every `bash` and `prompt` fragment is compared in, and the form the command or the
  * prompt is compared in: lowercase, without accents, and with every run of whitespace collapsed to
  * one space. `armá la cadena` and `arma    la cadena` are the same request, and nobody should have
  * to know whether the person typed the accent or a second space. A path kind is never folded: a path
@@ -454,13 +452,13 @@ function fold(value) {
 }
 
 /**
- * S3: the characters that make a WORD, and so keep a `prompt` fragment from matching inside one. A
+ * The characters that make a WORD, and so keep a `prompt` fragment from matching inside one. A
  * hyphen belongs to the word on purpose: `chained-pr` names a skill rather than saying "pr".
  */
 const WORD_CHAR = /[\p{L}\p{N}_-]/u;
 
 /**
- * S3: whether a `prompt` fragment is one PHRASE of the text. The fragment is literal, but both of
+ * Whether a `prompt` fragment is one PHRASE of the text. The fragment is literal, but both of
  * its edges must fall on a boundary: `pr` matches "abrí el pr" and "¿pr?" and never "chained-pr",
  * whose hyphen glues it to the word before it. A phrase an author writes with hyphens or spaces
  * matches exactly as written.
@@ -478,12 +476,12 @@ function phraseMatches(text, fragment) {
 }
 
 /**
- * S3/S5: every pending skill whose `prompt` entries match one text, each settling as it matches.
+ * Every pending skill whose `prompt` entries match one text, each settling as it matches.
  * The `prompt` kind has no moment: it is judged at the run start, never before or after a tool.
  */
 function matchPrompts(session, text) {
   const reminders = [];
-  // S5: once nothing is pending, nothing is matched at all.
+  // Once nothing is pending, nothing is matched at all.
   if (hasPending(session) === false) return reminders;
   if (typeof text !== 'string' || text.length === 0) return reminders;
   const subject = fold(text);
@@ -494,7 +492,7 @@ function matchPrompts(session, text) {
 }
 
 /**
- * S3/S5: the `prompt` entries of the run that is about to start. The run's own `before_agent_start`
+ * The `prompt` entries of the run that is about to start. The run's own `before_agent_start`
  * calls this AFTER its skill list is read, which is the only place the FIRST prompt of a session
  * can be judged: `input` runs before a turn exists, so on that first prompt nothing is pending yet.
  */
@@ -508,7 +506,7 @@ function notePrompt(session, text) {
 }
 
 /**
- * S3/S5/S10: every pending skill whose `bash` entries match one command at one moment. The whole
+ * Every pending skill whose `bash` entries match one command at one moment. The whole
  * command text decides, case- and accent-insensitively, and a command that FAILED still matched: it
  * ran. A `before` match returns at most ONE skill, because the caller refuses the call once and two
  * skills naming the same command refuse it in turn instead of burying the reason.
@@ -526,13 +524,13 @@ function matchCommands(session, when, command) {
       }
     }
   } catch {
-    // S8: a command the matcher cannot judge reminds nobody and never breaks the call.
+    // A command the matcher cannot judge reminds nobody and never breaks the call.
   }
   return reminders;
 }
 
 /**
- * S11: every pending skill whose entry for `tool` matches the path a call names, at one moment.
+ * Every pending skill whose entry for `tool` matches the path a call names, at one moment.
  * Same shape as `matchCommands`: a `before` match is one skill, because it becomes one refusal.
  */
 function matchPaths(session, tool, when, rawPath, cwd) {
@@ -547,27 +545,27 @@ function matchPaths(session, tool, when, rawPath, cwd) {
       }
     }
   } catch {
-    // S8: a path the matcher cannot judge reminds nobody and never breaks the call.
+    // A path the matcher cannot judge reminds nobody and never breaks the call.
   }
   return reminders;
 }
 
-/** S10: a `bash` command ABOUT to run; the caller refuses the call with the reminder as the reason. */
+/** A `bash` command ABOUT to run; the caller refuses the call with the reminder as the reason. */
 function noteBashCall(session, command) {
   return matchCommands(session, WHEN_BEFORE, command);
 }
 
-/** S3/S5: a `bash` command that already ran; the caller sends the reminder as a steered message. */
+/** A `bash` command that already ran; the caller sends the reminder as a steered message. */
 function noteBashCommand(session, command) {
   return matchCommands(session, WHEN_AFTER, command);
 }
 
-/** S10/S11: a `read`/`write`/`edit` call ABOUT to run; the caller refuses it once. */
+/** A `read`/`write`/`edit` call ABOUT to run; the caller refuses it once. */
 function noteToolCall(session, tool, inputPath, cwd) {
   return matchPaths(session, tool, WHEN_BEFORE, inputPath, cwd);
 }
 
-/** S11: a `read`/`write`/`edit` call that already ran; the caller sends the reminder. */
+/** A `read`/`write`/`edit` call that already ran; the caller sends the reminder. */
 function noteToolResult(session, tool, inputPath, cwd) {
   return matchPaths(session, tool, WHEN_AFTER, inputPath, cwd);
 }

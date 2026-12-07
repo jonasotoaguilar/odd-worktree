@@ -1,7 +1,7 @@
 'use strict';
 // The peak-schedule engine: when a provider is peak-priced, and when that answer changes.
 //
-// A provider comes from `lib/peak-providers.js` and carries the schedule: `windows` are half-open
+// A provider comes from `lib/shared/peak-providers.ts` and carries the schedule: `windows` are half-open
 // `[startHour, endHour)` pairs of hours in `zone`, `weekdaysOnly` drops Saturday and Sunday, and
 // `zone` is the zone the provider publishes those hours in. DeepSeek publishes UTC hours, Anthropic
 // publishes Pacific ones, and the difference is not cosmetic: 05:00-11:00 Pacific is 12:00-18:00 UTC

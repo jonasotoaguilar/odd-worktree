@@ -1,10 +1,10 @@
 'use strict';
-// The `file` DESIGN: the second `registerToolDesign` line this package contributes, over `write` and
-// `edit`, drawn as an IDE pane in the ACTIVE THEME's own roles.
+// The `file` DESIGN: the `registerToolDesign` line this package contributes over `write` and `edit`,
+// drawn as an IDE pane in the ACTIVE THEME's own roles.
 //
-// It is the same shape as `lib/bash-design.js`: a registration on the shell API's published
-// API, not a renderer. The shell API owns Pi's one `registerToolRenderer` resolver, builds the HOST's
-// own card and hands this module the rows that card drew:
+// It is the shape `lib/bash/bash-design.ts` has: a registration on the shell API's published API, not
+// a renderer. The shell API owns Pi's one `registerToolRenderer` resolver, builds the HOST's own card
+// and hands this module the rows that card drew:
 //
 //     apply(lines, { width, tool, theme, part, render }) -> lines
 //
@@ -21,7 +21,7 @@
 //     `extensions/odd-worktree-tools.ts` hands over, exactly the one `/files` uses). Collapsed shows
 //     the host's own budget (ten lines) and states the rest in a fold row; `ctx.render.expanded`
 //     shows all of it. The pane is measured and clipped to the width it draws at as PLAIN text and
-//     painted afterwards (invariant 17), so no painted row is ever measured or clipped.
+//     painted afterwards, so no painted row is ever measured or clipped.
 //
 //     WHERE it draws is the host's shape, not this module's. Gentle Shell's quiet tool card is
 //     `renderShell: "self"` and splits one card across the two halves: the CALL rows are the frame's
@@ -39,20 +39,20 @@
 //     same `N │ code` gutter the write pane draws, and a line the call DELETED wears the theme's
 //     `toolDiffRemoved` and a line it ADDED `toolDiffAdded` as the one FOREGROUND paint of its whole
 //     row — marker, line number, the `│` divider and the code in one run — so the change is the
-//     line's own text colour and never a background band behind it (S1). A changed row carries no
+//     line's own text colour and never a background band behind it. A changed row carries no
 //     syntax colour of its own. A context row keeps the gutter, the divider and the code highlighted
 //     with the language `args.path` names; a hunk header is `muted`. Every row is measured as PLAIN
 //     text and its code clipped to what the divider leaves, so the row keeps the width the host gave
 //     it and its own padding out to the host's chrome, and the transform is idempotent: a row
 //     already wearing this paint — divider included — comes back byte-identical.
 //
-// S6: every shell API member stays optional and defensive. A shell API without `registerToolDesign`, or
-// one older than the release that can take a second line on these two tools (0.9.0, whose per-
+// Every shell API member stays optional and defensive. A shell API without `registerToolDesign`, or one
+// older than the release that can take a second line on these two tools (0.9.0, whose per-
 // (`line`, `tool`) claim is what lets `file` and `activity` both name a write), registers NOTHING: the
 // host keeps drawing its own card and no value is offered for a row the shell API would refuse.
 //
 // Nothing here writes a colour: every colour is a theme role handed to `theme.fg`, every throw
-// degrades to the host's rows, and a path the FILE card claims (`lib/skill-odd-card.js`) is left
+// degrades to the host's rows, and a path the FILE card claims (`lib/cards/skill-odd-card.ts`) is left
 // exactly as the host drew it.
 
 const { charColumns, textColumns, visibleChars } = require('../bash/bash-frame.ts');
@@ -60,8 +60,8 @@ const { fileCardIdentity } = require('../cards/skill-odd-card.ts');
 
 // The shell API line this design is the value of. The shell API names the row `Card <line>` — `Card file`.
 const LINE_NAME = 'file';
-// The key the line had before the rename to `file`. A choice stored there is carried over ONCE, by
-// `seedDiffDesignSelection`; the old key itself is read and left exactly as it was found.
+// The line's previous key: a choice stored under `diff` is carried over ONCE, by
+// `seedDiffDesignSelection`, and the old key itself is read and left exactly as it was found.
 const LEGACY_LINE_NAME = 'diff';
 // The tools the line covers: the two that change a file.
 const WRITE_TOOL = 'write';
@@ -72,7 +72,7 @@ const EDIT_TOOL = 'edit';
 const LINE_VERSION = [0, 9, 0];
 // Stable across loads and unique per line: a reload replaces this design, never stacks one.
 const FILE_DESIGN_ID = 'odd-worktree.file';
-// The id that same stored choice named before the rename: the carry-over maps it to `FILE_DESIGN_ID`.
+// The design id that same stored choice carries from before: the carry-over maps it to `FILE_DESIGN_ID`.
 const LEGACY_DESIGN_ID = 'odd-worktree.diff';
 // The value the user reads on the shell API's line, next to the reserved `default`.
 const DIFF_DESIGN_LABEL = 'color';
@@ -91,7 +91,7 @@ const TRAILING_CHROME = new Set(['│', '▎', '|', '┃', '║', '╮', '╯'])
 
 // The shell API keeps ONE persisted value per line in its own store (`bridge-tool-designs` ->
 // `selections` -> `{ "$lines": { "file": <design id> } }`, documented in the shell API's contract). It
-// has no notion of a default design: an absent value reads `native`. S8: nothing this package adds to
+// has no notion of a default design: an absent value reads `native`. Nothing this package adds to
 // `/gentle:customize` selects itself on a first run, so this module writes NOTHING there until the
 // human picks a value — a first run reads `native`, the row's own `default`.
 const LEGACY_TOOL_DESIGN_STORE_ID = 'bridge-tool-designs';
@@ -102,8 +102,6 @@ const SHELL_LINES_KEY = '$lines';
 // renderer and the host's highlighter resolves the global theme on every call, so a cached row — or a
 // cached escape — is a function of state this module cannot key (see `highlightLines` and
 // `applyDiffDesign`). The card re-renders only while a call streams or when something repaints.
-
-// ---- plain text, measured before it is painted (invariant 17) ----
 
 /** A row's visible characters, every escape dropped. */
 function plainOf(row) {
@@ -148,11 +146,10 @@ function callPath(args) {
   return undefined;
 }
 
-// ---- the host's highlighter, through the seam this package already wraps for `/files` ----
-
 /**
- * The language `path` names, or `undefined`. The seam is `filesAgentSeam`'s: `getLanguageFromPath`
- * answers a language only when Pi knows one, and every throw degrades to no language at all.
+ * The language `path` names, or `undefined`. The seam is `filesAgentSeam`'s — the one `/files` uses —
+ * and its `getLanguageFromPath` answers a language only when Pi knows one; every throw degrades to
+ * no language at all.
  */
 function languageOf(path, seam) {
   try {
@@ -172,7 +169,7 @@ function languageOf(path, seam) {
  * than it was given. A paint never changes what the row says, so a line count or a text that
  * disagrees is not a paint and the caller draws plain text instead.
  *
- * S1: NOT memoized, deliberately. The host's highlighter resolves the ACTIVE theme on every call, so
+ * NOT memoized, deliberately. The host's highlighter resolves the ACTIVE theme on every call, so
  * its answer is a function of the theme as well as of the text — and a theme is a live object Pi can
  * switch under a renderer, with roles this module cannot enumerate to fingerprint. A cache keyed on
  * (seam, language, text) would therefore hand a switched theme the syntax escapes of the old one,
@@ -193,8 +190,6 @@ function highlightLines(text, language, seam) {
     return undefined;
   }
 }
-
-// ---- the `write` pane ----
 
 /** The content a write draws, tabs expanded and trailing blank lines dropped, exactly as the host does. */
 function contentLines(content) {
@@ -231,7 +226,7 @@ function headingRow(path, total, width, theme) {
   }
   if (keepsCount) {
     const gap = Math.max(1, width - used - countColumns);
-    // S2: the count wears `muted`, the same role the skill/ODD file card's heading gives its own
+    // The count wears `muted`, the same role the skill/ODD file card's heading gives its own
     // `(n lines)` and `(+n · -m)`: one role for a line count, in both cards of one package.
     row += `${' '.repeat(gap)}${paint(theme, 'muted', count)}`;
     used += gap + countColumns;
@@ -437,8 +432,6 @@ function writeCallRows(lines, ctx, render, seam) {
   return unframedPane(lines, ctx, render, seam) ?? [...lines];
 }
 
-// ---- the `edit` diff, recoloured ----
-
 const HUNK = /^@@/u;
 // The marker and the line number of a row the host numbered. A NUMBER is required: `renderDiff`
 // always states one, and a row the host wrapped onto a continuation row states neither (the wrap
@@ -450,8 +443,8 @@ const CONTEXT = /^(\d+)\s/u;
 const HUNK_TOKEN = /^@@.*?@@/u;
 // The rule between a line-number gutter and its code, exactly the one the write pane's `codeRow`
 // draws: `${number} │ ${code}`. It is read back off a row's PLAIN text, so a row this design already
-// divided is divided no further (S12/S14) — which is also this design's one plain-text ambiguity: a
-// row whose own code begins with `│ ` is read as one that already wears the divider.
+// divided is divided no further — which is also this design's one plain-text ambiguity: a row whose
+// own code begins with `│ ` is read as one that already wears the divider.
 const DIVIDER = '│';
 const DIVIDER_TAIL = `${DIVIDER} `;
 const DIVIDER_RUN = ` ${DIVIDER_TAIL}`;
@@ -460,7 +453,7 @@ const LEADING_CHROME = new Set([' ', '│', '▎', '|', '┃', '║']);
 // The paint that governs the span this design repaints stands at that span's two edges: the escapes
 // that OPEN it are the last ones before the span, and the RESET that closes it is the first one
 // after. Both belong to a span that is rebuilt from the row's plain text, so dropping them is what
-// makes a second pass a no-op (S8b) instead of a row carrying every escape twice. The opening run is
+// makes a second pass a no-op instead of a row carrying every escape twice. The opening run is
 // dropped whole, which is what a row this design already painted needs: its own last escape there.
 // The closing run is dropped only while it CLEARS a state, because a frame cell's own paint starts
 // there too (`\u001b[32m│`) and is the host's to keep.
@@ -531,9 +524,9 @@ const SGR_AT = /\u001b\[([0-9;]*)m/uy;
  * the host's own tail (its frame cells and the reset they carry). `columns` is the padding's width,
  * which is what a row with no slack needs to know before it can be divided.
  *
- * S1: the padding is read as WHITESPACE and every SGR that CLEARS a state inside it is dropped with
- * it: the reset that closes the span this design rebuilds can land after the row's text — the host's
- * own, and the background reset a row painted by an older build of this design still carries — and,
+ * The padding is read as WHITESPACE and every SGR that CLEARS a state inside it is dropped with it:
+ * the reset that closes the span this design rebuilds can land after the row's text — the host's own,
+ * and the background reset a row painted by an older build of this design still carries — and,
  * like the reset the host puts right after the content, it belongs to that span. A paint that OPENS a
  * state instead is the host's own and stops the scan, so the tail keeps it.
  */
@@ -567,19 +560,19 @@ function giveBack(padding, drop) {
  * One diff row with this design's drawing on it: the line-number gutter, the divider the write pane
  * draws, and the code. A row that states a DELETION is painted whole in `toolDiffRemoved` and one
  * that states an ADDITION whole in `toolDiffAdded` — marker, number, divider and code in one
- * FOREGROUND run — because the role's colour is the whole point (S1), so neither carries a syntax
- * colour of its own and neither paints a background band: the row's own padding stays the host's,
+ * FOREGROUND run — because the role's colour is the whole point — so neither carries a syntax colour
+ * of its own and neither paints a background band: the row's own padding stays the host's,
  * out to the chrome the host drew. A CONTEXT row keeps the gutter, the divider in the role the write
  * pane paints its own, and the code in the highlighter's roles. A hunk header states no line, so it
  * has no gutter to divide and keeps today's drawing. Every other cell of the host's row — the frame
  * and the tail it carries — is the host's, byte for byte, and a row that is not a diff row comes
  * back untouched.
  *
- * S12: the divider costs two columns, and they come out of the row's own padding, so the row keeps
- * the width the host gave it; a row with no padding to give back loses the tail of its CODE to a
- * PLAIN clip (never a cut through a painted string, invariant 17), never the frame.
+ * The divider costs two columns, and they come out of the row's own padding, so the row keeps the
+ * width the host gave it; a row with no padding to give back loses the tail of its CODE to a PLAIN
+ * clip (never a cut through a painted string), never the frame.
  *
- * S8b/S14: the row is RECOGNISED and MEASURED through its plain text (`visibleChars` drops every SGR
+ * The row is RECOGNISED and MEASURED through its plain text (`visibleChars` drops every SGR
  * sequence), the span that carries the gutter and the code is rebuilt from that plain text, and the
  * two SGR runs that stand immediately beside that span are dropped — one is the host's own paint of
  * that span, the other is this design's own `theme.fg` codes when the row it is handed was already
@@ -620,9 +613,9 @@ function recolourDiffRow(row, spec) {
   if (room - headColumns < 1) return row;
   const tailText = rest.slice(match[0].length);
   // A row this design already divided wears the rule right after its number: read it back, so the
-  // second pass rebuilds the same row instead of adding a second divider (S14).
+  // second pass rebuilds the same row instead of adding a second divider.
   const code = tailText.startsWith(DIVIDER_TAIL) ? tailText.slice(DIVIDER_TAIL.length) : tailText;
-  // S15: a line the host wrapped states the rest of it on rows this design drops. The row is drawn
+  // A line the host wrapped states the rest of it on rows this design drops. The row is drawn
   // from the WHOLE line, so it fills its width like the write pane's and ends in the ellipsis that
   // pane writes for a line that did not fit.
   const whole = joinWrapped(code, rest, spec.rest ?? [], room);
@@ -631,8 +624,8 @@ function recolourDiffRow(row, spec) {
   const clipped = overflow;
   const shown = overflow ? clipPlain(base, room - headColumns) : base;
   const slack = Math.max(0, room - headColumns - textColumns(shown));
-  // S1: a changed row is its TEXT in ONE role — marker, number, divider and code — because the
-  // role's colour is the whole point. No background is painted, so the row keeps the host's own
+  // A changed row is its TEXT in ONE role — marker, number, divider and code — because the role's
+  // colour is the whole point. No background is painted, so the row keeps the host's own
   // padding and tail: it is still as wide as the host drew it and still ends in the host's chrome.
   let body;
   if (role !== undefined) {
@@ -706,8 +699,6 @@ function joinWrapped(code, rowText, rest, room) {
   return whole;
 }
 
-// ---- the edit heading: what the call changed ----
-
 // The heading the host draws for an `edit`: its frame cells, an optional icon, the tool and the path.
 const EDIT_HEADING = /^[╭─\s▎│]*(?:✎\s*)?edit\s+\S+/u;
 // The most cells the line comparison may fill; a bigger block is counted without one.
@@ -771,8 +762,8 @@ function sgrInForce(text) {
 }
 
 /**
- * The host's heading row with `count` written after the path, in the `muted` role (S2: the role the
- * skill/ODD card's own counts wear, so the two cards read alike). The columns come
+ * The host's heading row with `count` written after the path, in the `muted` role the skill/ODD
+ * card's own counts wear, so the two cards read alike. The columns come
  * out of the rule (or the padding) that follows the path, so the row keeps its width and the frame
  * does not move; a heading with no room for it, or whose filler carries a paint of its own, is the
  * host's. A heading that already wears a count has no filler right after its path, so it is a no-op.
@@ -795,12 +786,12 @@ function headingWithCount(row, count, theme) {
 }
 
 /**
- * Every row of an `edit` card, recoloured and divided. Idempotent (S8b/S14): each row is read as its
- * PLAIN text and rebuilt from it, divider included, so a row already wearing this drawing states the
- * same visible characters and comes back byte for byte — never with a second copy of an escape, a
- * reset or the divider.
+ * Every row of an `edit` card, recoloured and divided. Idempotent: each row is read as its PLAIN text
+ * and rebuilt from it, divider included, so a row already wearing this drawing states the same visible
+ * characters and comes back byte for byte — never with a second copy of an escape, a reset or the
+ * divider.
  *
- * S15: the host wraps a long diff line onto rows that carry no number and no gutter, which would
+ * The host wraps a long diff line onto rows that carry no number and no gutter, which would
  * draw at the frame's left column with no divider. This design draws ONE row per line, like the
  * write pane: the rows after a numbered one that are the rest of its line are dropped, and that row
  * ends in `…`. A row that fit is never marked.
@@ -836,8 +827,6 @@ function editRows(lines, render, ctx, seam) {
   return out;
 }
 
-// ---- the design's entry point ----
-
 /**
  * The design's whole behaviour: the IDE pane for a `write`, the recoloured diff for an `edit`, and
  * the host's rows byte for byte for anything it does not own. The shell API hands this to
@@ -847,9 +836,9 @@ function editRows(lines, render, ctx, seam) {
  * pane goes inside the frame in the result half; an unframed host draws the pane on the call half
  * and its result half is the host's.
  *
- * S4/S6: a call whose path the FILE card claims is that card's row, and it comes back exactly as
- * the host drew it, whichever resolver runs first (the classification is `lib/skill-odd-card.js`'s,
- * so the two surfaces can never disagree).
+ * A call whose path the FILE card claims is that card's row, and it comes back exactly as the host
+ * drew it, whichever resolver runs first (the classification is `lib/cards/skill-odd-card.ts`'s, so
+ * the two surfaces can never disagree).
  */
 function applyDiffCard(lines, ctx, seam) {
   const unchanged = () => (Array.isArray(lines) ? [...lines] : []);
@@ -870,7 +859,7 @@ function applyDiffCard(lines, ctx, seam) {
 }
 
 /**
- * The design behind its never-throwing guard. S5: there is NO cache of the drawing. `args` arrives by
+ * The design behind its never-throwing guard. There is NO cache of the drawing. `args` arrives by
  * reference and Pi rewrites `content` while a call streams, so a key built from its length (or from
  * any other summary of it) would answer a brand-new body with the pane of the old one — and, as
  * `highlightLines` says, a cached pane also carries the syntax escapes of whatever theme painted it.
@@ -885,10 +874,10 @@ function applyDiffDesign(lines, ctx, seam) {
 }
 
 // The read-only picture `/gentle:customize` draws while `color` is highlighted. ONE row, like every
-// other Cards value: the gutter, a diff's two kinds and a hunk header on a single line.
-// S4 (modular-tools): the preview's TITLE is the line's own name — what the shell API shows for the
-// `default` value — so both options of `Card file` read as one line and only the SAMPLE tells them
-// apart. The shell API derives the row from the line key (`Card <line>`), and so does this title.
+// other Cards value: the gutter, a diff's two kinds and a hunk header on a single line. The preview's
+// TITLE is the line's own name — what the shell API shows for the `default` value — so both options
+// of `Card file` read as one line and only the SAMPLE tells them apart. The shell API derives the row
+// from the line key (`Card <line>`), and so does this title.
 const DIFF_DESIGN_PREVIEW = {
   title: `Cards · Card ${LINE_NAME}`,
   sample: '  12 │ const total = items.length  + 3 added  − 1 removed  @@ -1,4 +1,4 @@',
@@ -913,8 +902,8 @@ function diffColorDesign(seam) {
  * cannot be read as one. Read defensively: another copy of the shell API, or a host that publishes no
  * release, is never mistaken for a newer one.
  *
- * S6: a release string carrying a prerelease or a build suffix (`0.9.0-rc.1`, `0.9.0+build.7`) does
- * NOT meet a cutoff its own numbers equal. Semver puts a prerelease BELOW its release, and the package
+ * A release string carrying a prerelease or a build suffix (`0.9.0-rc.1`, `0.9.0+build.7`) does NOT
+ * meet a cutoff its own numbers equal. Semver puts a prerelease BELOW its release, and the package
  * would rather miss a row than have a registration refused. Its numbers still clear a LOWER cutoff
  * (`0.9.0-rc.1` is above 0.6.0), and a string that cannot be read at all stays `undefined` so the
  * caller can fall back to its own capability probe.
@@ -937,7 +926,7 @@ function releaseAtLeast(version, floor) {
 /**
  * Whether a published shell API can take this line at all (shell API 0.9.0). A release this
  * cannot read answers NO: a probe would ask whether a grouped line is accepted, never whether a
- * SECOND line may name `write`, and a refused registration is exactly the outcome S6 refuses.
+ * SECOND line may name `write`, and a refused registration is the outcome this must avoid.
  */
 function shellApiSupportsDiffLine(api) {
   return releaseAtLeast(api?.VERSION, LINE_VERSION) === true;
@@ -945,7 +934,7 @@ function shellApiSupportsDiffLine(api) {
 
 /**
  * Carry a choice stored under the line's previous key (`diff`) over to its own (`file`), and report
- * whether it wrote. S8: nothing is SELECTED on a first run — with no `diff` value and no `file` value
+ * whether it wrote. Nothing is SELECTED on a first run — with no `diff` value and no `file` value
  * there is nothing to carry, nothing is written, and the line reads `native` (the row's `default`).
  * A choice already stored on the line, `default` (stored `native`) included, is never touched, and the
  * previous key is never deleted or rewritten. It is idempotent: after the carry-over `file` holds a
@@ -987,8 +976,8 @@ let designDisposer = null;
  *
  * The carry-over runs AFTER a registration that was accepted: unlike the `tools` line there is no legacy
  * per-tool value for this one to inherit, so a refusal must not leave a value naming a design that
- * nobody registered (the shell API's own report would call it `missing`). Nothing is SELECTED here
- * (S8): a line with nothing stored, and nothing carried over, stays `native`.
+ * nobody registered (the shell API's own report would call it `missing`). Nothing is SELECTED here: a
+ * line with nothing stored, and nothing carried over, stays `native`.
  */
 function registerDiffDesign(api, seam) {
   if (api === null || typeof api !== 'object' || typeof api.registerToolDesign !== 'function') return null;
@@ -1027,9 +1016,9 @@ module.exports = {
   diffColorDesign,
   registerDiffDesign,
   seedDiffDesignSelection,
-  // The pane's row builders, exported so the FILE CARD can draw a `read` with the very same ones
-  // (T2/S4): the `N │ code` gutter, the theme's divider, the plain clip that ends in `…`, the
-  // language its path names and the host's highlighter. One drawing, never a second copy of it.
+  // The pane's row builders, exported so the FILE CARD can draw a `read` with the very same ones: the
+  // `N │ code` gutter, the theme's divider, the plain clip that ends in `…`, the language its path
+  // names and the host's highlighter. One drawing, never a second copy of it.
   MIN_CODE_COLUMNS,
   MIN_NUMBER_WIDTH,
   clipPlain,

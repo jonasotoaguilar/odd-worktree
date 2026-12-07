@@ -39,7 +39,7 @@ const NO_PAGES_LINE = "no pages";
 const ENLARGE_LINE = "odd-worktree settings — enlarge the terminal";
 const LEGEND = "↑↓ row · ←→ value · enter apply · tab page · esc close";
 
-/** The panel's own key legend repeats this module's keys and nothing else. */
+/** The raw bytes that answer each key when the host hands over no `matchesKey`; one per key `handleInput` answers. */
 const KEY_BYTES: Readonly<Record<string, readonly string[]>> = {
   escape: ["\x1b"],
   "ctrl+c": ["\x03"],

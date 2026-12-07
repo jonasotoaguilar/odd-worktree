@@ -1,5 +1,5 @@
 'use strict';
-// S7 (video-providers-local): the ONE GPU detector both slices read, outside both of them.
+// The ONE GPU detector both slices read, outside both of them.
 //
 // What this module owns: one question — which graphics device is here, and can this build use it —
 // answered from the file system alone, in a handful of small reads, synchronously. It never starts a
@@ -101,8 +101,6 @@ const BACKEND_LABEL = Object.freeze({ vulkan: 'Vulkan', metal: 'Metal', cpu: 'CP
 
 const BYTES_IN_GIB = 1024 ** 3;
 
-// ---- the injected file system ----
-//
 // Three wrappers, one per read this module makes, and every one of them answers the same thing on a
 // throw: nothing. A path that does not exist, a mount that answers an error and an object that is not
 // a file system at all are one case here, which is what makes "never an exception" provable.
@@ -139,8 +137,6 @@ function exists(fsImpl, file) {
     return false;
   }
 }
-
-// ---- the answer ----
 
 function deviceOf(vendor, name, vramBytes) {
   return Object.freeze({ vendor, name, vramBytes });

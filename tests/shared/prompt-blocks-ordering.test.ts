@@ -3,12 +3,12 @@
 // ODD worktrees rules, the CodeGraph section with the `bash` line, the `## Code comments` rules and the
 // user's own name.
 //
-// WHY THIS SUITE EXISTS. Two of the four are contributed by other entries (`extensions/comments.ts`,
-// `extensions/identity.ts`), and Pi discovers entries with `readdirSync` and loads each one with its own
-// module instances, so nothing promises that either loaded before the core. An entry that registered
-// its own `before_agent_start` could therefore land its block in front of the worktree rules. The
-// mechanism is the core's: it keeps the ONE `before_agent_start` handler and, at the exact point each
-// block sat, asks a process-wide channel for that block's pieces
+// WHY THIS SUITE EXISTS. Three of the four are contributed by other entries (`extensions/codegraph.ts`,
+// `extensions/comments.ts`, `extensions/identity.ts`), and Pi discovers entries with `readdirSync` and
+// loads each one with its own module instances, so nothing promises that any of them loaded before the
+// core. An entry that registered its own `before_agent_start` could therefore land its block in front of
+// the worktree rules. The mechanism is the core's: it keeps the ONE `before_agent_start` handler and, at
+// the exact point each block sat, asks a process-wide channel for that block's pieces
 // (`lib/extension-support/process-slot.ts`). This suite is the witness: the same entries loaded in
 // BOTH orders, against one host each, produce the same four blocks in the same order.
 //
@@ -26,6 +26,7 @@ const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = requ
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
+const CODEGRAPH = path.join(ROOT, 'extensions', 'codegraph.ts');
 const COMMENTS = path.join(ROOT, 'extensions', 'comments.ts');
 const IDENTITY = path.join(ROOT, 'extensions', 'identity.ts');
 
@@ -68,9 +69,9 @@ fs.mkdirSync(path.join(REPO, '.git'));
 after(() => fs.rmSync(REPO, { recursive: true, force: true }));
 
 /**
- * The three entries loaded in the given order, each as its own module against ONE host — what Pi does
+ * The four entries loaded in the given order, each as its own module against ONE host — what Pi does
  * when it picks an order this suite does not: nothing is composed, so an entry loaded first cannot see
- * the other's module state, and the `pi` object is the same one for all three.
+ * the other's module state, and the `pi` object is the same one for all four.
  */
 async function loadInOrder(order, modules = ALL) {
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
@@ -123,8 +124,8 @@ async function promptOf(hooks) {
 }
 
 const ORDERS: [string, string[]][] = [
-  ['the entries before the core', [COMMENTS, IDENTITY, CORE]],
-  ['the core before the entries', [CORE, IDENTITY, COMMENTS]],
+  ['the entries before the core', [COMMENTS, CODEGRAPH, IDENTITY, CORE]],
+  ['the core before the entries', [CORE, IDENTITY, CODEGRAPH, COMMENTS]],
 ];
 
 describe('the four prompt blocks keep the monolith order whatever order the entries load in', () => {
@@ -144,13 +145,27 @@ describe('the four prompt blocks keep the monolith order whatever order the entr
   test('both orders leave the host the same shape: one prompt observation, the core\'s own', async () => {
     const entriesFirst = await withGhPath('present', () => loadInOrder(ORDERS[0][1]));
     const coreFirst = await withGhPath('present', () => loadInOrder(ORDERS[1][1]));
+    // The SHAPE is the same in both orders — the same events, with the same number of observations of
+    // each — read as a multiset, because what a load order moves is WHERE a handler sits and never how
+    // many there are. The CodeGraph entry answers three events no other entry answers, so its place in
+    // the list is theirs alone.
     assert.deepEqual(
-      entriesFirst.map(([name]) => name),
-      coreFirst.map(([name]) => name),
-      'the hooks land in the same order, and the two entries add none of their own',
+      entriesFirst.map(([name]) => name).sort(),
+      coreFirst.map(([name]) => name).sort(),
+      'both orders leave the host the same events, and the same number of observations of each',
     );
-    const promptObservations = entriesFirst.filter(([name]) => name === 'before_agent_start').length;
-    assert.equal(promptObservations, 1, 'the position is one observation the core keeps, never one per entry');
+    // The prompt is the core's ONE observation in both orders, never one per entry.
+    assert.equal(entriesFirst.filter(([name]) => name === 'before_agent_start').length, 1,
+      'the position is one observation the core keeps, never one per entry');
+    assert.equal(coreFirst.filter(([name]) => name === 'before_agent_start').length, 1,
+      'and one in the other order too');
+    // The events the CodeGraph entry owns by itself are registered in both orders: with the entry out of
+    // the load the block above would be absent, and `session_compact` would be registered by nobody.
+    for (const [label, hooks] of [['the entries first', entriesFirst], ['the core first', coreFirst]]) {
+      for (const own of ['session_start', 'session_shutdown', 'session_compact']) {
+        assert.ok(hooks.some(([name]) => name === own), `${label}: the CodeGraph entry still answers ${own}`);
+      }
+    }
     assert.equal(await withGhPath('present', async () => promptOf(entriesFirst)),
       await withGhPath('present', async () => promptOf(coreFirst)),
       'and the assembled prompt is identical');

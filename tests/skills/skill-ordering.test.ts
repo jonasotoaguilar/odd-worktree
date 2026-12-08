@@ -70,7 +70,7 @@ async function loadInOrder(order) {
       on: (event, handler) => { hooks.push([event, handler]); },
     };
     for (const [index, entryPath] of order.entries()) {
-      const copy = path.join(dir, `${index}-${path.basename(entryPath, '.ts')}.mjs`);
+      const copy = path.join(dir, `${index}-${path.basename(entryPath, '.ts')}.mts`);
       fs.writeFileSync(copy, stubbedSource(entryPath));
       const factory = (await import(pathToFileURL(copy).href)).default;
       assert.equal(typeof factory, 'function', `${path.relative(ROOT, entryPath)} default-exports a factory`);

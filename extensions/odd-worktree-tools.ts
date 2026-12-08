@@ -1,4 +1,3 @@
-// @ts-nocheck
 // odd-worktree-tools.ts — the odd-worktree Pi extension's core: the SHARED POSITIONS the groups left
 // it. It registers no command, panel, rail or tool of its own any more — every one of those belongs to
 // a group — and what stays is the ONE handler per host event the groups share, the shell API's own
@@ -29,17 +28,12 @@
 //
 // Worktree creation and removal use git; no other workspace manager takes part.
 //
-// The file is plain JavaScript with a .ts extension (// @ts-nocheck, no type
-// annotations), so the test copy-to-.mjs loading pattern keeps working under
-// plain node.
 
 // S2/S4 (native-shell API T5): the shell API is THIS PACKAGE'S OWN CODE (`lib/shell-api/`), not a
 // second plugin. Importing it publishes the frozen API object at
 // `Symbol.for("odd-worktree/shell-api/v1")` at MODULE LOAD — before any `session_start`,
 // and with no external plugin required — which is why the slot is already published when
-// the factory below runs. A plain-JS host stubs this one import
-// (`tests/fixtures/load-extension.js`), which is what keeps `tests/<module>/*.test.js` free of
-// TypeScript.
+// the factory below runs. The test loader stubs this one import (`tests/fixtures/load-extension.ts`).
 import shellApiExtension from "../lib/shell-api/extension.ts";
 // The seam and the helpers every entry needs: they live OUTSIDE `extensions/`, because a stray
 // `.ts` in that directory would load as an extension of its own, and none of them carries
@@ -62,17 +56,35 @@ const require = createRequire(import.meta.url);
 // from its own URL and holds the rest of the contract: one load reads lib/ from
 // disk once, fresh, and the `GENTLE_WORKTREE_LIB_DIR` override wins as given.
 
+// One piece of a shared host event, as the runners below ask for it, and the host shape this file
+// needs: the observations it registers and the renderer hook a card uses. What comes back from `lib/`
+// stays `any` here, like every lib module.
+type OddPieceRun = (payload: any, ctx: any) => any;
+
+interface OddCoreHost {
+	// Required: the shell API factory this file calls first takes the host's own `on`, and Pi always
+	// offers it. The registration below still guards it defensively.
+	on: (event: string, handler: (event: any, ctx: any) => unknown) => unknown;
+}
+
+// The three PI-TUI measurements the cards render with.
+interface OddCardMetrics {
+	visibleWidth: (text: string) => number;
+	truncateToWidth: (text: string, width: number, ellipsis?: string) => string;
+	wrapTextWithAnsi: (text: string, width: number) => string[];
+}
+
 // The measurement the four cards this file still registers render with (`file-card-resolver`,
 // `jobs-card-resolver`, the image card and the message cards), and the seam a suite injects. The two
 // worktree tool cards left with their tools (`extensions/worktree.ts`), which reads the SAME slot
 // through its own resolver: `lib/extension-support/card-metrics.ts` is process-wide, so one
 // injection reaches every card of the package.
 /** The measurement seam tests inject; `undefined` restores the runtime lookup. */
-function setWorktreeToolCardMetrics(metrics) {
+function setWorktreeToolCardMetrics(metrics?: unknown): void {
   setCardMetricsOverride(metrics);
 }
 
-function loadRuntimeToolCardMetrics() {
+function loadRuntimeToolCardMetrics(): OddCardMetrics | null {
   try {
     const tui = require("@earendil-works/pi-tui");
     if (!tui) return null;
@@ -83,9 +95,9 @@ function loadRuntimeToolCardMetrics() {
       || typeof wrapTextWithAnsi !== "function"
     ) return null;
     return {
-      visibleWidth: (text) => visibleWidth(text),
-      truncateToWidth: (text, width, ellipsis) => truncateToWidth(text, width, ellipsis),
-      wrapTextWithAnsi: (text, width) => wrapTextWithAnsi(text, width),
+      visibleWidth: (text: string) => visibleWidth(text),
+      truncateToWidth: (text: string, width: number, ellipsis?: string) => truncateToWidth(text, width, ellipsis),
+      wrapTextWithAnsi: (text: string, width: number) => wrapTextWithAnsi(text, width),
     };
   } catch {
     return null;
@@ -107,8 +119,8 @@ function resolveWorktreeToolCardMetrics() {
 // The chain answers what a row of Pi handlers answers: the pieces run in priority order and the FIRST
 // answer ends it — a refused `bash` call is not then observed, which is what the trigger refusal
 // relies on — while a piece that answers nothing lets the next one run.
-function runSkillPieces(event, payload, ctx) {
-  for (const piece of piecesOf(`odd-worktree/skills/${event}`)) {
+function runSkillPieces(event: string, payload: any, ctx?: any) {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/skills/${event}`)) {
     const answer = piece.run(payload, ctx);
     if (answer !== undefined) return answer;
   }
@@ -124,8 +136,8 @@ function runSkillPieces(event, payload, ctx) {
 // A piece MUTATES the event, which is the whole contract of the append-only channel, so nothing here
 // asks for an answer: every piece runs, in priority order, and each one decides for itself whether
 // the text it owns belongs in this session's prompt.
-function runPromptPieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/prompt/${name}`)) piece.run(event, ctx);
+function runPromptPieces(name: string, event: any, ctx: any): void {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/prompt/${name}`)) piece.run(event, ctx);
 }
 
 // WHERE each of the usage group's three moments sits is this file's, exactly like the skills
@@ -137,12 +149,12 @@ function runPromptPieces(name, event, ctx) {
 //
 // Every piece runs and none of them ends the chain: a piece mutates the entry's own timer and the
 // host's widget zone, so nothing here asks for an answer.
-function runUsagePieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/usage/${name}`)) piece.run(event, ctx);
+function runUsagePieces(name: string, event: any, ctx: any): void {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/usage/${name}`)) piece.run(event, ctx);
 }
 
-function runWorktreePieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/worktree/${name}`)) {
+function runWorktreePieces(name: string, event: any, ctx: any) {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/worktree/${name}`)) {
     const answer = piece.run(event, ctx);
     if (answer !== undefined) return answer;
   }
@@ -158,8 +170,8 @@ function runWorktreePieces(name, event, ctx) {
 // answer ends it — the claim guard answers `{ action: "handled" }` for text the board may no longer
 // deliver, which is what stops the turn — while a piece that answers nothing lets the next one run,
 // so both captures always run.
-function runTasksPieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/tasks/${name}`)) {
+function runTasksPieces(name: string, event: any, ctx: any) {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/tasks/${name}`)) {
     const answer = piece.run(event, ctx);
     if (answer !== undefined) return answer;
   }
@@ -176,8 +188,8 @@ function runTasksPieces(name, event, ctx) {
 // handlers it used to register: the pieces run in priority order and the FIRST answer ends it — so a
 // `tool_call` that answers a bounded wait is awaited by the host exactly as before, and a
 // `tool_result` that answers nothing lets the next piece run.
-function runCodegraphPieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/codegraph/${name}`)) {
+function runCodegraphPieces(name: string, event: any, ctx: any) {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/codegraph/${name}`)) {
     const answer = piece.run(event, ctx);
     if (answer !== undefined) return answer;
   }
@@ -194,8 +206,8 @@ function runCodegraphPieces(name, event, ctx) {
 // Every piece runs and none of them ends the chain: a boundary mutates the session's queue and the
 // host's own run, so nothing here asks for an answer. The pieces are awaited, because the host awaits
 // this handler and the boundary's own awaits must be in that same stretch.
-async function runWarpPieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/warp/${name}`)) await piece.run(event, ctx);
+async function runWarpPieces(name: string, event: any, ctx: any): Promise<void> {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/warp/${name}`)) await piece.run(event, ctx);
 }
 
 // WHERE the ODD group's two shared moments sit is this file's too, and for the same reason: the session
@@ -206,8 +218,8 @@ async function runWarpPieces(name, event, ctx) {
 //
 // Every piece runs and none of them ends the chain: a boundary restores or tears down state, so nothing
 // here asks for an answer.
-function runOddPieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/odd/${name}`)) piece.run(event, ctx);
+function runOddPieces(name: string, event: any, ctx: any): void {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/odd/${name}`)) piece.run(event, ctx);
 }
 
 // WHERE the ISSUES group's five moments sit is this file's too, and for the same reason as the five
@@ -221,8 +233,8 @@ function runOddPieces(name, event, ctx) {
 //
 // Every piece runs and none of them ends the chain: a boundary records or tears down state, so nothing
 // here asks for an answer.
-function runIssuesPieces(name, event, ctx) {
-  for (const piece of piecesOf(`odd-worktree/issues/${name}`)) piece.run(event, ctx);
+function runIssuesPieces(name: string, event: any, ctx: any): void {
+  for (const piece of piecesOf<OddPieceRun>(`odd-worktree/issues/${name}`)) piece.run(event, ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -244,13 +256,13 @@ function runIssuesPieces(name, event, ctx) {
 // design's registration and its warm-up are `extensions/cards.ts`'s now, and that entry asks for the
 // same facade through its own copy of this reader, so the resolution is warmed once for both.
 function diffDesignSeamFacade() {
-  const read = (name) => {
+  const read = (name: string) => {
     const seam = diffDesignSeam().current;
     const member = seam && typeof seam === "object" ? seam[name] : undefined;
     return typeof member === "function" ? member : undefined;
   };
   return {
-    highlight: (code, language) => {
+    highlight: (code: string, language: string) => {
       const highlight = read("highlight");
       if (highlight === undefined) return undefined;
       try {
@@ -259,7 +271,7 @@ function diffDesignSeamFacade() {
         return undefined;
       }
     },
-    languageForPath: (path) => {
+    languageForPath: (path: string) => {
       const languageForPath = read("languageForPath");
       if (languageForPath === undefined) return undefined;
       try {
@@ -302,7 +314,7 @@ let oddSurfaceRegistered = false;
 
 // ONE registration per factory call. The flag is set FIRST, so a path that fails
 // half way can never re-register the parts that did land.
-function registerOddWorktreeSurface(pi) {
+function registerOddWorktreeSurface(pi: OddCoreHost): boolean {
   if (oddSurfaceRegistered) return false;
   // The slot is the precondition: an absent or incompatible published object is
   // not a shell API this package may load on.
@@ -316,7 +328,7 @@ function registerOddWorktreeSurface(pi) {
   return true;
 }
 
-export default function (pi) {
+export default function (pi: OddCoreHost) {
   // A factory call is one registration episode. Pi builds a fresh registry for a
   // `/reload` and expects the same surfaces again, which is why the episode starts
   // HERE, so nothing can register the surface twice.
@@ -347,7 +359,7 @@ export default function (pi) {
   }
 }
 
-function registerOddWorktreeSurfaceEntries(pi) {
+function registerOddWorktreeSurfaceEntries(pi: OddCoreHost) {
   // modular-tools: the four module switches are read ONCE, here. `Worktrees+` off leaves
   // out everything worktree below — the tools, `/warp` with its card and bookkeeping, the
   // worktree guards (the active-session guard included) and the prompt text; `Codegraph+`

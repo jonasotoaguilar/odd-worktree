@@ -44,7 +44,7 @@ test.after(() => {
 /** Load one entry against a recording host, exactly as Pi does: a fresh copy, one factory call. */
 async function loadEntry(pi) {
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
-  const copy = path.join(scratchDir('odd-settings-entry-'), 'settings.mjs');
+  const copy = path.join(scratchDir('odd-settings-entry-'), 'settings.mts');
   fs.writeFileSync(copy, stubbedSource(ENTRY));
   const factory = (await import(pathToFileURL(copy).href)).default;
   factory(pi);

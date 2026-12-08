@@ -1,12 +1,9 @@
-// @ts-nocheck
 // The WORKTREE group as its own extension: the two agent tools (`worktree_create`, `worktree_list`)
 // with the renderers their cards paint through, and the two refusals that keep a session from taking
 // work out of the ODD's own checkout — beside the startup scan that lists the project's live
 // checkouts once a session starts.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.ts` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
 // entries share in-memory module state and none may rely on having loaded first. That is why every
 // top-level name here is unique across the entries, and why the four call-shape readers below are
 // this file's own copies of the core's: a name one entry binds cannot be read by another.
@@ -47,6 +44,53 @@ import "../lib/shell-api/api.ts";
 
 const worktreeRequire = createRequire(import.meta.url);
 
+// A `tool_call` / `tool_result` event (the aliases are the shapes older events used) and the context a
+// call runs in, narrowed to what the two refusals read.
+interface WorktreeToolEvent {
+	toolName?: unknown;
+	tool?: unknown;
+	name?: unknown;
+	args?: unknown;
+	input?: Record<string, unknown>;
+	params?: unknown;
+	arguments?: unknown;
+	cwd?: unknown;
+}
+
+interface WorktreeCallContext {
+	cwd?: unknown;
+}
+
+// The arguments the two agent tools take, each handed on exactly as it arrived.
+interface WorktreeToolParams {
+	odd?: unknown;
+	branch?: unknown;
+	base?: unknown;
+	copy_changes?: unknown;
+	all?: unknown;
+}
+
+// The three PI-TUI measurements a card renders with, and the one factory pair the two tools' cards are
+// cached on.
+interface WorktreeCardMetrics {
+	visibleWidth: (text: string) => number;
+	truncateToWidth: (text: string, width: number, ellipsis?: string) => string;
+	wrapTextWithAnsi: (text: string, width: number) => string[];
+}
+
+interface WorktreeToolCardsCache {
+	metrics: any;
+	cards: any;
+}
+
+// What the two tools ask of the host: the tool registry, and the `session_start` hook the discovery
+// scan is dispatched from.
+interface WorktreeHost {
+	// Called without a presence check: a host that refuses them is the registration's try/catch.
+	registerTool: (tool: unknown) => unknown;
+	on: (event: string, handler: (event: WorktreeToolEvent, ctx: WorktreeCallContext) => unknown) => unknown;
+}
+
 // The `Worktrees+` switch THIS load read, kept for the one fact that outlives the gate below: the
 // close front's active-session guard answers `module-off` for a load whose switch was off, and a
 // module of `lib/` cannot read the document an entry read. Set before the gate, always from the same
@@ -57,22 +101,22 @@ let worktreeModulesOn = false;
 // read HERE because the core's own readers are module-scoped there and Pi gives each entry its own
 // module. A `tool_result` carries `toolName` and `input`; the aliases cover the shapes older events
 // used. The two guards below judge a call with them, exactly as the monolith's did.
-function worktreeToolNameOf(event) {
+function worktreeToolNameOf(event: WorktreeToolEvent) {
   if (!event || typeof event !== "object") return undefined;
   const name = event.toolName ?? event.tool ?? event.name;
   return typeof name === "string" ? name : undefined;
 }
 
-function worktreeArgsOf(event) {
+function worktreeArgsOf(event: WorktreeToolEvent): unknown {
   if (!event || typeof event !== "object") return undefined;
   return event.args ?? event.input ?? event.params ?? event.arguments;
 }
 
 // Path arguments across the tool_call / tool_result shapes: the file tools
 // carry the document under `path` (accepted aliases cover older shapes).
-function worktreeTouchedPaths(args) {
-  const out = [];
-  const push = (value) => {
+function worktreeTouchedPaths(args: unknown): string[] {
+  const out: string[] = [];
+  const push = (value: unknown) => {
     if (typeof value === "string" && value.length > 0) out.push(value);
   };
   if (typeof args === "string") {
@@ -80,15 +124,16 @@ function worktreeTouchedPaths(args) {
     return out;
   }
   if (!args || typeof args !== "object") return out;
-  const direct = args.path ?? args.file ?? args.filePath ?? args.filename ?? args.target;
+  const shape = args as { path?: unknown; file?: unknown; filePath?: unknown; filename?: unknown; target?: unknown; paths?: unknown; files?: unknown };
+  const direct = shape.path ?? shape.file ?? shape.filePath ?? shape.filename ?? shape.target;
   if (Array.isArray(direct)) direct.forEach(push);
   else push(direct);
-  const plural = args.paths ?? args.files;
+  const plural = shape.paths ?? shape.files;
   if (Array.isArray(plural)) plural.forEach(push);
   return out;
 }
 
-function worktreeEventCwd(event, ctx) {
+function worktreeEventCwd(event: WorktreeToolEvent | null | undefined, ctx: WorktreeCallContext | null | undefined): string {
   if (ctx && typeof ctx.cwd === "string" && ctx.cwd.length > 0) return ctx.cwd;
   if (event && typeof event.cwd === "string" && event.cwd.length > 0) return event.cwd;
   return process.cwd();
@@ -100,12 +145,13 @@ function worktreeEventCwd(event, ctx) {
 // undefined, and the reason then never reaches the human at all. Both shapes are accepted exactly as
 // they are; nothing is invented. This entry's own copy, like the call-shape readers above: the core
 // keeps its own for the text it forwards.
-function worktreeResultText(result) {
+function worktreeResultText(result: unknown): string {
   if (!result || typeof result !== "object") return "";
-  if (typeof result.text === "string" && result.text.length > 0) return result.text;
-  const parts = Array.isArray(result.content) ? result.content : [];
+  const shape = result as { text?: unknown; content?: unknown };
+  if (typeof shape.text === "string" && shape.text.length > 0) return shape.text;
+  const parts = Array.isArray(shape.content) ? shape.content : [];
   return parts
-    .map((part) => (part && typeof part.text === "string" ? part.text : ""))
+    .map((part: { text?: unknown }) => (part && typeof part.text === "string" ? part.text : ""))
     .filter((text) => text.length > 0)
     .join("\n");
 }
@@ -115,7 +161,7 @@ function worktreeResultText(result) {
 // needed; falling back to the bare schema keeps the module loadable there
 // while production still gets true optionals. (The string-or-array `Union`
 // helper went with the `worktree_warp` tool's `changes` option, T6/S3.)
-function opt(schema) {
+function opt(schema: unknown): unknown {
   if (Type && typeof Type.Optional === "function") return Type.Optional(schema);
   return schema;
 }
@@ -123,7 +169,7 @@ function opt(schema) {
 // Bash and write guards reuse the repository identity for a checkout. The memo is the
 // process-wide one in `lib/extension-support/worktree-git-caches.ts`, so an entry that judges the
 // same checkout never asks git for an identity another entry already knows.
-function cachedRepoIdentity(git, cwd) {
+function cachedRepoIdentity(git: any, cwd: unknown) {
   const key = String(cwd);
   return memoizedRepoIdentity(key, () => git.repoIdentity(key));
 }
@@ -132,7 +178,7 @@ function cachedRepoIdentity(git, cwd) {
 
 // One git text read: a fixed argv with a bounded timeout (invariant 9), or undefined
 // for any answer that is not a value. Never throws.
-function readGitTextSync(git, cwd, args) {
+function readGitTextSync(git: any, cwd: unknown, args: string[]): string | undefined {
   try {
     if (!git || typeof git.runArgv !== "function") return undefined;
     const result = git.runArgv("git", args, { cwd, timeoutMs: 5000 });
@@ -149,8 +195,8 @@ function readGitTextSync(git, cwd, args) {
 // else `init.defaultBranch`. A candidate whose ref does not resolve is passed over, so
 // there is no `main`/`master` allowlist. Undefined when nothing resolves — the guard
 // then refuses no switch (S8), because the real default must stay reachable.
-function resolveDefaultBranch(git, root) {
-  const candidates = [{ branch: "main", ref: "refs/heads/main" }];
+function resolveDefaultBranch(git: any, root: unknown): string | undefined {
+  const candidates: Array<{ branch: string; ref: string }> = [{ branch: "main", ref: "refs/heads/main" }];
   const originHead = readGitTextSync(git, root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
   if (typeof originHead === "string") {
     const remoteBranch = originHead.replace(/^origin\//, "");
@@ -169,7 +215,7 @@ function resolveDefaultBranch(git, root) {
 // repository identity above: a session switches branches in a handful of checkouts, and a `bash`
 // call must never pay a spawn per call. The answer is a random-access fact of the checkout, so it is
 // resolved once per root per process, and "no resolvable default" is itself an answer worth caching.
-function cachedDefaultBranch(git, root) {
+function cachedDefaultBranch(git: any, root: unknown): string | undefined {
   const key = String(root);
   return memoizedDefaultBranch(key, () => resolveDefaultBranch(git, key));
 }
@@ -180,7 +226,7 @@ function cachedDefaultBranch(git, root) {
 // in another session, a `worktree_create`, a rebase — so a remembered answer would
 // judge the next call against a branch that checkout left long ago. A detached HEAD
 // and a read that fails both answer undefined, and the guard refuses no switch then.
-function readCurrentBranch(git, root) {
+function readCurrentBranch(git: any, root: unknown): string | undefined {
   return readGitTextSync(git, root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
 }
 
@@ -203,7 +249,7 @@ function readCurrentBranch(git, root) {
 // Worktree creation and the principal checkout's branch are the ORCHESTRATOR's actions: a subagent child is
 // handed the worktree it works in and never creates one or leaves the default branch, so neither worktree
 // guard judges a child (`GENTLE_PI_AGENTS_CHILD`, the signal the prompt blocks use).
-function guardWorktreeBashCall(event, ctx) {
+function guardWorktreeBashCall(event: WorktreeToolEvent, ctx: WorktreeCallContext) {
   try {
     // `ODD_WORKTREE_GUARD=0` turns the guards off for this process, the way
     // `ODD_WORKTREE_PROMPT=0` turns off the prompt blocks. Read per call: a guard is
@@ -219,10 +265,10 @@ function guardWorktreeBashCall(event, ctx) {
       toolName: event.toolName,
       command: input.command,
       cwd: worktreeEventCwd(event, ctx),
-      repoIdentity: (cwd) => cachedRepoIdentity(git, cwd),
-      defaultBranch: (root) => cachedDefaultBranch(git, root),
-      currentBranch: (root) => readCurrentBranch(git, root),
-      pathExists: (cwd, value) => fs.existsSync(path.resolve(cwd, value)),
+      repoIdentity: (cwd: string) => cachedRepoIdentity(git, cwd),
+      defaultBranch: (root: string) => cachedDefaultBranch(git, root),
+      currentBranch: (root: string) => readCurrentBranch(git, root),
+      pathExists: (cwd: string, value: string) => fs.existsSync(path.resolve(cwd, value)),
     });
     if (decision && decision.block === true && typeof decision.reason === "string") {
       return { block: true, reason: decision.reason };
@@ -249,12 +295,12 @@ function guardWorktreeBashCall(event, ctx) {
 
 const WRITE_GUARD_TOOLS = new Set(["edit", "write"]);
 
-function guardWorktreeWriteCall(event, ctx) {
+function guardWorktreeWriteCall(event: WorktreeToolEvent, ctx: WorktreeCallContext) {
   try {
     if (process.env.ODD_WORKTREE_GUARD === "0") return undefined;
     if (oddChildSession()) return undefined;
     const toolName = worktreeToolNameOf(event);
-    if (!WRITE_GUARD_TOOLS.has(toolName)) return undefined;
+    if (toolName === undefined || !WRITE_GUARD_TOOLS.has(toolName)) return undefined;
     const paths = worktreeTouchedPaths(worktreeArgsOf(event));
     if (paths.length === 0) return undefined;
     const guard = libRequire("worktree-guard.js");
@@ -264,12 +310,12 @@ function guardWorktreeWriteCall(event, ctx) {
       toolName,
       paths,
       cwd: worktreeEventCwd(event, ctx),
-      repoIdentity: (cwd) => cachedRepoIdentity(git, cwd),
+      repoIdentity: (cwd: string) => cachedRepoIdentity(git, cwd),
       // The owner of a written path's directory is read live (only for a path already
       // inside the principal), because a nested worktree can appear during the session.
-      ownerIdentity: (dir) => git.repoIdentity(String(dir)),
-      defaultBranch: (root) => cachedDefaultBranch(git, root),
-      currentBranch: (root) => readCurrentBranch(git, root),
+      ownerIdentity: (dir: unknown) => git.repoIdentity(String(dir)),
+      defaultBranch: (root: string) => cachedDefaultBranch(git, root),
+      currentBranch: (root: string) => readCurrentBranch(git, root),
     });
     if (decision && decision.block === true && typeof decision.reason === "string") {
       return { block: true, reason: decision.reason };
@@ -291,9 +337,9 @@ function guardWorktreeWriteCall(event, ctx) {
 // cards need sits on the process-wide slot `lib/extension-support/card-metrics.ts`: the file card,
 // the message cards, the jobs, image and CodeGraph cards ask for the SAME measurement from entries of
 // their own, and a module variable here would be one measurement per entry.
-let worktreeToolCardsCache;
+let worktreeToolCardsCache: WorktreeToolCardsCache | undefined;
 
-function loadRuntimeWorktreeEntryCardMetrics() {
+function loadRuntimeWorktreeEntryCardMetrics(): WorktreeCardMetrics | null {
   try {
     const tui = worktreeRequire("@earendil-works/pi-tui");
     if (!tui) return null;
@@ -304,9 +350,9 @@ function loadRuntimeWorktreeEntryCardMetrics() {
       || typeof wrapTextWithAnsi !== "function"
     ) return null;
     return {
-      visibleWidth: (text) => visibleWidth(text),
-      truncateToWidth: (text, width, ellipsis) => truncateToWidth(text, width, ellipsis),
-      wrapTextWithAnsi: (text, width) => wrapTextWithAnsi(text, width),
+      visibleWidth: (text: string) => visibleWidth(text),
+      truncateToWidth: (text: string, width: number, ellipsis?: string) => truncateToWidth(text, width, ellipsis),
+      wrapTextWithAnsi: (text: string, width: number) => wrapTextWithAnsi(text, width),
     };
   } catch {
     return null;
@@ -324,16 +370,16 @@ function resolveWorktreeEntryCardMetrics() {
 // cards need no host handle: expansion is each card's own choice, kept in the
 // render context's row state, and the host's `ctrl+o` flag arrives on that same
 // context.
-function worktreeCardRenderer(toolName, metrics) {
+function worktreeCardRenderer(toolName: string, metrics: any) {
   const cached = worktreeToolCardsCache;
-  if (cached === undefined || cached.metrics !== metrics) {
-    const cards = libRequire("worktree-cards.js").createWorktreeCards({ metrics });
-    worktreeToolCardsCache = { metrics, cards };
-  }
-  return worktreeToolCardsCache.cards.renderer(toolName);
+  if (cached !== undefined && cached.metrics === metrics) return cached.cards.renderer(toolName);
+  const cards = libRequire("worktree-cards.js").createWorktreeCards({ metrics });
+  const created = { metrics, cards };
+  worktreeToolCardsCache = created;
+  return created.cards.renderer(toolName);
 }
 
-function plainTextComponent(text) {
+function plainTextComponent(text: unknown) {
   const lines = String(text).split("\n");
   return {
     render() { return lines; },
@@ -343,8 +389,8 @@ function plainTextComponent(text) {
 
 // The heading the plain fallback shows: the tool's own name plus the one
 // argument that changes what it does, in the same words the card's detail uses.
-function worktreeCallPlainText(toolName, args) {
-  const value = args !== null && typeof args === "object" ? args : {};
+function worktreeCallPlainText(toolName: string, args: unknown) {
+  const value = (args !== null && typeof args === "object" ? args : {}) as { branch?: unknown; all?: unknown };
   const detail = toolName === "worktree_create"
     ? (typeof value.branch === "string" && value.branch.length > 0 ? ` ${value.branch}` : "")
     : (value.all === true ? " all" : "");
@@ -352,12 +398,12 @@ function worktreeCallPlainText(toolName, args) {
 }
 
 /** The two render hooks one tool definition carries, bound to that tool's card. */
-function worktreeToolRenderers(toolName) {
+function worktreeToolRenderers(toolName: string) {
   return {
     // The card frames itself in both styles; without this the host wraps every tool in its own filled box, and a neon
     // frame drawn inside it is two designs at once.
     renderShell: "self",
-    renderCall(args, theme, context) {
+    renderCall(args: unknown, theme: unknown, context: unknown) {
       const metrics = resolveWorktreeEntryCardMetrics();
       if (metrics !== null) {
         try {
@@ -368,7 +414,7 @@ function worktreeToolRenderers(toolName) {
       }
       return plainTextComponent(worktreeCallPlainText(toolName, args));
     },
-    renderResult(result, options, theme, context) {
+    renderResult(result: unknown, options: unknown, theme: unknown, context: unknown) {
       const metrics = resolveWorktreeEntryCardMetrics();
       if (metrics !== null) {
         try {
@@ -383,7 +429,7 @@ function worktreeToolRenderers(toolName) {
 }
 
 /** S1: the `worktree_create` tool's own front — the ported request and nothing else. */
-async function executePortedWorktreeCreate(params, ctx) {
+async function executePortedWorktreeCreate(params: WorktreeToolParams | null | undefined, ctx: unknown) {
   const { runPortedWorktreeCreate } = libRequire("worktree-create-front.js");
   return runPortedWorktreeCreate({
     request: {
@@ -411,7 +457,7 @@ const worktreeCreateTool = defineTool({
     copy_changes: opt(Type.Boolean({ description: "Omitted or false copies nothing. true carries the uncommitted changes of the checkout the call was made from — the one the session stands in, not necessarily the main checkout — staged and unstaged plus untracked non-ignored files, into the new worktree; the source checkout keeps them." })),
   }),
   ...worktreeToolRenderers("worktree_create"),
-  async execute(toolCallId, params, signal, onUpdate, ctx) {
+  async execute(toolCallId: unknown, params: WorktreeToolParams | undefined, signal: unknown, onUpdate: unknown, ctx: unknown) {
     return executePortedWorktreeCreate(params || {}, ctx);
   },
 });
@@ -425,7 +471,7 @@ const worktreeCreateTool = defineTool({
 // decides what a reader sees. This front only feeds them. The listing is READ-ONLY:
 // it reads no document (there is none), writes nothing and prunes nothing.
 
-async function executePortedWorktreeList(params, ctx) {
+async function executePortedWorktreeList(params: WorktreeToolParams | undefined, ctx: unknown) {
   const { textResult, errorResult } = libRequire("worktree-create-front.js");
   const git = libRequire("worktree-git.js");
   const list = libRequire("worktree-list.js");
@@ -442,7 +488,7 @@ async function executePortedWorktreeList(params, ctx) {
   try {
     entries = await git.listWorktreesAsync(repo.root, { runAsync });
   } catch (err) {
-    return errorResult(`could not list the worktrees of ${repo.root}: ${(err && err.message) || err}`, { tool: "worktree_list" });
+    return errorResult(`could not list the worktrees of ${repo.root}: ${(err && (err as { message?: unknown }).message) || err}`, { tool: "worktree_list" });
   }
   const main = entries[0];
   if (main === undefined) return errorResult(`could not list the worktrees of ${repo.root}`, { tool: "worktree_list" });
@@ -459,7 +505,7 @@ async function executePortedWorktreeList(params, ctx) {
   // checkout nothing sits at. Invariant 11 settles it: one that does not exist is
   // simply not listed. The same `isLiveGitRecord` predicate the create and the close
   // pre-check already trust decides it, so the listing keeps no second opinion.
-  const listed = [main, ...entries.slice(1).filter((entry) => isLiveGitRecord(entry, repo.root))];
+  const listed = [main, ...entries.slice(1).filter((entry: unknown) => isLiveGitRecord(entry, repo.root))];
   const view = list.worktreeListView({
     entries: listed,
     mainRoot,
@@ -481,7 +527,7 @@ const worktreeListTool = defineTool({
     all: opt(Type.Boolean({ description: "Omit it: the default lists the ODD checkouts, which is what finds an ODD's worktree. true also lists the worktrees Git knows outside <repo-name>-worktrees, which belong to no ODD; use it only to look for one of those." })),
   }),
   ...worktreeToolRenderers("worktree_list"),
-  async execute(toolCallId, params, signal, onUpdate, ctx) {
+  async execute(toolCallId: unknown, params: WorktreeToolParams | undefined, signal: unknown, onUpdate: unknown, ctx: unknown) {
     return executePortedWorktreeList(params, ctx);
   },
 });
@@ -492,9 +538,9 @@ const worktreeListTool = defineTool({
 // anything or throws. The last successful scan is kept here for inspection; every warp still lists
 // fresh before acting, so a stale cache can never move the session somewhere stale, and this cache is
 // this entry's own — the warp's own reads keep theirs.
-let worktreeDiscoveryCache = null;
+let worktreeDiscoveryCache: { repoRoot: unknown; live: unknown; at: number } | null = null;
 
-function noteWorktreeDiscovery(repoRoot, live) {
+function noteWorktreeDiscovery(repoRoot: unknown, live: unknown) {
   worktreeDiscoveryCache = { repoRoot, live, at: Date.now() };
   return worktreeDiscoveryCache;
 }
@@ -508,7 +554,7 @@ function noteWorktreeDiscovery(repoRoot, live) {
 // the identical `{repo, live}` shape, or null for the same reasons; never
 // rejects. Falls back to the sync readers only when an older installed lib copy
 // does not carry the async twins.
-async function scanLiveCheckouts(cwd) {
+async function scanLiveCheckouts(cwd: string | undefined) {
   try {
     const git = libRequire("worktree-git.js");
     const from = typeof cwd === "string" && cwd.length > 0 ? cwd : process.cwd();
@@ -542,7 +588,7 @@ async function scanLiveCheckouts(cwd) {
 // identified by its directory — so startup writes nothing at all. Never throws, and a
 // task whose session ended before git answered drops instead of writing into the
 // session that replaced it. Returns the scan for tests and in-process callers.
-async function runStartupDiscovery(cwd, epoch) {
+async function runStartupDiscovery(cwd: string | undefined, epoch: number) {
   try {
     const scanned = await scanLiveCheckouts(cwd);
     if (scanned === null) return null;
@@ -562,12 +608,12 @@ function registerWorktreePieces() {
   registerPiece('odd-worktree/worktree/tool_call', {
     id: 'worktree-bash-guard',
     priority: 10,
-    run: (event, ctx) => guardWorktreeBashCall(event, ctx),
+    run: (event: WorktreeToolEvent, ctx: WorktreeCallContext) => guardWorktreeBashCall(event, ctx),
   });
   registerPiece('odd-worktree/worktree/tool_call', {
     id: 'worktree-write-guard',
     priority: 20,
-    run: (event, ctx) => guardWorktreeWriteCall(event, ctx),
+    run: (event: WorktreeToolEvent, ctx: WorktreeCallContext) => guardWorktreeWriteCall(event, ctx),
   });
 }
 
@@ -575,11 +621,11 @@ function registerWorktreePieces() {
 // composed package exactly as it read them off the monolith, and the panel's own create and delete
 // call the same modules. The close is handed the switch THIS load read, which is the fact its guard
 // answers `module-off` with.
-async function executeWorktreeCreate(params, ctx, opts) {
+async function executeWorktreeCreate(params: unknown, ctx: unknown, opts: unknown) {
   return libRequire("worktree-create-front.js").executeWorktreeCreate(params, ctx, opts);
 }
 
-async function executeWorktreeClose(params, ctx, opts) {
+async function executeWorktreeClose(params: unknown, ctx: unknown, opts: unknown) {
   return libRequire("worktree-close-front.js").executeWorktreeClose(params, ctx, { ...(opts || {}), moduleOn: worktreeModulesOn });
 }
 
@@ -588,7 +634,7 @@ async function executeWorktreeClose(params, ctx, opts) {
 // it drops this load's lib subtree from the require cache on its FIRST call (one load, one fresh
 // read), and a first call made from an event purges mid-session — handing the next reader a fresh
 // module and forgetting every seam a suite had patched onto the old one.
-function registerWorktreeEntry(pi) {
+function registerWorktreeEntry(pi: WorktreeHost) {
   libRequire("modules.js");
   if (worktreeModulesOn !== true) return;
   // A host that refuses a registration keeps what it accepted: a refused tool costs the tools, never
@@ -617,7 +663,7 @@ function registerWorktreeEntry(pi) {
   }
 }
 
-export default function (pi) {
+export default function (pi: WorktreeHost) {
   // Nothing of this package registers without a compatible published object, and these are surfaces.
   // A slot another plugin filled with an incompatible object first ("first wins") is not one this
   // package may load on, so the tools, the refusals and the scan stay out and the shell API records

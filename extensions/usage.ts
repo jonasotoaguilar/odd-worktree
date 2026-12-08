@@ -1,12 +1,9 @@
-// @ts-nocheck
 // The USAGE group as its own extension: the OpenCode Go and the Anthropic usage sources it emits on
 // `gentle-pi:usage-source/v1`, and the peak rows above the editor — their one timer, the widget seam
 // they paint through, and every helper only they use.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
-// entries share in-memory module state and none may rely on having loaded first.
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two entries
+// share in-memory module state and none may rely on having loaded first.
 //
 // It registers no `pi.on` of its own, and that is the contract. WHERE each of its three moments sits
 // is the core's: the two sources and the widget binding ride the ONE `session_start` handler, the
@@ -58,16 +55,32 @@ import "../lib/shell-api/api.ts";
 // window that is closing or one that is about to open — and re-arms itself there.
 const OPENCODE_ALERT_PLACEMENT = "aboveEditor";
 
-let opencodeAlertTimer = null;
+// What the usage pieces ask of the host: the event bus the sources are published on, and the context
+// whose widget zone owns the rows.
+interface UsageWidgetUi {
+	setWidget: (key: string, content: unknown, options: { placement: string }) => void;
+}
+
+interface UsageSessionContext {
+	ui?: UsageWidgetUi;
+}
+
+interface UsageHost {
+	events?: { emit: (name: string, payload: unknown) => void };
+}
+
+let opencodeAlertTimer: ReturnType<typeof setTimeout> | null = null;
 // Only the bound `setWidget` seam is held, never the context around it: the timer can outlive
 // the turn that armed it.
-let opencodeAlertWidgetUi = null;
+let opencodeAlertWidgetUi: UsageWidgetUi | null = null;
 // The labels module this load read at REGISTRATION (see `registerUsagePieces`): the sync needs it
 // before it can paint anything, so holding it here is what keeps the load's first lib read where it
 // belongs. A load that could not read it holds nothing and tries again per sync.
-let opencodeAlertLabels = null;
+let opencodeAlertLabels: { PEAK_WIDGET_KEY?: unknown } | null = null;
 
-function opencodeAlertLib(name) {
+// A lib module object, read through the seam: `lib/` modules are CommonJS reached by name, so their
+// shape is the seam's, not this file's.
+function opencodeAlertLib(name: string): any {
 	try {
 		return libRequire(name);
 	} catch {
@@ -77,7 +90,7 @@ function opencodeAlertLib(name) {
 
 // One provider's switch: On only when the stored value says On, and an unreadable store answers
 // the documented default, Off — the same answer a first run gets.
-function opencodePeakAlertEnabled(providerId) {
+function opencodePeakAlertEnabled(providerId: string): boolean {
 	const mode = opencodeAlertLib("alert-mode.js");
 	if (!mode || typeof mode.readPeakAlert !== "function") return false;
 	try {
@@ -87,12 +100,12 @@ function opencodePeakAlertEnabled(providerId) {
 	}
 }
 
-function opencodeAlertKey() {
+function opencodeAlertKey(): string | null {
 	const labels = opencodeAlertLabels || opencodeAlertLib("peak-labels.js");
 	return labels && typeof labels.PEAK_WIDGET_KEY === "string" ? labels.PEAK_WIDGET_KEY : null;
 }
 
-function paintOpenCodeAlert(key, content) {
+function paintOpenCodeAlert(key: string, content: unknown) {
 	const ui = opencodeAlertWidgetUi;
 	if (ui === null) return;
 	try {
@@ -110,7 +123,7 @@ function clearOpenCodeAlertTimer() {
 
 // The rows and the timer, in one place: no row is ever left behind by a state it no longer
 // describes, and the timer always points at the nearest boundary of an ENABLED provider.
-function syncOpenCodePeakAlert(now = Date.now()) {
+function syncOpenCodePeakAlert(now: number = Date.now()) {
 	clearOpenCodeAlertTimer();
 	const key = opencodeAlertKey();
 	if (key === null) return;
@@ -150,7 +163,7 @@ function syncOpenCodePeakAlert(now = Date.now()) {
 	if (timer && typeof timer.unref === "function") timer.unref();
 }
 
-function registerOpenCodeUsageSource(pi) {
+function registerOpenCodeUsageSource(pi: UsageHost | null | undefined) {
 	try {
 		if (!pi || !pi.events || typeof pi.events.emit !== "function") return;
 		const usage = opencodeAlertLib("opencode-usage.js");
@@ -170,7 +183,7 @@ function registerOpenCodeUsageSource(pi) {
 // The ids come from the module's own `PROVIDERS`, so another cannot appear here by accident and the
 // same id is emitted once per pass. Re-registering replaces the source, exactly like the OpenCode Go
 // one, so this is safe at load and at every session start.
-function registerClaudeUsageSources(pi) {
+function registerClaudeUsageSources(pi: UsageHost | null | undefined) {
 	try {
 		if (!pi || !pi.events || typeof pi.events.emit !== "function") return;
 		const usage = opencodeAlertLib("claude-usage.js");
@@ -189,7 +202,7 @@ function registerClaudeUsageSources(pi) {
 	}
 }
 
-function bindOpenCodeAlertUi(ctx) {
+function bindOpenCodeAlertUi(ctx: UsageSessionContext | null | undefined) {
 	const ui = ctx && ctx.ui ? ctx.ui : null;
 	opencodeAlertWidgetUi = ui && typeof ui.setWidget === "function" ? ui : null;
 }
@@ -209,7 +222,7 @@ function teardownOpenCodePeakAlert() {
 // module and forgetting every seam a suite had patched onto the old one. `peak-labels.js` is the
 // module the sync reads before it can paint, so the read a session needs is the read this load makes.
 // The ids are stable, so a `/reload` replaces its own pieces instead of doubling them.
-function registerUsagePieces(pi) {
+function registerUsagePieces(pi: UsageHost) {
 	// The core's `Alert` page rows re-sync through this: filled before any row can be clicked.
 	setUsageAlertSync(syncOpenCodePeakAlert);
 	opencodeAlertLabels = opencodeAlertLib("peak-labels.js");
@@ -218,7 +231,7 @@ function registerUsagePieces(pi) {
 	registerPiece("odd-worktree/usage/session_start", {
 		id: "usage-session-start",
 		priority: 10,
-		run: (event, ctx) => {
+		run: (event: unknown, ctx: UsageSessionContext) => {
 			// The rows belong to the session that draws them: the widget seam is bound first, the
 			// sources are re-targeted, and the sync paints and arms from that seam.
 			bindOpenCodeAlertUi(ctx);
@@ -243,7 +256,7 @@ function registerUsagePieces(pi) {
 	});
 }
 
-export default function (pi) {
+export default function (pi: UsageHost) {
 	// Nothing of this package registers without a compatible published object; a slot another plugin
 	// filled with an incompatible object first ("first wins") is not one this package may load on, so
 	// nothing registers.

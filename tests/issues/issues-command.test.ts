@@ -1,6 +1,6 @@
 'use strict';
 // T3 (S1,S3,S4) public command tests: the `/issues` command in
-// extensions/odd-worktree-tools.ts, driven through the registered handler.
+// extensions/issues.ts, driven through the registered handler.
 //
 // Contract under test (observable behavior only — registration, the notified
 // text, the overlay options, the rendered marks, the registry bytes, the argv

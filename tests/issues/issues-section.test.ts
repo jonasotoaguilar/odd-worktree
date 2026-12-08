@@ -1462,7 +1462,7 @@ test('S4 (T4): the pull-request read follows the frame TTL, the floor and the dr
 });
 
 // ---------------------------------------------------------------------------
-// T2: the shell API wiring in extensions/odd-worktree-tools.ts.
+// T2: the shell API wiring in extensions/issues.ts.
 // ---------------------------------------------------------------------------
 
 function installShellApi() {

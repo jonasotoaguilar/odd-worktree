@@ -93,8 +93,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'odd.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts', 'warp.ts', 'worktree.ts'],
-      'exactly fifteen entries — the cards, CodeGraph, comments, files, identity, image, odd, settings, skills, tasks, usage, video, warp and worktree groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'issues.ts', 'odd-worktree-tools.ts', 'odd.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts', 'warp.ts', 'worktree.ts'],
+      'exactly sixteen entries — the cards, CodeGraph, comments, files, identity, image, issues, odd, settings, skills, tasks, usage, video, warp and worktree groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -2022,6 +2022,214 @@ describe('the ODD group is its own entry (S4)', () => {
       assert.deepEqual(entries.filter((entry) => entry.customType === 'odd-worktree.odd-touch'), [],
         'the core persists no touch of its own');
       assert.equal(hooks.some(([name]) => name === 'message_end'), false, 'and registers nothing for message_end');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+});
+
+// ---- the issues and prs group is its own entry ----
+//
+// S4: `/issues` with its reader, `/prs` with its own, the GITHUB rail with the pull-request count and the
+// `gh` gate that decides whether either command exists leave the monolith together, because they are one
+// answer about one repository: the same gate, the same pinned identity, the same client and the same read
+// cache. The `/issues` key goes with the command it opens. What the core keeps is the POSITION of each of
+// the five moments the group shares with another surface — `session_start`, where the context every
+// entry's read belongs to is remembered and the section is rebound; `session_shutdown`, the one boundary
+// that ends a session's state; `turn_end` and `before_agent_start`, which keep the rail current only while
+// it is drawn; and `tool_result`, where the forced refresh after a `bash` write must land ahead of the
+// tasks captures — because Pi loads entries in `readdirSync` order with separate module instances, so a
+// handler of the group's own could not promise any of those places. The entry registers no observation.
+const ISSUES_ENTRY = path.join(ROOT, 'extensions', 'issues.ts');
+
+// What the ENTRY declares: the two readers and their panels, the PRS rail store, the gate with its probe
+// and its message, the section with its mount and teardown, the two dispatches, the refusal line and the
+// key.
+const ISSUES_ENTRY_NAMES = [
+  'executeIssues',
+  'openIssuesPanel',
+  'registerIssuesCommand',
+  'executePrs',
+  'openPrsPanel',
+  'registerPrsCommand',
+  'loadIssuesSidebar',
+  'loadIssuesRailPullRequests',
+  'mountIssuesSidebar',
+  'teardownIssuesSidebar',
+  'registerIssuesSidebar',
+  'dispatchIssuesPanel',
+  'dispatchPrsPanel',
+  'probeIssuesGate',
+  'dispatchIssuesGate',
+  'applyIssuesGateStatus',
+  'issuesGateMessage',
+  'prsGateMessage',
+  'issuesGhCliMissing',
+  'registerIssuesRefusalEntryRenderer',
+  'issuesRefusalLine',
+  'githubItemOpenInBrowser',
+  'issuesOpenInBrowser',
+  'prsOpenInBrowser',
+  'issuesSidebarGeneration',
+  'bindIssuesShortcut',
+  'invalidateIssuesSidebarAssignment',
+  'preloadIssuesSidebar',
+  'forceIssuesSidebarRefreshForBash',
+  'mergeRailIssues',
+];
+
+// The observations the core keeps for the group's pieces: one per shared event, found by the call the
+// core's own handler makes, never by the name of a function another entry declares.
+const issuesPositions = (hooks, event) => hooks
+  .filter(([name, handler]) => name === event && handler.toString().includes('runIssuesPieces'))
+  .map(([name]) => name);
+
+// The rail's id and heading, as the section names itself on the published object.
+const ISSUES_RAIL_ID = 'odd-worktree.issues';
+
+// Every channel the entry contributes to, in the order the core asks them.
+const ISSUES_CHANNELS = ['session_start', 'session_shutdown', 'turn_end', 'before_agent_start', 'tool_result'];
+
+// The key the host receives for the panel, named by the description it carries.
+const isIssuesKey = (shortcut) => /open the issues panel/i.test(String(shortcut && shortcut.options && shortcut.options.description));
+
+describe('the issues and prs group is its own entry (S4)', () => {
+  test('the core declares none of the group, and the entry declares all of it', () => {
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const entry = fs.readFileSync(ISSUES_ENTRY, 'utf8');
+    for (const name of ISSUES_ENTRY_NAMES) {
+      assert.equal(declares(core, name), false, `the core declares no ${name}`);
+      assert.ok(entry.includes(name), `extensions/issues.ts declares ${name}`);
+    }
+    // The POSITIONS are the core's, and they are the whole of what it keeps: `runIssuesPieces` at the five
+    // places the monolith ran the group's work.
+    assert.equal(declares(core, 'runIssuesPieces'), true, 'the core runs the pieces in its own positions');
+    for (const event of ISSUES_CHANNELS) {
+      assert.ok(core.includes(`runIssuesPieces("${event}"`), `the core keeps the ${event} position`);
+    }
+    // The entry contributes a piece to each channel and registers no observation of its own: a second
+    // `pi.on` would be a position Pi could load anywhere.
+    for (const event of ISSUES_CHANNELS) {
+      assert.equal(entry.split(`registerPiece("odd-worktree/issues/${event}"`).length - 1, 1,
+        `the ${event} moment is ONE piece of the core\u2019s observation`);
+    }
+    assert.equal(/pi\.on\(/.test(entry), false, 'the entry registers no observation of its own');
+    // One registration per surface the group owns, and each is a named step.
+    assert.equal(entry.split('pi.registerCommand("issues"').length - 1, 1, 'the entry registers /issues once');
+    assert.equal(entry.split('pi.registerCommand("prs"').length - 1, 1, 'and /prs once');
+    assert.equal(entry.split('api.registerSection(').length - 1, 1, 'one section, the GITHUB rail');
+    assert.equal(entry.split('pi.registerEntryRenderer(').length - 1, 1, 'one entry type, the refusal\u2019s visible line');
+    // The rail's pull-request count is a SECOND READ of that one section, never a second section.
+    assert.equal(entry.split('loadPullRequests:').length - 1, 1, 'the one section reads its pull requests');
+    // Neither command depends on a worktree: `gh` is the only switch, and it is read ONCE, at registration.
+    assert.equal(entry.split('const ISSUES_GH_CLI_ABSENT = ').length - 1, 1, 'the presence probe is one registration-time answer');
+    assert.equal(entry.includes('readModules('), false, 'and no module switch gates the group');
+    // The entry gates on the published slot itself, and imports the package's own publication so its gate
+    // answers the same way whatever order Pi loaded the entries in.
+    assert.ok(entry.includes('import "../lib/shell-api/api.ts";'), 'the entry publishes the slot it gates on at module load');
+    assert.ok(entry.includes('if (issuesSidebarShellApi() === null) return;'), 'and registers nothing without a compatible published object');
+    // The deferred work crosses on the two process-wide slots, never on a module variable the core could
+    // not see: the gate is tracked startup work and the context is the one every entry's read belongs to.
+    assert.ok(entry.includes('from "../lib/extension-support/startup-tasks.ts"'), 'the gate and the preload ride the startup slot');
+    assert.ok(entry.includes('from "../lib/extension-support/session-context.ts"'), 'and the session context is the process-wide one');
+    // The five names the suites read off the composed package are the entry's now, exactly as the monolith
+    // exported them, and the core's own export list no longer names one.
+    for (const name of ['setIssuesTuiLoader', 'dispatchIssuesPanel', 'issuesSidebarGeneration', 'issuesOpenInBrowser', 'awaitPendingStartupTasks']) {
+      assert.ok(new RegExp(`export \\{[^}]*\\b${name}\\b`).test(entry), `extensions/issues.ts exports ${name}`);
+      const coreExports = /export \{([^}]*)\};/.exec(core)[1].split(',').map((exported) => exported.trim());
+      assert.equal(coreExports.includes(name), false, `the core no longer exports ${name}`);
+    }
+  });
+
+  test('the composed package offers both commands, the rail, the gate and the sidebar exactly as before', async () => {
+    const shellApi = defaultShellApi();
+    const previous = globalThis[SHELL_SLOT];
+    globalThis[SHELL_SLOT] = shellApi.api;
+    const shortcuts = [];
+    try {
+      const loaded = await loadExtension({ registerShortcut: (key, options) => shortcuts.push({ key, options }) });
+      assert.equal(typeof (loaded.commands.get('issues') || {}).handler, 'function', '/issues is registered, and it is the issues handler');
+      assert.equal(typeof (loaded.commands.get('prs') || {}).handler, 'function', 'and /prs with its own');
+      // The rail: ONE GITHUB section on the published object, under the heading and row label it always
+      // had, drawing its rows from its own read.
+      const rails = shellApi.sections.filter((section) => section && section.id === ISSUES_RAIL_ID);
+      assert.equal(rails.length, 1, 'the GITHUB section is registered once');
+      assert.equal(rails[0].title, 'GITHUB', 'under the title it always had');
+      assert.equal(rails[0].rowLabel, 'github', 'and the row label the human named in customize');
+      assert.deepEqual(rails[0].placement, 'end', 'where the shell API places it: after every native card');
+      assert.equal(typeof rails[0].lines, 'function', 'the section draws its rows from its own read');
+      assert.equal(typeof rails[0].meta, 'function', 'and its count from the same read');
+      // The key the panel opens from, beside the picker's.
+      assert.equal(shortcuts.filter(isIssuesKey).length, 1, 'the issues panel has exactly one key');
+      // The refusal\u2019s one visible fallback line, and nothing else of the group, is an entry renderer.
+      assert.deepEqual([...loaded.entryRenderers.keys()].filter((type) => /issues/.test(type)), ['odd-worktree-issues-refusal'],
+        'the fallback line for a host that cannot dispatch keeps its own renderer');
+      // The pieces the entry contributes, on the channels the core asks them.
+      const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+      for (const event of ISSUES_CHANNELS) {
+        assert.deepEqual(piecesOf(`odd-worktree/issues/${event}`).map((piece) => [piece.id, piece.priority]).length, 1,
+          `the ${event} channel holds ONE piece, the entry\u2019s`);
+      }
+      // The gate, through the surface a person sees: outside a repository the command refuses with the one
+      // sentence every surface of this package says for that state, at info, and starts no `gh` child.
+      const notices = [];
+      const ctx = { cwd: os.tmpdir(), ui: { notify: (text, level) => notices.push([text, level]) } };
+      await loaded.commands.get('issues').handler('', ctx);
+      assert.deepEqual(notices, [[require('../../lib/extension-support/checkouts.ts').notGitRepositoryLine(os.tmpdir()), 'info']],
+        'the gate refuses a directory outside a repository with the shared sentence');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+
+  // The other half of the same claim: the group is the ENTRY's. With the entry out of the load — which is
+  // what Pi does when it is not there — the core keeps the five positions a later load lands in, and
+  // registers neither command, nor the rail, nor the refusal line, nor a piece of its own.
+  test('with the entry absent the core registers nothing of the group, and keeps its five positions', async () => {
+    // The channels are process-wide and outlive the load that filled them, so what this case can claim is
+    // no ADDITION: the pieces an earlier load registered are still there, and this load adds none.
+    const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+    const channel = (event) => piecesOf(`odd-worktree/issues/${event}`).map((piece) => [piece.id, piece.priority]);
+    const before = Object.fromEntries(ISSUES_CHANNELS.map((event) => [event, channel(event)]));
+    assert.deepEqual(before.session_start, [['issues-session-boundary', 10]], 'an earlier load in this process registered the session boundary');
+    const previous = globalThis[SHELL_SLOT];
+    const shellApi = defaultShellApi();
+    globalThis[SHELL_SLOT] = shellApi.api;
+    const commands = new Map();
+    const entryRenderers = new Map();
+    const shortcuts = [];
+    const hooks = [];
+    try {
+      const copy = path.join(scratch('odd-issues-core-only-'), 'core.mjs');
+      fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
+      const factory = (await import(pathToFileURL(copy).href)).default;
+      factory({
+        registerCommand: (name, handler) => { commands.set(name, handler); },
+        registerShortcut: (key, options) => shortcuts.push({ key, options }),
+        registerTool: () => {},
+        registerToolRenderer: () => {},
+        registerMessageRenderer: () => {},
+        registerEntryRenderer: (type, renderer) => { entryRenderers.set(type, renderer); },
+        appendEntry: () => {},
+        sendMessage: () => {},
+        registerProvider: () => {},
+        events: { emit: () => true, on: () => {}, off: () => {} },
+        on: (event, handler) => { hooks.push([event, handler]); },
+      });
+      assert.equal(commands.has('issues'), false, 'no /issues without the entry');
+      assert.equal(commands.has('prs'), false, 'and no /prs');
+      assert.deepEqual(shellApi.sections.filter((section) => section && section.id === ISSUES_RAIL_ID), [],
+        'and no GITHUB section on the published object');
+      assert.equal(entryRenderers.has('odd-worktree-issues-refusal'), false, 'and no refusal renderer');
+      assert.deepEqual(shortcuts.filter(isIssuesKey), [], 'and no issues key');
+      for (const event of ISSUES_CHANNELS) {
+        assert.deepEqual(issuesPositions(hooks, event), [event],
+          `the ${event} position stays, so the entry lands where the monolith ran it whenever the host loads it`);
+      }
+      assert.deepEqual(Object.fromEntries(ISSUES_CHANNELS.map((event) => [event, channel(event)])), before,
+        'and it registers no piece of its own: every piece on the channels is the entry\u2019s');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];
       else globalThis[SHELL_SLOT] = previous;

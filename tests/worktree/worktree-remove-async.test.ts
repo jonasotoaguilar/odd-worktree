@@ -129,7 +129,7 @@ describe('a real close removes with git alone', () => {
     process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-remove-mod-'));
     try {
-      const copy = path.join(dir, 'odd-worktree-tools.mjs');
+      const copy = path.join(dir, 'odd-worktree-tools.mts');
       fs.writeFileSync(copy, stubbedSource());
       return await import(pathToFileURL(copy).href);
     } finally {

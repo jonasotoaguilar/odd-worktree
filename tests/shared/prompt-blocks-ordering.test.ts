@@ -102,7 +102,7 @@ async function loadInOrder(order, modules = ALL) {
     };
     for (const [index, entryPath] of order.entries()) {
       // One scratch module per entry, named by position: two entries are both `index.ts`.
-      const copy = path.join(dir, `${index}.mjs`);
+      const copy = path.join(dir, `${index}.mts`);
       fs.writeFileSync(copy, stubbedSource(entryPath));
       const factory = (await import(pathToFileURL(copy).href)).default;
       assert.equal(typeof factory, 'function', `${path.relative(ROOT, entryPath)} default-exports a factory`);

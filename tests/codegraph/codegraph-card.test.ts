@@ -1396,7 +1396,7 @@ async function withCodegraphCli(run) {
 async function loadComposedExtension() {
   const savedLibDir = process.env.GENTLE_WORKTREE_LIB_DIR;
   const dir = mkdtempSync(join(tmpdir(), 'odd-worktree-composed-'));
-  const copy = join(dir, 'odd-worktree-tools.mjs');
+  const copy = join(dir, 'odd-worktree-tools.mts');
   writeFileSync(copy, stubbedSource());
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
   try {

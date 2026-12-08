@@ -24,7 +24,7 @@
 //   no `saveAssignment` and no `assignmentEnabled`, and reading writes nothing.
 //
 // The TypeScript extension is plain JS under the hood, so the shared fixture
-// copies it to a temporary .mjs with the package imports stubbed; `gh` is
+// copies it to a temporary .mts with the package imports stubbed; `gh` is
 // injected through the real lib/issues/gh-issues.ts `setGhRunner` seam (same module
 // instance the extension loads via GENTLE_WORKTREE_LIB_DIR), so no live `gh`
 // runs and no real GitHub mutation is possible.
@@ -126,7 +126,7 @@ async function loadExtension(options: any = {}) {
   installDefaultShellApi();
   return withGhPath(options && options.gh === false ? 'absent' : 'present', async () => {
     const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-issues-ext-')));
-    const copy = path.join(dir, 'odd-worktree-tools.mjs');
+    const copy = path.join(dir, 'odd-worktree-tools.mts');
     fs.writeFileSync(copy, stubbedSource());
     const commands = new Map();
     const hooks = [];

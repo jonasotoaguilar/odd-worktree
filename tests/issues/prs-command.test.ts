@@ -108,7 +108,7 @@ function makeCheckout() {
 async function loadExtension(pi, options: any = {}) {
   return withGhPath(options && options.gh === false ? 'absent' : 'present', async () => {
     const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-prs-ext-')));
-    const copy = path.join(dir, 'odd-worktree-tools.mjs');
+    const copy = path.join(dir, 'odd-worktree-tools.mts');
     fs.writeFileSync(copy, stubbedSource());
     const commands = new Map();
     const hooks = [];

@@ -318,7 +318,7 @@ test('D10/S5: registered /prs refuses moved repo; session_start does not await i
   const {LIB_DIR,stubbedSource,defaultShellApi,SHELL_SLOT,withGhPath}=require('../fixtures/load-extension.ts');
   const {pathToFileURL}=require('node:url');
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'t13-ext-'));
-  const file=path.join(tmp,'ext.mjs');await fs.writeFile(file,stubbedSource());
+  const file=path.join(tmp,'ext.mts');await fs.writeFile(file,stubbedSource());
   const original={lib:process.env.GENTLE_WORKTREE_LIB_DIR,repo:process.env.GH_REPO,shellApi:globalThis[SHELL_SLOT]};
   t.after(()=>{for(const [key, value] of [['GENTLE_WORKTREE_LIB_DIR',original.lib],['GH_REPO',original.repo]]){
     if(value===undefined)delete process.env[key];else process.env[key]=value;

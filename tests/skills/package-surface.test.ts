@@ -93,8 +93,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts', 'warp.ts', 'worktree.ts'],
-      'exactly fourteen entries — the cards, CodeGraph, comments, files, identity, image, settings, skills, tasks, usage, video, warp and worktree groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'odd.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts', 'warp.ts', 'worktree.ts'],
+      'exactly fifteen entries — the cards, CodeGraph, comments, files, identity, image, odd, settings, skills, tasks, usage, video, warp and worktree groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -1782,6 +1782,246 @@ describe('the warp group is its own entry (S4)', () => {
         'and so does the shutdown position');
       assert.deepEqual({ turn: channel('turn_end'), shutdown: channel('session_shutdown') }, before,
         'and it registers no piece of its own: every piece on the channels is the entry\u2019s');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+});
+
+// ---- the ODD group is its own entry ----
+//
+// S4: `/odd` with its two-pane viewer, the ODD rail and the session's ODD attribution leave the monolith
+// together, because they are one session's odd state: the attribution records what the session wrote or
+// edited, the rail draws the documents that session is ASSOCIATED with, and the viewer is the one way
+// into a document. What the core keeps is the POSITION of the two moments the group shares with another
+// surface — `session_start`, where the GITHUB section is rebound and the previous checkout's cache is
+// cut, and `session_shutdown`, where the whole session's state is torn down — because Pi loads entries in
+// `readdirSync` order with separate module instances, so a handler of the group's own could not promise
+// that place. The `tool_result` that registers a touch and the `message_end` that follows a subagent's
+// report are nobody else's, and the entry registers those itself.
+//
+// The odd state a second entry reads is `lib/extension-support/odd-session.ts`'s: the record, the
+// association Set and the rail's refresh request, all on one process-wide slot. The core names none of
+// them any more; the entry reads them off the slot and re-exports the three the suites read.
+const ODD_ENTRY = path.join(ROOT, 'extensions', 'odd.ts');
+
+// What the ENTRY declares: the viewer and the command, the rail with its register/dispatch/refresh, and
+// the attribution with the models it reads.
+const ODD_ENTRY_NAMES = [
+  'executeOdd',
+  'registerOddCommand',
+  'registerOddRail',
+  'mountOddRail',
+  'teardownOddRail',
+  'loadOddRailRows',
+  'dispatchOddRailOpen',
+  'refreshOddRailNow',
+  'invalidateOddRail',
+  'noteOddSessionTouch',
+  'restoreOddSession',
+  'syncOddAssociation',
+  'applyOddAssociation',
+  'createOddSession',
+  'oddAssociated',
+  'oddDocsFor',
+  'oddListingFor',
+  'oddMenuListing',
+  'oddGroupsFor',
+  'oddPrincipalRootAsync',
+  'oddMainCheckoutOf',
+  'oddTargetRequest',
+  'oddTaskDocument',
+  'runOddFallback',
+  'filesSessionWorktreeRoots',
+];
+
+// The positions the core keeps for the two moments, found by the call the core's own handler makes —
+// never by the name of a function another entry declares.
+const oddPositions = (hooks, event) => hooks
+  .filter(([name, handler]) => name === event && handler.toString().includes('runOddPieces'))
+  .map(([name]) => name);
+
+// The rail's id, as the section names itself on the published object.
+const ODD_RAIL_ID = 'odd-worktree.odd-rail';
+
+describe('the ODD group is its own entry (S4)', () => {
+  test('the core declares none of the group, and the entry declares all of it', () => {
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const entry = fs.readFileSync(ODD_ENTRY, 'utf8');
+    for (const name of ODD_ENTRY_NAMES) {
+      assert.equal(declares(core, name), false, `the core declares no ${name}`);
+      assert.ok(entry.includes(name), `extensions/odd.ts declares ${name}`);
+    }
+    // The odd state a second entry reads is the SLOT's, and the core names none of it any more: the
+    // record, the association and the refresh cross entry boundaries only there.
+    assert.equal(core.includes('extension-support/odd-session.ts'), false, 'the core reads none of the ODD session slot');
+    assert.ok(entry.includes('from "../lib/extension-support/odd-session.ts"'), 'and the entry reads all of it there');
+    // The POSITIONS are the core's, and they are the whole of what it keeps: one observation per shared
+    // event, which runs the pieces the entry registers.
+    assert.ok(core.includes('runOddPieces("session_start"'), 'the core keeps the session_start position for the resume boundary');
+    assert.ok(core.includes('runOddPieces("session_shutdown"'), 'and the shutdown position for the teardown');
+    // The entry registers the surfaces, the two pieces and no observation of either shared event: a
+    // second `pi.on` would be a position Pi could load anywhere.
+    assert.equal(entry.split('pi.registerCommand("odd"').length - 1, 1, 'the entry registers /odd once');
+    assert.equal(entry.split('registerPiece("odd-worktree/odd/session_start"').length - 1, 1,
+      'the resume boundary and the section rebind are ONE piece of the core\u2019s session_start');
+    assert.equal(entry.split('registerPiece("odd-worktree/odd/session_shutdown"').length - 1, 1,
+      'and the teardown one piece of its shutdown');
+    assert.equal(/pi\.on\("session_start"/.test(entry), false, 'the entry registers no session_start of its own');
+    assert.equal(/pi\.on\("session_shutdown"/.test(entry), false, 'and no shutdown of its own');
+    // The two events nobody else answers are the entry's, and each is ONE observation.
+    assert.equal(entry.split('pi.on("tool_result"').length - 1, 1, 'one tool_result observation records a touch');
+    assert.equal(entry.split('pi.on("message_end"').length - 1, 1, 'and one message_end follows a subagent report');
+    assert.equal(core.includes('noteOddSessionTouch'), false, 'the core records no touch of its own');
+    assert.equal(core.includes('"message_end"'), false, 'and registers nothing for message_end');
+    // The entry gates on the published slot itself, and imports the package's own publication so its gate
+    // answers the same way whatever order Pi loaded the entries in.
+    assert.ok(entry.includes('import "../lib/shell-api/api.ts";'), 'the entry publishes the slot it gates on at module load');
+    assert.ok(entry.includes('if (issuesSidebarShellApi() === null) return;'), 'and registers nothing without a compatible published object');
+    // The three names the suites read off the composed package are the entry's now, exactly as the
+    // monolith exported them, and the core's own export list no longer names one.
+    assert.ok(entry.includes('export { setOddTuiLoader, oddSession, oddAssociated, setOddSessionRefresh };'),
+      'the record, its association, the refresh the section binds and the TUI seam are exported');
+    const coreExports = /export \{([^}]*)\};/.exec(core)[1].split(',').map((name) => name.trim());
+    for (const name of ['setOddTuiLoader', 'oddSession', 'oddAssociated', 'setOddSessionRefresh']) {
+      assert.equal(coreExports.includes(name), false, `the core no longer exports ${name}`);
+    }
+  });
+
+  test('the composed package offers the same /odd, the same rail and the same association', async () => {
+    const shellApi = defaultShellApi();
+    const previous = globalThis[SHELL_SLOT];
+    globalThis[SHELL_SLOT] = shellApi.api;
+    try {
+      const loaded = await loadExtension({ gh: false });
+      assert.ok(loaded.commands.has('odd'), 'one /odd command');
+      assert.equal(typeof loaded.commands.get('odd').handler, 'function', 'and it is the ODD viewer\u2019s handler');
+      const rail = shellApi.sections.find((section) => section && section.id === ODD_RAIL_ID);
+      assert.ok(rail, 'the ODD section is still registered on the published object');
+      assert.equal(rail.title, 'ODD', 'under the title it always had');
+      assert.deepEqual(rail.placement, { after: 'agents' }, 'and in the place it always had');
+      assert.equal(typeof rail.lines, 'function', 'the section draws its rows from its own read');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+    // The attribution, through the composed module the host would receive: what a session wrote and what
+    // a resumed session already had are the SAME record and the SAME association the rail filters by.
+    process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
+    const copy = path.join(scratch('odd-group-composed-'), 'composed.mjs');
+    fs.writeFileSync(copy, stubbedSource());
+    const namespace = await import(pathToFileURL(copy).href);
+    const hooks = [];
+    const entries = [];
+    namespace.default({
+      registerCommand: () => {},
+      registerShortcut: () => {},
+      registerTool: () => {},
+      registerToolRenderer: () => {},
+      registerMessageRenderer: () => {},
+      registerEntryRenderer: () => {},
+      appendEntry: (customType, data) => { entries.push({ customType, data }); },
+      sendMessage: () => {},
+      registerProvider: () => {},
+      events: { emit: () => true, on: () => {}, off: () => {} },
+      on: (event, handler) => { hooks.push([event, handler]); },
+    });
+    assert.ok(namespace.oddSession, 'the record exists once the package loaded');
+    assert.equal(typeof namespace.setOddSessionRefresh, 'function', 'the refresh the section binds is the module\u2019s');
+    assert.equal(typeof namespace.setOddTuiLoader, 'function', 'and the TUI seam the viewer resolves through');
+    // A resumed session: the branch holds a write on `alpha`, so the association carries it back.
+    const cwd = '/odd-group/checkout';
+    const tasks = path.join(cwd, 'odd', 'tasks');
+    const write = (id, name) => [
+      {
+        type: 'message',
+        id: `call-${id}`,
+        parentId: null,
+        message: { role: 'assistant', content: [{ type: 'toolCall', id, name: 'write', arguments: { path: path.join(tasks, `${name}.md`) } }] },
+      },
+      {
+        type: 'message',
+        id: `result-${id}`,
+        parentId: `call-${id}`,
+        message: { role: 'toolResult', toolCallId: id, toolName: 'write', isError: false, content: [] },
+      },
+    ];
+    const branch = write('a', 'alpha');
+    const ctx: any = {
+      cwd,
+      hasUI: false,
+      ui: { notify: () => {}, setWidget: () => {} },
+      sessionManager: {
+        getSessionId: () => 'session-1',
+        getBranch: () => branch,
+        getEntries: () => branch,
+      },
+    };
+    for (const [name, handler] of hooks) if (name === 'session_start') await handler({}, ctx);
+    assert.deepEqual([...namespace.oddAssociated], ['alpha'],
+      'the association a resumed session restores is the slot\u2019s live Set, which the rail reads');
+    for (const [name, handler] of hooks) {
+      if (name === 'tool_result') await handler({ toolName: 'write', isError: false, input: { path: path.join(tasks, 'beta.md') } }, ctx);
+    }
+    assert.deepEqual(namespace.oddSession.touched().map((touch) => touch.name), ['beta'],
+      'a finished write on an odd/tasks document is THIS session\u2019s touch, one tool_result observation later');
+    assert.deepEqual([...namespace.oddAssociated].sort(), ['alpha', 'beta'],
+      'and the live record grows the same association the rail filters by');
+    assert.deepEqual(entries.filter((entry) => entry.customType === 'odd-worktree.odd-touch').map((entry) => entry.data.path),
+      [path.join(tasks, 'beta.md')], 'the touch is persisted as the one entry type the monolith wrote');
+  });
+
+  // The other half of the same claim: the group is the ENTRY's. With the entry out of the load — which is
+  // what Pi does when it is not there — the core still holds both positions a later load lands in, and
+  // registers no command, no section and no touch of its own.
+  test('with the entry absent the core registers neither /odd, nor the rail, nor a touch', async () => {
+    // The channels are process-wide and outlive the load that filled them, so what this case can claim is
+    // no ADDITION: the pieces an earlier load registered are still there, and this load adds none.
+    const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+    const channel = (name) => piecesOf(`odd-worktree/odd/${name}`).map((piece) => [piece.id, piece.priority]);
+    const before = { start: channel('session_start'), shutdown: channel('session_shutdown') };
+    assert.deepEqual(before.start, [['odd-session-boundary', 10]], 'an earlier load in this process registered the resume boundary');
+    const previous = globalThis[SHELL_SLOT];
+    const shellApi = defaultShellApi();
+    globalThis[SHELL_SLOT] = shellApi.api;
+    const commands = new Map();
+    const hooks = [];
+    const entries = [];
+    try {
+      const copy = path.join(scratch('odd-group-core-only-'), 'core.mjs');
+      fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
+      const factory = (await import(pathToFileURL(copy).href)).default;
+      factory({
+        registerCommand: (name, handler) => { commands.set(name, handler); },
+        registerShortcut: () => {},
+        registerTool: () => {},
+        registerToolRenderer: () => {},
+        registerMessageRenderer: () => {},
+        registerEntryRenderer: () => {},
+        appendEntry: (customType, data) => { entries.push({ customType, data }); },
+        sendMessage: () => {},
+        registerProvider: () => {},
+        events: { emit: () => true, on: () => {}, off: () => {} },
+        on: (event, handler) => { hooks.push([event, handler]); },
+      });
+      assert.equal(commands.has('odd'), false, 'no /odd without the entry');
+      assert.deepEqual(shellApi.sections.filter((section) => section && section.id === ODD_RAIL_ID), [],
+        'and no ODD section on the published object');
+      assert.deepEqual(oddPositions(hooks, 'session_start'), ['session_start'],
+        'the session_start position stays, so the entry lands where the monolith ran it whenever the host loads it');
+      assert.deepEqual(oddPositions(hooks, 'session_shutdown'), ['session_shutdown'],
+        'and so does the shutdown position');
+      assert.deepEqual({ start: channel('session_start'), shutdown: channel('session_shutdown') }, before,
+        'and it registers no piece of its own: every piece on the channels is the entry\u2019s');
+      // A finished write on an `odd/tasks` document reaches the core's observations and records nothing:
+      // the touch is the entry's, and a core alone has no record to write it to.
+      for (const [name, handler] of hooks) {
+        if (name === 'tool_result') await handler({ toolName: 'write', isError: false, input: { path: '/odd-group-core-only/checkout/odd/tasks/alpha.md' } }, { cwd: '/odd-group-core-only/checkout', ui: {} });
+      }
+      assert.deepEqual(entries.filter((entry) => entry.customType === 'odd-worktree.odd-touch'), [],
+        'the core persists no touch of its own');
+      assert.equal(hooks.some(([name]) => name === 'message_end'), false, 'and registers nothing for message_end');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];
       else globalThis[SHELL_SLOT] = previous;

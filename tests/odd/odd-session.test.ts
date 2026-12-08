@@ -123,7 +123,7 @@ describe('what counts as a touch (S8)', () => {
 
   test('the event accessors mirror the extension’s own readers', () => {
     const touched = session();
-    // `oddToolNameOf`/`oddTouchedPaths` accept these spellings, so a host that
+    // `oddResultToolName`/`oddTouchedPaths` accept these spellings, so a host that
     // sends another one is still the same call.
     assert.equal(touched.note({ tool: 'write', path: 'odd/tasks/alpha.md', cwd: CWD }), true);
     assert.equal(touched.note({ name: 'edit', paths: ['odd/tasks/beta.md'], cwd: CWD }), true);

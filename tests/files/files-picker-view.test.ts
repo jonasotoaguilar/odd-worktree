@@ -48,6 +48,18 @@ if (!TUI_AVAILABLE) {
   );
 }
 
+/**
+ * The member of the real pi-tui module this suite drives. The package's own declaration of that
+ * module (`lib/extension-support/pi-modules.d.ts`) holds only what an entry calls, so a suite that
+ * exercises the host's real matcher names it here.
+ */
+interface RealTui {
+  matchesKey: (data: string, keyId: string) => boolean;
+}
+
+const realTui = async (): Promise<RealTui> =>
+  (await import('@earendil-works/pi-tui')) as unknown as RealTui;
+
 const NOW = 1_700_000_000_000;
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -1931,7 +1943,7 @@ describe('shift+space is one toggle over every group (S39)', () => {
   });
 
   test('the host delivers shift+space as a CSI-u or modifyOtherKeys sequence', { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     // Kitty keyboard protocol: codepoint 32 (space) with modifier 2 = shift.
     assert.equal(tui.matchesKey('\x1b[32;2u', 'shift+space'), true);
     // xterm modifyOtherKeys when the Kitty protocol is not enabled.

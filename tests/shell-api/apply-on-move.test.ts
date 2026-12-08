@@ -207,7 +207,6 @@ const style = (id: string, extra: Partial<CardStyleRegistration> = {}): CardStyl
 const hostStyleRow = (value: "neon" | "float", actions: string[]): FakeRow => ({
   category: "Cards",
   label: () => `Card style: ${value}`,
-  preview: () => ({ title: `Cards · ${value}`, sample: `${value} chrome + prompt` }),
   preview: () => ({ title: "Loon row", sample: "what this row reads" }),
   action: async () => {
     actions.push(value);

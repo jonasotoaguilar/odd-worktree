@@ -14,11 +14,11 @@
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import panel from "../../lib/settings/settings-panel.ts";
 import {
   registerRows,
   resetBusForTests,
@@ -38,6 +38,21 @@ import { buildRows, createRowContext, resetRowBuildStateForTests } from "../../l
 import { settingsPanelRows } from "../../lib/shell-api/settings-rows.ts";
 import { resetStoreStateForTests } from "../../lib/shell-api/store.ts";
 import type { CustomizeRow } from "../../lib/shell-api/types.ts";
+
+/**
+ * `lib/settings/settings-panel.ts` is CommonJS (`module.exports`), so it is reached here the way the
+ * package's own ES modules reach a CJS one, typed with the members this suite drives.
+ */
+interface SettingsPanelModule {
+  createSettingsPanel: (options: { rows: () => CustomizeRow[] }) => {
+    render: (width: number) => string[];
+    handleInput: (data: unknown) => void;
+  };
+}
+
+const panel = createRequire(import.meta.url)(
+  "../../lib/settings/settings-panel.ts",
+) as SettingsPanelModule;
 
 const CARD_STYLE_SLOT = Symbol.for("gentle-pi.card-style");
 const CARD_STYLE_DOCUMENT = "card-style.json";

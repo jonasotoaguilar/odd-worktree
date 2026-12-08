@@ -15,7 +15,6 @@ import {
   snapshotSections,
 } from "../../lib/shell-api/bus.ts";
 import gentleShellShellApi, {
-  type ShellExtensionApi,
   type ShellSessionHandler,
 } from "../../lib/shell-api/extension.ts";
 import {
@@ -38,6 +37,7 @@ import {
 } from "../../lib/shell-api/sidebar.ts";
 import { installSectionRail, resetSectionFailuresForTests } from "../../lib/shell-api/sidebar-render.ts";
 import { resetStoreStateForTests } from "../../lib/shell-api/store.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 import {
   fakeState,
   fakeTerminal,
@@ -85,7 +85,7 @@ const createFakeFooter = (initial: Record<string, string> = {}): FakeFooter => {
 };
 
 interface FakePi {
-  api: ShellExtensionApi;
+  api: FakeShellApi;
   sessions: ShellSessionHandler[];
   shutdowns: ShellSessionHandler[];
   commands: Array<{ name: string; handler: (args: string, ctx: unknown) => unknown }>;
@@ -95,7 +95,7 @@ const createFakePi = (): FakePi => {
   const sessions: ShellSessionHandler[] = [];
   const shutdowns: ShellSessionHandler[] = [];
   const commands: Array<{ name: string; handler: (args: string, ctx: unknown) => unknown }> = [];
-  const api: ShellExtensionApi = {
+  const api: FakeShellApi = {
     // `gentle-pi` is present, so `session_start` installs the INTEGRATIONS surface (S9/T12).
     getCommands: () => [{ name: "gentle:customize" }],
     on(event, handler) {

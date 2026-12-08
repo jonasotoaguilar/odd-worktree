@@ -18,11 +18,13 @@ const MESSAGES = Object.freeze({
   cwd_invalid: 'The video roots need the absolute directory of the open project.',
 });
 
-function agentDirectory(env) {
+function agentDirectory(env: NodeJS.ProcessEnv | undefined): string {
   return path.dirname(documentPath({ document: 'global', env }));
 }
 
-function videoRoots({ ctx, env = process.env }: { ctx?: { cwd?: string }; env?: NodeJS.ProcessEnv } = {}) {
+type VideoRoots = Readonly<{ workspaceRoot: string; cacheRoot: string; installRoot: string }>;
+
+function videoRoots({ ctx, env = process.env }: { ctx?: { cwd?: string }; env?: NodeJS.ProcessEnv } = {}): VideoRoots {
   const cwd = ctx !== null && typeof ctx === 'object' ? ctx.cwd : undefined;
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new WorkspaceError('cwd_invalid', MESSAGES.cwd_invalid);
   const agentDir = agentDirectory(env);

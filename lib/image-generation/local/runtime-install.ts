@@ -55,13 +55,13 @@ const NPM_DIRECTORY = binding.NPM_DIRECTORY;
 const NPM_TIMEOUT_MS = 120000;
 const NPM_MAX_BUFFER = 1024 * 1024;
 
-function isPlainObject(value) {
+function isPlainObject(value: unknown): value is Record<string, any> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 // The one prefix this package installs into: `<agent dir>/npm`, where the agent directory is the one
 // `../settings.ts` already resolves for Pi's global document. Reused, never re-derived.
-function installPrefix(env) {
+function installPrefix(env: NodeJS.ProcessEnv) {
   // The prefix is the ONE the two slices share (`../../shared/sd-binding.ts`), derived here from the agent
   // directory the settings module already resolves: a second spelling of it would drift.
   return binding.bindingPrefix({ agentDir: path.dirname(settings.documentPath({ document: 'global', env })) });
@@ -80,7 +80,7 @@ const npmArgv = binding.npmArgv;
 
 // The ONE sentence a failed install posts, whichever of the three reasons it was: it names the
 // remedy and the exact command, with the path filled in, and carries nothing the child said.
-function failureMessage(prefix) {
+function failureMessage(prefix: string) {
   return `The local image runtime could not be installed, so no model was downloaded: run \`${manualCommand(prefix)}\` and try again.`;
 }
 
@@ -88,15 +88,15 @@ function failureMessage(prefix) {
 // attempt. `execFile` and `platform` are injectable so a suite asserts the exact command on both
 // platforms without running npm; `{ ok, error }` is all it answers, and the child's stderr is never
 // formatted anywhere.
-function createNpmInstall(options) {
-  const opts = isPlainObject(options) ? options : {};
+function createNpmInstall(options: unknown) {
+  const opts: Record<string, any> = isPlainObject(options) ? options : {};
   const run = typeof opts.execFile === 'function' ? opts.execFile : childProcess.execFile;
   const platform = typeof opts.platform === 'string' ? opts.platform : process.platform;
   const command = platform === 'win32' ? 'npm.cmd' : 'npm';
-  return function install(request) {
+  return function install(request: unknown) {
     const prefix = isPlainObject(request) && typeof request.prefix === 'string' ? request.prefix : '';
     return new Promise((resolve) => {
-      const settled = (error) => resolve({ ok: error === null || error === undefined, error: error === undefined ? null : error });
+      const settled = (error: unknown) => resolve({ ok: error === null || error === undefined, error: error === undefined ? null : error });
       try {
         run(command, npmArgv(prefix), {
           timeout: NPM_TIMEOUT_MS,
@@ -116,8 +116,8 @@ function createNpmInstall(options) {
 // The binding this build can really generate with: the package's own resolution first (a build that
 // has the module beside itself, as a suite injecting `require` does), then the copy under Pi's agent
 // directory that `ensureRuntime` installs. `null` when neither resolves.
-function resolveBinding(options) {
-  const opts = isPlainObject(options) ? options : {};
+function resolveBinding(options: unknown) {
+  const opts: Record<string, any> = isPlainObject(options) ? options : {};
   const env = opts.env === undefined ? process.env : opts.env;
   const load = typeof opts.require === 'function' ? opts.require : require;
   try {
@@ -139,8 +139,8 @@ function resolveBinding(options) {
 // at all, did the install land, and does the binding resolve NOW. A missing npm is `ENOENT` from the
 // spawn itself; every other non-zero answer is `install-failed`; an install that answered success
 // while the binding still does not load is `still-missing`, and none of them downloads a model.
-async function ensureRuntime(options) {
-  const opts = isPlainObject(options) ? options : {};
+async function ensureRuntime(options: unknown) {
+  const opts: Record<string, any> = isPlainObject(options) ? options : {};
   const env = opts.env === undefined ? process.env : opts.env;
   const fsImpl = opts.fs === undefined || opts.fs === null ? nodeFs : opts.fs;
   const prefix = installPrefix(env);
@@ -163,7 +163,7 @@ async function ensureRuntime(options) {
   }
 
   const install = typeof opts.install === 'function' ? opts.install : createNpmInstall(opts);
-  let answer = null;
+  let answer: unknown = null;
   try {
     answer = await install({ prefix, package: BINDING_SPEC });
   } catch (error) {

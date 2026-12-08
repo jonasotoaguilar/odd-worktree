@@ -7,7 +7,9 @@
 // The two artifact sentences that must NAME the artifact are built by `artifacts.ts`, which
 // owns the artifact vocabulary.
 
-const MESSAGES = Object.freeze({
+// Keyed by the refusal code a caller branches on; a code this file does not name is answered with
+// `write_failed` below, so the map is a lookup that may miss.
+const MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   root_invalid: 'The workspace root must be a path to a directory.',
   slug_invalid: 'The video slug must be one path segment of lowercase letters, digits, dashes and dots.',
   outside_root: 'The video workspace path resolves outside the workspace root.',

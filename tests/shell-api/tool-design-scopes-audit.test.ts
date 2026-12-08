@@ -64,6 +64,8 @@ const resetAll = (): void => {
 test.beforeEach(resetAll);
 
 const apply = (lines: readonly string[]): string[] => [...lines];
+/** A design that carries the preview every registration must have, which none of these cases reads. */
+const preview = (): { title: string; sample: string } => ({ title: "audit design", sample: "what this design paints" });
 const scope: ToolDesignScope = { description: "under odd/", matches: () => false };
 
 /** The one store file this surface writes, so a refusal can be shown to leave it byte for byte. */
@@ -91,6 +93,7 @@ test("S19: a non-enumerable `scopes` key is validated before anything is stored"
           scopes,
           id,
           label: `hidden ${key}`,
+          preview,
           apply,
         }),
       reason,
@@ -116,7 +119,7 @@ test("S19: a symbol `scopes` key is refused too, enumerable or not", () => {
     const scopes = Object.defineProperty({ write: scope }, foreign, { value: scope, enumerable });
     assert.throws(
       () =>
-        registerToolDesign({ line: "tools", tools: ["write", "read"], scopes, id, label: "symbol", apply }),
+        registerToolDesign({ line: "tools", tools: ["write", "read"], scopes, id, label: "symbol", preview, apply }),
       /scopes carries the symbol key Symbol\(find\)/u,
       `enumerable ${String(enumerable)}: a symbol cannot name a tool`,
     );
@@ -138,7 +141,7 @@ test("S19: enumerable invalid `scopes` keys are still rejected unchanged", () =>
     const scopes = { write: scope, [key]: value } as unknown as Readonly<Record<string, ToolDesignScope>>;
     assert.throws(
       () =>
-        registerToolDesign({ line: "tools", tools: ["write", "read"], scopes, id, label: `plain ${key}`, apply }),
+        registerToolDesign({ line: "tools", tools: ["write", "read"], scopes, id, label: `plain ${key}`, preview, apply }),
       reason,
       `${key}: the ordinary path is unchanged by the own-key validation`,
     );

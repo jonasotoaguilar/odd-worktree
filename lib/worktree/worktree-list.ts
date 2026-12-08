@@ -16,12 +16,34 @@
 const { basename } = require('node:path');
 const { outsideCheckouts, ownedCheckouts } = require('./worktree-registry.ts');
 
-const strew = (value) => (typeof value === 'string' && value.length > 0 ? value : '-');
+const strew = (value: unknown): string => (typeof value === 'string' && value.length > 0 ? value : '-');
 
-const compareText = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
+const compareText = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1);
+
+/** One `git worktree list --porcelain` record, as the registry parses it. */
+interface GitWorktreeEntry {
+	path: string;
+	branch?: string;
+	head?: string;
+}
+
+interface WorktreeListInput {
+	project?: string;
+	all?: boolean;
+	mainRoot?: string;
+	entries?: GitWorktreeEntry[];
+}
+
+interface WorktreeListDetails {
+	project?: string;
+	path: string;
+	all: boolean;
+	worktrees: WorktreeRow[];
+	hiddenOutside: number;
+}
 
 /** Worktrees print by name, so the order never depends on Git's own. */
-function compareCheckout(a, b) {
+function compareCheckout(a: GitWorktreeEntry, b: GitWorktreeEntry): number {
 	const named = compareText(basename(a.path), basename(b.path));
 	return named === 0 ? compareText(a.path, b.path) : named;
 }
@@ -34,7 +56,7 @@ interface WorktreeRow {
 	shortSha?: string;
 }
 
-function rowFor(entry, index) {
+function rowFor(entry: GitWorktreeEntry, index: number): WorktreeRow {
 	return {
 		index,
 		name: basename(entry.path),
@@ -43,7 +65,7 @@ function rowFor(entry, index) {
 	};
 }
 
-function mainRow(input, main) {
+function mainRow(input: WorktreeListInput, main: GitWorktreeEntry): WorktreeRow {
 	return {
 		name: basename(input.mainRoot ?? main.path),
 		path: main.path,
@@ -52,13 +74,13 @@ function mainRow(input, main) {
 	};
 }
 
-const samePath = (a, b) => a.length > 1 && b.length > 1 && a.replace(/[\\/]+$/, '') === b.replace(/[\\/]+$/, '');
+const samePath = (a: string, b: string): boolean => a.length > 1 && b.length > 1 && a.replace(/[\\/]+$/, '') === b.replace(/[\\/]+$/, '');
 
 /**
  * The single structured truth behind both layers: the main row, the rows the view
  * prints in order, and how many outside worktrees the footer hides.
  */
-function worktreeListDetails(input) {
+function worktreeListDetails(input: WorktreeListInput): WorktreeListDetails {
 	const all = input.all === true;
 	const entries = Array.isArray(input.entries) ? input.entries : [];
 	// `git worktree list` prints the main checkout first; that entry is the main row.
@@ -83,7 +105,7 @@ function worktreeListDetails(input) {
 }
 
 /** The footer the list prints while it hides outside worktrees, and only then. */
-function worktreeListFooters(details) {
+function worktreeListFooters(details: WorktreeListDetails): string[] {
 	if (!(details.hiddenOutside > 0)) return [];
 	return [`${details.hiddenOutside} worktrees outside the list (--all to list them)`];
 }
@@ -93,19 +115,19 @@ function worktreeListFooters(details) {
 // branch is always named, because a main checkout standing on another branch is the
 // information the row exists to give; with no stored head only the branch is left,
 // never a dangling `@`.
-function mainLine(row) {
-	const head = row.shortSha.length > 0 ? `@${row.shortSha}` : '';
+function mainLine(row: WorktreeRow): string {
+	const head = row.shortSha !== undefined && row.shortSha.length > 0 ? `@${row.shortSha}` : '';
 	return `base: ${row.branch}${head}`;
 }
 
 // The checkout and its branch are two facts, so a middle dot keeps them visibly apart:
 // `1 <absolute path> · <branch>`.
-function rowLine(row) {
+function rowLine(row: WorktreeRow): string {
 	return `${row.index} ${row.path} · ${row.branch}`;
 }
 
 /** The agent-facing text: fixed field order, single spaces, no decoration. */
-function renderWorktreeListText(details) {
+function renderWorktreeListText(details: WorktreeListDetails): string {
 	const lines = [`project: ${details.project}`, `path: ${details.path}`];
 	for (const row of details.worktrees) {
 		lines.push(row.index === undefined ? mainLine(row) : rowLine(row));
@@ -115,7 +137,7 @@ function renderWorktreeListText(details) {
 }
 
 /** Both presentation layers from one row list: the text an agent reads and the details a card renders. */
-function worktreeListView(input) {
+function worktreeListView(input: WorktreeListInput): { text: string; details: WorktreeListDetails } {
 	const details = worktreeListDetails(input);
 	return { text: renderWorktreeListText(details), details };
 }

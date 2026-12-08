@@ -30,8 +30,8 @@ const { IMAGE_TOOL, imageCallSlot, imageResultSlot } = require('./card.ts');
 
 const METRICS_FUNCTIONS = ['visibleWidth', 'truncateToWidth', 'wrapTextWithAnsi'];
 
-const asObject = (value) => (value !== null && typeof value === 'object' ? value : {});
-const hasFunction = (value, name) => value !== null && typeof value === 'object' && typeof value[name] === 'function';
+const asObject = (value: unknown): Record<string, any> => (value !== null && typeof value === 'object' ? (value as Record<string, any>) : {});
+const hasFunction = (value: unknown, name: string): boolean => value !== null && typeof value === 'object' && typeof (value as Record<string, unknown>)[name] === 'function';
 
 /**
  * Whether the activity design draws `image_generate` right now. Strict: anything but this package's
@@ -39,7 +39,7 @@ const hasFunction = (value, name) => value !== null && typeof value === 'object'
  * travels without a call's arguments. The reader never throws on the shell API's side and this one
  * does not either.
  */
-function imageActivitySelected() {
+function imageActivitySelected(): boolean {
   try {
     const api = shellApi();
     if (api === undefined || typeof api.resolveToolDesignSelection !== 'function') return false;
@@ -50,7 +50,7 @@ function imageActivitySelected() {
   }
 }
 
-function assertMetrics(value) {
+function assertMetrics(value: unknown): unknown {
   for (const name of METRICS_FUNCTIONS) {
     if (!hasFunction(value, name)) throw new TypeError(`createImageCardResolver requires metrics.${name} to be a function`);
   }
@@ -58,13 +58,13 @@ function assertMetrics(value) {
 }
 
 /** The measurement seam, validated once: the object itself, or a function asked on every paint. */
-function metricsSeam(value) {
-  if (typeof value === 'function') return value;
+function metricsSeam(value: unknown): () => unknown {
+  if (typeof value === 'function') return value as () => unknown;
   assertMetrics(value);
   return () => value;
 }
 
-const usableMetrics = (value) => (METRICS_FUNCTIONS.every((name) => hasFunction(value, name)) ? value : undefined);
+const usableMetrics = (value: unknown): unknown => (METRICS_FUNCTIONS.every((name) => hasFunction(value, name)) ? value : undefined);
 
 /**
  * `createImageCardResolver({ metrics, registerToolRenderer, theme, cardContent })` — every host seam
@@ -72,7 +72,7 @@ const usableMetrics = (value) => (METRICS_FUNCTIONS.every((name) => hasFunction(
  * function the host hook receives. An absent or throwing hook is no hook: nothing of ours is drawn,
  * which is what an older host needs.
  */
-function createImageCardResolver(options) {
+function createImageCardResolver(options: ImageCardOptions = {}): ImageCardResolver {
   const opts = asObject(options);
   const metrics = metricsSeam(opts.metrics);
   const seams = {
@@ -103,7 +103,7 @@ function createImageCardResolver(options) {
       return imageActivitySelected() === true;
     },
   };
-  const resolver = (toolName, next) => {
+  const resolver = (toolName: string, next: any) => {
     const inherited = inheritedRenderers(next);
     // Every tool this card does not own goes back untouched, byte for byte.
     if (toolName !== IMAGE_TOOL) return inherited;
@@ -133,11 +133,31 @@ function createImageCardResolver(options) {
   }
 }
 
+// The seams a card is created with: the host's measurement function, its theme, the conversation's
+// content reader and the host's renderer hook. Each is optional and each is checked where it is read.
+interface ImageCardOptions {
+  metrics?: unknown;
+  theme?: unknown;
+  cardContent?: unknown;
+  registerToolRenderer?: unknown;
+}
+
+/** What creating a card answers: whether the host took the hook, and the resolver either way. */
+interface ImageCardResolver {
+  registered: boolean;
+  resolver: any;
+}
+
 // The host's own seams for the card: its measurement function and its theme, both optional and both
 // checked where they are read.
 interface ImageCardDeps {
-  metrics?: any;
-  theme?: any;
+  metrics?: unknown;
+  theme?: unknown;
+}
+
+/** The one host hook this wiring point needs, when the host has one. */
+interface ImageCardHost {
+  registerToolRenderer?: (resolver: any) => unknown;
 }
 
 /**
@@ -145,13 +165,14 @@ interface ImageCardDeps {
  * the outcome rather than throwing. A host without `registerToolRenderer` draws its own rows and
  * loses nothing (no card is registered, no tool is defined, no command is added).
  */
-function registerImageCard(pi, deps: ImageCardDeps = {}) {
-  if (typeof pi?.registerToolRenderer !== 'function') return { registered: false, resolver: undefined };
+function registerImageCard(pi: ImageCardHost | undefined, deps: ImageCardDeps = {}): ImageCardResolver {
+  const register = pi?.registerToolRenderer;
+  if (typeof register !== 'function') return { registered: false, resolver: undefined };
   try {
     return createImageCardResolver({
       metrics: deps.metrics,
       theme: deps.theme,
-      registerToolRenderer: (resolver) => pi.registerToolRenderer(resolver),
+      registerToolRenderer: (resolver: unknown) => register.call(pi, resolver),
     });
   } catch {
     // A host without a usable measurement seam draws its own row: the card is cosmetic.

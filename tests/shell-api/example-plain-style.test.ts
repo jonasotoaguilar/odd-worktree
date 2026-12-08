@@ -101,6 +101,7 @@ import type { CustomizeRow, InlineHelpers } from "../../lib/shell-api/types.ts";
 import { setSectionCollapsed } from "../../lib/shell-api/visibility.ts";
 import { createFakeEvents } from "./fake-events.ts";
 import { createFakeHost, type FakeHost } from "./fake-host.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 import {
   RAIL_HOST_CARD,
   type Rail,
@@ -170,7 +171,7 @@ const notifySurface = (): {
 };
 
 const loadShellApi = (events: ReturnType<typeof createFakeEvents>): void => {
-  const pi: ShellExtensionApi = { on() {}, registerCommand() {}, events };
+  const pi: FakeShellApi = { on() {}, registerCommand() {}, events };
   gentleShellShellApi(pi);
 };
 

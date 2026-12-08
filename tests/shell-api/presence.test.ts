@@ -28,7 +28,6 @@ import { getCaptureDiagnostics, resetCaptureStateForTests } from "../../lib/shel
 import gentleShellShellApi, {
   type ShellCommandEntry,
   type ShellSessionHandler,
-  type ShellExtensionApi,
 } from "../../lib/shell-api/extension.ts";
 import { resetHookStateForTests } from "../../lib/shell-api/hook.ts";
 import { resetNoticesForTests } from "../../lib/shell-api/notices.ts";
@@ -48,6 +47,7 @@ import { resetToolDesignRowStateForTests } from "../../lib/shell-api/tool-design
 import { registerToolDesign, resetToolDesignsForTests } from "../../lib/shell-api/tool-designs.ts";
 import { resetToolDesignWiringForTests } from "../../lib/shell-api/tool-design-wiring.ts";
 import { createFakeHost } from "./fake-host.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 
 let configHome: string;
 let previousConfigHome: string | undefined;
@@ -92,7 +92,7 @@ test.beforeEach(() => {
 
 interface RecordingWorld {
   /** The API object the entry was loaded against; `getCommands` disappears for the absent case. */
-  pi: ShellExtensionApi;
+  pi: FakeShellApi;
   start: () => void;
   warnings: string[];
   widgets: number;
@@ -119,7 +119,7 @@ const createWorld = (getCommands: (() => unknown) | undefined, rowLabel?: string
   };
   ui.setStatus = (key: string, text?: string) => statuses.push({ key, text });
 
-  const pi: ShellExtensionApi = {
+  const pi: FakeShellApi = {
     on(event, handler) {
       if (event === "session_start") handlers.push(handler);
     },

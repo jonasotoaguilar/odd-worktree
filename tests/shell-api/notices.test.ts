@@ -18,7 +18,6 @@ import { SHELL_API_KEY, resetShellApiForTests } from "../../lib/shell-api/api.ts
 import { resetBusForTests } from "../../lib/shell-api/bus.ts";
 import { resetCaptureStateForTests } from "../../lib/shell-api/capture.ts";
 import gentleShellShellApi, {
-  type ShellExtensionApi,
   type ShellSessionHandler,
 } from "../../lib/shell-api/extension.ts";
 import { resetHookStateForTests } from "../../lib/shell-api/hook.ts";
@@ -34,6 +33,7 @@ import { disableSidebarBackend, resetSidebarStateForTests } from "../../lib/shel
 import { resetSectionFailuresForTests } from "../../lib/shell-api/sidebar-render.ts";
 import { resetStoreStateForTests } from "../../lib/shell-api/store.ts";
 import { createFakeHost } from "./fake-host.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 import { resetSidebar } from "./fake-sidebar.ts";
 
 const hostSlot = (): Record<symbol, unknown> => globalThis as unknown as Record<symbol, unknown>;
@@ -81,7 +81,7 @@ const recordingUi = (): { ui: RecordingUi; calls: Array<[string, string | undefi
 
 const entryHandlers = (): ShellSessionHandler[] => {
   const handlers: ShellSessionHandler[] = [];
-  const pi: ShellExtensionApi = {
+  const pi: FakeShellApi = {
     // `gentle-pi` is loaded, so the runtime gate is open and the buffered notice is flushed.
     getCommands: () => [{ name: "gentle:customize" }],
     on(_event, handler) {

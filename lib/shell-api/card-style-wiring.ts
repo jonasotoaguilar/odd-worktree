@@ -434,7 +434,9 @@ function attemptInstall(tui: unknown, surface: PaintSurface): InstallCardStyleRe
   let result: InstallCardStyleResult;
   try {
     const found = surface === "conversation" ? findConversation(tui) : findRail(tui);
-    result = found.found
+    // The answer carries either the component or the hop that failed; testing for the component is
+    // what narrows it.
+    result = "component" in found
       ? wrapComponent(found.component, surface)
       : { installed: false, outcome: found.outcome };
   } catch (error) {

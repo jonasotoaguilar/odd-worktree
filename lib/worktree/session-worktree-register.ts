@@ -24,10 +24,19 @@
 
 const SESSION_WORKTREE_TOOL = 'session_worktree_register';
 
+/** The host members this module reads: a Pi extension context satisfies it structurally. */
+interface SessionWorktreeHost {
+  executeTool?: (
+    name: string,
+    args: { path: string },
+  ) => Promise<{ isError?: boolean } | null | undefined> | { isError?: boolean } | null | undefined;
+  tools?: Array<{ name?: string }>;
+}
+
 // True only when the host tool is actually available on this context:
 // callable through `ctx.executeTool` and listed in `ctx.tools`. A
 // context without a tool list (older doubles) counts as unavailable.
-function isSessionWorktreeToolAvailable(ctx) {
+function isSessionWorktreeToolAvailable(ctx: SessionWorktreeHost | null | undefined): boolean {
   try {
     if (!ctx || typeof ctx.executeTool !== 'function') return false;
     const tools = ctx.tools;
@@ -42,11 +51,16 @@ function isSessionWorktreeToolAvailable(ctx) {
 // when the host tool ran and reported success; every other outcome —
 // unavailable tool, empty path, `isError`, thrown error — resolves to
 // false and never rejects, so the caller can skip silently.
-async function registerSessionWorktree(ctx, checkoutPath) {
+async function registerSessionWorktree(
+  ctx: SessionWorktreeHost | null | undefined,
+  checkoutPath: string,
+): Promise<boolean> {
   if (!isSessionWorktreeToolAvailable(ctx)) return false;
   if (typeof checkoutPath !== 'string' || checkoutPath.length === 0) return false;
+  const executeTool = ctx?.executeTool;
+  if (typeof executeTool !== 'function') return false;
   try {
-    const outcome = await ctx.executeTool(SESSION_WORKTREE_TOOL, { path: checkoutPath });
+    const outcome = await executeTool(SESSION_WORKTREE_TOOL, { path: checkoutPath });
     if (!outcome || outcome.isError === true) return false;
     return true;
   } catch {

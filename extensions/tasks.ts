@@ -238,7 +238,8 @@ async function tasksIssueList(git: any, cwd: string, qualifier: string | null): 
   const argv = ['issue', 'list', '--state', 'open', '--limit', '50', '--json', 'number,title'];
   if (typeof qualifier === 'string' && qualifier !== '') argv.push('--search', qualifier);
   const res = await tasksGh(git, cwd, argv, 20000);
-  if (!res.ok) return res;
+  // The failed read is the answer that carries the error; its shape is the rows answer's failure.
+  if ('error' in res) return res;
   try {
     const rows = JSON.parse(res.stdout);
     return Array.isArray(rows)
@@ -257,7 +258,8 @@ async function tasksPullRequestList(git: any, cwd: string, qualifier: string | n
   const argv = ['pr', 'list', '--state', 'open', '--limit', '30', '--json', 'number,title,state'];
   if (typeof qualifier === 'string' && qualifier !== '') argv.push('--search', qualifier);
   const res = await tasksGh(git, cwd, argv, 20000);
-  if (!res.ok) return res;
+  // The failed read is the answer that carries the error; its shape is the rows answer's failure.
+  if ('error' in res) return res;
   try {
     const rows = JSON.parse(res.stdout);
     return Array.isArray(rows)

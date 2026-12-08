@@ -319,7 +319,8 @@ export function checkSectionRows(value: unknown): RowCheck {
       continue;
     }
     const checked = checkSectionRow(row);
-    if (!checked.ok) return checked;
+    // A refusal is the check that carries the message; testing for it narrows the union.
+    if ("message" in checked) return checked;
     accepted.push(checked.row);
   }
   return { ok: true, rows: accepted };
@@ -337,17 +338,21 @@ function checkSectionRow(row: unknown): SingleRowCheck {
   if (typeof row.label !== "string") {
     return { ok: false, message: "a section row's label must be a string" };
   }
-  if (row.meta !== undefined && typeof row.meta !== "string") {
+  // Each optional field is read once, so the checks and the row that leaves here agree on it.
+  const meta = row.meta;
+  if (meta !== undefined && typeof meta !== "string") {
     return { ok: false, message: "a section row's meta must be a string" };
   }
-  if (row.glyph !== undefined && typeof row.glyph !== "string") {
+  const glyph = row.glyph;
+  if (glyph !== undefined && typeof glyph !== "string") {
     return { ok: false, message: "a section row's glyph must be a string" };
   }
   const onClick = row.onClick;
   if (onClick !== undefined && typeof onClick !== "function") {
     return { ok: false, message: "a section row's onClick must be a function" };
   }
-  if (row.tone !== undefined && !isTone(row.tone)) {
+  const tone = row.tone;
+  if (tone !== undefined && !isTone(tone)) {
     return {
       ok: false,
       message: `a section row's tone must be one of ${TONES.join(", ")} (a semantic role, never a colour)`,
@@ -357,10 +362,10 @@ function checkSectionRow(row: unknown): SingleRowCheck {
     ok: true,
     row: {
       label: row.label,
-      ...(row.meta === undefined ? {} : { meta: row.meta }),
-      ...(row.glyph === undefined ? {} : { glyph: row.glyph }),
-      ...(row.tone === undefined ? {} : { tone: row.tone }),
-      ...(onClick === undefined ? {} : { onClick: onClick as () => void }),
+      ...(typeof meta === "string" ? { meta } : {}),
+      ...(typeof glyph === "string" ? { glyph } : {}),
+      ...(isTone(tone) ? { tone } : {}),
+      ...(typeof onClick === "function" ? { onClick: onClick as () => void } : {}),
     },
   };
 }

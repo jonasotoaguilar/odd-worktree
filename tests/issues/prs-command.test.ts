@@ -1,5 +1,5 @@
 'use strict';
-// T5 (S1, S4-S7): the `/prs` wiring in extensions/odd-worktree-tools.ts, driven
+// T5 (S1, S4-S7): the `/prs` wiring in extensions/issues.ts, driven
 // through the registered command, the one rail section and the injected `gh`
 // runner.
 //

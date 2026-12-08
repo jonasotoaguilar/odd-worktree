@@ -35,7 +35,9 @@
 // that is the same fact `plan` acts on. `apply` never throws: a failed or
 // malformed answer leaves the cached entry exactly as it was.
 
-const BUCKET_KEYS = ['mine', 'assigned', 'involved'];
+type BucketKey = 'mine' | 'assigned' | 'involved';
+
+const BUCKET_KEYS: BucketKey[] = ['mine', 'assigned', 'involved'];
 // The two read sizes: the first sync is the full one, every later one
 // is the newest 20 that can still change what the rail shows.
 const FULL_FIRST = 100;
@@ -43,15 +45,38 @@ const DELTA_FIRST = 20;
 const DEFAULT_FULL_TTL_MS = 600000;
 const DEFAULT_BUCKET_CAP = 100;
 
-function updatedAtValue(row) {
-  const raw = row && typeof row === 'object' ? row.updatedAt : null;
+type RawObject = Record<string, unknown>;
+
+// One cached row: the issue number it is filed under and the fields this cache reads itself.
+// Every other field of the answer travels with the row untouched, because the consumer renders it.
+interface IssueRow extends RawObject {
+  number: number;
+  updatedAt?: unknown;
+  labels?: unknown;
+  assignees?: unknown;
+  reactions?: unknown;
+}
+
+// A value that is an object and not an array, checked before any field of it is read.
+function isRecord(value: unknown): value is RawObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// A row this cache can hold: a positive integer issue number is what makes it mergeable and
+// countable, so a row without one never enters a bucket.
+function isIssueRow(value: unknown): value is IssueRow {
+  return isRecord(value) && typeof value.number === 'number' && Number.isInteger(value.number) && value.number > 0;
+}
+
+function updatedAtValue(row: IssueRow) {
+  const raw = row.updatedAt;
   const parsed = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
-function copyIssue(row) {
+function copyIssue(row: IssueRow): IssueRow {
   const copy = { ...row };
-  if (Array.isArray(row.labels)) copy.labels = row.labels.map((label) => (label && typeof label === 'object' ? { ...label } : label));
+  if (Array.isArray(row.labels)) copy.labels = row.labels.map((label: unknown) => (isRecord(label) ? { ...label } : label));
   if (Array.isArray(row.assignees)) copy.assignees = row.assignees.slice();
   if (row.reactions && typeof row.reactions === 'object') copy.reactions = { ...row.reactions };
   return copy;
@@ -60,12 +85,11 @@ function copyIssue(row) {
 // The rows of one bucket, deduplicated by issue number (a later occurrence
 // replaces an earlier one) and stored as copies. A row without a usable number
 // cannot be merged or counted, so it never enters the cache.
-function normalizeRows(rows) {
-  const byNumber = new Map();
+function normalizeRows(rows: unknown): IssueRow[] {
+  const byNumber = new Map<number, IssueRow>();
   if (!Array.isArray(rows)) return [];
   for (const row of rows) {
-    if (!row || typeof row !== 'object') continue;
-    if (!Number.isInteger(row.number) || row.number <= 0) continue;
+    if (!isIssueRow(row)) continue;
     byNumber.set(row.number, copyIssue(row));
   }
   return [...byNumber.values()];
@@ -75,8 +99,8 @@ function normalizeRows(rows) {
 // replaces the stored row; a stored row whose number the delta did not mention
 // stays exactly as it was (which is what lets the count invariant notice an
 // issue that left the result).
-function mergeRows(previous, incoming) {
-  const byNumber = new Map();
+function mergeRows(previous: IssueRow[] | undefined, incoming: IssueRow[]): IssueRow[] {
+  const byNumber = new Map<number, IssueRow>();
   for (const row of previous || []) byNumber.set(row.number, copyIssue(row));
   for (const row of incoming) {
     const existing = byNumber.get(row.number);
@@ -87,7 +111,7 @@ function mergeRows(previous, incoming) {
   return [...byNumber.values()];
 }
 
-function sortAndTrim(rows, cap) {
+function sortAndTrim(rows: IssueRow[], cap: number): IssueRow[] {
   return rows
     .slice()
     .sort((left, right) => updatedAtValue(right) - updatedAtValue(left))
@@ -105,16 +129,28 @@ interface IssuesCacheApplyOptions {
   sequence?: number;
 }
 
+// One identity's stored buckets, the counts the answers reported, and the two times
+// `plan` and `get` answer from.
+interface IssuesCacheEntry {
+  buckets: Record<string, IssueRow[]>;
+  counts: Record<string, number>;
+  truncated: Record<string, boolean>;
+  inconsistent: boolean;
+  fullAt: number;
+  syncedAt: number;
+  lastApplied: number | null;
+}
+
 function createIssuesCache(options: IssuesCacheOptions = {}) {
-  const opts = options && typeof options === 'object' ? options : {};
+  const opts: IssuesCacheOptions = options && typeof options === 'object' ? options : {};
   const now = typeof opts.now === 'function' ? opts.now : Date.now;
-  const fullTtlMs = Number.isFinite(opts.fullTtlMs) && opts.fullTtlMs >= 0
+  const fullTtlMs = typeof opts.fullTtlMs === 'number' && Number.isFinite(opts.fullTtlMs) && opts.fullTtlMs >= 0
     ? opts.fullTtlMs
     : DEFAULT_FULL_TTL_MS;
-  const bucketCap = Number.isInteger(opts.bucketCap) && opts.bucketCap > 0
+  const bucketCap = typeof opts.bucketCap === 'number' && Number.isInteger(opts.bucketCap) && opts.bucketCap > 0
     ? opts.bucketCap
     : DEFAULT_BUCKET_CAP;
-  const entries = new Map();
+  const entries = new Map<string, IssuesCacheEntry>();
 
   // The injected clock is the module's only notion of time; a clock that throws
   // or answers nonsense costs the staleness window, never a caller.
@@ -127,7 +163,7 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
     }
   }
 
-  function plan(identity) {
+  function plan(identity: string) {
     const entry = entries.get(identity);
     if (!entry) return { full: true, first: FULL_FIRST };
     if (entry.inconsistent === true) return { full: true, first: FULL_FIRST };
@@ -139,8 +175,8 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
     return { full: false, first: DELTA_FIRST };
   }
 
-  function apply(identity, response, applyOptions: IssuesCacheApplyOptions = {}) {
-    const buckets = response && response.ok === true && response.buckets && typeof response.buckets === 'object'
+  function apply(identity: string, response: unknown, applyOptions: IssuesCacheApplyOptions = {}) {
+    const buckets = isRecord(response) && response.ok === true && isRecord(response.buckets)
       ? response.buckets
       : null;
     if (buckets === null) {
@@ -150,14 +186,15 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
     // The caller numbers a read when it STARTS. An answer
     // older than the last one applied for this identity is ignored whole — a
     // full read that finishes after a newer one can never overwrite it.
-    const sequence = Number.isFinite(applyOptions && applyOptions.sequence) ? applyOptions.sequence : null;
+    const requestedSequence = applyOptions && applyOptions.sequence;
+    const sequence = typeof requestedSequence === 'number' && Number.isFinite(requestedSequence) ? requestedSequence : null;
     const previous = entries.get(identity);
     if (sequence !== null && previous && Number.isFinite(previous.lastApplied)
       && sequence <= previous.lastApplied) {
       return { consistent: false, truncated: { ...previous.truncated } };
     }
     const at = clock();
-    const next = {
+    const next: IssuesCacheEntry = {
       buckets: {},
       counts: {},
       truncated: {},
@@ -169,19 +206,24 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
         : (previous && Number.isFinite(previous.lastApplied) ? previous.lastApplied : null),
     };
     for (const key of BUCKET_KEYS) {
-      const bucket = buckets[key] && typeof buckets[key] === 'object' ? buckets[key] : null;
-      if (!bucket || !Number.isInteger(bucket.issueCount) || bucket.issueCount < 0
-        || !Array.isArray(bucket.issues)) {
+      const answer = buckets[key];
+      if (!isRecord(answer)) {
         // A malformed answer is not a state change: the cached entry stays as
         // it was and the caller is told the result is not trustworthy.
         return { consistent: false, truncated: { mine: false, assigned: false, involved: false } };
       }
-      const incoming = normalizeRows(bucket.issues);
+      const issueCount = answer.issueCount;
+      const issues = answer.issues;
+      if (typeof issueCount !== 'number' || !Number.isInteger(issueCount) || issueCount < 0
+        || !Array.isArray(issues)) {
+        return { consistent: false, truncated: { mine: false, assigned: false, involved: false } };
+      }
+      const incoming = normalizeRows(issues);
       const merged = full || !previous ? incoming : mergeRows(previous.buckets[key], incoming);
       next.buckets[key] = sortAndTrim(merged, bucketCap);
-      next.counts[key] = bucket.issueCount;
-      next.truncated[key] = bucket.issueCount > bucketCap;
-      if (!next.truncated[key] && next.buckets[key].length !== bucket.issueCount) {
+      next.counts[key] = issueCount;
+      next.truncated[key] = issueCount > bucketCap;
+      if (!next.truncated[key] && next.buckets[key].length !== issueCount) {
         next.inconsistent = true;
       }
     }
@@ -192,10 +234,10 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
     };
   }
 
-  function get(identity) {
+  function get(identity: string) {
     const entry = entries.get(identity);
     if (!entry) return null;
-    const buckets = {};
+    const buckets: Record<string, IssueRow[]> = {};
     for (const key of BUCKET_KEYS) {
       buckets[key] = entry.buckets[key].map(copyIssue);
     }
@@ -207,7 +249,7 @@ function createIssuesCache(options: IssuesCacheOptions = {}) {
     };
   }
 
-  function drop(identity) {
+  function drop(identity: string) {
     entries.delete(identity);
   }
 

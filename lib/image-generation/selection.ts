@@ -51,7 +51,7 @@ const MESSAGES = Object.freeze({
 // it: `codex` from the subscription login (`openai-codex`), the other three from their own Pi
 // provider. A registry that throws, is absent, or answers something this build does not understand
 // is `unconfigured`, never ready.
-function externalReadiness(registry) {
+function externalReadiness(registry: unknown) {
   return EXTERNAL_ORDER.map((id) => {
     const status = id === providers.SUBSCRIPTION_SELECTION_ID
       ? providers.subscriptionStatus(registry)
@@ -60,7 +60,7 @@ function externalReadiness(registry) {
   });
 }
 
-function readyProviders(externals) {
+function readyProviders(externals: unknown) {
   const list = Array.isArray(externals) ? externals : [];
   return new Set(
     list
@@ -70,19 +70,28 @@ function readyProviders(externals) {
   );
 }
 
-function installedEntries(locals) {
-  if (locals === null || typeof locals !== 'object' || locals.binding !== true) return [];
-  const list = Array.isArray(locals.installed) ? locals.installed : [];
+// A catalog entry, as far as this module reads one: an id and the label a sentence names it by.
+interface CatalogEntry {
+  id: string;
+  label: string;
+}
+
+function installedEntries(locals: unknown): Array<{ id: string; label?: string }> {
+  if (locals === null || typeof locals !== 'object') return [];
+  // The local runtime binding's own report: probed, never trusted.
+  const reported = locals as Record<string, any>;
+  if (reported.binding !== true) return [];
+  const list: any[] = Array.isArray(reported.installed) ? reported.installed : [];
   return list.filter((entry) => entry !== null && typeof entry === 'object' && typeof entry.id === 'string' && entry.id.length > 0);
 }
 
-function localIdOf(provider) {
+function localIdOf(provider: unknown) {
   if (typeof provider !== 'string') return '';
   if (!provider.startsWith(settings.LOCAL_SELECTION_PREFIX)) return '';
   return provider.slice(settings.LOCAL_SELECTION_PREFIX.length);
 }
 
-function normalise(stored) {
+function normalise(stored: unknown) {
   return typeof stored === 'string' && settings.isValidValue('provider', stored.trim()) ? stored.trim() : '';
 }
 
@@ -102,7 +111,7 @@ function resolveSelection({ storedProject, storedGlobal, externals, locals }: Se
   const installed = installedEntries(locals).map((entry) => entry.id);
   const project = normalise(storedProject);
   const global = normalise(storedGlobal);
-  const usable = (provider) => {
+  const usable = (provider: string) => {
     if (ready.has(provider)) return true;
     const id = localIdOf(provider);
     return id !== '' && installed.includes(id);
@@ -127,10 +136,10 @@ function resolveSelection({ storedProject, storedGlobal, externals, locals }: Se
   return { provider: '', scope: 'none', changed: false, writeTo: '' };
 }
 
-function localLabel(locals, id) {
+function localLabel(locals: unknown, id: string) {
   const entry = installedEntries(locals).find((candidate) => candidate.id === id);
   if (entry !== undefined && typeof entry.label === 'string' && entry.label.length > 0) return entry.label;
-  const known = catalog.LOCAL_MODELS.find((candidate) => candidate.id === id);
+  const known = (catalog.LOCAL_MODELS as CatalogEntry[]).find((candidate) => candidate.id === id);
   return known === undefined ? id : known.label;
 }
 
@@ -143,7 +152,7 @@ interface CanSelectOptions {
   locals?: any;
 }
 
-function canSelect(entryId, options: CanSelectOptions = {}) {
+function canSelect(entryId: unknown, options: CanSelectOptions = {}) {
   const provider = normalise(entryId);
   if (provider === '') return { ok: false, message: MESSAGES.unknown };
   const choice = options !== null && typeof options === 'object' ? options : {};
@@ -160,9 +169,11 @@ function canSelect(entryId, options: CanSelectOptions = {}) {
 }
 
 // Pi's catalog for one provider. A registry that throws or returns nothing yields no models.
-function listedModels(registry, providerId) {
+function listedModels(registry: unknown, providerId: string) {
   if (!registry || typeof registry !== 'object') return [];
-  const read = (call) => {
+  // Pi's provider registry: probed for the two catalog reads, nothing else is touched.
+  const source = registry as Record<string, any>;
+  const read = (call: () => unknown) => {
     try {
       const value = call();
       return Array.isArray(value) ? value : [];
@@ -170,11 +181,11 @@ function listedModels(registry, providerId) {
       return [];
     }
   };
-  if (typeof registry.getModels === 'function') {
-    const models = read(() => registry.getModels(providerId));
+  if (typeof source.getModels === 'function') {
+    const models = read(() => source.getModels(providerId));
     if (models.length > 0) return models;
   }
-  if (typeof registry.getModelsOfType === 'function') return read(() => registry.getModelsOfType('chat', providerId));
+  if (typeof source.getModelsOfType === 'function') return read(() => source.getModelsOfType('chat', providerId));
   return [];
 }
 

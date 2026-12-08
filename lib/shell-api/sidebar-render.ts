@@ -649,7 +649,8 @@ function readBody(section: SidebarSection, ctx: SectionContext): AcceptedRow[] {
   // A non-array, a hole or a malformed row is a failure, never coerced: a coerced row would show
   // garbage as if the plugin had meant it. The row rules live in one place (`./section-panel.ts`).
   const checked = checkSectionRows(value);
-  if (!checked.ok) {
+  // A refusal is the verdict that carries the message; testing for it narrows the union.
+  if ("message" in checked) {
     recordFailure(section.id, "lines", new Error(checked.message));
     return [];
   }

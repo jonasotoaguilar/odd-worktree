@@ -28,6 +28,9 @@ const PRESENT = 'present';
 const ABSENT = 'absent';
 const UNVERIFIED = 'unverified';
 
+// The three answers this module can give about alpha.
+type AlphaAnswer = 'present' | 'absent' | 'unverified';
+
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_IHDR_LENGTH = 13;
 // PNG colour types, as the IHDR states them.
@@ -45,7 +48,7 @@ const VP8L_SIGNATURE = 0x2f;
 
 // The one accepted input shape: bytes, or nothing this module can read. A hostile value is a
 // `null` here and `unverified` below, never a throw.
-function asBuffer(bytes) {
+function asBuffer(bytes: unknown): Buffer | null {
   try {
     if (bytes instanceof Uint8Array) {
       return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -58,7 +61,7 @@ function asBuffer(bytes) {
 
 // What an image's own signature says it is: `png`, `jpeg`, `webp` or nothing. Only the signature is
 // read, so this never claims the file is a valid image of that format.
-function formatOf(bytes) {
+function formatOf(bytes: unknown): string {
   const buffer = asBuffer(bytes);
   if (buffer === null) return '';
   if (buffer.length >= PNG_SIGNATURE.length && buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return 'png';
@@ -70,7 +73,7 @@ function formatOf(bytes) {
 // The PNG answer: the IHDR's colour type decides alpha on its own for types 4 and 6, a `tRNS` chunk
 // gives it to the others, and a colour type that cannot be transparent is `absent` once the walk
 // reaches the pixel data. Every other state is `unverified`.
-function pngAlpha(bytes) {
+function pngAlpha(bytes: Buffer): AlphaAnswer {
   if (bytes.length < 33) return UNVERIFIED;
   if (!bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return UNVERIFIED;
   if (bytes.readUInt32BE(8) !== PNG_IHDR_LENGTH) return UNVERIFIED;
@@ -97,7 +100,7 @@ function pngAlpha(bytes) {
 
 // The WebP answer, from the first image-bearing chunk: a `VP8X` extended header states alpha for the
 // whole file, a lossless `VP8L` states it in its own header bit, and a plain lossy `VP8 ` has none.
-function webpAlpha(bytes) {
+function webpAlpha(bytes: Buffer): AlphaAnswer {
   if (bytes.length < 12) return UNVERIFIED;
   if (bytes.toString('latin1', 0, 4) !== 'RIFF' || bytes.toString('latin1', 8, 12) !== 'WEBP') return UNVERIFIED;
 
@@ -127,7 +130,7 @@ function webpAlpha(bytes) {
 }
 
 // The one public answer: `present`, `absent` or `unverified`, and never a throw.
-function alphaOf(bytes) {
+function alphaOf(bytes: unknown): AlphaAnswer {
   const buffer = asBuffer(bytes);
   if (buffer === null || buffer.length === 0) return UNVERIFIED;
   const format = formatOf(buffer);

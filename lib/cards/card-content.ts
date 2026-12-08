@@ -11,7 +11,11 @@
 const CARD_CONTENT = Object.freeze({ DEFAULT: 'default', MINIMAL: 'minimal' });
 const CARD_CONTENT_SLOT = Symbol.for('gentle-pi.card-content');
 
-function cardContentLevel(host = globalThis) {
+// A host-shaped object: the level lives on a `Symbol.for` cell, so nothing but the cell name is known
+// until it is read.
+type SlotHost = Record<symbol, unknown>;
+
+function cardContentLevel(host: SlotHost | null | undefined = globalThis as unknown as SlotHost) {
   try {
     const value = host === undefined || host === null ? undefined : host[CARD_CONTENT_SLOT];
     return value === CARD_CONTENT.MINIMAL ? CARD_CONTENT.MINIMAL : CARD_CONTENT.DEFAULT;

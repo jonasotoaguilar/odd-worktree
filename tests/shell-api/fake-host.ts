@@ -92,12 +92,23 @@ const isVisible = (row: FakeRow): boolean => {
   }
 };
 
-/** Four rows: one more than the capture threshold, spread over three categories. */
+/**
+ * Four rows: one more than the capture threshold, spread over three categories. Each carries the
+ * preview the host requires of every row it receives; these rows are the host's own, so nothing here
+ * draws it.
+ */
+const hostRow = (category: string, label: string): FakeRow => ({
+  category,
+  label,
+  preview: () => ({ title: label, sample: `the host's own ${category} row` }),
+  action: () => {},
+});
+
 const defaultRows = (): FakeRow[] => [
-  { category: "Cards", label: "Card bash: builtin", action: () => {} },
-  { category: "Cards", label: "Card output: builtin", action: () => {} },
-  { category: "Banner", label: "Banner: builtin", action: () => {} },
-  { category: "Layout", label: "Layout: builtin", action: () => {} },
+  hostRow("Cards", "Card bash: builtin"),
+  hostRow("Cards", "Card output: builtin"),
+  hostRow("Banner", "Banner: builtin"),
+  hostRow("Layout", "Layout: builtin"),
 ];
 
 export function createFakeHost(options: FakeHostOptions = {}): FakeHost {

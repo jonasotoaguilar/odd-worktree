@@ -626,7 +626,10 @@ async function executeWorktreeCreate(params: unknown, ctx: unknown, opts: unknow
 }
 
 async function executeWorktreeClose(params: unknown, ctx: unknown, opts: unknown) {
-  return libRequire("worktree-close-front.js").executeWorktreeClose(params, ctx, { ...(opts || {}), moduleOn: worktreeModulesOn });
+  // The close is handed the switch THIS load read. `opts` is spread as given — an absent one
+  // contributes nothing — so the value stays exactly what the caller passed.
+  const options = (opts || {}) as Record<string, unknown>;
+  return libRequire("worktree-close-front.js").executeWorktreeClose(params, ctx, { ...options, moduleOn: worktreeModulesOn });
 }
 
 // The group's registration: the load's one lib read, the two tools, the two refusals and the scan

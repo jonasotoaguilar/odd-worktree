@@ -12,11 +12,24 @@
 
 const { WorkspaceError } = require('../errors.ts');
 
+// One shape a composed video targets: the pixel size, the frame rate a plan starts from, the encoder
+// this package renders it with, and the platform's own duration cap where it imposes one.
+type Profile = Readonly<{
+  aspect: string;
+  width: number;
+  height: number;
+  fps: number;
+  codec: string;
+  pixFmt: string;
+  crf: number;
+  maxDurationSeconds: number | null;
+}>;
+
 // crf is the constant-rate-factor the profile is encoded at: the small-screen shapes carry a
 // higher crf because they are delivered at a lower bitrate, the wide cinematic frame a lower one
 // because it has the most detail to preserve. A max duration is the platform's own cap on that
 // shape; `null` means this package declares none.
-const PROFILE_LIST = [
+const PROFILE_LIST: readonly Profile[] = [
   {
     aspect: '16:9',
     width: 1920,
@@ -59,7 +72,7 @@ const PROFILE_LIST = [
   },
 ];
 
-const PROFILES = Object.freeze(
+const PROFILES: Readonly<Record<string, Profile>> = Object.freeze(
   Object.fromEntries(PROFILE_LIST.map((profile) => [profile.aspect, Object.freeze(profile)])),
 );
 
@@ -72,7 +85,7 @@ const SIZE_UNKNOWN = `The timeline size must be one of ${PROFILE_LIST.map(
 ).join(', ')}.`;
 
 // One profile by its shape name, or the fixed sentence naming the shapes there are.
-function profileFor(aspect) {
+function profileFor(aspect: string): Profile {
   const found = Object.prototype.hasOwnProperty.call(PROFILES, aspect) ? PROFILES[aspect] : undefined;
   if (!found) throw new WorkspaceError('profile_unknown', ASPECT_UNKNOWN);
   return found;
@@ -80,7 +93,7 @@ function profileFor(aspect) {
 
 // One profile by the pixel size a timeline declares. A size no profile declares is refused: the
 // encoder settings a render uses are always the ones a profile states.
-function profileForSize(width, height) {
+function profileForSize(width: number, height: number): Profile {
   const found = PROFILE_LIST.find((profile) => profile.width === width && profile.height === height);
   if (!found) throw new WorkspaceError('profile_size_unknown', SIZE_UNKNOWN);
   return PROFILES[found.aspect];

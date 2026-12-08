@@ -188,7 +188,9 @@ export function checkGentlePi(pi: unknown): GentlePiCheck {
   const state = presenceState();
   state.checked = true;
   state.present = verdict.present;
-  if (verdict.present) {
+  // The absence is the only verdict that carries a `reason`, and testing for that member is what
+  // narrows the union: the `present` tag reads as one `boolean` where null is not checked.
+  if (!("reason" in verdict)) {
     state.reason = undefined;
     // The next absence is a NEW absence and owes its own warning.
     state.warningOutstanding = false;

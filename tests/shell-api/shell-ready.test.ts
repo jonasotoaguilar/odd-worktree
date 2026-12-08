@@ -36,11 +36,12 @@ import {
   resetSectionsForTests,
   snapshotProviders,
 } from "../../lib/shell-api/bus.ts";
-import gentleShellShellApi, { type ShellExtensionApi } from "../../lib/shell-api/extension.ts";
+import gentleShellShellApi from "../../lib/shell-api/extension.ts";
 import { resetNoticesForTests } from "../../lib/shell-api/notices.ts";
 import { resetStoreStateForTests } from "../../lib/shell-api/store.ts";
 import type { RowProvider } from "../../lib/shell-api/types.ts";
 import { createFakeEvents, type FakeEvents } from "./fake-events.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 
 const hostSlot = (): Record<symbol, unknown> => globalThis as unknown as Record<symbol, unknown>;
 
@@ -274,7 +275,7 @@ test("a handler that throws cannot break the announcement for the next listener"
 // Through the entry: the extension is the only place `pi` exists
 // ---------------------------------------------------------------------------------------------
 
-const shellApiPi = (events: FakeEvents | undefined): ShellExtensionApi => ({
+const shellApiPi = (events: FakeEvents | undefined): FakeShellApi => ({
   on() {},
   registerCommand() {},
   ...(events === undefined ? {} : { events }),

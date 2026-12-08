@@ -19,11 +19,44 @@ const path = require('node:path');
 // has always used for its remover child.
 const REMOVE_TIMEOUT_MS = 120000;
 
+/** One child outcome as the caller's runner reports it. */
+interface GitCommandOutcome {
+	status?: number | null;
+	stdout?: string;
+	stderr?: string;
+	error?: string;
+}
+
+/** `runArgvAsync(bin, argv, options)`, awaited. */
+type GitRunner = (
+	bin: string,
+	argv: string[],
+	options: { cwd?: string; timeoutMs?: number },
+) => Promise<GitCommandOutcome | null | undefined>;
+
+interface RemoveCheckoutInput {
+	runAsync?: GitRunner | null;
+	repoRoot?: string;
+	resolvedTarget?: string;
+	force?: boolean;
+}
+
+interface RemoveCheckoutOutcome {
+	removed: boolean;
+	removedBy?: string;
+	error?: string;
+}
+
+// The message of a thrown value, without trusting it to be an `Error`.
+function messageOf(error: unknown): string {
+	return error instanceof Error && error.message ? error.message : String(error);
+}
+
 // The removal argv. The target must already be the absolute, verified path —
 // the caller derives it from the registry entry and never from a process cwd.
 // A relative target is refused here rather than resolved against whatever
 // directory the child happens to run in.
-function gitRemovalArgv(resolvedTarget, force) {
+function gitRemovalArgv(resolvedTarget: unknown, force: boolean): string[] {
   if (typeof resolvedTarget !== 'string' || !path.isAbsolute(resolvedTarget)) {
     throw new TypeError('gitRemovalArgv requires an absolute checkout path');
   }
@@ -38,21 +71,21 @@ function gitRemovalArgv(resolvedTarget, force) {
 // spawns synchronously and returns `{status, stdout, stderr, error}`. Resolves;
 // never rejects: every failure is `{removed: false, error}` and the backend's
 // own first-line reason is preserved for the human.
-async function removeCheckout({ runAsync, repoRoot, resolvedTarget, force }) {
+async function removeCheckout({ runAsync, repoRoot, resolvedTarget, force }: RemoveCheckoutInput): Promise<RemoveCheckoutOutcome> {
   if (typeof runAsync !== 'function') {
     return { removed: false, error: 'the git runner is unavailable, so no checkout was removed' };
   }
-  let argv;
+  let argv: string[];
   try {
     argv = gitRemovalArgv(resolvedTarget, force === true);
   } catch (err) {
-    return { removed: false, error: (err && err.message) || String(err) };
+    return { removed: false, error: messageOf(err) };
   }
-  let out;
+  let out: GitCommandOutcome | null | undefined;
   try {
     out = await runAsync('git', argv, { cwd: repoRoot, timeoutMs: REMOVE_TIMEOUT_MS });
   } catch (err) {
-    return { removed: false, error: (err && err.message) || String(err) };
+    return { removed: false, error: messageOf(err) };
   }
   if (!out || out.status !== 0) {
     const text = out && typeof out.stderr === 'string' && out.stderr.trim().length > 0

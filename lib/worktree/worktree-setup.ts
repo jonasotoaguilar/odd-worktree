@@ -22,8 +22,22 @@ const WORKTREE_SETUP_DISABLED_DETAIL = 'setup is not enabled for this repository
 
 // ---- the closed command table ----
 
+/** What one entry's steps may read: the create's copied count and the platform. */
+interface WorktreeSetupStepsInput {
+	copiedChanges: number;
+	platform: string;
+}
+
+/** One entry of the closed table; see the comment below. */
+interface WorktreeSetupRule {
+	lockfiles: string[];
+	suffixes?: string[];
+	binaries: string[];
+	steps: (input: WorktreeSetupStepsInput) => string[];
+}
+
 /** `.venv` keeps pip from touching the machine's interpreter, and its layout is platform-specific. */
-function venvPython(platform) {
+function venvPython(platform: string): string {
 	return platform === 'win32' ? '.venv/Scripts/python' : '.venv/bin/python';
 }
 
@@ -34,7 +48,7 @@ function venvPython(platform) {
  * merge of both. `binaries` are the commands the steps run, and the first missing one
  * skips the chain. No entry is reachable from a repository file.
  */
-const WORKTREE_SETUP_RULES = [
+const WORKTREE_SETUP_RULES: WorktreeSetupRule[] = [
 	{ lockfiles: ['pnpm-lock.yaml'], binaries: ['pnpm'], steps: () => ['pnpm install'] },
 	{
 		lockfiles: ['yarn.lock'],
@@ -70,7 +84,7 @@ const WORKTREE_SETUP_RULES = [
 ];
 
 /** The entry this root selects, or nothing when no lockfile or project file matched. */
-function worktreeSetupRuleFor(entries) {
+function worktreeSetupRuleFor(entries: string[]): WorktreeSetupRule | undefined {
 	for (const rule of WORKTREE_SETUP_RULES) {
 		if (rule.lockfiles.some((name) => entries.includes(name))) return rule;
 		const suffixes = rule.suffixes ?? [];
@@ -81,13 +95,31 @@ function worktreeSetupRuleFor(entries) {
 
 // ---- resolving one plan ----
 
+/** The two filesystem answers the chain asks for, injected so no case runs a package manager. */
+interface WorktreeSetupSeam {
+	entries(root: string): Promise<string[]>;
+	hasBinary(binary: string): Promise<boolean>;
+}
+
+interface WorktreeSetupPlanInput {
+	root: string;
+	copiedChanges: number;
+	platform?: string;
+	seam: WorktreeSetupSeam;
+}
+
+interface WorktreeSetupPlan {
+	steps: string[];
+	detail?: string;
+}
+
 /**
  * The first matching entry, its binary checked, or the reason it cannot run. A
  * missing binary stops here instead of trying the next entry, because a lockfile from
  * one package manager installed by another is not the project's setup. The filesystem
  * seam answers what the root holds and whether a command resolves on the PATH.
  */
-async function resolveWorktreeSetupPlan(input) {
+async function resolveWorktreeSetupPlan(input: WorktreeSetupPlanInput): Promise<WorktreeSetupPlan> {
 	const entries = await input.seam.entries(input.root);
 	const rule = worktreeSetupRuleFor(entries);
 	if (rule === undefined) return { steps: [], detail: 'no lockfile at root' };
@@ -105,7 +137,7 @@ async function resolveWorktreeSetupPlan(input) {
 // ---- the two sentences ----
 
 /** The task duration as the notices spell it: seconds, then minutes, then hours. */
-function formatJobDuration(ms) {
+function formatJobDuration(ms: number): string {
 	const seconds = Math.max(0, Math.round(ms / 1000));
 	if (seconds < 60) return `${seconds}s`;
 	const minutes = Math.floor(seconds / 60);
@@ -114,13 +146,18 @@ function formatJobDuration(ms) {
 }
 
 /** The one sentence a chain that ended well sends. */
-function worktreeSetupReadyText(input) {
+function worktreeSetupReadyText(input: { name: string; steps: number; durationMs: number }): string {
 	const steps = `${input.steps} step${input.steps === 1 ? '' : 's'}`;
 	return `worktree setup ready · ${input.name} · ${steps} (${formatJobDuration(input.durationMs)})`;
 }
 
 /** The one sentence a chain that failed sends, with the log a human would read. */
-function worktreeSetupFailureText(input) {
+function worktreeSetupFailureText(input: {
+	name: string;
+	command: string;
+	exitCode: number;
+	logPath: string;
+}): string {
 	return [
 		`worktree setup failed · ${input.name} · ${input.command} exited ${input.exitCode}`,
 		`log: ${input.logPath}`,

@@ -32,7 +32,6 @@ import {
 } from "../../lib/shell-api/bus.ts";
 import { disableCaptureBackend, getCaptureDiagnostics, resetCaptureStateForTests } from "../../lib/shell-api/capture.ts";
 import gentleShellShellApi, {
-  type ShellExtensionApi,
   type ShellSessionHandler,
 } from "../../lib/shell-api/extension.ts";
 import { resetHookStateForTests } from "../../lib/shell-api/hook.ts";
@@ -60,6 +59,7 @@ import {
 } from "../../lib/shell-api/tool-designs.ts";
 import type { RowProvider, SidebarSection } from "../../lib/shell-api/types.ts";
 import { createFakeHost, type FakeHost, type FakeUiTarget } from "./fake-host.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 import {
   cardBody,
   cardTitles,
@@ -411,7 +411,7 @@ const installWidgetSurface = (host: FakeHost): void => {
 
 const armThroughEntry = (host: FakeHost): void => {
   const handlers: ShellSessionHandler[] = [];
-  const pi: ShellExtensionApi = {
+  const pi: FakeShellApi = {
     // `gentle-pi` is present, so `session_start` arms (S9/T12).
     getCommands: () => [{ name: "gentle:customize" }],
     on(event, handler) {
@@ -466,7 +466,7 @@ test("a plugin that registers from session_start renders its section and its Sec
 
 test("PRESERVE: a session_start without a UI still arms nothing", () => {
   const handlers: ShellSessionHandler[] = [];
-  const pi: ShellExtensionApi = {
+  const pi: FakeShellApi = {
     getCommands: () => [{ name: "gentle:customize" }],
     on(_event, handler) {
       handlers.push(handler);

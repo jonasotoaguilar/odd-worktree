@@ -24,15 +24,23 @@
 const { WorkspaceError } = require('./errors.ts');
 const wanCatalog = require('./wan/catalog.ts');
 
+// One catalog option, and one catalog section. `service` is the credential's service and is present
+// only on an `api` option; `alwaysReady` is stated only by the one option that installs nothing and
+// holds no key.
+type LocalOption = Readonly<{ id: string; label: string; kind: 'local'; alwaysReady?: boolean }>;
+type ApiOption = Readonly<{ id: string; label: string; kind: 'api'; service: string }>;
+type CatalogOption = LocalOption | ApiOption;
+type CatalogSection = Readonly<{ id: string; label: string; options: readonly CatalogOption[] }>;
+
 const MESSAGES = Object.freeze({
   section_invalid: 'A video generation section is one of video, tts, music and engine.',
 });
 
-function local(id, label) {
+function local(id: string, label: string): LocalOption {
   return Object.freeze({ id, label, kind: 'local' });
 }
 
-function api(id, label, service) {
+function api(id: string, label: string, service: string): ApiOption {
   return Object.freeze({ id, label, kind: 'api', service });
 }
 
@@ -40,18 +48,18 @@ function api(id, label, service) {
 // with the entry id as its option id — so the stored value names the model and a person choosing a
 // row is choosing the model, with no new settings key and no second picker. The label names the
 // family and the quantization, which is what tells two rows of the same family apart.
-const WAN_LABELS = Object.freeze({
+const WAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
   'wan21-t2v-1.3b-q4': 'Wan 2.1 1.3B · Q4_K_M',
   'wan22-ti2v-5b-q3': 'Wan 2.2 5B · Q3_K_S',
   'wan22-ti2v-5b-q4': 'Wan 2.2 5B · Q4_K_M',
   'wan22-ti2v-5b-q8': 'Wan 2.2 5B · Q8_0',
 });
 
-function wanOption(entry) {
+function wanOption(entry: { id: string }): LocalOption {
   return local(entry.id, WAN_LABELS[entry.id]);
 }
 
-const SECTIONS = Object.freeze([
+const SECTIONS: readonly CatalogSection[] = Object.freeze([
   Object.freeze({
     id: 'video',
     label: 'Video',
@@ -92,13 +100,13 @@ const SECTIONS = Object.freeze([
 
 const sectionIds = Object.freeze(SECTIONS.map((section) => section.id));
 
-function findSection(sectionId) {
+function findSection(sectionId: string): CatalogSection | undefined {
   return SECTIONS.find((section) => section.id === sectionId);
 }
 
 // The options of one section, in catalog order. The returned array is the frozen catalog entry, so
 // a caller can walk it but cannot add to it.
-function optionsOf(sectionId) {
+function optionsOf(sectionId: string): readonly CatalogOption[] {
   const section = findSection(sectionId);
   if (!section) throw new WorkspaceError('section_invalid', MESSAGES.section_invalid);
   return section.options;
@@ -106,7 +114,7 @@ function optionsOf(sectionId) {
 
 // Whether `optionId` is an option OF `sectionId`. A value stored under one section is never an
 // option of another, and an unknown section answers false instead of throwing: this is a lookup.
-function isOption(sectionId, optionId) {
+function isOption(sectionId: string, optionId: unknown): boolean {
   const section = findSection(sectionId);
   if (!section) return false;
   return section.options.some((option) => option.id === optionId);

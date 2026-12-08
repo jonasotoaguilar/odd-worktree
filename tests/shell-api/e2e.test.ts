@@ -36,7 +36,6 @@ import {
 } from "../../lib/shell-api/index.ts";
 // The real Pi entry: armed and commanded exactly as Pi loads it.
 import gentleShellShellApi, {
-  type ShellExtensionApi,
   type ShellSessionHandler,
 } from "../../lib/shell-api/extension.ts";
 
@@ -55,6 +54,7 @@ import { getHookDiagnostics, resetHookStateForTests } from "../../lib/shell-api/
 import { resetRowBuildStateForTests } from "../../lib/shell-api/rows.ts";
 import { getStoreDiagnostics, resetStoreStateForTests } from "../../lib/shell-api/store.ts";
 import { createFakeHost, type FakeHost } from "./fake-host.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 
 const HOOK_KEY = Symbol.for("gentle-pi.customize-row-providers");
 const hookSlot = (): Record<symbol, unknown> => globalThis as unknown as Record<symbol, unknown>;
@@ -100,7 +100,7 @@ interface Entry {
 const loadEntry = (): Entry => {
   const sessionHandlers: ShellSessionHandler[] = [];
   const commands: Entry["commands"] = [];
-  const pi: ShellExtensionApi = {
+  const pi: FakeShellApi = {
     // `gentle-pi` is loaded, so the runtime gate is open (S9/T12).
     getCommands: () => [{ name: "gentle:customize" }],
     on(_event, handler) {
@@ -456,6 +456,7 @@ test("the documented values and types are reachable from the public entry", () =
     customType: "x",
     id: "api.budget",
     label: "budget",
+    preview: () => ({ title: "api.budget · budget", sample: "what this design paints" }),
     apply: (lines: readonly string[], designCtx: MessageDesignContext) => [
       ...lines,
       `${designCtx.customType}@${designCtx.width}`,

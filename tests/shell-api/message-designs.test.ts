@@ -132,7 +132,13 @@ test("S1: mixing the two shapes, or naming neither, is refused before anything i
     "customType with line+types",
   );
   assert.throws(
-    () => registerMessageDesign({ id: "loon.empty", label: "empty", apply: (lines) => [...lines] }),
+    () =>
+      registerMessageDesign({
+        id: "loon.empty",
+        label: "empty",
+        preview: () => ({ title: "Loon design · empty", sample: "what this design paints" }),
+        apply: (lines) => [...lines],
+      }),
     /invalid message design/u,
     "neither shape",
   );

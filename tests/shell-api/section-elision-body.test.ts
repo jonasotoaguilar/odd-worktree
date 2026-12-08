@@ -27,6 +27,7 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -39,8 +40,22 @@ import {
   resetSectionFailuresForTests,
 } from "../../lib/shell-api/sidebar-render.ts";
 import { RAIL_PARTS } from "../../lib/shell-api/types.ts";
-import type { SectionContext } from "../../lib/shell-api/types.ts";
-import { createOddRailSection } from "../../lib/odd/odd-rail-section.ts";
+import type { SectionContext, SidebarSection } from "../../lib/shell-api/types.ts";
+
+/**
+ * `lib/odd/odd-rail-section.ts` is CommonJS (`module.exports`), so it is reached here the way the
+ * package's own ES modules reach a CJS one, typed with the members this suite drives.
+ */
+interface OddRailSectionModule {
+  createOddRailSection: (options: { load: () => Promise<unknown[]> }) => {
+    refresh: () => Promise<unknown>;
+    section: SidebarSection;
+  };
+}
+
+const { createOddRailSection } = createRequire(import.meta.url)(
+  "../../lib/odd/odd-rail-section.ts",
+) as OddRailSectionModule;
 
 /** The width the host hands the rail, and the part the `ODD` section is placed after (S1). */
 const RAIL_WIDTH = 50;

@@ -280,7 +280,7 @@ test("the wrapper carries own enumerable fields only", () => {
 
   installSidebarBackend(() => fakeTui());
 
-  const wrapped = fakeState().parts.get(SIDEBAR_RAIL_KEY) as Record<string, unknown> | undefined;
+  const wrapped = fakeState().parts.get(SIDEBAR_RAIL_KEY) as unknown as Record<string, unknown> | undefined;
   assert.ok(wrapped !== undefined);
   assert.equal(typeof wrapped.render, "function");
   assert.equal("inheritedMethod" in wrapped, false, "prototype methods are not carried");

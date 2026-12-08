@@ -24,7 +24,7 @@ import test from "node:test";
 import { armShellApi } from "../../lib/shell-api/arm.ts";
 import { shellApi } from "../../lib/shell-api/api.ts";
 import { disableCaptureBackend, resetCaptureStateForTests } from "../../lib/shell-api/capture.ts";
-import gentleShellShellApi, { type ShellExtensionApi } from "../../lib/shell-api/extension.ts";
+import gentleShellShellApi from "../../lib/shell-api/extension.ts";
 import { resetHookStateForTests } from "../../lib/shell-api/hook.ts";
 import { resetNoticesForTests } from "../../lib/shell-api/notices.ts";
 import { getPluginLineReport, resetPluginLinesForTests } from "../../lib/shell-api/plugin-lines.ts";
@@ -62,6 +62,7 @@ import {
   toolDesignResolver,
 } from "../../lib/shell-api/tool-design-wiring.ts";
 import { createFakeHost } from "./fake-host.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 
 let configHome: string;
 let previousConfigHome: string | undefined;
@@ -151,7 +152,6 @@ const bashHeadingDesign: ToolDesignRegistration = {
   id: "loon.bash-heading",
   label: BASH_HEADING,
   description: "heads the card with bash instead of the host's $ prompt",
-  preview: () => ({ title: "Cards · bash heading", sample: "bash ls -la" }),
   preview: () => ({ title: "Loon design", sample: "what this design paints" }),
   apply(lines: readonly string[], ctx: ToolDesignContext): string[] {
     assert.equal(ctx.tool, "bash");
@@ -820,7 +820,7 @@ test("T8: an apply that returns nonsense is a failure, never a broken card", () 
 // ---------------------------------------------------------------------------------------------
 
 interface FakePi {
-  pi: ShellExtensionApi;
+  pi: FakeShellApi;
   resolvers: unknown[];
   fireSessionStart: () => void;
 }
@@ -828,7 +828,7 @@ interface FakePi {
 function fakePi(): FakePi {
   const resolvers: unknown[] = [];
   let sessionStart: (() => unknown) | undefined;
-  const pi: ShellExtensionApi = {
+  const pi: FakeShellApi = {
     // `gentle-pi` is present, so `session_start` installs the resolver (S9/T12).
     getCommands: () => [{ name: "gentle:customize" }],
     on(event, handler) {
@@ -886,7 +886,7 @@ test("T8: a host without registerToolRenderer is a reported outcome, never a thr
 test("PRESERVE: arming without a UI registers nothing, exactly as before", () => {
   const resolvers: unknown[] = [];
   let sessionStart: ((event: unknown, ctx: unknown) => unknown) | undefined;
-  const pi: ShellExtensionApi = {
+  const pi: FakeShellApi = {
     on(event, handler) {
       if (event === "session_start") sessionStart = handler as (event: unknown, ctx: unknown) => unknown;
     },

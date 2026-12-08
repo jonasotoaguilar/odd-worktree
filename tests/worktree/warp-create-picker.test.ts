@@ -36,6 +36,21 @@ if (!TUI_AVAILABLE) {
   );
 }
 
+/**
+ * The members of the real pi-tui module these tests drive, the matcher and the cursor marker among
+ * them. The package's own declaration of that module (`lib/extension-support/pi-modules.d.ts`) holds
+ * only what an entry calls, so a suite that exercises the host's real key handling names the rest.
+ */
+interface RealTui {
+  matchesKey: (data: string, keyId: string) => boolean;
+  isKeyRelease: (data: string) => boolean;
+  CURSOR_MARKER: string;
+  visibleWidth: (text: string) => number;
+}
+
+const realTui = async (): Promise<RealTui> =>
+  (await import('@earendil-works/pi-tui')) as unknown as RealTui;
+
 const roots = [];
 after(() => {
   for (const dir of roots) {
@@ -342,7 +357,7 @@ describe('freeze/cancel/key regression (S52: real matcher + raw fallback)', { co
   }
 
   test("the installed matcher accepts the ids the picker passes ('escape', 'enter', 'tab')", { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     assert.equal(typeof tui.matchesKey, 'function', 'the host exposes matchesKey');
     // The explorer claim that 'escape' is invalid never executed: the
     // installed keys.js matches BOTH spellings, plus raw sequences.
@@ -354,7 +369,7 @@ describe('freeze/cancel/key regression (S52: real matcher + raw fallback)', { co
   });
 
   test('with the real helpers, raw terminal keys drive the picker', { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     const helpers = { matchesKey: tui.matchesKey, isKeyRelease: tui.isKeyRelease };
     const first = open({ helpers });
     first.view.handleInput('\x1b');
@@ -681,7 +696,7 @@ describe('the inline name input (S52 Back on every field)', { concurrency: false
   });
 
   test('first typing lands as the actual value with the cursor after it', { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     const { view } = open();
     view.handleInput('a');
     assert.equal(view.state.value, 'a', 'the first keystroke is the actual value');
@@ -696,7 +711,7 @@ describe('the inline name input (S52 Back on every field)', { concurrency: false
   });
 
   test('the cursor marker is zero-width: Unicode/ANSI width stays exact', { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     const { view } = open();
     for (const ch of 'caf\u00e9 \u4e2d') view.handleInput(ch);
     const line = view.render(120).join('\n').split('\n').find((l) => l.includes('caf'));
@@ -752,7 +767,7 @@ describe('the inline name input (S52 Back on every field)', { concurrency: false
   });
 
   test('raw terminal keys drive it with real helpers', { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     const helpers = { matchesKey: tui.matchesKey, isKeyRelease: tui.isKeyRelease };
     const first = open({ helpers });
     first.view.handleInput('a');
@@ -810,7 +825,7 @@ describe('the inline type single-select (Tab Back, no selectable rows)', { concu
     assert.deepEqual(finished, [{ back: true }], 'raw Tab returns Back (single-select carries no list state)');
   });
   test('raw keys with the real matcher: arrows move, Enter confirms, Tab goes back', { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     const helpers = { matchesKey: tui.matchesKey, isKeyRelease: tui.isKeyRelease };
     const first = openType({ helpers });
     first.view.handleInput('\x1b[B');
@@ -936,7 +951,7 @@ describe('warp selector Ctrl+D delete (single-select extension)', { concurrency:
     assert.deepEqual(finished, [{ delete: true, index: 1, value: ITEMS[1] }], 'raw Ctrl+D deletes the focused eligible row');
   });
   test('raw Ctrl+D via the installed matcher invokes delete on the eligible row', { skip: !TUI_AVAILABLE }, async () => {
-    const tui = await import('@earendil-works/pi-tui');
+    const tui = await realTui();
     assert.equal(tui.matchesKey('\x04', 'ctrl+d'), true, 'precondition: the installed matcher owns Ctrl+D');
     const { view, finished } = openWarp({ helpers: { matchesKey: tui.matchesKey, isKeyRelease: tui.isKeyRelease } });
     view.handleInput('down');

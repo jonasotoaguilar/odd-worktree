@@ -40,6 +40,18 @@ const PREVIEW = Object.freeze({
   sample: '✿ Jona · 21:53 your own prompt, drawn as a card',
 });
 
+/** The two members of the published shell API this line uses; every other member is unread here. */
+interface CardMessageApi {
+  registerToolDesign?: (design: unknown) => unknown;
+  resolveToolDesignSelection?: (tool: string, args?: unknown) => ToolDesignAnswer | null | undefined;
+}
+
+/** One per-call answer of the shell API's reader: a design naming an id, or any other kind. */
+interface ToolDesignAnswer {
+  kind?: unknown;
+  design?: { id?: string } | null;
+}
+
 /** The design this line carries. `apply` paints nothing: the prompt card draws itself. */
 function chatDesign() {
   return {
@@ -50,12 +62,12 @@ function chatDesign() {
     label: DESIGN_LABEL,
     description: 'draws your own prompt as a card',
     preview: () => ({ ...PREVIEW }),
-    apply: (lines) => lines,
+    apply: (lines: string[], context: unknown) => lines,
   };
 }
 
 // The registration this process made: a second call is the same design, never two.
-let designDisposer = null;
+let designDisposer: (() => void) | null = null;
 
 /**
  * Register the `chat` design on a shell API that can take a tool design and answer the per-paint
@@ -63,13 +75,15 @@ let designDisposer = null;
  * refuses the registration. Nothing is selected on the first run: the line stays `native`, the
  * row's own `default`, until the human picks `chat`. Never throws.
  */
-function registerCardMessageDesign(api) {
+function registerCardMessageDesign(api?: unknown): (() => void) | null {
   if (api === null || typeof api !== 'object') return null;
-  if (typeof api.registerToolDesign !== 'function' || typeof api.resolveToolDesignSelection !== 'function') return null;
+  // The published object is validated member by member right below, which is the whole shape read here.
+  const seams = api as CardMessageApi;
+  if (typeof seams.registerToolDesign !== 'function' || typeof seams.resolveToolDesignSelection !== 'function') return null;
   if (designDisposer !== null) return designDisposer;
   let registered;
   try {
-    registered = api.registerToolDesign(chatDesign());
+    registered = seams.registerToolDesign(chatDesign());
   } catch {
     return null;
   }
@@ -98,7 +112,7 @@ function cardMessageOn() {
   try {
     const answer = api.resolveToolDesignSelection(COVERAGE_TOOL);
     if (answer === null || typeof answer !== 'object' || answer.kind !== 'design') return false;
-    const design = answer.design !== null && typeof answer.design === 'object' ? answer.design : {};
+    const design: { id?: string } = answer.design !== null && typeof answer.design === 'object' ? answer.design : {};
     return design.id === DESIGN_ID;
   } catch {
     return false;

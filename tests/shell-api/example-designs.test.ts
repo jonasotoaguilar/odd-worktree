@@ -33,7 +33,7 @@ import {
   resetShellApiForTests,
 } from "../../lib/shell-api/api.ts";
 import { resetBusForTests, resetSectionsForTests, snapshotSections } from "../../lib/shell-api/bus.ts";
-import gentleShellShellApi, { type ShellExtensionApi } from "../../lib/shell-api/extension.ts";
+import gentleShellShellApi from "../../lib/shell-api/extension.ts";
 import { resetNoticesForTests } from "../../lib/shell-api/notices.ts";
 import { resetPluginLinesForTests } from "../../lib/shell-api/plugin-lines.ts";
 import { buildRows, resetRowBuildStateForTests } from "../../lib/shell-api/rows.ts";
@@ -49,6 +49,7 @@ import { resetToolDesignRowStateForTests, installToolDesignRows } from "../../li
 import { resetToolDesignWiringForTests } from "../../lib/shell-api/tool-design-wiring.ts";
 import type { CustomizeRow, InlineHelpers, SectionRow, SidebarSection } from "../../lib/shell-api/types.ts";
 import { createFakeEvents, type FakeEvents } from "./fake-events.ts";
+import type { FakeShellApi } from "./fake-pi.ts";
 
 type SessionHandler = (event: unknown, ctx: { hasUI?: boolean; ui?: unknown }) => void;
 
@@ -80,7 +81,7 @@ const recordingPi = (events?: FakeEvents): { pi: FakePi; sessionHandlers: Sessio
 
 /** The package loading in the same process: publishing, then announcing itself. */
 const loadShellApi = (events: FakeEvents): void => {
-  const pi: ShellExtensionApi = { on() {}, registerCommand() {}, events };
+  const pi: FakeShellApi = { on() {}, registerCommand() {}, events };
   gentleShellShellApi(pi);
 };
 

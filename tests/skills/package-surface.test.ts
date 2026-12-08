@@ -100,7 +100,12 @@ describe('manifest', () => {
     // Pi reads the default export of every entry and fails that extension when it is not a function.
     // Read through the loader's own stub, so this is the module the host would receive.
     for (const relative of discovered) {
-      const copy = path.join(scratch('odd-entry-'), `${relative.replace(/[\\/]/g, '-')}.mjs`);
+      // Every entry is type-checked by `npm run typecheck` under the strict config, and `// @ts-nocheck`
+      // would exempt the file from it without the compiler saying anything: nothing else observes this
+      // absence, so it is asserted here, on the source the host receives.
+      assert.equal(/@ts-nocheck/.test(fs.readFileSync(path.join(extensionsDir, relative), 'utf8')), false,
+        `extensions/${relative} is type-checked: no // @ts-nocheck`);
+      const copy = path.join(scratch('odd-entry-'), `${relative.replace(/[\\/]/g, '-')}.mts`);
       fs.writeFileSync(copy, stubbedSource(path.join(extensionsDir, relative)));
       const mod = await import(pathToFileURL(copy).href);
       assert.equal(typeof mod.default, 'function', `extensions/${relative} default-exports a factory function`);
@@ -697,8 +702,8 @@ describe('removed surface', () => {
     assert.deepEqual(
       mentions.map((line) => line.trim()),
       [
-        'function runCodegraphPieces(name, event, ctx) {',
-        'for (const piece of piecesOf(`odd-worktree/codegraph/${name}`)) {',
+        'function runCodegraphPieces(name: string, event: any, ctx: any) {',
+        'for (const piece of piecesOf<OddPieceRun>(`odd-worktree/codegraph/${name}`)) {',
         'pi.on("tool_call", (event, ctx) => runCodegraphPieces("tool_call", event, ctx));',
         'pi.on("tool_result", (event, ctx) => runCodegraphPieces("tool_result", event, ctx));',
       ],
@@ -725,7 +730,7 @@ describe('removed surface', () => {
     // The `Tools` page is not this file's any more: it is a shell API page, so it left with the rest of
     // the pages and the designs (S4). What the claim keeps is that a flip only ASKS the group that owns
     // the wiring — the page itself never wires CodeGraph, here or there.
-    assert.ok(cards.includes('onChange: (key, on) => runModuleSwitchPieces(key, on),'),
+    assert.ok(cards.includes('onChange: (key: string, on: unknown) => runModuleSwitchPieces(key, on),'),
       'the `Tools` page belongs to the cards entry, and a flip only asks the group that owns the wiring');
     assert.equal(core.includes('runModuleSwitchPieces'), false, 'and the core names neither the runner nor the page');
     const { commands, tools } = await loadExtension({});
@@ -908,7 +913,7 @@ async function registered(copy) {
 /** Load the extension against `libDir`, exactly as the host loads it: a fresh module each time. */
 async function loadFromLibDir(libDir) {
   process.env.GENTLE_WORKTREE_LIB_DIR = libDir;
-  const copy = path.join(scratch('odd-ext-load-'), 'odd-worktree-tools.mjs');
+  const copy = path.join(scratch('odd-ext-load-'), 'odd-worktree-tools.mts');
   fs.writeFileSync(copy, stubbedSource());
   return registered(copy);
 }
@@ -952,7 +957,7 @@ describe('the extension loads its lib modules once per load', () => {
     const pkg = scratch('odd-pkg-');
     fs.mkdirSync(path.join(pkg, 'extensions'));
     fs.cpSync(LIB_DIR, path.join(pkg, 'lib'), { recursive: true });
-    const copy = path.join(pkg, 'extensions', 'odd-worktree-tools.mjs');
+    const copy = path.join(pkg, 'extensions', 'odd-worktree-tools.mts');
     fs.writeFileSync(copy, stubbedSource());
     delete process.env.GENTLE_WORKTREE_LIB_DIR;
     const { tools } = await registered(copy);
@@ -1159,7 +1164,7 @@ describe('the tasks board is its own entry (S4)', () => {
     const hooks = [];
     const dir = scratch('odd-core-only-');
     try {
-      const copy = path.join(dir, 'core.mjs');
+      const copy = path.join(dir, 'core.mts');
       fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory({
@@ -1276,7 +1281,7 @@ describe('the CodeGraph wiring is its own entry (S4)', () => {
     const hooks = [];
     const dir = scratch('odd-codegraph-core-only-');
     try {
-      const copy = path.join(dir, 'core.mjs');
+      const copy = path.join(dir, 'core.mts');
       fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory({
@@ -1340,7 +1345,7 @@ const designLines = (shellApi) => shellApi.designs.map((design) => [design.line,
 async function loadCoreAlone(host) {
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
   const dir = scratch('odd-cards-core-only-');
-  const copy = path.join(dir, 'core.mjs');
+  const copy = path.join(dir, 'core.mts');
   fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
   const factory = (await import(pathToFileURL(copy).href)).default;
   factory(host);
@@ -1398,7 +1403,7 @@ describe('the card and design registrations are their own entry (S4)', () => {
     // suite drives end to end (tests/cards/user-prompt-card.test.ts). Read through the loader's own copy of
     // the composed package, which is the module the host would receive.
     const dir = scratch('odd-cards-composed-');
-    const copy = path.join(dir, 'composed.mjs');
+    const copy = path.join(dir, 'composed.mts');
     fs.writeFileSync(copy, stubbedSource());
     const namespace = await import(pathToFileURL(copy).href);
     assert.equal(typeof namespace.setUserPromptCardHostLoader, 'function',
@@ -1580,7 +1585,7 @@ describe('the worktree group is its own entry (S4)', () => {
     const hooks = [];
     const dir = scratch('odd-worktree-core-only-');
     try {
-      const copy = path.join(dir, 'core.mjs');
+      const copy = path.join(dir, 'core.mts');
       fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory({
@@ -1668,7 +1673,7 @@ async function loadCoreWithoutWarp() {
   const messageRenderers = new Map();
   const entryRenderers = new Map();
   const hooks = [];
-  const copy = path.join(scratch('odd-warp-core-only-'), 'core.mjs');
+  const copy = path.join(scratch('odd-warp-core-only-'), 'core.mts');
   fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
   const factory = (await import(pathToFileURL(copy).href)).default;
   factory({
@@ -1909,7 +1914,7 @@ describe('the ODD group is its own entry (S4)', () => {
     // The attribution, through the composed module the host would receive: what a session wrote and what
     // a resumed session already had are the SAME record and the SAME association the rail filters by.
     process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
-    const copy = path.join(scratch('odd-group-composed-'), 'composed.mjs');
+    const copy = path.join(scratch('odd-group-composed-'), 'composed.mts');
     fs.writeFileSync(copy, stubbedSource());
     const namespace = await import(pathToFileURL(copy).href);
     const hooks = [];
@@ -1989,7 +1994,7 @@ describe('the ODD group is its own entry (S4)', () => {
     const hooks = [];
     const entries = [];
     try {
-      const copy = path.join(scratch('odd-group-core-only-'), 'core.mjs');
+      const copy = path.join(scratch('odd-group-core-only-'), 'core.mts');
       fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory({
@@ -2202,7 +2207,7 @@ describe('the issues and prs group is its own entry (S4)', () => {
     const shortcuts = [];
     const hooks = [];
     try {
-      const copy = path.join(scratch('odd-issues-core-only-'), 'core.mjs');
+      const copy = path.join(scratch('odd-issues-core-only-'), 'core.mts');
       fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory({

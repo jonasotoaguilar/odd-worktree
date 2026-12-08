@@ -58,7 +58,7 @@ async function loadWithSwitches(modulesPerEntry) {
     };
     for (const [index, entryPath] of [CORE, SKILLS, WORKTREE].entries()) {
       current = { worktrees: true, skills: true, ...modulesPerEntry[index] };
-      const copy = path.join(dir, `${index}-${path.basename(entryPath, '.ts')}.mjs`);
+      const copy = path.join(dir, `${index}-${path.basename(entryPath, '.ts')}.mts`);
       fs.writeFileSync(copy, stubbedSource(entryPath));
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory(host);

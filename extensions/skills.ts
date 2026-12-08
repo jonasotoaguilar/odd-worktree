@@ -1,11 +1,8 @@
-// @ts-nocheck
 // The SKILLS group as its own extension: the two skill read rules and the skill-trigger reminders,
 // with the per-session state machine they live in and every helper only they use.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
-// entries share in-memory module state and none may rely on having loaded first.
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two entries
+// share in-memory module state and none may rely on having loaded first.
 //
 // It registers no `pi.on` of its own, and that is the contract. WHERE each observation sits is fixed:
 // the skill-read guard after the two worktree guards, and the `input` observation after every input
@@ -31,6 +28,34 @@ import { skillTriggerSessionSlot } from "../lib/extension-support/skill-trigger-
 // surfaces are still armed by the core's own factory.
 import "../lib/shell-api/api.ts";
 
+// What this group reads of the host events, narrowed to the fields its rules judge: a tool call's
+// name and input, the prompt being assembled with the skills the host loaded, and one user input.
+interface SkillToolEvent {
+	toolName?: string;
+	input?: Record<string, unknown>;
+	isError?: unknown;
+}
+
+interface SkillPromptEvent {
+	systemPromptOptions?: { skills?: unknown };
+	messageType?: unknown;
+	prompt?: unknown;
+}
+
+interface SkillInputEvent {
+	text?: unknown;
+}
+
+// The context a tool event runs in: the checkout a call's path is resolved against.
+interface SkillCallContext {
+	cwd?: unknown;
+}
+
+// The one host member the reminders go out on.
+interface SkillHost {
+	sendMessage?: (message: unknown, options?: { deliverAs?: string }) => void;
+}
+
 // A skill's or an ODD's Markdown is read WHOLE. The host's `read` takes `offset`
 // and `limit`, so a caller paging through a skill cuts it in half — and a half-read skill
 // states an incomplete procedure. This observation DROPS those two fields from the call the
@@ -38,7 +63,7 @@ import "../lib/shell-api/api.ts";
 // read delivers the file from its first line to its last. It blocks nothing, answers nothing
 // and adds no tool: a call that is not a skill's Markdown is left byte-identical, and the
 // decision itself is `lib/shared/artifact-read-full.ts`'s, which reads the file card's own identity.
-function keepSkillReadWholeCall(event) {
+function keepSkillReadWholeCall(event: SkillToolEvent) {
   try {
     if (!event || event.toolName !== "read") return undefined;
     libRequire("artifact-read-full.js").keepArtifactReadWhole("read", event.input);
@@ -55,7 +80,7 @@ function keepSkillReadWholeCall(event) {
 // tool. Nothing is registered here either — no command, no tool, no option and no setting —
 // and `ODD_WORKTREE_GUARD=0`, the worktree guard's own switch, turns this guard off the same
 // way, read per call.
-function guardSkillReadBashCall(event) {
+function guardSkillReadBashCall(event: SkillToolEvent) {
   try {
     if (process.env.ODD_WORKTREE_GUARD === "0") return undefined;
     if (!event || event.toolName !== "bash") return undefined;
@@ -100,7 +125,7 @@ function skillTriggerSessionOf() {
 // before a turn exists, so nothing is pending yet when it fires. The reminder rides out as the
 // handler's own `message`, the host's seam for text that belongs to the run that is starting;
 // returning nothing leaves the run exactly as the host proposed it.
-function noteSkillTriggerSkills(event) {
+function noteSkillTriggerSkills(event: SkillPromptEvent) {
   try {
     // The reminder half is the PRIMARY session's, so a delegated child returns before the
     // skill list is even read.
@@ -128,7 +153,7 @@ function noteSkillTriggerSkills(event) {
 // A SUCCESSFUL `read` that resolves to a skill's `SKILL.md` is the read
 // signal, because the skill-read guard above already refuses a `bash` reader of a skill file and
 // names `read`.
-function noteSkillTriggerRead(event, ctx) {
+function noteSkillTriggerRead(event: SkillToolEvent, ctx: SkillCallContext | undefined) {
   try {
     // A child has no pending skill to settle.
     if (oddChildSession()) return undefined;
@@ -148,7 +173,7 @@ function noteSkillTriggerRead(event, ctx) {
 // reminder rides out as the refusal itself and the model reads the skill before re-issuing. `bash`
 // matches the whole command text and `read`/`write`/`edit` match the path the call names. One skill
 // per call, so two skills that want the same moment refuse it in turn instead of burying the reason.
-function noteSkillTriggerCall(event, ctx) {
+function noteSkillTriggerCall(event: SkillToolEvent, ctx: SkillCallContext | undefined) {
   try {
     // A delegated child is never refused for a skill; the orchestrator that launched it is
     // what tells it to read one, by naming the document, the task and the specs.
@@ -173,7 +198,7 @@ function noteSkillTriggerCall(event, ctx) {
 // command that FAILED still matched a trigger, because it ran and a `gh pr create` refused by auth
 // is exactly when the skill is worth reading. `read`/`write`/`edit` decide on the path. The
 // SKILL.md read signal above rides the same event and is not this rule.
-function noteSkillTriggerResult(event, ctx, pi) {
+function noteSkillTriggerResult(event: SkillToolEvent, ctx: SkillCallContext | undefined, pi: SkillHost | null) {
   try {
     // No reminder rides a result of a delegated child.
     if (oddChildSession()) return undefined;
@@ -196,7 +221,7 @@ function noteSkillTriggerResult(event, ctx, pi) {
 // this event fires before a turn exists, so a steered reminder from here can land after the model's
 // first step, while the run's own message always arrives before it. The host awaits this handler and
 // treats a return value as a decision, so it answers `undefined` and nothing else.
-function noteSkillTriggerInput(event) {
+function noteSkillTriggerInput(event: SkillInputEvent) {
   try {
     // An invocation settles nothing in a child, which holds no pending skill.
     if (oddChildSession()) return undefined;
@@ -212,7 +237,7 @@ function noteSkillTriggerInput(event) {
 // every skill the same moment matched, because together they are one instruction to read, with a
 // `customType`, `display: true` and `deliverAs: "steer"`. A host without the seam, or one that
 // throws, costs the notice and never the tool call or the input.
-function sendSkillTriggerReminders(pi, reminders) {
+function sendSkillTriggerReminders(pi: SkillHost | null | undefined, reminders: unknown) {
   if (Array.isArray(reminders) === false || reminders.length === 0) return;
   if (!pi || typeof pi !== "object" || typeof pi.sendMessage !== "function") return;
   try {
@@ -231,45 +256,45 @@ function sendSkillTriggerReminders(pi, reminders) {
 // skill-read guard, then the whole-read rewrite, then the trigger refusal, and the read signal before
 // the result half that reads what it settled. The ids are stable, so a `/reload` replaces its own
 // pieces instead of doubling them.
-function registerSkillPieces(pi) {
+function registerSkillPieces(pi: SkillHost) {
   registerPiece("odd-worktree/skills/tool_call", {
     id: "skill-read-guard",
     priority: 10,
-    run: (event) => guardSkillReadBashCall(event),
+    run: (event: SkillToolEvent) => guardSkillReadBashCall(event),
   });
   registerPiece("odd-worktree/skills/tool_call", {
     id: "skill-read-whole",
     priority: 20,
-    run: (event) => keepSkillReadWholeCall(event),
+    run: (event: SkillToolEvent) => keepSkillReadWholeCall(event),
   });
   registerPiece("odd-worktree/skills/tool_call", {
     id: "skill-trigger-call",
     priority: 30,
-    run: (event, ctx) => noteSkillTriggerCall(event, ctx),
+    run: (event: SkillToolEvent, ctx: SkillCallContext | undefined) => noteSkillTriggerCall(event, ctx),
   });
   registerPiece("odd-worktree/skills/before_agent_start", {
     id: "skill-trigger-skills",
     priority: 10,
-    run: (event) => noteSkillTriggerSkills(event),
+    run: (event: SkillPromptEvent) => noteSkillTriggerSkills(event),
   });
   registerPiece("odd-worktree/skills/tool_result", {
     id: "skill-trigger-read",
     priority: 10,
-    run: (event, ctx) => noteSkillTriggerRead(event, ctx),
+    run: (event: SkillToolEvent, ctx: SkillCallContext | undefined) => noteSkillTriggerRead(event, ctx),
   });
   registerPiece("odd-worktree/skills/tool_result", {
     id: "skill-trigger-result",
     priority: 20,
-    run: (event, ctx) => noteSkillTriggerResult(event, ctx, pi),
+    run: (event: SkillToolEvent, ctx: SkillCallContext | undefined) => noteSkillTriggerResult(event, ctx, pi),
   });
   registerPiece("odd-worktree/skills/input", {
     id: "skill-trigger-input",
     priority: 10,
-    run: (event) => noteSkillTriggerInput(event),
+    run: (event: SkillInputEvent) => noteSkillTriggerInput(event),
   });
 }
 
-export default function (pi) {
+export default function (pi: SkillHost) {
   // Nothing of this package registers without a compatible published object; a slot another plugin
   // filled with an incompatible object first ("first wins") is not one this package may load on, so
   // nothing registers and the shell API records the notice.

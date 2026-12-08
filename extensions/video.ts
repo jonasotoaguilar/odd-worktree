@@ -1,12 +1,8 @@
-// @ts-nocheck
 // Video generation as its own extension: the `/video-generation` command, the `video_assets` and
 // `video_compose` tools and the login event that serves `video_assets`.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an independent module instance, so no two entries share in-memory
-// module state. Unlike image generation there is no card or resolver of its own to share with the
-// core.
+// Pi loads each entry as an independent module instance, so no two entries share in-memory module
+// state. Unlike image generation there is no card or resolver of its own to share with the core.
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
@@ -42,10 +38,23 @@ import "../lib/shell-api/api.ts";
 // them can take the rest of the package down or change what an existing command, tool or login does.
 const VIDEO_LOGIN_EVENT = "session_start";
 
+// What the video slice asks of the host: the two members the login event is attached with. Everything
+// else it does with `pi` it hands whole to `lib/`, which is untyped like every lib module.
+interface VideoHost {
+  on?: (event: string, handler: (event: unknown, ctx: VideoLoginContext | null | undefined) => void) => void;
+  // Checked for presence only: the auth module behind `lib/` is what writes a provider.
+  registerProvider?: (...args: unknown[]) => unknown;
+}
+
+// The `session_start` context, narrowed to the registry a login entry is established against.
+interface VideoLoginContext {
+  modelRegistry?: { getProvider?: unknown } | null;
+}
+
 // The one session-start registration of this slice. Synchronous from lookup to write, like the image
 // one: `registerVideoAuth` asks the registry before each id and skips the ids another extension
 // already serves, so a repeated session only reads and a foreign entry is left exactly as it is.
-function registerVideoLoginOnce(pi, ctx) {
+function registerVideoLoginOnce(pi: VideoHost, ctx: VideoLoginContext | null | undefined) {
   const registry = ctx === null || typeof ctx !== "object" ? null : ctx.modelRegistry;
   if (registry === null || typeof registry !== "object" || typeof registry.getProvider !== "function") return;
   try {
@@ -55,7 +64,7 @@ function registerVideoLoginOnce(pi, ctx) {
   }
 }
 
-function registerVideoGeneration(pi) {
+function registerVideoGeneration(pi: VideoHost) {
   // The picker: its own surface, registered before the tools so a host that refuses one keeps it.
   try {
     libRequire("video-generation/command.js").registerVideoGenerationCommand(pi);
@@ -87,7 +96,7 @@ function registerVideoGeneration(pi) {
   }
 }
 
-export default function (pi) {
+export default function (pi: VideoHost) {
   // Nothing of this package registers without a compatible published object, and the video slice is a
   // surface. A slot another plugin filled with an incompatible object first ("first wins") is not one
   // this package may load on, so the whole slice stays out and the shell API records the notice.

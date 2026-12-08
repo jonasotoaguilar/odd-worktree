@@ -1,13 +1,10 @@
-// @ts-nocheck
 // The CODEGRAPH group as its own extension: everything `Codegraph+` wires into a session — the MCP
 // entry taken out of the global configuration, create-or-sync at session start, the compaction sync,
 // the native tools and the one stdio proxy behind them, the edit/write sync and the shutdown that
 // clears it — beside the two surfaces that are NOT the switch's: the `## Code exploration` prompt
 // section with the `bash` description it brings, and the CodeGraph tool card.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.ts` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
 // entries share in-memory module state and none may rely on having loaded first. That is why every
 // top-level name here is unique across the entries, `codegraphRequire` and `codegraphLib` included:
 // the test loader composes the entries into ONE module, where two `require`s or two helpers would
@@ -42,9 +39,32 @@ import "../lib/shell-api/api.ts";
 
 const codegraphRequire = createRequire(import.meta.url);
 
+// The three PI-TUI measurements a card renders with, as this entry hands them to the shared seam, and
+// the host shape the CodeGraph session is wired through.
+interface CodegraphCardMetrics {
+	visibleWidth: (text: string) => number;
+	truncateToWidth: (text: string, width: number, ellipsis?: string) => string;
+	wrapTextWithAnsi: (text: string, width: number) => string[];
+}
+
+interface CodegraphHost {
+	on: (event: string, handler: (payload: unknown, ctx: unknown) => unknown) => unknown;
+}
+
+// The prompt event the `## Code exploration` section mutates, and the context whose checkout its two
+// reads resolve against.
+interface CodegraphPromptEvent {
+	// Dereferenced unguarded: the block reads the session's declared tools off the prompt event.
+	systemPromptOptions: { selectedTools?: unknown };
+}
+
+interface CodegraphContext {
+	cwd?: unknown;
+}
+
 // One lib module of the group's, or nothing: a module this load cannot read costs the surface that
 // asked for it and never the rest.
-function codegraphLib(name) {
+function codegraphLib(name: string): any {
   try {
     return libRequire(name);
   } catch {
@@ -57,7 +77,7 @@ function codegraphLib(name) {
 // lookup is duplicated here rather than shared, because a module of one entry cannot reach another
 // entry's scope: `@earendil-works/pi-tui` ships no node_modules, so it is resolved at run time and a
 // host without it draws the card's rows as plain text instead of failing the load.
-function loadRuntimeCodegraphCardMetrics() {
+function loadRuntimeCodegraphCardMetrics(): CodegraphCardMetrics | null {
   try {
     const tui = codegraphRequire("@earendil-works/pi-tui");
     if (!tui) return null;
@@ -68,9 +88,9 @@ function loadRuntimeCodegraphCardMetrics() {
       || typeof wrapTextWithAnsi !== "function"
     ) return null;
     return {
-      visibleWidth: (text) => visibleWidth(text),
-      truncateToWidth: (text, width, ellipsis) => truncateToWidth(text, width, ellipsis),
-      wrapTextWithAnsi: (text, width) => wrapTextWithAnsi(text, width),
+      visibleWidth: (text: string) => visibleWidth(text),
+      truncateToWidth: (text: string, width: number, ellipsis?: string) => truncateToWidth(text, width, ellipsis),
+      wrapTextWithAnsi: (text: string, width: number) => wrapTextWithAnsi(text, width),
     };
   } catch {
     return null;
@@ -86,9 +106,9 @@ function codegraphCardMetrics() {
 // section reads, so the two never disagree about what this session holds. A piece MUTATES the event,
 // which is what the channel is for; the section only advises, so a failure costs the text and never
 // the run.
-function appendCodegraphPrompt(event, ctx) {
+function appendCodegraphPrompt(event: CodegraphPromptEvent, ctx: CodegraphContext) {
   try {
-    libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });
+    libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir: string) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate: string) => libRequire("codegraph-index.js").pathExists(candidate) });
     libRequire("bash-description.js").applyBashPrompt(event, libRequire("codegraph-rules.js").sessionTools(event.systemPromptOptions.selectedTools, process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS, oddChildSession()));
   } catch {
     // The prompt block is best effort.
@@ -98,7 +118,7 @@ function appendCodegraphPrompt(event, ctx) {
 // The moment `Codegraph+` is switched on the `Tools` page: On takes this package's MCP entry back out
 // and gives the CodeGraph agents their native names, so the next `/reload` already holds them; Off
 // only takes the agents out. Any other switch is not this group's, and the lib's own gate says so.
-function switchCodegraphModule(key, on) {
+function switchCodegraphModule(key: string, on: unknown) {
   try {
     return codegraphLib("codegraph-session.js").onCodegraphSwitch(key, on);
   } catch {
@@ -113,9 +133,9 @@ function switchCodegraphModule(key, on) {
 // native tools — to Pi untouched.
 const CODEGRAPH_SHARED_EVENTS = new Set(["tool_call", "tool_result"]);
 
-function codegraphSessionHost(pi) {
+function codegraphSessionHost(pi: CodegraphHost) {
   const host = Object.create(pi);
-  host.on = (event, handler) => {
+  host.on = (event: string, handler: (payload: unknown, ctx: unknown) => unknown) => {
     if (CODEGRAPH_SHARED_EVENTS.has(event) === false) {
       pi.on(event, handler);
       return host;
@@ -126,7 +146,7 @@ function codegraphSessionHost(pi) {
       // The lib's handler is Pi's own shape: a `tool_call` answers a bounded wait or nothing, and a
       // `tool_result` only feeds the edit sync. Both are handed back as they answer, so the core's
       // observation ends its chain on the same answers Pi would have seen.
-      run: (payload, ctx) => handler(payload, ctx),
+      run: (payload: unknown, ctx: unknown) => handler(payload, ctx),
     });
     return host;
   };
@@ -139,7 +159,7 @@ function codegraphSessionHost(pi) {
 // first call made from an event purges mid-session — handing the next reader a fresh module and
 // forgetting every seam a suite had patched onto the old one. The ids are stable, so a `/reload`
 // replaces its own pieces instead of doubling them.
-function registerCodegraphEntry(pi) {
+function registerCodegraphEntry(pi: CodegraphHost) {
   const session = codegraphLib("codegraph-session.js");
   const card = codegraphLib("codegraph-card.js");
   // `Codegraph+` is read ONCE, here, like every entry reads its own switch: a change made on the
@@ -156,7 +176,7 @@ function registerCodegraphEntry(pi) {
   registerPiece("odd-worktree/modules/switch", {
     id: "codegraph-module-switch",
     priority: 10,
-    run: (key, to) => switchCodegraphModule(key, to),
+    run: (key: string, to: unknown) => switchCodegraphModule(key, to),
   });
   // `Codegraph+` off leaves the prompt text out; the core does not ask the channel either, so a piece
   // a previous load left behind can never speak.
@@ -164,7 +184,7 @@ function registerCodegraphEntry(pi) {
     registerPiece("odd-worktree/prompt/codegraph", {
       id: "codegraph-prompt",
       priority: 10,
-      run: (event, ctx) => appendCodegraphPrompt(event, ctx),
+      run: (event: CodegraphPromptEvent, ctx: CodegraphContext) => appendCodegraphPrompt(event, ctx),
     });
   }
   // The session wiring, with the module Off TOO: then it registers nothing of its own and only keeps
@@ -190,7 +210,7 @@ function registerCodegraphEntry(pi) {
   }
 }
 
-export default function (pi) {
+export default function (pi: CodegraphHost) {
   // Nothing of this package registers without a compatible published object; a slot another plugin
   // filled with an incompatible object first ("first wins") is not one this package may load on, so
   // nothing registers and the shell API records the notice.

@@ -1,12 +1,9 @@
-// @ts-nocheck
 // The ODD group as its own extension: `/odd` reads this checkout's `odd/` documents, the ODD rail
 // draws the documents this session is ASSOCIATED with beside the GITHUB section, and the attribution
 // records what the session wrote or edited so the rail can order a row first and refresh without
 // waiting out its own TTL.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.ts` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
 // entries share in-memory module state and none may rely on having loaded first. That is why every
 // top-level name here is unique across the entries, and why three of the readers below are this
 // file's own copies under names of its own: the core keeps the ones its issues observers read
@@ -51,26 +48,94 @@ import "../lib/shell-api/api.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+// A `tool_result` event (the aliases are the shapes older events used), and the context the ODD
+// surfaces read: the UI that draws the panel and the menu, the session manager the association is
+// rebuilt from, and the checkout the reads run in.
+interface OddToolEvent {
+	toolName?: unknown;
+	tool?: unknown;
+	name?: unknown;
+	args?: unknown;
+	input?: unknown;
+	params?: unknown;
+	arguments?: unknown;
+	cwd?: unknown;
+	isError?: unknown;
+}
+
+// The host TUI an overlay factory receives: the one member this file calls on it.
+interface OddHostTui {
+	requestRender?: (force?: boolean) => unknown;
+}
+
+interface OddContext {
+	ui?: {
+		notify?: (text: string, level?: string) => void;
+		select?: (title: string, options: string[]) => Promise<string | undefined>;
+		custom?: (
+			factory: (hostTui: OddHostTui, theme: unknown, keybindings: unknown, done: unknown) => unknown,
+			overlay: unknown,
+		) => Promise<unknown>;
+	};
+	sessionManager?: { getBranch?: () => unknown; getEntries?: () => unknown };
+	cwd?: string;
+}
+
+// What the ODD group asks of the host: one command, the two observations nobody else answers, the
+// session-name accessors the attribution latches on, the dispatched text of a rail click and the event
+// bus the worktree announcement arrives on.
+interface OddHost {
+	registerCommand?: (name: string, command: {
+		description: string;
+		handler: (args: string, ctx: OddContext) => Promise<void>;
+	}) => void;
+	on?: (event: string, handler: (event: any, ctx: any) => unknown) => unknown;
+	appendEntry?: (customType: unknown, data: unknown) => unknown;
+	setSessionName?: (name: string) => unknown;
+	getSessionName?: () => unknown;
+	sendUserMessage?: (text: string, options?: { expandPromptTemplates?: boolean }) => unknown;
+	events?: { on?: (event: string, handler: (...args: unknown[]) => unknown) => unknown };
+}
+
+// The ONE listing both ODD surfaces draw: `lib/odd/odd-listing.ts`'s groups and its menu entries.
+interface OddListing {
+	groups: any[];
+	menu: any[];
+}
+
+// The live panel a load lands on, and one load of its own: the groups it read and the scope it was read
+// in, `null` for the startup rank, which only replaces main's order and publishes no mode.
+interface OddLiveView {
+	applyGroups?: (groups: unknown, scope?: { all: boolean }) => unknown;
+	applyDocs?: (docs: unknown) => unknown;
+	requestedAll?: () => unknown;
+}
+
+interface OddLoad {
+	groups: unknown[];
+	scope?: { all: unknown } | null;
+}
+
 // The call shape a `tool_result` carries, read here because the core's own readers are module-scoped
 // there and Pi gives each entry its own module. `toolName` and `input` are the documented spellings and
 // the aliases cover the shapes older events used. The MAGNITUDE of a finished call is not read: the
 // attribution below only asks which tool ended and on what path.
-function oddResultToolName(event) {
+function oddResultToolName(event: OddToolEvent) {
   if (!event || typeof event !== "object") return undefined;
   const name = event.toolName ?? event.tool ?? event.name;
   return typeof name === "string" ? name : undefined;
 }
 
-function oddResultArgs(event) {
+function oddResultArgs(event: OddToolEvent): unknown {
   if (!event || typeof event !== "object") return undefined;
   return event.args ?? event.input ?? event.params ?? event.arguments;
 }
 
 // Path arguments across the tool_call / tool_result shapes: the file tools
 // carry the document under `path` (accepted aliases cover older shapes).
-function oddTouchedPaths(args) {
-  const out = [];
-  const push = (value) => {
+function oddTouchedPaths(args: unknown): string[] {
+  const out: string[] = [];
+  const push = (value: unknown) => {
     if (typeof value === "string" && value.length > 0) out.push(value);
   };
   if (typeof args === "string") {
@@ -78,15 +143,16 @@ function oddTouchedPaths(args) {
     return out;
   }
   if (!args || typeof args !== "object") return out;
-  const direct = args.path ?? args.file ?? args.filePath ?? args.filename ?? args.target;
+  const shape = args as { path?: unknown; file?: unknown; filePath?: unknown; filename?: unknown; target?: unknown; paths?: unknown; files?: unknown };
+  const direct = shape.path ?? shape.file ?? shape.filePath ?? shape.filename ?? shape.target;
   if (Array.isArray(direct)) direct.forEach(push);
   else push(direct);
-  const plural = args.paths ?? args.files;
+  const plural = shape.paths ?? shape.files;
   if (Array.isArray(plural)) plural.forEach(push);
   return out;
 }
 
-function oddEventCwd(event, ctx) {
+function oddEventCwd(event: OddToolEvent | null | undefined, ctx: OddContext | null | undefined): string {
   if (ctx && typeof ctx.cwd === "string" && ctx.cwd.length > 0) return ctx.cwd;
   if (event && typeof event.cwd === "string" && event.cwd.length > 0) return event.cwd;
   return process.cwd();
@@ -160,7 +226,7 @@ function createOddSession() {
 // the touch in memory and shows nothing. No entry renderer is registered for it — a
 // custom entry paints nothing in the transcript unless it is paired with one (Pi's
 // `appendEntry`/`registerEntryRenderer` contract) — so a touch never adds a line.
-function appendOddTouchEntry(pi, entry) {
+function appendOddTouchEntry(pi: OddHost | null | undefined, entry: { customType?: unknown; data?: unknown }) {
   if (!pi || typeof pi.appendEntry !== "function") return false;
   try {
     pi.appendEntry(entry.customType, entry.data);
@@ -179,7 +245,7 @@ function appendOddTouchEntry(pi, entry) {
 // wins: a name that already exists is the latch that keeps every later write from
 // touching it. Naming is bookkeeping, so a host without the accessors, or one that
 // throws, never costs the touch record it rides on.
-function autoNameSessionFromOdd(oddName, pi) {
+function autoNameSessionFromOdd(oddName: unknown, pi: OddHost | null | undefined) {
   try {
     const host = pi && typeof pi === "object" ? pi : null;
     if (host === null || typeof host.setSessionName !== "function") return;
@@ -197,7 +263,7 @@ function autoNameSessionFromOdd(oddName, pi) {
   }
 }
 
-function noteOddSessionTouch(event, ctx, pi) {
+function noteOddSessionTouch(event: OddToolEvent, ctx: OddContext | null | undefined, pi: OddHost | null | undefined) {
   try {
     const session = oddSessionRecord();
     if (session === null) return;
@@ -233,7 +299,7 @@ function noteOddSessionTouch(event, ctx, pi) {
 // not `getEntries()`. `getEntries()` is append-only, so an abandoned branch still sits
 // in it and its writes would claim work this session did not do. A manager that cannot
 // answer the branch falls back to its append-only list rather than restoring nothing.
-function sessionBranchEntries(ctx) {
+function sessionBranchEntries(ctx: OddContext | null | undefined): unknown[] | undefined {
   const sm = ctx && ctx.sessionManager ? ctx.sessionManager : null;
   if (!sm) return undefined;
   if (typeof sm.getBranch === "function") {
@@ -259,7 +325,7 @@ function sessionBranchEntries(ctx) {
 // with the live touch record — a touch not yet persisted is still this session's
 // work. Answers whether the association could be applied at all: the module may be
 // unavailable, and a caller that gets `false` keeps whatever it already had.
-function applyOddAssociation(entries) {
+function applyOddAssociation(entries: unknown[]) {
   try {
     const lib = libRequire("odd/odd-session.js");
     if (!lib || typeof lib.associatedFromHistory !== "function") return false;
@@ -278,7 +344,7 @@ function applyOddAssociation(entries) {
 
 // T4: re-read the ACTIVE branch and apply it. The subagent-result hook is the one
 // trigger besides `session_start`.
-function syncOddAssociation(ctx) {
+function syncOddAssociation(ctx: OddContext | null | undefined) {
   try {
     const entries = sessionBranchEntries(ctx);
     if (!Array.isArray(entries)) return false;
@@ -295,7 +361,7 @@ function syncOddAssociation(ctx) {
 //
 // T4 (S2, S3): the SAME boundary rebuilds the association, from the active branch.
 // It is a replace, not a merge: a session boundary is a fresh session.
-function restoreOddSession(ctx) {
+function restoreOddSession(ctx: OddContext | null | undefined) {
   try {
     const entries = sessionBranchEntries(ctx);
     const session = oddSessionRecord();
@@ -308,9 +374,11 @@ function restoreOddSession(ctx) {
   }
 }
 
-let oddTuiLoader = () => import("@earendil-works/pi-tui");
+// The TUI helper module `/odd` draws with, resolved at run time: `lib/` takes it as an opaque set of
+// render helpers, so its shape is the loader's.
+let oddTuiLoader: () => Promise<any> = () => import("@earendil-works/pi-tui");
 
-function setOddTuiLoader(loader) {
+function setOddTuiLoader(loader: () => Promise<any>) {
   oddTuiLoader = loader;
 }
 
@@ -320,7 +388,7 @@ function setOddTuiLoader(loader) {
 // because both callers are interactive: `spawnSync` here froze the whole session for the child's
 // lifetime — which is exactly the «se traba a veces» report — and a slow mount made that lifetime
 // seconds long.
-async function oddSessionCheckoutRootAsync(cwd) {
+async function oddSessionCheckoutRootAsync(cwd: string) {
   try {
     const git = libRequire("worktree-git.js");
     const repo = await git.repoIdentityAsync(cwd, { runAsync: libRunner(git) });
@@ -335,7 +403,7 @@ async function oddSessionCheckoutRootAsync(cwd) {
 // mtime order, with no Git process at all. The viewer paints its first frame
 // from this and answers "is there anything to read here?" with it, so opening
 // /odd never waits on a history walk.
-function oddDocsLocal(root) {
+function oddDocsLocal(root: string) {
   try {
     const listing = libRequire("odd-docs.js").listOddDocsLocal(root);
     if (listing && typeof listing === "object") return listing;
@@ -349,7 +417,7 @@ function oddDocsLocal(root) {
 // recency (commit time, or a local edit), read through the awaited reader so a
 // slow or network-mounted checkout never freezes the host event loop. The caller
 // applies it to the OPEN view, so the viewer is never blocked behind it.
-async function oddDocsOrdered(root) {
+async function oddDocsOrdered(root: string) {
   try {
     const listing = await libRequire("odd-docs.js").listOddDocsAsync(root);
     if (listing && typeof listing === "object") return listing;
@@ -362,7 +430,7 @@ async function oddDocsOrdered(root) {
 // The whole listing for a session cwd: checkout root, then the ranked order.
 // This is what `r` reloads through, so a reload is awaited off the loop exactly
 // like the initial load.
-async function oddDocsFor(cwd) {
+async function oddDocsFor(cwd: string) {
   const root = await oddSessionCheckoutRootAsync(cwd);
   if (!root) return { ok: false, reason: "no-checkout", docs: [] };
   return oddDocsOrdered(root);
@@ -376,7 +444,15 @@ async function oddDocsFor(cwd) {
 // the scan knows which names exist. Everything else — a flag, a relative path, a
 // nested path, another extension, a document outside `odd/tasks` — is the
 // unknown option it always was. This panel is never a general file opener.
-function oddTargetRequest(raw, cwd) {
+// The one optional target `/odd` takes: a LISTED document's absolute path, a bare ODD name, no target
+// at all, or the refusal every other argument gets.
+type OddTargetRequest =
+	| { kind: "none" }
+	| { kind: "invalid" }
+	| { kind: "path"; target: string }
+	| { kind: "name"; name: string };
+
+function oddTargetRequest(raw: string, cwd: string): OddTargetRequest {
   if (raw === "") return { kind: "none" };
   // A flag is never a target, so `--nope` keeps refusing before any git read.
   if (raw.startsWith("-")) return { kind: "invalid" };
@@ -398,7 +474,7 @@ function oddTargetRequest(raw, cwd) {
 // and validating their raw segments refused paths `path.resolve` makes equal. Only
 // the resolved path is validated, so a sibling that resolves outside `odd/tasks`, a
 // non-`.md`, a dotfile and a nonexistent target keep the refusal they always had.
-function oddTaskDocument(target, cwd) {
+function oddTaskDocument(target: string, cwd: unknown) {
   let resolved;
   try {
     resolved = path.resolve(typeof cwd === "string" && cwd.length > 0 ? cwd : process.cwd(), target);
@@ -434,10 +510,10 @@ function oddTaskDocument(target, cwd) {
 // never combined. The read is awaited off the same git seam the rest of this file
 // uses, and a model that cannot be read is `null`, which leaves the flat listing
 // the caller already holds standing.
-async function oddGroupsFor(repoRoot, roots, all = false) {
+async function oddGroupsFor(repoRoot: string, roots?: unknown, all: boolean = false) {
   try {
     const git = libRequire("worktree-git.js");
-    const scope = {};
+    const scope: { all?: boolean; roots?: unknown } = {};
     if (all === true) scope.all = true;
     else if (Array.isArray(roots)) scope.roots = roots;
     const grouped = await libRequire("odd-group.js").groupOddDocs({
@@ -462,7 +538,7 @@ async function oddGroupsFor(repoRoot, roots, all = false) {
 // owns that reading, this file only names it. `Symbol.for` keeps one identity even
 // across this package's lib require-cache purge, so no second copy of the string
 // lives here.
-function oddReloadSuperseded() {
+function oddReloadSuperseded(): unknown {
   return libRequire("odd-view.js").RELOAD_SUPERSEDED;
 }
 
@@ -479,7 +555,7 @@ function oddReloadSuperseded() {
 // group no longer holds is skipped, so the election is never undone; and an elected
 // document the ranking did not name is appended in group order, so a listing that is
 // short never hides a row. A group that is not main is returned untouched.
-function oddGroupsWithRankedMain(groups, docs) {
+function oddGroupsWithRankedMain(groups: any, docs: any): any {
   if (!Array.isArray(groups) || !Array.isArray(docs)) return groups;
   return groups.map((group) => (group && group.isMain === true
     ? { ...group, docs: oddElectedMainDocs(group, docs) }
@@ -489,7 +565,7 @@ function oddGroupsWithRankedMain(groups, docs) {
 // T3's merge: main's group's own elected copies, in the rank. Only the ORDER and
 // each ranked name's `order` come from the listing; what is drawn is the model's
 // document, so a row the election dropped can never re-enter here.
-function oddElectedMainDocs(group, ranked) {
+function oddElectedMainDocs(group: any, ranked: any[]) {
   const kept = Array.isArray(group.docs) ? group.docs : [];
   const byName = new Map();
   for (const doc of kept) {
@@ -519,7 +595,7 @@ function oddElectedMainDocs(group, ranked) {
 // session's checkout is only the fallback for a model that could not be read: a
 // session running in a LINKED WORKTREE ranks that worktree's documents if the
 // caller hands it `cwd`, and they would land in main's group.
-function oddMainRoot(groups, fallback) {
+function oddMainRoot(groups: any, fallback: any): any {
   if (!Array.isArray(groups)) return fallback;
   const main = groups.find((group) => group && group.isMain === true);
   const root = main && typeof main.checkoutRoot === "string" ? main.checkoutRoot : "";
@@ -530,7 +606,7 @@ function oddMainRoot(groups, fallback) {
 // checkout's — true only when every loaded group, main included, is empty. A model
 // that could not be read answers `true`, so the flat listing's own emptiness still
 // decides exactly as it did before.
-function oddModelIsEmpty(groups) {
+function oddModelIsEmpty(groups: any): boolean {
   if (!Array.isArray(groups)) return true;
   return groups.every((group) => !Array.isArray(group && group.docs) || group.docs.length === 0);
 }
@@ -546,7 +622,7 @@ function oddModelIsEmpty(groups) {
 // A document carrying `order` keeps the sequence its caller handed over (T16);
 // nothing in this file puts one there for the panel, whose order comes from the
 // model, and `oddMenuListing` below is the one caller that does.
-function oddListingFor(groups) {
+function oddListingFor(groups: any): OddListing {
   const empty = { groups: [], menu: [] };
   let buildListing;
   try {
@@ -577,9 +653,9 @@ function oddListingFor(groups) {
 // the same text. The groups and documents themselves are handed over untouched (an
 // empty main group included: the view needs it to draw a worktree's delta), so a
 // model the listing could not label keeps exactly what it had.
-function oddLabelledGroups(groups) {
+function oddLabelledGroups(groups: any): any {
   if (!Array.isArray(groups)) return null;
-  const byPath = new Map();
+  const byPath = new Map<string, any>();
   for (const group of oddListingFor(groups).groups) {
     for (const entry of group.entries) byPath.set(path.resolve(entry.path), entry.label);
   }
@@ -587,7 +663,7 @@ function oddLabelledGroups(groups) {
     if (!group || typeof group !== "object" || !Array.isArray(group.docs)) return group;
     return {
       ...group,
-      docs: group.docs.map((doc) => {
+      docs: group.docs.map((doc: any) => {
         if (!doc || typeof doc !== "object") return doc;
         const target = typeof doc.docPath === "string" ? doc.docPath
           : (typeof doc.path === "string" ? doc.path : "");
@@ -606,7 +682,7 @@ function oddLabelledGroups(groups) {
 // ITS order — each carries the index it was ranked at — instead of the mtime order
 // the cheap scan gives them. A caller that passes none gets the scan, exactly as
 // before.
-function oddMainListing(mainRoot, ranked) {
+function oddMainListing(mainRoot: any, ranked?: any): OddListing {
   if (typeof mainRoot !== "string" || mainRoot.length === 0) return { groups: [], menu: [] };
   const handed = Array.isArray(ranked) ? ranked : null;
   const scanned = handed === null ? oddDocsLocal(mainRoot) : null;
@@ -638,12 +714,12 @@ function oddMainListing(mainRoot, ranked) {
 // hand and never reads a commit itself. A walk that cannot answer (or finds
 // nothing) leaves `listed` exactly as it is — the documented mtime fallback, never
 // an empty menu.
-async function oddMenuListing(groups, mainRoot, listed) {
+async function oddMenuListing(groups: any, mainRoot: any, listed: any): Promise<any> {
   const model = Array.isArray(groups) ? groups : null;
   const root = oddMainRoot(model, mainRoot);
   const ranked = await oddDocsOrdered(root);
   if (!ranked || ranked.ok !== true || !Array.isArray(ranked.docs) || ranked.docs.length === 0) return listed;
-  const ordered = ranked.docs.map((doc, order) => ({ ...doc, order }));
+  const ordered = ranked.docs.map((doc: any, order: number) => ({ ...doc, order }));
   if (model === null) return oddMainListing(root, ordered);
   return oddListingFor(oddGroupsWithRankedMain(model, ordered));
 }
@@ -657,7 +733,7 @@ async function oddMenuListing(groups, mainRoot, listed) {
 // filesystem cannot resolve, which matches nothing — hence a STRICT helper of its
 // own rather than `oddRealPathOf`, whose documented fallback is the resolved
 // spelling and whose callers compare directories, not documents.
-function oddDocumentRealPath(target) {
+function oddDocumentRealPath(target: string): string | null {
   try {
     if (typeof fs.realpathSync.native === "function") return fs.realpathSync.native(target);
     return fs.realpathSync(target);
@@ -678,7 +754,7 @@ function oddDocumentRealPath(target) {
 // `..` and `//` spellings that name the same inode keep opening. The target is
 // realpath'd as the reader WROTE it: `path.resolve` collapses a `..` that follows
 // a symlink lexically, which is what destroyed the evidence in the first place.
-function oddListedEntry(listed, target) {
+function oddListedEntry(listed: any, target: string) {
   const written = path.isAbsolute(target) ? target : path.resolve(target);
   const real = oddDocumentRealPath(written);
   if (real === null) return null;
@@ -692,7 +768,7 @@ function oddListedEntry(listed, target) {
 
 // S6/S13/T15: a bare name is a target only when the listing carries it, so a name
 // no group lists keeps the refusal it always had.
-function oddListedName(listed, name) {
+function oddListedName(listed: any, name: string) {
   for (const group of listed.groups) {
     for (const entry of group.entries) {
       if (entry.name === name) return entry.name;
@@ -722,14 +798,14 @@ function oddListedName(listed, name) {
 // own layout (`<repo-parent>/<repo-name>-worktrees/<odd>`) names that checkout for a
 // session standing in one of its worktrees. Anything else is `null`: nothing is offered
 // rather than this checkout's own listing or a metadata parent's.
-async function oddPrincipalRootAsync(cwd) {
+async function oddPrincipalRootAsync(cwd: string): Promise<string | null> {
   try {
     const git = libRequire("worktree-git.js");
     const runAsync = libRunner(git);
-    const listed = await runAsync("git", ["worktree", "list", "--porcelain", "-z"], cwd);
+    const listed = (await runAsync("git", ["worktree", "list", "--porcelain", "-z"], cwd)) as { status?: unknown; stdout?: unknown } | null | undefined;
     if (listed && listed.status === 0) {
       const entries = libRequire("worktree-registry.js").parseWorktreePorcelain(String(listed.stdout || ""));
-      const main = entries.find((entry) => entry && entry.bare !== true
+      const main = entries.find((entry: any) => entry && entry.bare !== true
         && typeof entry.path === "string" && entry.path.length > 0);
       if (main) return path.resolve(main.path);
     }
@@ -745,7 +821,7 @@ async function oddPrincipalRootAsync(cwd) {
 }
 
 /** The `.git` marker a checkout root carries, resolved: `{ target, link }`, or null. */
-function oddGitMarkerOf(root) {
+function oddGitMarkerOf(root: string): { target: string; link: boolean } | null {
   if (typeof root !== "string" || root.length === 0) return null;
   const marker = path.join(root, ".git");
   let stats = null;
@@ -771,14 +847,14 @@ function oddGitMarkerOf(root) {
 }
 
 /** Two paths mean the same directory, trailing separators aside. */
-function oddSamePath(a, b) {
+function oddSamePath(a: unknown, b: unknown): boolean {
   if (typeof a !== "string" || typeof b !== "string") return false;
   if (a.length <= 1 || b.length <= 1) return false;
   return a.replace(/[\\/]+$/, "") === b.replace(/[\\/]+$/, "");
 }
 
 /** The real path of `target` when the system can answer, its resolved spelling otherwise. */
-function oddRealPathOf(target) {
+function oddRealPathOf(target: string): string {
   try {
     return fs.realpathSync(target);
   } catch {
@@ -792,7 +868,7 @@ function oddRealPathOf(target) {
  * <odd>` (S3), so that directory's sibling is the checkout that owns it. `null` for a
  * checkout this package did not create.
  */
-function oddOwnedPrincipalOf(checkoutRoot) {
+function oddOwnedPrincipalOf(checkoutRoot: unknown): string | null {
   if (typeof checkoutRoot !== "string" || checkoutRoot.length === 0) return null;
   const owned = path.dirname(checkoutRoot);
   const suffix = "-worktrees";
@@ -808,13 +884,13 @@ function oddOwnedPrincipalOf(checkoutRoot) {
  * common dir; a checkout RE-POINTED at it by `--separate-git-dir` (a marker link file)
  * wins over a directory that merely contains the git dir under the `.git` name.
  */
-function oddMainCheckoutOf(checkoutRoot, common) {
+function oddMainCheckoutOf(checkoutRoot: unknown, common: string): string | null {
   const wanted = oddRealPathOf(common);
-  const candidates = [];
+  const candidates: string[] = [];
   const owned = oddOwnedPrincipalOf(checkoutRoot);
   if (owned !== null) candidates.push(owned);
   if (path.basename(common) === ".git") candidates.push(path.dirname(common));
-  const verified = [];
+  const verified: Array<{ root: string; link: boolean }> = [];
   for (const candidate of candidates) {
     if (oddSamePath(candidate, wanted)) continue;
     const marker = oddGitMarkerOf(candidate);
@@ -831,10 +907,10 @@ function oddMainCheckoutOf(checkoutRoot, common) {
 // result maps back by INDEX into exactly the array offered, so it reports that
 // entry's own path — never the first document whose name another checkout also
 // carries, and never a list this file built for itself.
-async function runOddFallback(ctx, listed) {
+async function runOddFallback(ctx: OddContext | null | undefined, listed: any) {
   const notify = ctx && ctx.ui ? ctx.ui.notify : undefined;
   const select = ctx && ctx.ui ? ctx.ui.select : undefined;
-  const menu = listed && Array.isArray(listed.menu) ? listed.menu : [];
+  const menu: any[] = listed && Array.isArray(listed.menu) ? listed.menu : [];
   if (menu.length === 0) {
     if (typeof notify === "function") notify("odd: no documents under odd/tasks/ in this checkout", "info");
     return;
@@ -845,7 +921,7 @@ async function runOddFallback(ctx, listed) {
     }
     return;
   }
-  const labels = menu.map((entry) => entry.label);
+  const labels: string[] = menu.map((entry) => entry.label);
   let picked = null;
   try {
     picked = await select("Odd documents", labels);
@@ -860,7 +936,7 @@ async function runOddFallback(ctx, listed) {
   if (typeof notify === "function") notify(entry.path, "info");
 }
 
-async function executeOdd(rawArgs, ctx) {
+async function executeOdd(rawArgs: string | undefined, ctx: OddContext | null | undefined) {
   // T4 (odd-rail-section S6): the rail click that dispatched this command is over
   // the instant the command runs, so the one-shot open guard is released HERE
   // instead of waiting for its timer. Idempotent, and a no-op when no rail click is
@@ -966,8 +1042,8 @@ async function executeOdd(rawArgs, ctx) {
   // view plus the reader's own scope are the only state these seams share: `a`
   // reports the new mode, the reload that follows keeps it, and `r` reloads in the
   // mode the reader is in.
-  let liveView = null;
-  let liveGroups = Array.isArray(groups) ? groups : null;
+  let liveView: OddLiveView | null = null;
+  let liveGroups: any[] | null = Array.isArray(groups) ? groups : null;
   // S11 (T15): ONE applied scope for this panel. It is written in exactly ONE
   // place — the success branch of `applyOddLoad` — so a request, a failed read or
   // a superseded one can never move it: it always describes the listing that is
@@ -983,7 +1059,7 @@ async function executeOdd(rawArgs, ctx) {
   // completed `a` listing with the order it had ranked before the toggle ran.
   let oddGeneration = 0;
   const beginOddLoad = () => (oddGeneration += 1);
-  const oddLoadIsLatest = (generation) => generation === oddGeneration;
+  const oddLoadIsLatest = (generation: number) => generation === oddGeneration;
   // T13/S11: ONE shape for every load and ONE place that applies it.
   //
   //   { groups, scope: { all } }  a load that carries the scope it was read in
@@ -993,7 +1069,7 @@ async function executeOdd(rawArgs, ctx) {
   // Applying drops anything but the latest generation, never applies a model on
   // `null` (the drawn rows and the applied mode stay), and hands the scope to the
   // view so its footer hint moves WITH the data instead of with the request.
-  const applyOddLoad = (generation, load) => {
+  const applyOddLoad = (generation: number, load: OddLoad | null | undefined) => {
     if (!oddLoadIsLatest(generation)) return;
     if (!load || !Array.isArray(load.groups)) return;
     liveGroups = load.groups;
@@ -1042,7 +1118,7 @@ async function executeOdd(rawArgs, ctx) {
       checkoutName: group.checkoutName,
       checkoutRoot: group.checkoutRoot,
       isMain: group.isMain === true,
-      docs: group.entries.map((entry) => ({
+      docs: group.entries.map((entry: any) => ({
         name: entry.name,
         docPath: entry.path,
         mtimeMs: entry.mtimeMs,
@@ -1057,7 +1133,7 @@ async function executeOdd(rawArgs, ctx) {
   const flatDocs = () => {
     const main = listed.groups.find((group) => group.isMain === true);
     return main
-      ? main.entries.map((entry) => ({ path: entry.path, name: entry.name, mtimeMs: entry.mtimeMs, label: entry.label }))
+      ? main.entries.map((entry: any) => ({ path: entry.path, name: entry.name, mtimeMs: entry.mtimeMs, label: entry.label }))
       : [];
   };
   // T18/L11: the model a load hands the view with main's RANKED order — main's own
@@ -1065,7 +1141,7 @@ async function executeOdd(rawArgs, ctx) {
   // exactly the order the startup rank and `r` land, merged into main's group by
   // `oddGroupsWithRankedMain`. Nothing is re-ranked here. `null` answers a generation a
   // newer load has already superseded, so a read that lost the race is never applied.
-  const oddRankedMain = async (generation, groups) => {
+  const oddRankedMain = async (generation: number, groups: any) => {
     const ranked = await oddDocsFor(oddMainRoot(groups, mainRoot));
     if (!oddLoadIsLatest(generation)) return null;
     if (!ranked || ranked.ok !== true || !Array.isArray(ranked.docs)) return groups;
@@ -1074,7 +1150,7 @@ async function executeOdd(rawArgs, ctx) {
   if (helpers && ctx && ctx.ui && typeof ctx.ui.custom === "function") {
     try {
       await ctx.ui.custom(
-        (hostTui, theme, _keybindings, done) => {
+        (hostTui: OddHostTui, theme: unknown, _keybindings: unknown, done: unknown) => {
           // Started INSIDE the factory so the history walk overlaps the overlay
           // instead of preceding it, and never runs at all when the host falls
           // back to the plain menu. S10/S12 (T15): it ranks MAIN's documents from
@@ -1104,8 +1180,8 @@ async function executeOdd(rawArgs, ctx) {
             // instead of failing silently. S17: the open suspends the TUI for
             // the editor's whole lifetime instead of sharing the terminal with
             // it.
-            openExternal: (target) => openExternalSuspended(hostTui, target, libRequire("open-external.js")),
-            loadDoc: (doc) => libRequire("odd-docs.js").readOddDoc(doc),
+            openExternal: (target: string) => openExternalSuspended(hostTui, target, libRequire("open-external.js")),
+            loadDoc: (doc: any) => libRequire("odd-docs.js").readOddDoc(doc),
             // S11 (T4): `a` flips the mode in the view and reports the new value
             // once; the reload happens here, awaited off the key handler, and
             // lands back through `applyGroups`. `true` means EVERY worktree Git
@@ -1113,7 +1189,7 @@ async function executeOdd(rawArgs, ctx) {
             // session's registered set, read at THIS moment (S13).
             // A reload that fails keeps the groups already on screen and never
             // throws into the host.
-            onToggleAll: (all) => {
+            onToggleAll: (all: unknown) => {
               // S11 (T15): the scope is the one the VIEW asked for; the applied
               // scope is only written when this load lands (inside applyOddLoad).
               const scope = all === true;
@@ -1237,11 +1313,11 @@ async function executeOdd(rawArgs, ctx) {
 
 // `/odd` (odd-viewer S1-S8): a two-pane viewer of this checkout's odd/
 // documents — the list on the left, the styled markdown on the right.
-function registerOddCommand(pi) {
+function registerOddCommand(pi: OddHost | null | undefined) {
   if (typeof pi?.registerCommand !== "function") return;
   pi.registerCommand("odd", {
     description: "Read this checkout's odd documents: list on the left, styled markdown on the right; one optional target — an ODD name, or the absolute odd/tasks/*.md document of main or of a worktree this session registered",
-    handler: async (args, ctx) => {
+    handler: async (args: string, ctx: OddContext) => {
       await executeOdd(args, ctx);
     },
   });
@@ -1251,7 +1327,7 @@ function registerOddCommand(pi) {
 // itself by the same one), and the custom entry type `worktree_register` writes is read from THIS
 // load's lib seam: a second lib read inside the seam would drop the module instances this load already
 // holds, so each side supplies the constant from its own.
-function filesSessionWorktreeRoots(ctx) {
+function filesSessionWorktreeRoots(ctx: OddContext | null | undefined): string[] {
   return sessionWorktreeRootsOf(ctx, libRequire("worktree-warp-sessions.js").SESSION_WORKTREE_CUSTOM_TYPE);
 }
 
@@ -1284,14 +1360,16 @@ const ODD_RAIL_DISPATCH_FAILED = "the /odd command could not be dispatched";
 // The live binding, torn down and remade exactly like the issues one: `oddRailHandle`
 // owns the section's floor timer, `oddRailDisposer` is the shell API's own unregister
 // for it, and `oddRailApi` is the published object the section was registered on.
-let oddRailHandle = null;
-let oddRailDisposer = null;
-let oddRailApi = null;
+// The section `lib/` hands back, its unregister and the published object it was registered on. The
+// handle's shape is the lib seam's, so it stays `any` here.
+let oddRailHandle: any = null;
+let oddRailDisposer: (() => unknown) | null = null;
+let oddRailApi: any = null;
 let oddRailSubscribed = false;
 // The one-shot open guard: a token taken synchronously by a click, and the bounded
 // timer that releases it if the command never runs.
-let oddRailOpenToken = null;
-let oddRailOpenTimer = null;
+let oddRailOpenToken: unknown = null;
+let oddRailOpenTimer: ReturnType<typeof setTimeout> | null = null;
 
 function clearOddRailOpenTimer() {
   if (oddRailOpenTimer === null) return;
@@ -1306,13 +1384,13 @@ function clearOddRailOpenTimer() {
 
 // Idempotent, and scoped to one token when one is named, so a release can never
 // clear a NEWER open's guard.
-function releaseOddRailOpen(token) {
+function releaseOddRailOpen(token?: unknown) {
   if (token !== undefined && oddRailOpenToken !== token) return;
   clearOddRailOpenTimer();
   oddRailOpenToken = null;
 }
 
-function armOddRailOpenGuard(token) {
+function armOddRailOpenGuard(token: unknown) {
   clearOddRailOpenTimer();
   let timer = null;
   try {
@@ -1337,15 +1415,16 @@ function armOddRailOpenGuard(token) {
 // The message of a failure, for the one place this entry reports one: a click whose dispatch threw. The
 // core has the same five-line reader for its own two panels and a module of one entry cannot reach the
 // other's scope, so this is this file's copy of it.
-function oddErrorText(err, fallback) {
-  if (err && typeof err.message === "string" && err.message.length > 0) return err.message;
+function oddErrorText(err: unknown, fallback: string): string {
+  const message = (err as { message?: unknown } | null | undefined)?.message;
+  if (typeof message === "string" && message.length > 0) return message;
   if (typeof err === "string" && err.length > 0) return err;
   return fallback;
 }
 
 // The documented path travels in the message and nowhere else: it is not logged,
 // not announced and not kept once the open is released.
-function dispatchOddRailOpen(pi, target) {
+function dispatchOddRailOpen(pi: OddHost | null | undefined, target: { docPath?: unknown } | null | undefined) {
   // A click while a rail open is in flight has no effect at all, exactly like the
   // issues rail's: no second command, no notice, no paint.
   if (oddRailOpenToken !== null) return { ok: true };
@@ -1421,7 +1500,7 @@ function refreshOddRailNow() {
 const ODD_RAIL_WORKTREES_EVENT = "gentle-pi:session-worktree-changed";
 let oddRailWorktreesSubscribed = false;
 
-function subscribeOddRailWorktreesChanged(pi) {
+function subscribeOddRailWorktreesChanged(pi: OddHost) {
   if (oddRailWorktreesSubscribed) return;
   try {
     const events = pi && pi.events ? pi.events : null;
@@ -1468,7 +1547,7 @@ function teardownOddRail() {
   }
 }
 
-function mountOddRail(pi, api) {
+function mountOddRail(pi: OddHost, api: any) {
   let factory;
   try {
     factory = libRequire("odd-rail-section.js");
@@ -1491,7 +1570,7 @@ function mountOddRail(pi, api) {
   try {
     handle = factory.createOddRailSection({
       load: () => loadOddRailRows(),
-      open: (target) => dispatchOddRailOpen(pi, target),
+      open: (target: { docPath?: unknown }) => dispatchOddRailOpen(pi, target),
       ...(onRefreshed === undefined ? {} : { requestRepaint: onRefreshed }),
     });
   } catch {
@@ -1534,7 +1613,7 @@ function invalidateOddRail() {
 // the issues section uses, and the ONLY one: nothing here reads `oddModules`. A host
 // without the object is subscribed to the ready announcement ONCE and nothing else
 // happens (no notify, no throw, no other surface touched).
-function registerOddRail(pi) {
+function registerOddRail(pi: OddHost) {
   try {
     // T10 (S13): the host's own worktree-registration announcement, listened to
     // once for the section's whole life and guarded like every other `pi.events`
@@ -1573,11 +1652,11 @@ function registerOddRail(pi) {
 // the section again after a shutdown disposed it. The boundary runs the restore and the section's
 // rebind together, in that order, because they are one session's odd state and nothing between them
 // reads it.
-function registerOddPieces(pi) {
+function registerOddPieces(pi: OddHost) {
   registerPiece("odd-worktree/odd/session_start", {
     id: "odd-session-boundary",
     priority: 10,
-    run: (event, ctx) => {
+    run: (event: unknown, ctx: OddContext | null | undefined) => {
       restoreOddSession(ctx);
       // The rows belong to the session that read them: the section drops its snapshot here, and a
       // shutdown (or a republished shell API) is bound again, so the next drawn frame reloads instead
@@ -1606,7 +1685,7 @@ function registerOddPieces(pi) {
 // from the require cache on its FIRST call (one load, one fresh read), and a first call made from an
 // event purges mid-session — handing the next reader a fresh module and forgetting every seam a suite
 // had patched onto the old one. `createOddSession` is that first read.
-function registerOddEntry(pi) {
+function registerOddEntry(pi: OddHost) {
   // One registration episode starts from the empty attribution a freshly loaded module had: this
   // session's record, no association and no section bound, so a second load never inherits the session
   // it replaced. The record is created whatever the switches say — the attribution is not a worktree
@@ -1644,7 +1723,7 @@ function registerOddEntry(pi) {
   }
 }
 
-export default function (pi) {
+export default function (pi: OddHost) {
   // Nothing of this package registers without a compatible published object, and `/odd` with its rail
   // is a surface. A slot another plugin filled with an incompatible object first ("first wins") is not
   // one this entry may load on, so the command, the section and the attribution stay out and the shell

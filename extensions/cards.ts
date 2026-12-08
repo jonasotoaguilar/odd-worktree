@@ -1,13 +1,10 @@
-// @ts-nocheck
 // The CARD AND DESIGN group as its own extension: every surface this package contributes to the shell
 // API's `Cards` and switch pages — the `Card tool` activity design the bash drawing is, the `Card file`
 // colour design `write` and `edit` are painted with, the `Card message` line the user's prompt card
 // follows, the `Tools` page's four module switches and the `Alert` page's one — beside the ONE card the
 // shell API has no surface for at all: the user's own prompt.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.ts` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
 // entries share in-memory module state and none may rely on having loaded first. That is why every
 // top-level name here is unique across the entries, and why the one facade this file shares with the
 // core's file card is its OWN copy (`cardsDiffDesignSeamFacade`): both ends read the same process-wide
@@ -45,9 +42,27 @@ import "../lib/shell-api/api.ts";
 
 const cardsRequire = createRequire(import.meta.url);
 
+// The three PI-TUI measurements a card renders with, and the published shell API object these pages
+// and designs are registered on, narrowed to the members this entry calls.
+interface CardsCardMetrics {
+	visibleWidth: (text: string) => number;
+	truncateToWidth: (text: string, width: number, ellipsis?: string) => string;
+	wrapTextWithAnsi: (text: string, width: number) => string[];
+}
+
+interface CardsShellApi {
+	registerRows?: (provider: unknown) => unknown;
+	registerToolDesign?: (line: string, tool: string, design: unknown) => unknown;
+}
+
+// What this group asks of the host: the two session hooks the prompt card's boundary is made of.
+interface CardsHost {
+	on?: (event: string, handler: () => unknown) => unknown;
+}
+
 // One lib module of the group's, or nothing: a module this load cannot read costs the surface that
 // asked for it and never the rest.
-function cardsLib(name) {
+function cardsLib(name: string): any {
   try {
     return libRequire(name);
   } catch {
@@ -60,7 +75,7 @@ function cardsLib(name) {
 // lookup is duplicated here rather than shared, because a module of one entry cannot reach another
 // entry's scope: `@earendil-works/pi-tui` ships no node_modules, so it is resolved at run time and a
 // host without it draws the card's rows as plain text instead of failing the load.
-function loadRuntimeCardsCardMetrics() {
+function loadRuntimeCardsCardMetrics(): CardsCardMetrics | null {
   try {
     const tui = cardsRequire("@earendil-works/pi-tui");
     if (!tui) return null;
@@ -71,9 +86,9 @@ function loadRuntimeCardsCardMetrics() {
       || typeof wrapTextWithAnsi !== "function"
     ) return null;
     return {
-      visibleWidth: (text) => visibleWidth(text),
-      truncateToWidth: (text, width, ellipsis) => truncateToWidth(text, width, ellipsis),
-      wrapTextWithAnsi: (text, width) => wrapTextWithAnsi(text, width),
+      visibleWidth: (text: string) => visibleWidth(text),
+      truncateToWidth: (text: string, width: number, ellipsis?: string) => truncateToWidth(text, width, ellipsis),
+      wrapTextWithAnsi: (text: string, width: number) => wrapTextWithAnsi(text, width),
     };
   } catch {
     return null;
@@ -89,7 +104,7 @@ function cardsCardMetrics() {
 // package's store. The PAGE is contributed here and the value is read ONCE per load by the group that
 // owns the wiring, so a change lands on the next load and the row says so through the session's own
 // notifier.
-function notifyModulesChange(text) {
+function notifyModulesChange(text: string) {
   const sessionCtx = sessionContext();
   const ui = sessionCtx && sessionCtx.ui;
   if (ui && typeof ui.notify === "function") ui.notify(text, "info");
@@ -100,8 +115,8 @@ function notifyModulesChange(text) {
 // arrives as a piece on `odd-worktree/modules/switch` and is asked from the row's own moment. Every
 // piece runs, because a switch is not a question with one answer, and one piece's failure is never the
 // next one's.
-function runModuleSwitchPieces(key, on) {
-  const answers = piecesOf("odd-worktree/modules/switch").map((piece) => {
+function runModuleSwitchPieces(key: string, on: unknown) {
+  const answers = piecesOf<(key: string, on: unknown) => unknown>("odd-worktree/modules/switch").map((piece) => {
     try {
       return Promise.resolve(piece.run(key, on)).then(() => undefined, () => undefined);
     } catch {
@@ -112,7 +127,7 @@ function runModuleSwitchPieces(key, on) {
   return Promise.all(answers);
 }
 
-function registerModuleRows(api) {
+function registerModuleRows(api: CardsShellApi) {
   try {
     if (!api || typeof api.registerRows !== "function") return;
     const modules = libRequire("modules.js");
@@ -123,7 +138,7 @@ function registerModuleRows(api) {
     api.registerRows(modules.moduleRowsProvider({
       api,
       notify: notifyModulesChange,
-      onChange: (key, on) => runModuleSwitchPieces(key, on),
+      onChange: (key: string, on: unknown) => runModuleSwitchPieces(key, on),
     }));
   } catch {
     // The page is optional: a shell API that refuses it keeps both modules on.
@@ -135,7 +150,7 @@ function registerModuleRows(api) {
 // prompt card and the `## User identity` prompt section, read live on every paint; the shell API
 // owns the row, the stored choice and the repaint. Registered beside the other designs, on the same
 // published object and in the same episode, so a republished shell API gets it again.
-function registerCardMessageRows(api) {
+function registerCardMessageRows(api: CardsShellApi) {
   try {
     const cardMessage = libRequire("card-message.js");
     if (!cardMessage || typeof cardMessage.registerCardMessageDesign !== "function") return;
@@ -151,7 +166,7 @@ function registerCardMessageRows(api) {
 // usage entry's, and each row re-syncs its rows through the slot in
 // `lib/extension-support/usage-alert.ts`: a second copy of them here would be a second answer to the
 // same question.
-function registerAlertRows(api) {
+function registerAlertRows(api: CardsShellApi) {
 	try {
 		if (!api || typeof api.registerRows !== "function") return;
 		const alerts = libRequire("alert-rows.js");
@@ -172,7 +187,7 @@ function registerAlertRows(api) {
 // (`registerToolDesign`), never an import. The shell API owns the renderer resolver, the `bash`
 // customize line, its persistence and the repaint of cards already on screen, so nothing here depends
 // on extension load order. Without a shell API (or one older than the API) nothing is registered.
-function registerBashDesignRows(api) {
+function registerBashDesignRows(api: CardsShellApi) {
   try {
     const design = libRequire("bash-design.js");
     if (!design || typeof design.registerBashDesign !== "function") return false;
@@ -206,7 +221,7 @@ let bashActivityRegistered = false;
 // import from a closed session can neither patch the class nor suppress the NEXT session's own
 // install. (Pi caches this factory, so this state outlives a session boundary.)
 let userPromptCardEpoch = 0;
-let userPromptCardPendingEpoch;
+let userPromptCardPendingEpoch: number | undefined;
 // Whether the session that owns this shim is the live one. It starts CLOSED — Pi loads the
 // factory before any session exists — and `session_start` opens it. Every path into the host
 // package (the design registration, a `odd-worktree:shell-ready` announcement, a load that
@@ -224,9 +239,13 @@ let userPromptCardLifecycleRegistered = false;
 // injectable seam every other host-package loader here uses (`warpTuiLoader`, `oddTuiLoader`):
 // a plain-node copy of this file cannot resolve it, and a test drives a resolve that lands
 // AFTER the session ended.
-let userPromptCardHostLoader = () => import("@earendil-works/pi-coding-agent");
+// What the loader answers: the host module, narrowed to the one class the card wraps, or a stub
+// standing in for it.
+type CardsHostLoader = () => Promise<{ UserMessageComponent?: unknown }>;
 
-export function setUserPromptCardHostLoader(loader) {
+let userPromptCardHostLoader: CardsHostLoader = () => import("@earendil-works/pi-coding-agent");
+
+export function setUserPromptCardHostLoader(loader: CardsHostLoader) {
   userPromptCardHostLoader = loader;
 }
 
@@ -283,8 +302,8 @@ function installUserPromptCard() {
  * closed session and a shell API without the member all ask nothing. Its answer is irrelevant to
  * the card, so the result is ignored and a throw is swallowed.
  */
-function requestPromptCardRepaint(outcome) {
-  if (outcome === null || typeof outcome !== "object" || outcome.installed !== true) return;
+function requestPromptCardRepaint(outcome: unknown) {
+  if (outcome === null || typeof outcome !== "object" || (outcome as { installed?: unknown }).installed !== true) return;
   requestPromptCardRepaintNow();
 }
 
@@ -339,7 +358,7 @@ setPromptRepaint(requestPromptCardRepaintNow);
  *
  * Answers whether this call OWNS the teardown.
  */
-function registerUserPromptCardLifecycle(pi) {
+function registerUserPromptCardLifecycle(pi: CardsHost | null | undefined) {
   if (userPromptCardLifecycleRegistered) return true;
   if (typeof pi?.on !== "function") return false;
   try {
@@ -393,13 +412,13 @@ function uninstallUserPromptCard() {
 // card asks for the SAME facade from its own entry through its own copy of this reader, and the
 // resolution is warmed once for both.
 function cardsDiffDesignSeamFacade() {
-  const read = (name) => {
+  const read = (name: string) => {
     const seam = diffDesignSeam().current;
     const member = seam && typeof seam === "object" ? seam[name] : undefined;
     return typeof member === "function" ? member : undefined;
   };
   return {
-    highlight: (code, language) => {
+    highlight: (code: string, language: string) => {
       const highlight = read("highlight");
       if (highlight === undefined) return undefined;
       try {
@@ -408,7 +427,7 @@ function cardsDiffDesignSeamFacade() {
         return undefined;
       }
     },
-    languageForPath: (path) => {
+    languageForPath: (path: string) => {
       const languageForPath = read("languageForPath");
       if (languageForPath === undefined) return undefined;
       try {
@@ -425,7 +444,7 @@ function cardsDiffDesignSeamFacade() {
 // registration and no seam work at all: the seam is warmed only AFTER a registration
 // the shell API accepted, so nothing is offered for a row the shell API would refuse, no
 // import is started for it, and the host keeps drawing its own card.
-function registerDiffDesignRows(api) {
+function registerDiffDesignRows(api: CardsShellApi) {
   try {
     const design = libRequire("diff-design.js");
     if (!design || typeof design.registerDiffDesign !== "function") return;
@@ -451,7 +470,7 @@ function registerDiffDesignRows(api) {
 // load is already subscribed to the ready announcement. A DIFFERENT object is a republished shell API:
 // its surfaces are registered on it, and the previous binding is not this file's to tear down — every
 // registration is the shell API's own and ends with its object.
-let cardsShellApi = null;
+let cardsShellApi: CardsShellApi | null = null;
 let cardsSubscribed = false;
 
 // S2 (issues-sidebar): a page or a design reaches the shell API ONLY through its published object. A
@@ -459,7 +478,7 @@ let cardsSubscribed = false;
 // throw, no other surface touched. The core keeps the same two paths for its rail, because a second
 // surface listening to one announcement is a second answer to one fact — but each entry owns its own
 // retry list (`lib/extension-support/shell-api.ts` is per-entry state).
-function registerCardsSurfaces(pi) {
+function registerCardsSurfaces(pi: CardsHost) {
   try {
     const api = issuesSidebarShellApi();
     if (api !== null) {
@@ -493,7 +512,7 @@ function registerCardsSurfaces(pi) {
   }
 }
 
-export default function (pi) {
+export default function (pi: CardsHost) {
   // A factory call is one registration episode. Pi builds a fresh registry for a `/reload` and expects
   // the same surfaces again, which is why the episode starts HERE.
   userPromptCardLifecycleRegistered = false;

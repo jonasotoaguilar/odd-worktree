@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The ISSUES AND PRS group as its own extension: `/issues` and `/prs` read this checkout's GitHub
 // issues and pull requests in a full-screen reader, the GITHUB rail beside the editor draws the
 // viewer's own issues with their pull-request count, and the `gh` gate behind both commands decides
@@ -9,9 +8,7 @@
 // the readers do. The rail's pull-request count is a second read of the ONE GITHUB section, never a
 // second section.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.ts` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
 // entries share in-memory module state and none may rely on having loaded first. That is why every
 // top-level name here is unique across the entries.
 //
@@ -59,22 +56,82 @@ import * as path from "node:path";
 // would drop this load's lib subtree from the require cache mid-session and forget every seam a suite
 // had patched onto it; `lib/extension-support/lib-seam.ts` holds the rest of that contract.
 
+// A `tool_call` / `tool_result` event (the aliases are the shapes older events used), the host TUI a
+// panel is handed, and the context a command or an observation runs in: the UI that draws the panel and
+// reports a refusal, the session manager the sidebar reads its session from, and the checkout it runs
+// in. What comes back from `lib/` — the `gh` clients, the caches, the views and the section handles — is
+// the lib seam's own shape and stays `any` here.
+interface IssuesToolEvent {
+	toolName?: unknown;
+	tool?: unknown;
+	name?: unknown;
+	args?: unknown;
+	input?: unknown;
+	params?: unknown;
+	arguments?: unknown;
+	cwd?: unknown;
+}
+
+interface IssuesHostTui {
+	terminal?: { rows?: number };
+	requestRender?: (force?: boolean) => unknown;
+}
+
+interface IssuesContext {
+	ui?: {
+		notify?: (text: string, level?: string) => void;
+		select?: (title: string, options: string[]) => Promise<string | undefined>;
+		custom?: (
+			factory: (hostTui: any, theme: any, keybindings: unknown, done: (value?: unknown) => void) => unknown,
+			overlay: unknown,
+		) => Promise<unknown>;
+		pasteToEditor?: (text: string) => unknown;
+	};
+	sessionManager?: {
+		getSessionId?: () => unknown;
+		getBranch?: () => unknown;
+		getEntries?: () => unknown;
+	};
+	cwd?: string;
+}
+
+interface IssuesHost {
+	registerCommand?: (name: string, command: {
+		description: string;
+		handler: (args: string, ctx: IssuesContext) => Promise<void>;
+	}) => void;
+	registerShortcut?: (key: string, options: { description: string; handler: (...args: unknown[]) => void }) => void;
+	sendUserMessage?: (text: string, options?: { expandPromptTemplates?: boolean }) => unknown;
+	appendEntry?: (customType: string, data: unknown) => unknown;
+	registerEntryRenderer?: (
+		customType: string,
+		renderer: (entry: any, options: unknown, theme: any) => unknown,
+	) => unknown;
+}
+
+// The one rail open a click may hold: the session generation it was taken under, and the issue or pull
+// request it was taken for when the click named one.
+interface IssuesPanelOpenToken {
+	generation: number;
+	number?: number;
+}
+
 // The three call-shape readers the issues observations below read a host event with. `toolName` and
 // `input` are the documented spellings and the aliases cover the shapes older events used.
-function oddToolNameOf(event) {
+function oddToolNameOf(event: IssuesToolEvent) {
   if (!event || typeof event !== "object") return undefined;
   const name = event.toolName ?? event.tool ?? event.name;
   return typeof name === "string" ? name : undefined;
 }
 
-function oddArgsOf(event) {
+function oddArgsOf(event: IssuesToolEvent): unknown {
   if (!event || typeof event !== "object") return undefined;
   return event.args ?? event.input ?? event.params ?? event.arguments;
 }
 
 // The event's own session id, `undefined` when the host gives none or throws: a rail that cannot learn
 // which session an activity belongs to is answered by its drawn window instead.
-function oddSessionId(ctx) {
+function oddSessionId(ctx: IssuesContext | null | undefined): string | undefined {
   try {
     const id = ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionId === "function"
       ? ctx.sessionManager.getSessionId()
@@ -90,7 +147,7 @@ function oddSessionId(ctx) {
 // AWAITED read (`repoIdentityAsync`, the same two fixed `git rev-parse` probes), because every caller is
 // an interactive panel and `spawnSync` here froze the whole session for the child's lifetime — which is
 // exactly the «se traba a veces» report — while a slow mount made that lifetime seconds long.
-async function oddCheckoutRootAsync(cwd) {
+async function oddCheckoutRootAsync(cwd: string): Promise<string | null> {
   try {
     const git = libRequire("worktree-git.js");
     const repo = await git.repoIdentityAsync(cwd, { runAsync: libRunner(git) });
@@ -103,10 +160,10 @@ async function oddCheckoutRootAsync(cwd) {
 
 // How many rows a panel may paint: the host's own terminal when it answers one, and a 24-row fallback
 // whose frame every terminal can hold.
-function oddTerminalRows(hostTui) {
+function oddTerminalRows(hostTui: IssuesHostTui | null | undefined): number {
   try {
     const rows = hostTui && hostTui.terminal ? hostTui.terminal.rows : undefined;
-    if (Number.isFinite(rows) && rows > 0) return rows;
+    if (rows !== undefined && Number.isFinite(rows) && rows > 0) return rows;
   } catch {
     // A hostile host object never breaks the panel.
   }
@@ -133,9 +190,9 @@ function oddTerminalRows(hostTui) {
 // read-only about the worktree↔issue association (S1/S4).
 // ---------------------------------------------------------------------------
 
-let issuesTuiLoader = () => import("@earendil-works/pi-tui");
+let issuesTuiLoader: () => Promise<any> = () => import("@earendil-works/pi-tui");
 
-function setIssuesTuiLoader(loader) {
+function setIssuesTuiLoader(loader: () => Promise<any>) {
   issuesTuiLoader = loader;
 }
 
@@ -173,13 +230,15 @@ const ISSUES_FETCH_PAGE_SIZE = 30;
 let issuesGateNotified = false;
 // `null` = not probed yet, `true` = gh was usable this session, `false` = the
 // last probe failed. Registration is eager; this state gates ONLY the open.
-let issuesGateOpen = null;
+let issuesGateOpen: boolean | null = null;
 // S5 (T8): the probe `session_start` dispatched, and the generation it ran in.
 // Nothing in `session_start` awaits it; a surface that needs the verdict (`/issues`)
 // awaits this same promise instead of starting a second probe. The generation moves
 // on at every session start and shutdown, so a verdict the previous checkout is
 // still holding lands nowhere instead of gating the session that replaced it.
-let issuesGateProbe = null;
+// The probe `session_start` dispatched, with the generation it ran in: a verdict from a session that
+// has ended lands nowhere.
+let issuesGateProbe: { generation: number; run: Promise<unknown> } | null = null;
 let issuesGateGeneration = 0;
 
 // S3 (issues-sidebar): the rail section beside the `/issues` reader. The shell API's
@@ -227,19 +286,19 @@ const ISSUES_CACHE_FULL_TTL_MS = 600000;
 // on. A new publication (a republished shell API) is a new object and therefore a
 // new binding; the previous one is torn down before the new one is made, exactly
 // like the file picker's own shell API contribution.
-let issuesSidebarHandle = null;
-let issuesSidebarDisposer = null;
-let issuesSidebarApi = null;
+let issuesSidebarHandle: any = null;
+let issuesSidebarDisposer: (() => unknown) | null = null;
+let issuesSidebarApi: any = null;
 let issuesSidebarSubscribed = false;
 // S9 (issues-sidebar T14): the process-local cache of the three scoped issue
 // views. It is pure (`lib/issues/related-issues-cache.ts`), keyed by the PROVEN repository
 // identity, and it is the layer that decides what a read means. Its DISK half is
 // `lib/issues/issues-cache-store.ts` (S4/T3 of issues-startup-performance), reached from
 // the async loader alone; a session boundary no longer clears these entries.
-let issuesSidebarCache = null;
+let issuesSidebarCache: any = null;
 // S4 (T3): the disk half, built lazily like the cache. Missing or broken, the
 // read is exactly the in-process one it always was.
-let issuesCacheStore = null;
+let issuesCacheStore: any = null;
 // S21 (T17): identities a panel write invalidated because it changed the
 // VIEWER's own assignment. Dropping the entry is what makes `plan` answer the
 // FULL read, but the disk half would hydrate that same stale entry back before
@@ -248,7 +307,7 @@ let issuesCacheStore = null;
 // read of it skips hydration. It is keyed by repository identity like the cache
 // itself, survives a session boundary for the same reason the disk half does,
 // and costs nothing once the read replaces the document.
-const issuesSidebarFullReadIdentities = new Set();
+const issuesSidebarFullReadIdentities = new Set<string>();
 // T15 (S9, defect 4): the cache wiring's generation. Every read captures it when
 // it STARTS and may write its answer only while it is still current; a session
 // boundary, a shutdown or a rebinding moves it on, so a read that outlived its
@@ -272,14 +331,14 @@ let issuesSidebarReadSequence = 0;
 // uses), so a click left over by a previous session is inert and can never block
 // the next one.
 const ISSUES_PANEL_OPEN_GUARD_MS = 10000;
-let issuesPanelOpenToken = null;
-let issuesPanelOpenTimer = null;
+let issuesPanelOpenToken: IssuesPanelOpenToken | null = null;
+let issuesPanelOpenTimer: ReturnType<typeof setTimeout> | null = null;
 // S2 (issues-sidebar-click T1, second half): the rail row carries the identity the
 // section proved when it READ that row, and the click leaves it here as a ONE-SHOT
 // hint for the numbered open it dispatches — so that open pins exactly that identity
 // with no probe at all. It lives beside the token and is cleared with it, so a hint
 // can never outlive the open (`releaseIssuesPanelOpen`).
-let issuesPanelOpenHint = null;
+let issuesPanelOpenHint: { number: number; generation: number; identity: string } | null = null;
 
 function clearIssuesPanelOpenTimer() {
   if (issuesPanelOpenTimer === null) return;
@@ -294,7 +353,7 @@ function clearIssuesPanelOpenTimer() {
 
 // Idempotent, and scoped to one token when one is named, so a release can never
 // clear a NEWER open's guard.
-function releaseIssuesPanelOpen(token) {
+function releaseIssuesPanelOpen(token?: IssuesPanelOpenToken) {
   if (token !== undefined && issuesPanelOpenToken !== token) return;
   clearIssuesPanelOpenTimer();
   issuesPanelOpenToken = null;
@@ -315,7 +374,7 @@ function issuesPanelOpenBlocked() {
 // under; taking it consumes it, so the next open of that number proves the identity
 // again. A hint for another number is left alone (its own open may still come, and
 // any release clears it).
-function takeIssuesPanelOpenHint(number) {
+function takeIssuesPanelOpenHint(number: unknown) {
   const hint = issuesPanelOpenHint;
   if (hint === null) return null;
   if (!Number.isInteger(number) || hint.number !== number) return null;
@@ -324,7 +383,7 @@ function takeIssuesPanelOpenHint(number) {
   return hint.identity;
 }
 
-function armIssuesPanelOpenGuard(token) {
+function armIssuesPanelOpenGuard(token: IssuesPanelOpenToken) {
   clearIssuesPanelOpenTimer();
   let timer = null;
   try {
@@ -346,12 +405,12 @@ function armIssuesPanelOpenGuard(token) {
   issuesPanelOpenTimer = timer;
 }
 
-function issuesPageQuery(spec, rawQuery) {
+function issuesPageQuery(spec: any, rawQuery: unknown): string {
   const extra = typeof rawQuery === "string" ? rawQuery.trim() : "";
   return extra === "" ? spec.query : `${spec.query} ${extra}`;
 }
 
-function issuesListArgs(query, state) {
+function issuesListArgs(query: string, state: unknown) {
   return {
     query,
     state: state === "closed" ? "closed" : "open",
@@ -360,11 +419,11 @@ function issuesListArgs(query, state) {
   };
 }
 
-function issuesScopeLabel(name) {
+function issuesScopeLabel(name: unknown): string {
   return typeof name === "string" && name.length > 0 ? name : "gh's default repository";
 }
 
-function issuesScopeDriftLine(currentName, pinnedName, command = "/issues") {
+function issuesScopeDriftLine(currentName: unknown, pinnedName: unknown, command: string = "/issues"): string {
   // D10 (S2): the refusal names the panel whose rows moved, so a `/prs` action
   // is never told to reopen `/issues`. Both sentences are built here so the two
   // panels cannot drift apart.
@@ -395,7 +454,7 @@ function issuesScopeDriftLine(currentName, pinnedName, command = "/issues") {
 // The `o` opener, one fixed argv per kind: `gh issue view <n> --web -R <pinned>`
 // or `gh pr view <n> --web -R <pinned>`, never a shell and never an invented
 // opener, with `-R` the identity the LIST was read from.
-function githubItemOpenInBrowser(hostTui, cwd, kind, number, pinnedIdentity) {
+function githubItemOpenInBrowser(hostTui: IssuesHostTui | null | undefined, cwd: string, kind: string, number: unknown, pinnedIdentity: unknown): Promise<any> {
   const label = kind === "pr" ? "pr" : "issue";
   try {
     const gh = libRequire("gh-issues.js");
@@ -430,30 +489,30 @@ function githubItemOpenInBrowser(hostTui, cwd, kind, number, pinnedIdentity) {
       return { ok: true };
     })();
   } catch (err) {
-    return Promise.resolve({ ok: false, error: (err && err.message) || `cannot open ${label} #${number} in the browser` });
+    return Promise.resolve({ ok: false, error: (err && (err as { message?: unknown }).message) || `cannot open ${label} #${number} in the browser` });
   }
 }
 
-function issuesOpenInBrowser(hostTui, cwd, number, pinnedIdentity) {
+function issuesOpenInBrowser(hostTui: IssuesHostTui | null | undefined, cwd: string, number: unknown, pinnedIdentity: unknown): Promise<any> {
   return githubItemOpenInBrowser(hostTui, cwd, "issue", number, pinnedIdentity);
 }
 
-function prsOpenInBrowser(hostTui, cwd, number, pinnedIdentity) {
+function prsOpenInBrowser(hostTui: IssuesHostTui | null | undefined, cwd: string, number: unknown, pinnedIdentity: unknown): Promise<any> {
   return githubItemOpenInBrowser(hostTui, cwd, "pr", number, pinnedIdentity);
 }
 
-function issuesWrapFailure(promise, what) {
+function issuesWrapFailure(promise: unknown, what: string): Promise<any> {
   return Promise.resolve(promise).then((res) => {
     if (res && typeof res === "object") return res;
     return { ok: false, error: `${what}: unexpected result` };
-  }).catch((err) => ({ ok: false, error: (err && err.message) || `${what}: failed` }));
+  }).catch((err) => ({ ok: false, error: (err && (err as { message?: unknown }).message) || `${what}: failed` }));
 }
 
 // The no-UI fallback: the three bucket reads happen together, in order, for
 // one state. Partial failure keeps the successful pages and reports the first
 // error; when every bucket fails the result is `{ok:false}` so the caller
 // never reports fake rows.
-async function issuesFetchPages(gh, cwd, state, scope) {
+async function issuesFetchPages(gh: any, cwd: string, state: unknown, scope: unknown): Promise<any> {
   const outcomes = await Promise.all(ISSUES_PAGE_QUERIES.map(async (spec) => {
     const empty = { id: spec.id, label: spec.label, issues: [], total: 0, truncated: false };
     try {
@@ -473,7 +532,7 @@ async function issuesFetchPages(gh, cwd, state, scope) {
       }
       return { ok: false, error: (res && res.error) || "gh issue list failed", page: empty };
     } catch (err) {
-      return { ok: false, error: (err && err.message) || "gh issue list failed", page: empty };
+      return { ok: false, error: (err && (err as { message?: unknown }).message) || "gh issue list failed", page: empty };
     }
   }));
   const pages = outcomes.map((outcome) => outcome.page);
@@ -495,7 +554,7 @@ async function issuesFetchPages(gh, cwd, state, scope) {
 // accepts for both GH_REPO and `-R` — and the host is part of it, because the
 // same owner/name on a fork's server and on an enterprise server are different
 // repositories.
-async function issuesBrowserRepoIdentity(gh, checkoutRoot, fresh) {
+async function issuesBrowserRepoIdentity(gh: any, checkoutRoot: string, fresh?: unknown): Promise<any> {
   const envRepo = typeof process.env.GH_REPO === "string" && process.env.GH_REPO.trim() !== ""
     ? process.env.GH_REPO.trim()
     : null;
@@ -551,7 +610,7 @@ async function issuesBrowserRepoIdentity(gh, checkoutRoot, fresh) {
 // where `openIssuesPanel` releases it, before the human is looking at it). The
 // release is scoped to the token captured HERE, so a typed `/issues` (which owns
 // no token) releases nothing and can never clear a newer click's guard.
-async function executeIssues(rawArgs, ctx, checkoutRoot, pi) {
+async function executeIssues(rawArgs: string | undefined, ctx: IssuesContext, checkoutRoot: string, pi: IssuesHost): Promise<void> {
   const openToken = issuesPanelOpenToken;
   const releaseOpen = () => {
     if (openToken === null) return;
@@ -568,7 +627,7 @@ async function executeIssues(rawArgs, ctx, checkoutRoot, pi) {
 // command's own gate ALREADY performed (one `git rev-parse` pair) — handed over so
 // the open never pays for a second one. Absent, the open resolves it itself exactly
 // as before.
-async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi) {
+async function openIssuesPanel(rawArgs: string | undefined, ctx: IssuesContext, releaseOpen: () => void, resolvedCheckoutRoot: string, pi: IssuesHost): Promise<void> {
   const notify = ctx && ctx.ui ? ctx.ui.notify : undefined;
   const raw = String(rawArgs ?? "").trim();
   // S7: `/issues <number>` (also `#<number>`) opens the same panel on one
@@ -601,7 +660,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
   try {
     gh = libRequire("gh-issues.js");
   } catch (err) {
-    if (typeof notify === "function") notify(`issues: cannot load the gh client: ${(err && err.message) || err}`, "error");
+    if (typeof notify === "function") notify(`issues: cannot load the gh client: ${(err && (err as { message?: unknown }).message) || err}`, "error");
     return;
   }
   // S2 (issues-sidebar-click T1, second half): a click on a rail row carries the
@@ -621,17 +680,17 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
   // GH_REPO and `-R`). The proof itself is the shared helper, so the sidebar
   // section opens the same repository this reader does.
   // Every later read, every action and the `o` opener bind exactly that string.
-  const effectiveRepo = async (fresh) => issuesBrowserRepoIdentity(gh, checkoutRoot, fresh);
+  const effectiveRepo = async (fresh?: unknown) => issuesBrowserRepoIdentity(gh, checkoutRoot, fresh);
   // S2 (issues-sidebar-click T1): a numbered open — the form the rail dispatches —
   // pins the identity the checkout already proved for the rail's read, so its
   // first frame no longer waits on a fresh `git`/`gh` proof. A typed `/issues`
   // keeps that fresh proof, and a cached pin that cannot be read falls back to it
   // ONCE. Nothing that mutates rides this: `scopeDrift` still re-proves the
   // checkout with a fresh read before every action.
-  const pinIdentity = (fresh) => effectiveRepo(fresh)
+  const pinIdentity = (fresh?: unknown) => effectiveRepo(fresh)
     .catch(() => ({ ok: false, error: "cannot resolve this checkout's own repository" }));
-  let pinnedRepo;
-  let pinnedPromise = null;
+  let pinnedRepo: any;
+  let pinnedPromise: Promise<any> | null = null;
   const pinRepo = async () => {
     if (pinnedRepo !== undefined) return pinnedRepo;
     if (pinnedPromise === null) {
@@ -648,7 +707,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
     }
     return pinnedPromise;
   };
-  const pinnedReadArgs = async () => {
+  const pinnedReadArgs = async (): Promise<any> => {
     const pinned = await pinRepo();
     if (!pinned || pinned.ok !== true) {
       return { ok: false, error: (pinned && pinned.error) || "cannot resolve this checkout's own repository" };
@@ -678,8 +737,8 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
   // and never reaches a subprocess. A typed query rides along as additional
   // search text, so the read searches the COMPLETE bucket. A client error
   // (including the GitHub 1000-match search cap) passes through unchanged.
-  const loadIssuePage = (request = {}) => {
-    const spec = ISSUES_INTERACTIVE_BUCKETS.find((bucket) => bucket.id === request.bucketId);
+  const loadIssuePage = (request: any = {}) => {
+    const spec: any = ISSUES_INTERACTIVE_BUCKETS.find((bucket) => bucket.id === request.bucketId);
     if (!spec) return { ok: false, error: `unknown issues bucket "${String(request.bucketId)}"` };
     const asked = Number(request.limit);
     const limit = Number.isFinite(asked) ? Math.min(1000, Math.max(1, Math.floor(asked))) : 1;
@@ -739,7 +798,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
       if (loaded.ok !== true) {
         notify(`issues: ${loaded.error || "gh issue list failed"}`, "info");
       } else {
-        const total = pages.reduce((sum, page) => sum + (Array.isArray(page.issues) ? page.issues.length : 0), 0);
+        const total = pages.reduce((sum: number, page: any) => sum + (Array.isArray(page.issues) ? page.issues.length : 0), 0);
         notify(`issues: ${total} issue(s) across ${pages.length} pages (the viewer needs an interactive session)`, "info");
       }
     }
@@ -747,7 +806,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
   }
   // The overlay factory's own host object is what the browser opener suspends.
   // Set just before the factory runs so no action can reach a stale host.
-  let hostTuiRef = null;
+  let hostTuiRef: IssuesHostTui | null = null;
   // S6 (prs): the panel's own close, captured from the host's factory, so a
   // cross-panel click can end this panel before opening the other one.
   let closePanel = () => {};
@@ -756,7 +815,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
     // Created names go through `gh label create` first, then the whole delta
     // through `gh issue edit`. A failure at either step returns honestly and
     // the view keeps the editor open with local state unchanged.
-    editLabels: (number, add, remove, created) => issuesWrapFailure((async () => {
+    editLabels: (number: number, add: unknown, remove: unknown, created?: unknown) => issuesWrapFailure((async () => {
       const gate = await scopeDrift();
       if (gate.ok !== true) return gate;
       const args = { cwd: checkoutRoot, scope: gate.scope };
@@ -767,7 +826,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
       }
       return await gh.editLabels(number, { add, remove }, args);
     })(), "cannot edit labels"),
-    postComment: (number, text) => issuesWrapFailure((async () => {
+    postComment: (number: number, text: string) => issuesWrapFailure((async () => {
       const gate = await scopeDrift();
       if (gate.ok !== true) return gate;
       return await gh.commentIssue(number, text, { cwd: checkoutRoot, scope: gate.scope });
@@ -778,7 +837,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
     // write's own answer says whether it touched the VIEWER's assignment, and
     // that is the one case where the rail's cache entry for this repository is
     // no longer true — so only that case invalidates it.
-    editAssignees: (number, { add, remove }) => issuesWrapFailure((async () => {
+    editAssignees: (number: number, { add, remove }: { add: unknown; remove: unknown }) => issuesWrapFailure((async () => {
       const gate = await scopeDrift();
       if (gate.ok !== true) return gate;
       const result = await gh.editAssignees(number, { add, remove }, { cwd: checkoutRoot, scope: gate.scope });
@@ -787,12 +846,12 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
       }
       return result;
     })(), "cannot edit assignees"),
-    setState: (number, state) => issuesWrapFailure((async () => {
+    setState: (number: number, state: any) => issuesWrapFailure((async () => {
       const gate = await scopeDrift();
       if (gate.ok !== true) return gate;
       return await gh.setIssueState(number, state, { cwd: checkoutRoot, scope: gate.scope });
     })(), "cannot change the issue state"),
-    openBrowser: (number) => {
+    openBrowser: (number: number) => {
       if (pinnedRepo === undefined) return { ok: false, error: "the issue list has not loaded a repository yet" };
       if (pinnedRepo.ok !== true) {
         return { ok: false, error: pinnedRepo.error || "cannot resolve this checkout's own repository" };
@@ -801,9 +860,9 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
     },
     // S7 (prs): `enter` inserts `ISSUE #N` into the chat input and the view
     // closes itself; the text is never sent.
-    insert: (text) => panelInsert(ctx, "issues", text),
+    insert: (text: string) => panelInsert(ctx, "issues", text),
     // S6 (prs): a click on one linked pull request opens `/prs N` in its place.
-    openLinked: (link) => openLinkedPanel(pi, link, () => closePanel()),
+    openLinked: (link: any) => openLinkedPanel(pi, link, () => closePanel()),
   };
   // S8 (T4): the identity the panel just proved is the ONLY key that may seed
   // the first frame. Read ONCE, here, so every page of this mount comes from the
@@ -844,7 +903,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
           // carries no `loaded` stamp, so the first activation reads it, and `r`
           // re-reads the bucket on screen — every seeded row is replaced by a
           // real answer.
-          pages: ISSUES_INTERACTIVE_BUCKETS.map((spec) => {
+          pages: ISSUES_INTERACTIVE_BUCKETS.map((spec: any) => {
             const seeded = seededPages === null ? null : seededPages.get(spec.id);
             if (seeded === null || seeded === undefined) {
               return { id: spec.id, label: spec.label, issues: null, lazy: spec.lazy === true };
@@ -873,7 +932,7 @@ async function openIssuesPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, 
           // `includeMetadata` carries the authoritative repository role, the
           // current assignees and the linked PR count into the view; without
           // it the view sees no confirmed capability and offers no editors.
-          loadIssue: async (number) => {
+          loadIssue: async (number: number) => {
             const pinned = await pinnedReadArgs();
             if (pinned.ok !== true) return pinned;
             return await gh.getIssue(number, { ...pinned.args, includeMetadata: true });
@@ -945,33 +1004,33 @@ const PRS_PANEL_DISPATCH_FAILED = "the host cannot dispatch the /prs command her
 // `pi.sendUserMessage` returns `void`, so a command the host never runs must not
 // leave the rail dead. A token from a previous session generation is inert.
 const PRS_PANEL_OPEN_GUARD_MS = 10000;
-let prsPanelOpenToken = null;
-let prsPanelOpenTimer = null;
+let prsPanelOpenToken: IssuesPanelOpenToken | null = null;
+let prsPanelOpenTimer: ReturnType<typeof setTimeout> | null = null;
 // S5 (T4): the bucket the rail's click named, for the ONE numbered open it
 // dispatches. Cleared with the token it belongs to.
-let prsPanelOpenHint = null;
+let prsPanelOpenHint: { number: number; generation: number; bucket: string | null } | null = null;
 
 // The pull-request client is built ONCE per extension load and keeps the issue
 // client INJECTED: `lib/issues/gh-prs.ts` refuses to require it (package-surface pins
 // that), and the injected instance is the one whose runner seam and scope cache
 // every read here shares with `/issues`.
-let prsBoundClient = null;
-let prsBoundIssues = null;
+let prsBoundClient: any = null;
+let prsBoundIssues: any = null;
 
 // S4 (T4): the rail's stored pull-request read, built lazily like the issues
 // cache store so a host that never draws the rail never touches the file. A
 // mutation the panel makes marks its identity here, so the stored entry is never
 // offered back as if nothing had changed.
-let prsRailDiskStore = null;
-const prsRailStaleIdentities = new Set();
+let prsRailDiskStore: any = null;
+const prsRailStaleIdentities = new Set<string>();
 // S4 (D9): ONE disk read serves BOTH halves of a flight — the section's cold
 // start hydration (which paints the stored count while `gh` answers) and the
 // loader's own fallback for a failed live read. The entry is remembered for the
 // identity it was read for, so a second read of the same identity costs no file.
-let prsRailStoredIdentity = null;
-let prsRailStoredEntry = null;
+let prsRailStoredIdentity: string | null = null;
+let prsRailStoredEntry: any = null;
 
-function clearPrsRailStoredEntry(identity) {
+function clearPrsRailStoredEntry(identity: unknown) {
   if (typeof identity !== "string" || identity.length === 0) {
     prsRailStoredIdentity = null;
     prsRailStoredEntry = null;
@@ -990,7 +1049,7 @@ function clearPrsRailStoredEntry(identity) {
 // is read at most once per identity (a `null` is remembered too, so a machine with
 // no cache file never asks the disk again), which is the same cost the loader
 // paid before the cold start needed it: no flight reads this file twice.
-async function loadStoredRailPullRequests(identity) {
+async function loadStoredRailPullRequests(identity: string): Promise<any> {
   if (typeof identity !== "string" || identity.length === 0) return null;
   if (prsRailStaleIdentities.has(identity)) return null;
   if (prsRailStoredIdentity === identity) return prsRailStoredEntry;
@@ -1017,7 +1076,7 @@ async function loadStoredRailPullRequests(identity) {
 // and it answers only for the identity the panel just PROVED, never for another
 // repository's rows. A bucket with no rows seeds nothing, so every page keeps
 // exactly the behaviour it had before this seed existed.
-function prsRailCachedPages(identity) {
+function prsRailCachedPages(identity: string): any {
   if (typeof identity !== "string" || identity.length === 0) return null;
   if (prsRailStaleIdentities.has(identity)) return null;
   if (prsRailStoredIdentity !== identity) return null;
@@ -1040,7 +1099,7 @@ function prsRailCachedPages(identity) {
 // carries none. The store already dropped every total it could not prove (one
 // below its own rows, one that is not a count), so what arrives here is exactly
 // what the section's own count may add to the rows it paints.
-function storedRailCounts(stored) {
+function storedRailCounts(stored: any): any {
   if (!stored || typeof stored !== "object") return null;
   const counts = stored.counts;
   if (!counts || typeof counts !== "object" || Array.isArray(counts)) return null;
@@ -1050,7 +1109,7 @@ function storedRailCounts(stored) {
   };
 }
 
-function prsClient() {
+function prsClient(): any {
   const issues = libRequire("gh-issues.js");
   if (prsBoundClient !== null && prsBoundIssues === issues) return prsBoundClient;
   const factory = libRequire("gh-prs.js");
@@ -1062,7 +1121,7 @@ function prsClient() {
   return prsBoundClient;
 }
 
-function prsRailStore() {
+function prsRailStore(): any {
   if (prsRailDiskStore !== null) return prsRailDiskStore;
   try {
     const factory = libRequire("prs-rail-store.js");
@@ -1087,7 +1146,7 @@ function clearPrsPanelOpenTimer() {
 
 // Idempotent, and scoped to one token when one is named, so a release can never
 // clear a NEWER open's guard.
-function releasePrsPanelOpen(token) {
+function releasePrsPanelOpen(token?: IssuesPanelOpenToken) {
   if (token !== undefined && prsPanelOpenToken !== token) return;
   clearPrsPanelOpenTimer();
   prsPanelOpenToken = null;
@@ -1102,7 +1161,7 @@ function prsPanelOpenBlocked() {
 // The bucket a rail click left for the numbered open it dispatches. It applies
 // to the SAME number only, and only in the generation it was recorded under;
 // taking it consumes it. A hint for another number is left alone.
-function takePrsPanelOpenBucketHint(number) {
+function takePrsPanelOpenBucketHint(number: unknown): string | null {
   const hint = prsPanelOpenHint;
   if (hint === null) return null;
   if (!Number.isInteger(number) || hint.number !== number) return null;
@@ -1111,13 +1170,13 @@ function takePrsPanelOpenBucketHint(number) {
   return hint.bucket;
 }
 
-function prsBucketHint(bucket) {
+function prsBucketHint(bucket: unknown): string | null {
   return bucket === "mine" || bucket === "review" || bucket === "involved" || bucket === "all"
     ? bucket
     : null;
 }
 
-function armPrsPanelOpenGuard(token) {
+function armPrsPanelOpenGuard(token: IssuesPanelOpenToken) {
   clearPrsPanelOpenTimer();
   let timer = null;
   try {
@@ -1142,7 +1201,7 @@ function armPrsPanelOpenGuard(token) {
 // A missing binary needs an install plus login; anything else already carries
 // gh's own `gh auth login` wording. The note says the command cannot OPEN,
 // never that it is unregistered, because registration is eager.
-function prsGateMessage(error) {
+function prsGateMessage(error: unknown): string {
   const text = String(error || "gh check failed");
   if (/ENOENT|not available|not found/i.test(text)) {
     return "prs: the gh CLI is not available; install it (https://cli.github.com) and run `gh auth login` — /prs cannot open until then";
@@ -1154,7 +1213,7 @@ function prsGateMessage(error) {
 // NOTHING is sent. `ctx.ui.pasteToEditor` is the seam the file picker's insert
 // already uses, so the chat input is the same editor and the fallback line is
 // the same honest one.
-function panelInsert(ctx, label, text) {
+function panelInsert(ctx: IssuesContext | null | undefined, label: string, text: string) {
   const value = typeof text === "string" ? text : "";
   if (value.length === 0) return;
   try {
@@ -1174,7 +1233,7 @@ function panelInsert(ctx, label, text) {
 // through the same single-flight path a rail click uses. While that other open is
 // already in flight the click changes nothing and the panel stays where it is,
 // instead of closing onto a dispatch that would be dropped.
-function openLinkedPanel(pi, link, closePanel) {
+function openLinkedPanel(pi: IssuesHost, link: any, closePanel: () => void) {
   const kind = link && (link.kind === "issue" || link.kind === "pullRequest") ? link.kind : null;
   const number = link ? Number(link.number) : NaN;
   if (kind === null || !Number.isInteger(number) || number <= 0) return;
@@ -1194,7 +1253,7 @@ function openLinkedPanel(pi, link, closePanel) {
 // human's save is one action, so it is neither a script that needs the bash
 // anti-storm cap nor something to wait a floor for). Nothing here starts a read
 // for a section nobody is drawing (S11).
-function invalidatePrsRail(identity) {
+function invalidatePrsRail(identity: unknown) {
   if (typeof identity === "string" && identity.length > 0) prsRailStaleIdentities.add(identity);
   // D9: the entry remembered for a cold start is gone with it.
   clearPrsRailStoredEntry(identity);
@@ -1226,7 +1285,7 @@ function invalidatePrsRail(identity) {
 // never paints a stored count as if the network had answered — and the entry is
 // written only from here, after a successful read in the generation that asked.
 // No session context reads nothing, and a missing `gh` costs no child.
-async function loadIssuesRailPullRequests() {
+async function loadIssuesRailPullRequests(): Promise<any> {
   const generation = issuesSidebarCacheGeneration;
   if (issuesGhCliMissing()) {
     return { ok: false, error: ISSUES_GH_CLI_MISSING_RAIL, errorTone: "dim" };
@@ -1318,7 +1377,7 @@ async function loadIssuesRailPullRequests() {
 // disk at all, invariant 28), an identity a panel write invalidated (invariant
 // 25), or a document that is missing or unreadable. Nothing here is awaited by a
 // frame or a session path: only the section's async loader calls it.
-async function hydrateIssuesRailPullRequests(identity) {
+async function hydrateIssuesRailPullRequests(identity: string): Promise<any> {
   if (typeof identity !== "string" || identity.length === 0) return null;
   if (issuesGhCliMissing()) return null;
   if (sessionContext() === null) return null;
@@ -1328,12 +1387,12 @@ async function hydrateIssuesRailPullRequests(identity) {
   return { mine: stored.mine, review: stored.review, counts: storedRailCounts(stored), syncedAt: stored.syncedAt };
 }
 
-function registerPrsCommand(pi) {
+function registerPrsCommand(pi: IssuesHost | null | undefined) {
   if (typeof pi?.registerCommand !== "function") return;
   // S13 (T11) parity: without the `gh` CLI this command could do nothing, so it
   // is never registered — the same registration-time decision `/issues` makes.
   if (ISSUES_GH_CLI_ABSENT) return;
-  const handler = async (args, ctx) => {
+  const handler = async (args: string | undefined, ctx: IssuesContext) => {
     const notify = ctx && ctx.ui ? ctx.ui.notify : undefined;
     const gate = await probeIssuesGate(ctx);
     if (gate.ok !== true) {
@@ -1357,7 +1416,7 @@ function registerPrsCommand(pi) {
 // EVERY exit of the open releases it, exactly like `executeIssues`. The release
 // is scoped to the token captured HERE, so a typed `/prs` releases nothing and
 // can never clear a newer click's guard.
-async function executePrs(rawArgs, ctx, checkoutRoot, pi) {
+async function executePrs(rawArgs: string | undefined, ctx: IssuesContext, checkoutRoot: string, pi: IssuesHost): Promise<void> {
   const openToken = prsPanelOpenToken;
   const releaseOpen = () => {
     if (openToken === null) return;
@@ -1373,7 +1432,7 @@ async function executePrs(rawArgs, ctx, checkoutRoot, pi) {
 // The no-UI fallback: the three scoped reads happen together; partial failure
 // keeps what answered and reports the first error, and a total failure claims no
 // rows.
-async function prsFetchPages(prs, cwd, scope) {
+async function prsFetchPages(prs: any, cwd: string, scope: unknown): Promise<any> {
   const specs = PRS_INTERACTIVE_BUCKETS.filter((spec) => spec.lazy !== true);
   const outcomes = await Promise.all(specs.map(async (spec) => {
     try {
@@ -1386,7 +1445,7 @@ async function prsFetchPages(prs, cwd, scope) {
       }
       return { ok: false, error: (res && res.error) || "gh pr list failed", rows: [] };
     } catch (err) {
-      return { ok: false, error: (err && err.message) || "gh pr list failed", rows: [] };
+      return { ok: false, error: (err && (err as { message?: unknown }).message) || "gh pr list failed", rows: [] };
     }
   }));
   const firstError = outcomes.find((outcome) => outcome.ok !== true);
@@ -1401,7 +1460,7 @@ async function prsFetchPages(prs, cwd, scope) {
   };
 }
 
-async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi) {
+async function openPrsPanel(rawArgs: string | undefined, ctx: IssuesContext, releaseOpen: () => void, resolvedCheckoutRoot: string, pi: IssuesHost): Promise<void> {
   const notify = ctx && ctx.ui ? ctx.ui.notify : undefined;
   const raw = String(rawArgs ?? "").trim();
   // `/prs <number>` (also `#<number>`) opens the same panel on one pull request.
@@ -1431,18 +1490,18 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
     issues = libRequire("gh-issues.js");
     prs = prsClient();
   } catch (err) {
-    if (typeof notify === "function") notify(`prs: cannot load the gh client: ${(err && err.message) || err}`, "error");
+    if (typeof notify === "function") notify(`prs: cannot load the gh client: ${(err && (err as { message?: unknown }).message) || err}`, "error");
     return;
   }
   // S5 (T4): a rail click leaves the bucket its row belonged to as a one-shot
   // hint, so the panel opens on the list that actually holds the pull request.
   // A typed `/prs N` has no hint and the view's own fallback decides.
   const hintedBucket = initialPullRequest === null ? null : takePrsPanelOpenBucketHint(initialPullRequest);
-  const effectiveRepo = async (fresh) => issuesBrowserRepoIdentity(issues, checkoutRoot, fresh);
-  const pinIdentity = (fresh) => effectiveRepo(fresh)
+  const effectiveRepo = async (fresh?: unknown) => issuesBrowserRepoIdentity(issues, checkoutRoot, fresh);
+  const pinIdentity = (fresh?: unknown) => effectiveRepo(fresh)
     .catch(() => ({ ok: false, error: "cannot resolve this checkout's own repository" }));
-  let pinnedRepo;
-  let pinnedPromise = null;
+  let pinnedRepo: any;
+  let pinnedPromise: Promise<any> | null = null;
   const pinRepo = async () => {
     if (pinnedRepo !== undefined) return pinnedRepo;
     if (pinnedPromise === null) {
@@ -1461,7 +1520,7 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
     }
     return pinnedPromise;
   };
-  const pinnedReadArgs = async () => {
+  const pinnedReadArgs = async (): Promise<any> => {
     const pinned = await pinRepo();
     if (!pinned || pinned.ok !== true) {
       return { ok: false, error: (pinned && pinned.error) || "cannot resolve this checkout's own repository" };
@@ -1490,8 +1549,8 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
   // `involved` are repository searches with the reader's text appended, and an
   // unfiltered `all` is the repository connection with an exact total. A typed
   // query inside `all` stays a capped search, exactly like issues.
-  const loadPullRequestPage = (request = {}) => {
-    const spec = PRS_INTERACTIVE_BUCKETS.find((bucket) => bucket.id === request.bucketId);
+  const loadPullRequestPage = (request: any = {}) => {
+    const spec: any = PRS_INTERACTIVE_BUCKETS.find((bucket) => bucket.id === request.bucketId);
     if (!spec) return { ok: false, error: `unknown prs bucket "${String(request.bucketId)}"` };
     const asked = Number(request.limit);
     const limit = Number.isFinite(asked) ? Math.min(PRS_PAGE_MAX, Math.max(1, Math.floor(asked))) : 1;
@@ -1525,7 +1584,7 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
   // `getIssuePage` already pins `repo:<pinned> is:issue is:open` and the
   // `sort:updated-desc` order, and answers one row cursor per issue, so the
   // continuation is the last row's own cursor.
-  const loadIssueCandidates = (request = {}) => {
+  const loadIssueCandidates = (request: any = {}) => {
     const after = request.after == null || request.after === "" ? null : String(request.after);
     const asked = Number(request.pageSize);
     const pageSize = Number.isFinite(asked) ? Math.min(PRS_PAGE_MAX, Math.max(1, Math.floor(asked))) : PRS_PAGE_MAX;
@@ -1537,7 +1596,7 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
         return { ok: false, error: (page && page.error) || "cannot read the repository's open issues" };
       }
       const source = Array.isArray(page.issues) ? page.issues : [];
-      const rows = source.map((row) => ({ number: row.number, title: row.title, state: row.state }));
+      const rows = source.map((row: any) => ({ number: row.number, title: row.title, state: row.state }));
       const last = source[source.length - 1];
       const cursor = last && typeof last.cursor === "string" && last.cursor !== "" ? last.cursor : null;
       return { ok: true, rows, hasMore: page.hasNextPage === true && cursor !== null, cursor };
@@ -1562,19 +1621,19 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
   // frame, read once so every page of this mount comes from the same entry.
   const seededPrsPages = pinnedRepo && pinnedRepo.ok === true ? prsRailCachedPages(pinnedRepo.identity) : null;
   // The overlay factory's own host object is what the browser opener suspends.
-  let hostTuiRef = null;
+  let hostTuiRef: IssuesHostTui | null = null;
   // S6: the panel's own close, captured from the host's factory, so a cross-panel
   // click can end it before opening the other one.
   let closePanel = () => {};
   let panelClosed = false;
   // S4: every successful write invalidates the rail's count for THIS repository.
-  const afterRailMutation = (result) => {
+  const afterRailMutation = (result: any) => {
     if (result && result.ok === true) {
       invalidatePrsRail(pinnedRepo && pinnedRepo.ok === true ? pinnedRepo.identity : null);
     }
     return result;
   };
-  const mutate = (what, run) => issuesWrapFailure((async () => {
+  const mutate = (what: string, run: (args: any) => Promise<any>) => issuesWrapFailure((async () => {
     const gate = await scopeDrift();
     if (gate.ok !== true) return gate;
     return afterRailMutation(await run({ cwd: checkoutRoot, scope: gate.scope }));
@@ -1583,7 +1642,7 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
     // Created names go through `gh label create` first, then the whole delta
     // through `gh pr edit`; a failure at either step returns honestly and the
     // view keeps the editor open with local state unchanged.
-    editLabels: (number, add, remove, created) => mutate("cannot edit labels", async (args) => {
+    editLabels: (number: number, add: unknown, remove: unknown, created?: unknown) => mutate("cannot edit labels", async (args: any) => {
       for (const name of Array.isArray(created) ? created : []) {
         if (typeof name !== "string" || name === "") continue;
         const made = await prs.createLabel({ name }, args);
@@ -1591,16 +1650,16 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
       }
       return await prs.editLabels(number, { add, remove }, args);
     }),
-    commentPullRequest: (number, text) => mutate("cannot comment", (args) => prs.commentPullRequest(number, text, args)),
-    editAssignees: (number, changes) => mutate("cannot edit assignees", (args) => prs.editAssignees(number, changes, args)),
-    closePullRequest: (number) => mutate("cannot close the pull request", (args) => prs.closePullRequest(number, args)),
-    mergePullRequest: (number, entry) => mutate("cannot merge the pull request", (args) => prs.mergePullRequest(number, entry, args)),
-    editLinkedIssues: (number, changes) => mutate("cannot edit the linked issues", (args) => prs.editLinkedIssues(number, changes, args)),
+    commentPullRequest: (number: number, text: string) => mutate("cannot comment", (args: any) => prs.commentPullRequest(number, text, args)),
+    editAssignees: (number: number, changes: any) => mutate("cannot edit assignees", (args: any) => prs.editAssignees(number, changes, args)),
+    closePullRequest: (number: number) => mutate("cannot close the pull request", (args: any) => prs.closePullRequest(number, args)),
+    mergePullRequest: (number: number, entry: any) => mutate("cannot merge the pull request", (args: any) => prs.mergePullRequest(number, entry, args)),
+    editLinkedIssues: (number: number, changes: any) => mutate("cannot edit the linked issues", (args: any) => prs.editLinkedIssues(number, changes, args)),
     // S7: `enter` inserts `PR #N` into the chat input and the view closes itself.
-    insert: (text) => panelInsert(ctx, "prs", text),
+    insert: (text: string) => panelInsert(ctx, "prs", text),
     // S6: a click on one linked issue opens `/issues N` in its place.
-    openLinked: (link) => openLinkedPanel(pi, link, () => closePanel()),
-    openBrowser: (number) => {
+    openLinked: (link: any) => openLinkedPanel(pi, link, () => closePanel()),
+    openBrowser: (number: number) => {
       if (pinnedRepo === undefined) return { ok: false, error: "the pull request list has not loaded a repository yet" };
       if (pinnedRepo.ok !== true) {
         return { ok: false, error: pinnedRepo.error || "cannot resolve this checkout's own repository" };
@@ -1657,7 +1716,7 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
           // `includeMetadata` is what carries the permissions, the merge methods
           // and the linked issues into the pane: without it the view sees no
           // confirmed capability and offers no editor or merge step (invariant 7).
-          loadPullRequest: async (number) => {
+          loadPullRequest: async (number: number) => {
             const pinned = await pinnedReadArgs();
             if (pinned.ok !== true) return pinned;
             return await prs.getPullRequest(number, { includeMetadata: true }, pinned.args);
@@ -1689,7 +1748,7 @@ async function openPrsPanel(rawArgs, ctx, releaseOpen, resolvedCheckoutRoot, pi)
 // one-shot hint for the command the host runs next. Refusals are the issues
 // panel's (one transcript entry, else the notice seam), because there is one
 // visible surface for a rail click that cannot be dispatched at all.
-function dispatchPrsPanel(pi, number, bucket) {
+function dispatchPrsPanel(pi: IssuesHost, number?: unknown, bucket?: unknown): unknown {
   // S1: a click while a rail open is in flight has no effect at all.
   if (prsPanelOpenBlocked()) return { ok: true };
   const token = { generation: issuesSidebarCacheGeneration };
@@ -1721,7 +1780,7 @@ function dispatchPrsPanel(pi, number, bucket) {
 // A missing binary needs an install plus login; anything else already carries
 // gh's own `gh auth login` wording. The note says the command cannot OPEN,
 // never that it is unregistered, because registration is eager.
-function issuesGateMessage(error) {
+function issuesGateMessage(error: unknown): string {
   const text = String(error || "gh check failed");
   if (/ENOENT|not available|not found/i.test(text)) {
     return "issues: the gh CLI is not available; install it (https://cli.github.com) and run `gh auth login` — /issues cannot open until then";
@@ -1795,7 +1854,7 @@ const ISSUES_GH_CLI_ABSENT = issuesGhCliMissing();
 // error. A late verdict is dropped by the generation `dispatchIssuesGate` captures:
 // it sets no state and notifies no dead UI, and `issuesGateNotified` stays clear so
 // the next session's gate can still speak.
-async function probeIssuesGateStatus(ctx) {
+async function probeIssuesGateStatus(ctx: IssuesContext | null | undefined): Promise<any> {
   try {
     const gh = libRequire("gh-issues.js");
     // S13 (T11) defence in depth: with `gh` absent nothing was registered, so this
@@ -1827,7 +1886,7 @@ async function probeIssuesGateStatus(ctx) {
     return { ok: false, error: (res && res.error) || "gh check failed", checkoutRoot };
   } catch (err) {
     // The gate must never break startup.
-    return { ok: false, error: (err && err.message) || String(err) };
+    return { ok: false, error: (err && (err as { message?: unknown }).message) || String(err) };
   }
 }
 
@@ -1836,7 +1895,7 @@ async function probeIssuesGateStatus(ctx) {
 // caller can drop a verdict whose session was superseded before it landed, and so a
 // command that dispatches on its own (`/reload` fires no `session_start`) keeps its
 // own, fuller refusal as the only thing it says.
-function applyIssuesGateStatus(gate, ctx, notifyStartup = true) {
+function applyIssuesGateStatus(gate: any, ctx: IssuesContext | null | undefined, notifyStartup: boolean = true): any {
   issuesGateOpen = !!(gate && gate.ok === true);
   if (issuesGateOpen) return { ok: true, checkoutRoot: gate && gate.checkoutRoot };
   const error = (gate && gate.error) || "gh check failed";
@@ -1865,7 +1924,7 @@ function applyIssuesGateStatus(gate, ctx, notifyStartup = true) {
 // background and applies its verdict when it lands. A verdict that outlives its
 // generation (another checkout, or a shutdown) is dropped whole, so it can neither
 // notify a dead UI nor gate the session that replaced it.
-function dispatchIssuesGate(ctx, notifyStartup = true) {
+function dispatchIssuesGate(ctx: IssuesContext | null | undefined, notifyStartup: boolean = true): any {
   const generation = issuesGateGeneration;
   const probe = probeIssuesGateStatus(ctx).then((gate) => {
     if (generation !== issuesGateGeneration) return gate;
@@ -1880,7 +1939,7 @@ function dispatchIssuesGate(ctx, notifyStartup = true) {
 // is the current generation's, and a fresh one when the session has none (`/reload`
 // fires no `session_start`, and a superseded probe is never reused). A probe
 // dispatched from here says nothing on its own: the caller reports its own refusal.
-function sessionIssuesGate(ctx) {
+function sessionIssuesGate(ctx: IssuesContext | null | undefined): any {
   const dispatched = issuesGateProbe;
   if (dispatched !== null && dispatched.generation === issuesGateGeneration) return dispatched.run;
   return dispatchIssuesGate(ctx, false);
@@ -1897,7 +1956,7 @@ function sessionIssuesGate(ctx) {
 // state (the caller draws the shared line) instead of a `gh` error string. S13 (T11)
 // defence in depth: a `gh` that disappeared after registration is refused here,
 // before any child.
-async function probeIssuesGate(ctx) {
+async function probeIssuesGate(ctx: IssuesContext | null | undefined): Promise<any> {
   if (issuesGhCliMissing()) {
     return { ok: false, error: ISSUES_GH_CLI_MISSING };
   }
@@ -1930,16 +1989,16 @@ async function probeIssuesGate(ctx) {
 // way the picker's is — the bound key runs the SAME path as the command,
 // never a second copy of it. `null` until the command is registered, which this
 // `gh`-absent gate may leave it for the whole process.
-let issuesCommandHandler = null;
+let issuesCommandHandler: ((args: string, ctx: IssuesContext) => Promise<void>) | null = null;
 
-function registerIssuesCommand(pi) {
+function registerIssuesCommand(pi: IssuesHost | null | undefined) {
   if (typeof pi?.registerCommand !== "function") return;
   // S13 (T11, corrected): without the `gh` CLI there is nothing this command could
   // do, so it is never registered — "/issues nunca se carga". The answer is the one
   // recorded at registration, with no child process, and every other command and
   // tool this package contributes is registered above and below regardless.
   if (ISSUES_GH_CLI_ABSENT) return;
-  const handler = async (args, ctx) => {
+  const handler = async (args: string | undefined, ctx: IssuesContext) => {
     const notify = ctx && ctx.ui ? ctx.ui.notify : undefined;
     const gate = await probeIssuesGate(ctx);
     if (gate.ok !== true) {
@@ -1964,8 +2023,9 @@ function registerIssuesCommand(pi) {
   issuesCommandHandler = handler;
 }
 
-function issuesSidebarError(err, fallback) {
-  if (err && typeof err.message === "string" && err.message.length > 0) return err.message;
+function issuesSidebarError(err: unknown, fallback: string): string {
+  const message = (err as { message?: unknown } | null | undefined)?.message;
+  if (typeof message === "string" && message.length > 0) return message;
   if (typeof err === "string" && err.length > 0) return err;
   return fallback;
 }
@@ -1974,7 +2034,7 @@ function issuesSidebarError(err, fallback) {
 // host that never draws the rail never pays for it. A missing cache module is
 // not fatal: the read then merges the response's own mine and assigned buckets
 // instead of storing them.
-function issuesSidebarRelatedCache() {
+function issuesSidebarRelatedCache(): any {
   if (issuesSidebarCache !== null) return issuesSidebarCache;
   try {
     const factory = libRequire("related-issues-cache.js");
@@ -1992,7 +2052,7 @@ function issuesSidebarRelatedCache() {
 // missing module is not fatal — the read is then the in-process one it always
 // was — and nothing is created here: a host that never draws the rail never
 // touches the file.
-function issuesSidebarCacheStore() {
+function issuesSidebarCacheStore(): any {
   if (issuesCacheStore !== null) return issuesCacheStore;
   try {
     const factory = libRequire("issues-cache-store.js");
@@ -2009,8 +2069,8 @@ function issuesSidebarCacheStore() {
 // has, so the cache's own `apply` re-applies every invariant it owns (the count
 // per bucket, the truncation rule, the sort and the cap) instead of this file
 // inventing a second way to write an entry.
-function issuesSidebarHydratedRead(entry) {
-  const buckets = {};
+function issuesSidebarHydratedRead(entry: any): any {
+  const buckets: any = {};
   const source = entry && entry.buckets && typeof entry.buckets === "object" ? entry.buckets : {};
   const counts = entry && entry.counts && typeof entry.counts === "object" ? entry.counts : {};
   for (const spec of ISSUES_PAGE_QUERIES) {
@@ -2027,7 +2087,7 @@ function issuesSidebarHydratedRead(entry) {
 // never on a paint path, and it answers `false` for every reason it could not
 // (an identity already warm in memory, no store, no entry, a late session, an
 // entry the cache's own rules would not trust, a hostile document).
-async function hydrateIssuesSidebarCache(cache, identity, cacheGeneration) {
+async function hydrateIssuesSidebarCache(cache: any, identity: string, cacheGeneration: number): Promise<any> {
   if (cache === null || typeof identity !== "string" || identity.length === 0) return false;
   let warm = null;
   try {
@@ -2078,7 +2138,7 @@ async function hydrateIssuesSidebarCache(cache, identity, cacheGeneration) {
 // file can never disagree with memory); the counts come from the response, which is
 // the only place the authoritative total lives. Synchronous and side-effect free:
 // the write it feeds is queued below.
-function issuesSidebarCacheSnapshot(cache, identity, read, plan, sequence) {
+function issuesSidebarCacheSnapshot(cache: any, identity: string, read: any, plan: any, sequence: number): any {
   let entry = null;
   try {
     entry = cache.get(identity);
@@ -2087,7 +2147,7 @@ function issuesSidebarCacheSnapshot(cache, identity, read, plan, sequence) {
   }
   if (!entry || !entry.buckets) return null;
   const readBuckets = read && read.buckets && typeof read.buckets === "object" ? read.buckets : {};
-  const counts = {};
+  const counts: any = {};
   for (const spec of ISSUES_PAGE_QUERIES) {
     const rows = Array.isArray(entry.buckets[spec.id]) ? entry.buckets[spec.id] : [];
     const bucket = readBuckets[spec.id];
@@ -2118,10 +2178,10 @@ function issuesSidebarCacheSnapshot(cache, identity, read, plan, sequence) {
 // A save that never settles therefore defers nothing: the read has already
 // returned, the pending slot keeps the newest entry, and no rejection can escape —
 // the tracked promise swallows both outcomes.
-let issuesCacheWriteInFlight = null;
-let issuesCacheWritePending = null;
+let issuesCacheWriteInFlight: Promise<unknown> | null = null;
+let issuesCacheWritePending: any = null;
 
-function drainIssuesSidebarCacheWrites() {
+function drainIssuesSidebarCacheWrites(): any {
   if (issuesCacheWriteInFlight !== null || issuesCacheWritePending === null) return;
   const job = issuesCacheWritePending;
   issuesCacheWritePending = null;
@@ -2139,7 +2199,7 @@ function drainIssuesSidebarCacheWrites() {
   });
 }
 
-function queueIssuesSidebarCacheWrite(cache, identity, read, plan, sequence) {
+function queueIssuesSidebarCacheWrite(cache: any, identity: string, read: any, plan: any, sequence: number): any {
   const store = issuesSidebarCacheStore();
   if (store === null) return false;
   const snapshot = issuesSidebarCacheSnapshot(cache, identity, read, plan, sequence);
@@ -2155,7 +2215,7 @@ function queueIssuesSidebarCacheWrite(cache, identity, read, plan, sequence) {
 // so an answer the ended session is still holding can never land in the cache the
 // next session reads; the section's snapshot is dropped by `invalidateIssuesSidebar`
 // beside it, so no frame drawn afterwards shows the ended session's rows.
-function clearIssuesSidebarCache() {
+function clearIssuesSidebarCache(): any {
   // The bump comes FIRST, so a read still holding the previous generation can
   // never write an entry this boundary has already moved past.
   issuesSidebarCacheGeneration += 1;
@@ -2165,7 +2225,7 @@ function clearIssuesSidebarCache() {
 // that paid for them; a session that ends clears them so the next one starts from
 // its own probe. Best effort: a missing seam or a failed clear never breaks the end
 // of a session.
-function clearIssuesGateCache() {
+function clearIssuesGateCache(): any {
   try {
     const gh = libRequire("gh-issues.js");
     if (gh && typeof gh.clearCachedGhStatus === "function") gh.clearCachedGhStatus();
@@ -2194,7 +2254,7 @@ function clearIssuesGateCache() {
 // match the `issueCount` the response reported (which is why the rail's next sync
 // is a full re-read), so a total derived from those rows is exactly the number
 // the rail itself refuses to trust.
-function issuesSidebarCachedPages(identity) {
+function issuesSidebarCachedPages(identity: string): any {
   if (issuesSidebarCache === null) return null;
   if (typeof identity !== "string" || identity.length === 0) return null;
   let cached = null;
@@ -2224,7 +2284,7 @@ function issuesSidebarCachedPages(identity) {
 //
 // The merge never invents a row: a malformed entry with no usable number cannot
 // be deduplicated, so it is dropped exactly like the cache drops it.
-function mergeRailIssues(buckets) {
+function mergeRailIssues(buckets: any): any[] {
   const byNumber = new Map();
   const source = buckets && typeof buckets === 'object' ? buckets : {};
   for (const key of ["mine", "assigned"]) {
@@ -2244,7 +2304,7 @@ function mergeRailIssues(buckets) {
 // and `assigned` when the cache is cold or unknown, which leaves the view to try
 // the other bucket of the pair before it reports the number absent. A cache read
 // that throws answers nothing, exactly like no cache: the panel still opens.
-function issuesSidebarInitialBucket(pinned, number) {
+function issuesSidebarInitialBucket(pinned: any, number: unknown): string {
   if (issuesSidebarCache === null) return "assigned";
   if (!pinned || pinned.ok !== true || typeof pinned.identity !== "string") return "assigned";
   let entry = null;
@@ -2253,7 +2313,7 @@ function issuesSidebarInitialBucket(pinned, number) {
   } catch {
     entry = null;
   }
-  const has = (key) => {
+  const has = (key: string) => {
     const rows = entry && entry.buckets && Array.isArray(entry.buckets[key]) ? entry.buckets[key] : [];
     return rows.some((row) => row && row.number === number);
   };
@@ -2282,7 +2342,7 @@ function issuesSidebarInitialBucket(pinned, number) {
 // bound session context reads nothing at all, and one whose generation moved on
 // (shutdown, rebinding) never writes the cache — though it still returns the
 // rows it read, for the section's own token to accept or discard.
-async function loadIssuesSidebar() {
+async function loadIssuesSidebar(): Promise<any> {
   const sequence = (issuesSidebarReadSequence += 1);
   const cacheGeneration = issuesSidebarCacheGeneration;
   // S13 (T11) defence in depth: a host without the CLI never mounts this section,
@@ -2387,7 +2447,7 @@ async function loadIssuesSidebar() {
     });
   // A bucket whose `issueCount` outruns the rows the same answer carried is
   // truncated: the merged list cannot be the whole result.
-  const readTruncated = (key) => {
+  const readTruncated = (key: string) => {
     const bucket = readBuckets ? readBuckets[key] : null;
     if (!bucket || !Array.isArray(bucket.issues)) return false;
     return Number.isInteger(bucket.issueCount) && bucket.issueCount > bucket.issues.length;
@@ -2445,7 +2505,7 @@ const ISSUES_PANEL_DISPATCH_FAILED = "the host cannot dispatch the /issues comma
 // first (it survives the frame and needs no permission); the notice seam is the
 // fallback a host that exposes one gets. Neither exists → the message lives only
 // in the returned `{ ok: false }`, which the section still records.
-function announceIssuesPanelRefusal(pi, message) {
+function announceIssuesPanelRefusal(pi: IssuesHost, message: string): unknown {
   if (pi && typeof pi.appendEntry === "function") {
     try {
       pi.appendEntry(ISSUES_PANEL_REFUSAL_ENTRY, { line: message });
@@ -2473,7 +2533,7 @@ function announceIssuesPanelRefusal(pi, message) {
 // caller's `scope` in `scopeForCall`), so the hint is exactly the `<host>/<owner>/<repo>
 // the read also keys the rail cache with. A value that does not normalize is no
 // identity at all: no hint is recorded and the open takes the cached-scope pin.
-function issuesPanelOpenHintIdentity(identity) {
+function issuesPanelOpenHintIdentity(identity: unknown): string | null {
   if (typeof identity !== "string" || identity.trim() === "") return null;
   let gh;
   try {
@@ -2501,7 +2561,7 @@ function issuesSidebarGeneration() {
   return issuesSidebarCacheGeneration;
 }
 
-function dispatchIssuesPanel(pi, number, identity, _bucket, generation) {
+function dispatchIssuesPanel(pi: IssuesHost, number?: unknown, identity?: unknown, _bucket?: unknown, generation?: number): any {
   // S1 (issues-sidebar-click T1): a click while a rail open is in flight has no
   // effect at all — not even a visible refusal — so it returns normally and
   // claims nothing.
@@ -2560,7 +2620,7 @@ function dispatchIssuesPanel(pi, number, identity, _bucket, generation) {
 // cannot reach another's scope, so the two surfaces paint the same line by construction: one row by
 // contract, cut to the width the host offers (a narrow terminal loses the tail instead of wrapping),
 // painted dim when the theme can paint.
-function issuesRefusalLine(text, width) {
+function issuesRefusalLine(text: string, width: number): string {
   const room = Number.isSafeInteger(width) && width > 0 ? width : 0;
   if (room === 0) return "";
   const chars = [...String(text ?? "")];
@@ -2568,10 +2628,10 @@ function issuesRefusalLine(text, width) {
   return `${chars.slice(0, room - 1).join("").replace(/\s+$/, "")}…`;
 }
 
-function issuesRefusalWidget(line) {
+function issuesRefusalWidget(line: string) {
   const text = String(line ?? "");
-  return (tui, theme) => ({
-    render(width) {
+  return (tui: unknown, theme: any) => ({
+    render(width: number) {
       const cut = issuesRefusalLine(text, width);
       if (cut.length === 0) return [];
       try {
@@ -2588,7 +2648,7 @@ function issuesRefusalWidget(line) {
   });
 }
 
-function registerIssuesRefusalEntryRenderer(pi) {
+function registerIssuesRefusalEntryRenderer(pi: IssuesHost | null | undefined) {
   if (typeof pi?.registerEntryRenderer !== "function") return;
   try {
     pi.registerEntryRenderer(ISSUES_PANEL_REFUSAL_ENTRY, (entry, _options, theme) => {
@@ -2609,7 +2669,7 @@ function registerIssuesRefusalEntryRenderer(pi) {
 // it the abandoned section keeps its self-scheduled floor timer alive for the
 // rest of its drawn window and keeps reading the same `gh` traffic this feature
 // exists to remove.
-function teardownIssuesSidebar() {
+function teardownIssuesSidebar(): void {
   const disposer = issuesSidebarDisposer;
   const handle = issuesSidebarHandle;
   issuesSidebarDisposer = null;
@@ -2632,7 +2692,7 @@ function teardownIssuesSidebar() {
 
 // S3 (issues-sidebar): the repaint the shell API offers is the only thing the
 // refresh reports; a host that paints by other means gets nothing extra.
-function mountIssuesSidebar(pi, api) {
+function mountIssuesSidebar(pi: IssuesHost, api: any): void {
   let factory;
   try {
     factory = libRequire("issues-section.js");
@@ -2676,7 +2736,7 @@ function mountIssuesSidebar(pi, api) {
       // flight. Hydration belongs to the read alone — this seam is reached only
       // from the section's async loader, never from a frame or a session path —
       // and the live answer always replaces what it painted.
-      hydratePullRequests: (identity) => hydrateIssuesRailPullRequests(identity),
+      hydratePullRequests: (identity: string) => hydrateIssuesRailPullRequests(identity),
       rowLabel: "github",
       // S10 (T8, L9): the rail re-reads on TIME, not on the session's activity.
       // The section owns the timer (armed by a draw, unref'd, cleared by
@@ -2694,7 +2754,7 @@ function mountIssuesSidebar(pi, api) {
       // destination instead of a click identity — the PR panel opens on THAT
       // number with the bucket its row belonged to. Every other row keeps the
       // old call, and the overflow row still opens the issues reader.
-      open: (number, identity, bucket, generation) => {
+      open: (number: number, identity: any, bucket: string, generation: number) => {
         if (identity && typeof identity === "object" && Number.isInteger(identity.pullRequest)) {
           return dispatchPrsPanel(pi, identity.pullRequest, identity.pullRequestBucket);
         }
@@ -2723,7 +2783,7 @@ function mountIssuesSidebar(pi, api) {
 // ONCE and nothing else happens: no notify, no throw, no other surface touched.
 // The pages and the designs this package contributes answer the same two paths from
 // `extensions/cards.ts`, which owns its own subscription for them.
-function registerIssuesSidebar(pi) {
+function registerIssuesSidebar(pi: IssuesHost) {
   try {
     const api = issuesSidebarShellApi();
     if (api !== null) {
@@ -2771,7 +2831,7 @@ const ISSUES_KEYMAP_DEFAULT = "alt+i";
 const ISSUES_SHORTCUT_DESCRIPTION = "Open the issues panel: three scoped tabs, a filter and edits when permitted";
 
 // S5: the environment's key when it holds a non-empty one, the default otherwise.
-function issuesShortcutKey() {
+function issuesShortcutKey(): string {
   const configured = process.env[ISSUES_KEYMAP_ENV];
   if (typeof configured === "string") {
     const trimmed = configured.trim();
@@ -2785,16 +2845,17 @@ function issuesShortcutKey() {
 // behind it would be a key that opens nothing forever. A host with no
 // `registerShortcut` and a host that throws from it are that same silence — no key,
 // no message, nothing else touched.
-function bindIssuesShortcut(pi) {
+function bindIssuesShortcut(pi: IssuesHost | null | undefined) {
   try {
     if (typeof pi?.registerShortcut !== "function") return;
     if (typeof issuesCommandHandler !== "function") return;
-    const handler = (...args) => {
+    const handler = (...args: unknown[]) => {
       const run = issuesCommandHandler;
       if (typeof run !== "function") return;
       // The host hands a shortcut the session context; the command's own handler
       // is the ONE implementation, invoked with no argument (exactly `/issues`).
-      const ctx = args.length > 0 ? args[args.length - 1] : undefined;
+      // The host hands a shortcut the session context, the same one a command receives.
+      const ctx = (args.length > 0 ? args[args.length - 1] : undefined) as IssuesContext;
       try {
         void run("", ctx);
       } catch {
@@ -2807,7 +2868,7 @@ function bindIssuesShortcut(pi) {
   }
 }
 
-function rememberIssuesSidebarSession(ctx) {
+function rememberIssuesSidebarSession(ctx: IssuesContext | null | undefined): void {
   if (!ctx || typeof ctx !== "object") return;
   setSessionContext(ctx);
 }
@@ -2818,7 +2879,7 @@ function rememberIssuesSidebarSession(ctx) {
 // moves its latest-wins token on, so an answer the previous checkout's read is
 // still holding lands nowhere instead of painting the repository the session
 // left. A throwing seam never breaks session start.
-function invalidateIssuesSidebar() {
+function invalidateIssuesSidebar(): void {
   const handle = issuesSidebarHandle;
   if (!handle || typeof handle.invalidate !== "function") return;
   try {
@@ -2835,7 +2896,7 @@ function invalidateIssuesSidebar() {
 // fresher snapshot, a read in flight and a disposed section are the section's own
 // business). Best effort like its neighbours: a throwing seam never breaks the
 // hook that fired it.
-function refreshIssuesSidebarIfDrawn() {
+function refreshIssuesSidebarIfDrawn(): void {
   const handle = issuesSidebarHandle;
   if (!handle) return;
   try {
@@ -2851,7 +2912,7 @@ function refreshIssuesSidebarIfDrawn() {
 // S5 (T4/S5): was the rail on screen in the session a boundary is replacing? A
 // hidden section answers false and keeps costing nothing (invariant 28); the
 // answer is taken BEFORE the boundary drops the drawn stamp.
-function issuesSidebarWasDrawn() {
+function issuesSidebarWasDrawn(): boolean {
   const handle = issuesSidebarHandle;
   if (!handle || typeof handle.drawnWithin !== "function") return false;
   try {
@@ -2869,7 +2930,7 @@ function issuesSidebarWasDrawn() {
 // on the first DRAW, exactly as before, so nothing here spawns a child for a
 // section nobody sees, and a teardown-and-remount (a republished shell API) never
 // adds a second read behind the replacement's own first draw.
-function preloadIssuesSidebar(handleBefore, wasDrawn) {
+function preloadIssuesSidebar(handleBefore: any, wasDrawn: boolean): void {
   if (handleBefore === null || wasDrawn !== true) return;
   const handle = issuesSidebarHandle;
   if (handle === null || handle !== handleBefore) return;
@@ -2887,7 +2948,7 @@ function preloadIssuesSidebar(handleBefore, wasDrawn) {
 // is not drawn (S11) or for a result the session that is running did not produce.
 // Best effort like its neighbours: a throwing seam never breaks the result it
 // rides on.
-function forceIssuesSidebarRefreshForBash(event, ctx) {
+function forceIssuesSidebarRefreshForBash(event: IssuesToolEvent, ctx: IssuesContext | null | undefined): unknown {
   try {
     // S10 (T9): the event is read through the SAME accessors every other handler
     // uses — `oddToolNameOf`/`oddArgsOf` accept the host's other spellings, so a
@@ -2904,7 +2965,7 @@ function forceIssuesSidebarRefreshForBash(event, ctx) {
     if (!oddSessionStillCurrent(ctx)) return;
     if (typeof handle.forceRefresh !== "function") return;
     const input = oddArgsOf(event);
-    const command = input && typeof input === "object" ? input.command : undefined;
+    const command = input && typeof input === "object" ? (input as { command?: unknown }).command : undefined;
     if (typeof command !== "string" || command.length === 0) return;
     const mutation = libRequire("issues-bash-mutation.js");
     if (!mutation || typeof mutation.bashMutatesIssuesOrPullRequests !== "function") return;
@@ -2924,7 +2985,7 @@ function forceIssuesSidebarRefreshForBash(event, ctx) {
 // NOW when it is on screen — a human's save is one action, so it is neither a
 // script that needs the bash anti-storm cap nor something to wait 20 s for.
 // Nothing here starts a read for a section nobody is drawing (S11).
-function invalidateIssuesSidebarAssignment(identity) {
+function invalidateIssuesSidebarAssignment(identity: unknown): void {
   if (typeof identity !== "string" || identity.length === 0) return;
   issuesSidebarFullReadIdentities.add(identity);
   const cache = issuesSidebarRelatedCache();
@@ -2951,7 +3012,7 @@ function invalidateIssuesSidebarAssignment(identity) {
 // The event's own session, against the one this rail was bound to. A host that
 // gives no id on either side is answered by the drawn window instead, and a rail
 // with no remembered session (a `/reload`, a shutdown) is answered with `false`.
-function oddSessionStillCurrent(ctx) {
+function oddSessionStillCurrent(ctx: IssuesContext | null | undefined): boolean {
   const bound = sessionContext();
   const current = bound === null ? undefined : oddSessionId(bound);
   if (current === undefined) return false;
@@ -2965,11 +3026,11 @@ function oddSessionStillCurrent(ctx) {
 //
 // `pi` is captured HERE, at registration, for the two things a piece needs from the host: the rail's
 // rebind at a session boundary, and nothing else.
-function registerIssuesPieces(pi) {
+function registerIssuesPieces(pi: IssuesHost) {
   registerPiece("odd-worktree/issues/session_start", {
     id: "issues-session-boundary",
     priority: 10,
-    run: (event, ctx) => {
+    run: (event: unknown, ctx: IssuesContext | null | undefined) => {
       // The session context FIRST: the rail's read, the preload below and every entry's own read
       // belong to the checkout this session started in.
       rememberIssuesSidebarSession(ctx);
@@ -3046,7 +3107,7 @@ function registerIssuesPieces(pi) {
   registerPiece("odd-worktree/issues/turn_end", {
     id: "issues-activity-refresh",
     priority: 10,
-    run: (event, ctx) => {
+    run: (event: unknown, ctx: IssuesContext | null | undefined) => {
       // S3 (issues-sidebar): the session's own activity is what keeps the rail current, because the host
       // produces no frame on an idle session. The context is remembered FIRST: `/reload` fires no
       // `session_start`, so the next activity is what re-binds the section's reads to the checkout this
@@ -3059,7 +3120,7 @@ function registerIssuesPieces(pi) {
   registerPiece("odd-worktree/issues/before_agent_start", {
     id: "issues-prompt-refresh",
     priority: 10,
-    run: (event, ctx) => {
+    run: (event: unknown, ctx: IssuesContext | null | undefined) => {
       // The same activity trigger as the turn boundary and for the same reason, in the same order.
       rememberIssuesSidebarSession(ctx);
       refreshIssuesSidebarIfDrawn();
@@ -3068,7 +3129,7 @@ function registerIssuesPieces(pi) {
   registerPiece("odd-worktree/issues/tool_result", {
     id: "issues-bash-forced-refresh",
     priority: 10,
-    run: (event, ctx) => forceIssuesSidebarRefreshForBash(event, ctx),
+    run: (event: IssuesToolEvent, ctx: IssuesContext | null | undefined) => forceIssuesSidebarRefreshForBash(event, ctx),
   });
 }
 
@@ -3077,7 +3138,7 @@ function registerIssuesPieces(pi) {
 //
 // A host that refuses a registration keeps what it accepted: a refused surface costs that surface,
 // never the rest of the package. The same posture as the core's own registration.
-function registerIssuesEntry(pi) {
+function registerIssuesEntry(pi: IssuesHost) {
   try {
     // S9 (T10): the issues-panel refusal's one visible fallback line.
     registerIssuesRefusalEntryRenderer(pi);
@@ -3099,7 +3160,7 @@ function registerIssuesEntry(pi) {
   }
 }
 
-export default function (pi) {
+export default function (pi: IssuesHost) {
   // Nothing of this package registers without a compatible published object, and the GITHUB rail is a
   // surface. A slot another plugin filled with an incompatible object first ("first wins") is not one
   // this entry may load on, so the two commands, the rail and the key stay out and the shell API

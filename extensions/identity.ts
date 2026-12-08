@@ -1,11 +1,8 @@
-// @ts-nocheck
 // The user's own name, as its own extension: the `/identity` command and the one line of the
 // orchestrator prompt it rides.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
-// entries share in-memory module state and none may rely on having loaded first.
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two entries
+// share in-memory module state and none may rely on having loaded first.
 //
 // TRANSVERSAL on purpose: no module switch gates it, because the name is the person's and not one of
 // the package's optional halves. The stored name itself is the switch of the prompt line.
@@ -35,9 +32,24 @@ import "../lib/shell-api/api.ts";
 // The user's own name, one line, in its own try/catch. TRANSVERSAL on purpose: no module switch gates
 // it, and the stored name itself is the switch — a child session and a named-agent event get nothing,
 // because the line is the orchestrator's.
+// What `/identity` asks of the host: one command registry and the notice it reports through. Nothing
+// else of the host object is touched, so nothing else is declared.
+interface IdentityCommandContext {
+  ui?: { notify?: (text: string, level?: string) => void };
+}
+
+interface IdentityHost {
+  registerCommand?: (name: string, command: {
+    description: string;
+    handler: (args: string, ctx: IdentityCommandContext) => void;
+  }) => void;
+}
+
 let userIdentityModule;
 
-function appendIdentityBlock(event) {
+// The event is the host's `before_agent_start`, forwarded whole: the lib block owns the fields it
+// reads and appends the line to them.
+function appendIdentityBlock(event: unknown) {
   try {
     // The module this load read at registration; a load that could not read it tries once more per
     // prompt.
@@ -64,22 +76,22 @@ function appendIdentityBlock(event) {
 
 // The two state reports and the one refusal. A name that is stored is said as it
 // was stored (normalized), and an unset one says what the card heads with.
-function identityStateText(name) {
+function identityStateText(name: string | null | undefined): string {
   return name === undefined || name === null
     ? 'identity: not set · messages head with "You"'
     : `identity: ${name}`;
 }
 const IDENTITY_REFUSAL = 'identity: a name needs 1-40 printable characters and no markdown heading';
 
-function registerIdentityCommand(pi) {
+function registerIdentityCommand(pi: IdentityHost | null | undefined) {
   if (typeof pi?.registerCommand !== 'function') return;
   pi.registerCommand('identity', {
     description: "Store your name, which heads your prompts instead of \"You\" and rides one line of the orchestrator prompt; `clear` is reserved and unsets it",
-    handler: (args, ctx) => {
+    handler: (args: string, ctx: IdentityCommandContext) => {
       const notify = ctx && ctx.ui && typeof ctx.ui.notify === 'function' ? ctx.ui.notify : undefined;
       // The optional-call posture every command here uses, plus the one thing a
       // report can still cost: a UI that throws is never a failed write.
-      const say = (text, level) => {
+      const say = (text: string, level?: string) => {
         try {
           if (level === undefined) notify?.(text);
           else notify?.(text, level);
@@ -142,7 +154,7 @@ function registerIdentityCommand(pi) {
 // call made mid-session purges under a running session — handing the next reader a fresh module and
 // forgetting every seam a caller had patched onto the old one. The piece id is stable, so a `/reload`
 // replaces its own instead of doubling it.
-function registerIdentitySurface(pi) {
+function registerIdentitySurface(pi: IdentityHost) {
   try {
     userIdentityModule = libRequire("user-identity.js");
   } catch {
@@ -152,11 +164,11 @@ function registerIdentitySurface(pi) {
   registerPiece("odd-worktree/prompt/identity", {
     id: "identity-section",
     priority: 10,
-    run: (event) => appendIdentityBlock(event),
+    run: (event: unknown) => appendIdentityBlock(event),
   });
 }
 
-export default function (pi) {
+export default function (pi: IdentityHost) {
   // Nothing of this package registers without a compatible published object, and a slot another plugin
   // filled with an incompatible object first ("first wins") is not one this package may load on, so
   // nothing registers.

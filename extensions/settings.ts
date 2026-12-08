@@ -1,11 +1,8 @@
-// @ts-nocheck
 // The package's own settings panel: the `/odd-settings` command, one in-TUI panel over every
 // customize page this package registers.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an independent module instance, so no two entries share in-memory
-// module state.
+// Pi loads each entry as an independent module instance, so no two entries share in-memory module
+// state.
 //
 // What the panel draws is the package's own, never a permission of the host: the rows its providers
 // contribute on the package's own bus, plus the `Card style` switch. With a host the same rows keep
@@ -35,16 +32,39 @@ const SETTINGS_OVERLAY = Object.freeze({
   overlayOptions: Object.freeze({ anchor: "center", width: "80%", minWidth: 60, maxHeight: "90%" }),
 });
 
+// What `/odd-settings` asks of the host: one command registry, and the context whose UI owns the
+// overlay panel and the notice a refusal is reported through. The panel's own pieces are handed
+// straight to `lib/` and stay untyped, like every lib module.
+interface SettingsUi {
+  notify?: (text: string, level?: string) => void;
+  custom?: (
+    factory: (hostTui: unknown, theme: unknown, keybindings: unknown, done: unknown) => unknown,
+    overlay: unknown,
+  ) => Promise<unknown>;
+}
+
+interface SettingsCommandContext {
+  ui?: SettingsUi;
+}
+
+interface SettingsHost {
+  registerCommand?: (name: string, command: {
+    description: string;
+    handler: (args: string, ctx: SettingsCommandContext) => Promise<void>;
+  }) => void;
+}
+
 // One fixed description: it names what the panel draws and that no host is needed for it.
 const SETTINGS_DESCRIPTION =
   "Show this package's own settings panel: every page it registers — module switches, alert sources, card designs and the card style — with or without a host";
 
-async function executeSettings(ctx, panel) {
+async function executeSettings(ctx: SettingsCommandContext | null | undefined, panel: any) {
+  const ui = ctx === null || ctx === undefined ? null : ctx.ui ?? null;
   const notify =
-    ctx && ctx.ui && typeof ctx.ui.notify === "function"
-      ? (text, level) => {
+    ui !== null && typeof ui.notify === "function"
+      ? (text: string, level?: string) => {
           try {
-            ctx.ui.notify(text, level);
+            ui.notify?.(text, level);
           } catch {
             // A dead UI never fails the command.
           }
@@ -55,7 +75,7 @@ async function executeSettings(ctx, panel) {
     return;
   }
   await ctx.ui.custom(
-    (hostTui, theme, _keybindings, done) =>
+    (hostTui: unknown, theme: unknown, _keybindings: unknown, done: unknown) =>
       panel.createSettingsPanel({
         rows: () => settingsPanelRows(theme),
         hostTui,
@@ -67,7 +87,7 @@ async function executeSettings(ctx, panel) {
 
 // Settings for every page this package registers. A handler that threw would break the host's command
 // dispatch, so the one unexpected failure is reported as a line.
-function registerSettingsCommand(pi) {
+function registerSettingsCommand(pi: SettingsHost | null | undefined) {
   if (typeof pi?.registerCommand !== "function") return;
   // The panel module is read HERE, never when the command runs: the first `libRequire` of a load
   // purges the lib require cache, and a purge in the middle of a session would drop the modules other
@@ -75,13 +95,13 @@ function registerSettingsCommand(pi) {
   const panel = libRequire("settings-panel.js");
   pi.registerCommand("odd-settings", {
     description: SETTINGS_DESCRIPTION,
-    handler: async (_args, ctx) => {
+    handler: async (_args: string, ctx: SettingsCommandContext) => {
       try {
         await executeSettings(ctx, panel);
       } catch (err) {
         const notify = ctx && ctx.ui && typeof ctx.ui.notify === "function" ? ctx.ui.notify : undefined;
         if (typeof notify !== "function") return;
-        const message = String((err && err.message) || err).split("\n")[0];
+        const message = String((err && (err as { message?: unknown }).message) || err).split("\n")[0];
         try {
           notify(`odd-settings: the panel could not open: ${message}`, "error");
         } catch {
@@ -92,7 +112,7 @@ function registerSettingsCommand(pi) {
   });
 }
 
-export default function settingsExtension(pi) {
+export default function settingsExtension(pi: SettingsHost) {
   // Nothing registers without a compatible published shell API: the rows live on the bus that object
   // owns, and a host without it has no page to draw and no row to apply.
   if (issuesSidebarShellApi() === null) return;

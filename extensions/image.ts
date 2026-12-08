@@ -1,12 +1,9 @@
-// @ts-nocheck
 // Image generation as its own extension: the `/image-generation` command, the `image_generate` tool
 // and the login event that serves it.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an independent module instance, so no two entries share in-memory
-// module state. The card the tool paints is `image-generation/card-resolver.js`
-// (`registerImageCard`), which reads the worktree tool card metrics the core owns.
+// Pi loads each entry as an independent module instance, so no two entries share in-memory module
+// state. The card the tool paints is `image-generation/card-resolver.js` (`registerImageCard`), which
+// reads the worktree tool card metrics the core owns.
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { issuesSidebarShellApi } from "../lib/extension-support/shell-api.ts";
 // The slot the gate at the bottom reads is THIS PACKAGE'S own, and `lib/shell-api/api.ts` publishes
@@ -52,9 +49,27 @@ import "../lib/shell-api/api.ts";
 // registers a provider and nothing else.
 const IMAGE_LOGIN_EVENT = "session_start";
 
+// What image generation asks of the host: the lifecycle hook the login event rides, and the provider
+// write the login makes once the registry showed the id absent. Everything else it does with `pi` it
+// hands whole to `lib/`, which is untyped like every lib module.
+interface ImageHost {
+  on?: (event: string, handler: (event: unknown, ctx: ImageLoginContext | null | undefined) => void) => void;
+  registerProvider?: (provider: unknown) => void;
+}
+
+// The one host member the login itself writes through, and it writes only after the factory found it.
+interface ImageLoginHost {
+  registerProvider: (provider: unknown) => void;
+}
+
+// The `session_start` context, narrowed to the registry the absence check is made against.
+interface ImageLoginContext {
+  modelRegistry?: { getProvider?: unknown } | null;
+}
+
 // The one session-start registration. Synchronous from the lookup to the write: an `await` here
 // would open the window this whole design exists to keep shut, so there is none.
-function registerImageLoginOnce(pi, ctx) {
+function registerImageLoginOnce(pi: ImageLoginHost, ctx: ImageLoginContext | null | undefined) {
   let providerId = "codex-images";
   let provider = null;
   try {
@@ -87,7 +102,7 @@ function registerImageLoginOnce(pi, ctx) {
   }
 }
 
-function registerImageGeneration(pi) {
+function registerImageGeneration(pi: ImageHost) {
   // `/image-generation` is its own surface beside the tool — the picker that writes the chosen model
   // and its effort into Pi’s own settings document, and the local model catalog with its install and
   // remove. It registers first and on its own, because it needs no provider registration and no host
@@ -110,14 +125,17 @@ function registerImageGeneration(pi) {
   // serves from the account login Pi already stores.
   if (!toolRegistered) return;
   if (typeof pi.on !== "function" || typeof pi.registerProvider !== "function") return;
+  // Held from the narrowed member: the hook's handler is a closure, and narrowing of a property does
+  // not reach into one.
+  const registerProvider = pi.registerProvider;
   try {
-    pi.on(IMAGE_LOGIN_EVENT, (_event, ctx) => registerImageLoginOnce(pi, ctx));
+    pi.on(IMAGE_LOGIN_EVENT, (_event, ctx) => registerImageLoginOnce({ registerProvider }, ctx));
   } catch {
     // A host that refuses the hook keeps the tool on the stored account login; nothing is removed.
   }
 }
 
-export default function (pi) {
+export default function (pi: ImageHost) {
   // Nothing of this package registers without a compatible published object, and image generation is a
   // surface. A slot another plugin filled with an incompatible object first ("first wins") is not one
   // this package may load on, so the whole slice stays out and the shell API records the notice.

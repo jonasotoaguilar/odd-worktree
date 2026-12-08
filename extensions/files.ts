@@ -1,10 +1,7 @@
-// @ts-nocheck
 // The file picker as its own extension: the `/files` command and the `alt+p` key that runs it.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an independent module instance, so no two entries share in-memory
-// module state.
+// Pi loads each entry as an independent module instance, so no two entries share in-memory module
+// state.
 //
 // What it cannot own — the two test seams a suite replaces, and the helpers the tasks board, the
 // `Card file` design, the file card and the ODD rail read from it — lives in
@@ -61,14 +58,105 @@ const FILES_PICKER_OVERLAY = Object.freeze({
 // The one runner shape the files modules take: `run(args, { cwd, timeoutMs })`
 // over ONE fixed argv array and the package's bounded async runner, so no caller
 // builds a shell string and no read blocks the host event loop.
-function filesRunner(git) {
-  return (args, options) => {
-    const opts = options !== null && typeof options === 'object' ? options : {};
-    const call = { cwd: typeof opts.cwd === 'string' ? opts.cwd : undefined };
+interface FilesGitCall {
+  cwd?: string;
+  timeoutMs?: number;
+}
+
+interface FilesRunnerOptions {
+  cwd?: unknown;
+  timeoutMs?: unknown;
+}
+
+// What this entry asks of the Git module and of the runner behind it: one argv array per call.
+interface FilesGit {
+  runArgvAsync: (bin: string, args: string[], call: FilesGitCall) => Promise<unknown>;
+}
+
+interface FilesRunner {
+  (args: string[], options?: FilesRunnerOptions): Promise<unknown>;
+}
+
+function filesRunner(git: FilesGit): FilesRunner {
+  return (args: string[], options?: FilesRunnerOptions) => {
+    const opts: FilesRunnerOptions = options !== null && typeof options === 'object' ? options : {};
+    const call: FilesGitCall = { cwd: typeof opts.cwd === 'string' ? opts.cwd : undefined };
     const timeoutMs = Number(opts.timeoutMs);
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) call.timeoutMs = timeoutMs;
     return git.runArgvAsync('git', args, call);
   };
+}
+
+// One worktree as Git's listing reports it, narrowed to the two fields these rows read. A record
+// that is not live has no `path`, which is what `isLiveGitRecord` decides.
+interface FilesWorktreeRecord {
+  path: string;
+  branch?: string;
+}
+
+interface FilesCheckouts {
+  repo: { root?: string };
+  mainRoot: string;
+  mainBranch: string | null;
+  entries: FilesWorktreeRecord[];
+}
+
+// One row of the scope step, and what resolves a scope's Git facts onto it.
+interface FilesScopeDetail {
+  comparison?: unknown;
+  changedFiles?: number;
+  lastModifiedMs?: number;
+}
+
+interface FilesScopeRow {
+  root: string;
+  kind: string;
+  label: string;
+  base?: string | null;
+  detail?: FilesScopeDetail;
+  changedFiles?: number;
+  lastModifiedMs?: number;
+}
+
+interface FilesScopeFacts {
+  changedFiles?: number;
+  lastModifiedMs?: number;
+  detail?: FilesScopeDetail;
+}
+
+// What the picker asks of the host: the context that runs the command, whose UI owns the two
+// overlays, the report line and the editor paste.
+type FilesNotify = (text: string, level?: string) => void;
+
+type FilesOverlayCustom = (
+  factory: (hostTui: unknown, theme: unknown, keybindings: unknown, done: unknown) => unknown,
+  overlay: unknown,
+) => Promise<unknown>;
+
+interface FilesUi {
+  notify?: FilesNotify;
+  pasteToEditor?: (text: string) => void;
+  custom?: FilesOverlayCustom;
+}
+
+interface FilesCommandContext {
+  ui?: FilesUi;
+  sessionManager?: unknown;
+  cwd?: string;
+}
+
+type FilesCommandHandler = (args: string, ctx: FilesCommandContext) => Promise<void>;
+
+interface FilesHost {
+  registerCommand?: (name: string, command: { description: string; handler: FilesCommandHandler }) => void;
+  registerShortcut?: (key: string, options: { description: string; handler: (...args: unknown[]) => void }) => void;
+}
+
+interface FilesPickerInput {
+  scope: FilesScopeRow;
+  cwd: string;
+  helpers: any;
+  notify: FilesNotify | null;
 }
 
 /**
@@ -80,11 +168,11 @@ function filesRunner(git) {
  * session's own checkout, whichever worktree it is. The reads are the awaited
  * ones, so opening the picker never freezes the session.
  */
-async function filesCheckouts(cwd) {
+async function filesCheckouts(cwd: string): Promise<FilesCheckouts> {
   const git = libRequire('worktree-git.js');
   const runAsync = libRunner(git);
   const repo = await git.repoIdentityAsync(cwd, { runAsync });
-  let entries = [];
+  let entries: FilesWorktreeRecord[] = [];
   try {
     entries = await git.listWorktreesAsync(repo.root, { runAsync });
   } catch {
@@ -107,13 +195,13 @@ async function filesCheckouts(cwd) {
 // The ODD directory IS a checkout's identity in this package,
 // so a worktree row reads `<odd> · <branch>`; a detached checkout names no branch
 // and keeps just its directory.
-function filesWorktreeLabel(root, branch) {
+function filesWorktreeLabel(root: string, branch: string | null | undefined) {
   const name = path.basename(root);
   return typeof branch === 'string' && branch.length > 0 ? `${name} · ${branch}` : name;
 }
 
 /** The canonical spelling of a path, or the one Git answered when it cannot be resolved. */
-function filesCanonicalPath(value) {
+function filesCanonicalPath(value: string) {
   try {
     return fs.realpathSync(value);
   } catch {
@@ -131,9 +219,9 @@ function filesCanonicalPath(value) {
  * is the spelling the default rows carry, so a
  * scope both lists hold is the same scope to the view's cursor.
  */
-function filesAllWorktrees(checkouts) {
+function filesAllWorktrees(checkouts: FilesCheckouts): FilesScopeRow[] {
   const seen = new Set([filesCanonicalPath(checkouts.mainRoot)]);
-  const others = [];
+  const others: FilesScopeRow[] = [];
   for (const entry of checkouts.entries) {
     if (!isLiveGitRecord(entry, checkouts.repo.root)) continue;
     const canonical = filesCanonicalPath(entry.path);
@@ -158,7 +246,7 @@ function filesAllWorktrees(checkouts) {
  * name two branches. `undefined` means "this scope reads no commits": the
  * principal checkout's badges are its own uncommitted work.
  */
-function filesComparison(detailLib, scope) {
+function filesComparison(detailLib: any, scope: FilesScopeRow | null | undefined): string | undefined {
   if (!scope || scope.kind !== 'worktree') return undefined;
   // The principal checkout's own branch when Git reported one, and the package's
   // conventional `main` when the principal checkout is detached.
@@ -176,8 +264,8 @@ function filesComparison(detailLib, scope) {
  * instead of claiming a zero nobody measured.
  */
 
-async function filesScopeFacts(index, detailLib, run, scope) {
-  const facts = {};
+async function filesScopeFacts(index: any, detailLib: any, run: FilesRunner, scope: FilesScopeRow): Promise<FilesScopeRow> {
+  const facts: FilesScopeFacts = {};
   try {
     // ONE comparison for this scope, resolved once and handed to BOTH reads: the
     // badges below and the detail line after them describe the same branch.
@@ -225,8 +313,8 @@ async function filesScopeFacts(index, detailLib, run, scope) {
  * Git lists it, which is the spelling the `a` list carries, so a scope both lists
  * hold is the same scope to the view's cursor.
  */
-function filesSessionScopes(checkouts, cwd, registeredRoots) {
-  const byCanonical = new Map();
+function filesSessionScopes(checkouts: FilesCheckouts, cwd: string, registeredRoots: unknown): FilesScopeRow[] {
+  const byCanonical = new Map<string, FilesWorktreeRecord>();
   for (const entry of Array.isArray(checkouts.entries) ? checkouts.entries : []) {
     if (!entry || typeof entry.path !== 'string' || entry.path.length === 0) continue;
     const canonical = filesCanonicalPath(entry.path);
@@ -236,7 +324,7 @@ function filesSessionScopes(checkouts, cwd, registeredRoots) {
   const sessionRoot = typeof checkouts.repo.root === 'string' && checkouts.repo.root.length > 0
     ? checkouts.repo.root
     : cwd;
-  const scopes = [{ root: checkouts.mainRoot, kind: 'main', label: 'main' }];
+  const scopes: FilesScopeRow[] = [{ root: checkouts.mainRoot, kind: 'main', label: 'main' }];
   for (const root of [sessionRoot, ...(Array.isArray(registeredRoots) ? registeredRoots : [])]) {
     if (typeof root !== 'string' || root.length === 0) continue;
     const canonical = filesCanonicalPath(root);
@@ -269,12 +357,12 @@ function filesSessionScopes(checkouts, cwd, registeredRoots) {
  * only: a failed read is not kept, so the next press reads again instead of
  * replaying one rejection for the rest of the open.
  */
-async function filesScopeLists(cwd, ctx) {
+async function filesScopeLists(cwd: string, ctx: FilesCommandContext | null | undefined) {
   const checkouts = await filesCheckouts(cwd);
   const index = libRequire('files-index.js');
   const detailLib = libRequire('files-scope-detail.js');
   const run = filesRunner(libRequire('worktree-git.js'));
-  const read = (scope) => filesScopeFacts(index, detailLib, run, scope);
+  const read = (scope: FilesScopeRow) => filesScopeFacts(index, detailLib, run, scope);
   // The session's registered worktrees, through the shared reader and THIS entry's own lib seam
   // (the seam module takes the entry type from its caller: a lib read inside it would be a second
   // lib-seam instance, whose first read drops the modules this load already bound).
@@ -282,7 +370,7 @@ async function filesScopeLists(cwd, ctx) {
   const registered = await Promise.all(
     filesSessionScopes(checkouts, cwd, registeredRoots).map((scope) => read(scope)),
   );
-  let all = null;
+  let all: FilesScopeRow[] | null = null;
   const loadAll = async () => {
     if (all !== null) return all;
     const scopes = await Promise.all([
@@ -306,8 +394,8 @@ async function filesScopeLists(cwd, ctx) {
  * fragment or a comment emits the ordered per-file listing instead, formatted by
  * `formatFileNotes`.
  */
-function filesInsert(ctx, insertLib, scope, cwd, request, notify) {
-  const payload = request !== null && typeof request === 'object' ? request : {};
+function filesInsert(ctx: FilesCommandContext, insertLib: any, scope: FilesScopeRow, cwd: string, request: unknown, notify: FilesNotify | null) {
+  const payload = (request !== null && typeof request === 'object' ? request : {}) as { paths?: unknown; notes?: unknown };
   const paths = Array.isArray(payload.paths) ? payload.paths : [];
   const notes = Array.isArray(payload.notes) ? payload.notes : [];
   const scopeInfo = { root: scope.root, kind: scope.kind, cwd };
@@ -334,19 +422,19 @@ function filesInsert(ctx, insertLib, scope, cwd, request, notify) {
  * `lib/shared/open-external.ts` one, so a missing $VISUAL/$EDITOR is its own sentence,
  * reported here.
  */
-async function filesOpenEditor(hostTui, absolutePath, notify) {
+async function filesOpenEditor(hostTui: unknown, absolutePath: string, notify: FilesNotify | null) {
   let result;
   try {
     result = await openExternalSuspended(hostTui, absolutePath, libRequire('open-external.js'));
   } catch (err) {
-    result = { ok: false, error: (err && err.message) || String(err) };
+    result = { ok: false, error: (err && (err as { message?: unknown }).message) || String(err) };
   }
   if (result && result.ok === true) return;
   if (notify) notify(`files: ${(result && result.error) || 'cannot open the editor'}`, 'warning');
 }
 
 /** The picker overlay over one resolved scope. */
-async function mountFilesPicker(ctx, input) {
+async function mountFilesPicker(ctx: FilesCommandContext, custom: FilesOverlayCustom, input: FilesPickerInput) {
   const index = libRequire('files-index.js');
   const insertLib = libRequire('files-insert.js');
   const pickerView = libRequire('files-picker-view.js');
@@ -370,9 +458,9 @@ async function mountFilesPicker(ctx, input) {
   // the forced close repaint lands on a live terminal, and the editor starts
   // afterwards, when `ctx.ui.custom` has resolved. The view is disposed in the same
   // `finally` that follows the handoff, so no path leaves it alive.
-  let hostTui = null;
-  let view = null;
-  let openPath = null;
+  let hostTui: unknown = null;
+  let view: { dispose?: () => void } | null = null;
+  let openPath: string | null = null;
   const disposeView = () => {
     const created = view;
     view = null;
@@ -384,8 +472,8 @@ async function mountFilesPicker(ctx, input) {
     }
   };
   try {
-    await ctx.ui.custom(
-      (tui, theme, _keybindings, done) => {
+    await custom(
+      (tui: unknown, theme: unknown, _keybindings: unknown, done: unknown) => {
         hostTui = tui;
         const close = filesCloseOverlay(tui, done);
         view = pickerView.createFilesPickerView({
@@ -401,7 +489,7 @@ async function mountFilesPicker(ctx, input) {
             cwd: scope.root,
             comparison: filesComparison(scopeLib, scope),
           }),
-          loadPreview: (relative) => index.readFilePreview(scope.root, relative),
+          loadPreview: (relative: string) => index.readFilePreview(scope.root, relative),
           // One reader per open, so the merge base is resolved once (lazily, on
           // the first changed file) and every band is measured from that fixed point.
           loadAddedRanges: index.createAddedLineRanges({ run, cwd: scope.root, comparison: scopeComparison }),
@@ -410,10 +498,10 @@ async function mountFilesPicker(ctx, input) {
           // The picker answers one `{ paths, notes }` object, never a bare path
           // list, so a send that holds a fragment or a comment becomes the ordered
           // per-file listing.
-          onInsert: (request) => filesInsert(ctx, insertLib, scope, input.cwd, request, input.notify),
+          onInsert: (request: unknown) => filesInsert(ctx, insertLib, scope, input.cwd, request, input.notify),
           // Record only. Spawning here would stop the terminal before the
           // overlay settled, which is the wrong order.
-          onOpen: (relative) => {
+          onOpen: (relative: string) => {
             openPath = relative;
           },
           onClose: () => close(null),
@@ -434,16 +522,18 @@ async function mountFilesPicker(ctx, input) {
   }
 }
 
-async function executeFiles(rawArgs, ctx) {
-  const notify = ctx && ctx.ui && typeof ctx.ui.notify === 'function'
-    ? (text, level) => {
-      try {
-        ctx.ui.notify(text, level);
-      } catch {
-        // A dead UI never fails the command.
-      }
-    }
-    : null;
+async function executeFiles(rawArgs: string | undefined, ctx: FilesCommandContext | null | undefined) {
+  const ui = ctx === null || ctx === undefined ? null : ctx.ui ?? null;
+  const notify: FilesNotify | null =
+    ui !== null && typeof ui.notify === 'function'
+      ? (text: string, level?: string) => {
+          try {
+            ui.notify?.(text, level);
+          } catch {
+            // A dead UI never fails the command.
+          }
+        }
+      : null;
   const raw = String(rawArgs ?? '').trim();
   if (raw !== '') {
     if (notify) notify(`Unknown option "${raw}". Use /files with no argument.`, 'error');
@@ -455,12 +545,14 @@ async function executeFiles(rawArgs, ctx) {
     if (notify) notify(FILES_NO_UI_LINE, 'info');
     return;
   }
+  // Held from the narrowed seam: an `await` between here and the overlay would lose the narrowing.
+  const custom = ctx.ui.custom;
   const cwd = toolCwd(ctx);
   let lists;
   try {
     lists = await filesScopeLists(cwd, ctx);
   } catch (err) {
-    const message = (err && err.message) || String(err);
+    const message = String((err && (err as { message?: unknown }).message) || err);
     if (notify) {
       notify(/not a git repository/i.test(message) ? notGitRepositoryLine(cwd) : `files: ${message}`, 'info');
     }
@@ -473,8 +565,9 @@ async function executeFiles(rawArgs, ctx) {
   // wider list is the loader this step asks for when `a` is first pressed, so the
   // first frame never waits for it.
   const scopeView = libRequire('files-scope-view.js');
-  const picked = await ctx.ui.custom(
-    (hostTui, theme, _keybindings, done) => scopeView.createFilesScopeView({
+  // The overlay answers the scope row its `onSelect` settled it with, and nothing on `esc`.
+  const picked = (await custom(
+    (hostTui: unknown, theme: unknown, _keybindings: unknown, done: unknown) => scopeView.createFilesScopeView({
       scopes: lists.registered,
       loadAllScopes: lists.all,
       theme,
@@ -482,34 +575,34 @@ async function executeFiles(rawArgs, ctx) {
       rowsAvailable: () => filesTerminalRows(hostTui),
       // The step answers the ORIGINAL scope object, which is what the picker
       // then lists: nothing is re-resolved from a label or a path.
-      onSelect: (chosen) => filesSettle(done, chosen),
+      onSelect: (chosen: FilesScopeRow) => filesSettle(done, chosen),
       onClose: () => filesSettle(done, null),
       requestRender: () => filesRepaint(hostTui),
     }),
     FILES_SCOPE_OVERLAY,
-  );
+  )) as FilesScopeRow | null | undefined;
   // The `esc` path closes the step and opens nothing else.
   if (!picked) return;
-  await mountFilesPicker(ctx, { scope: picked, cwd, helpers, notify });
+  await mountFilesPicker(ctx, custom, { scope: picked, cwd, helpers, notify });
 }
 
 // The handler `/files` registered, kept so the bound shortcut runs the SAME path
 // — a key and its command can never drift apart. `null` until the command is
 // registered.
-let filesCommandHandler = null;
+let filesCommandHandler: FilesCommandHandler | null = null;
 
 // Browse one checkout's files, insert the chosen paths into the editor, open one
 // in $EDITOR. A handler that threw would break the host's command dispatch, so the
 // one unexpected failure is reported as a line.
-function registerFilesCommand(pi) {
+function registerFilesCommand(pi: FilesHost | null | undefined) {
   if (typeof pi?.registerCommand !== 'function') return;
-  const handler = async (args, ctx) => {
+  const handler = async (args: string | undefined, ctx: FilesCommandContext) => {
     try {
       await executeFiles(args, ctx);
     } catch (err) {
       const notify = ctx && ctx.ui && typeof ctx.ui.notify === 'function' ? ctx.ui.notify : undefined;
       if (typeof notify !== 'function') return;
-      const message = String((err && err.message) || err).split('\n')[0];
+      const message = String((err && (err as { message?: unknown }).message) || err).split('\n')[0];
       try {
         notify(`files: the picker could not open: ${message}`, 'error');
       } catch {
@@ -551,17 +644,17 @@ function filesShortcutKey() {
 // Bound ONCE, at extension load. A host with no `registerShortcut`, a host
 // that throws from it and a host that took no `files` command are the same
 // silence: no key, no message, nothing else touched.
-function bindFilesShortcut(pi) {
+function bindFilesShortcut(pi: FilesHost | null | undefined) {
   try {
     if (typeof pi?.registerShortcut !== "function") return;
-    const handler = (...args) => {
+    const handler = (...args: unknown[]) => {
       const run = filesCommandHandler;
       if (typeof run !== "function") return;
       // The host hands a shortcut the session context; the command's own handler
       // is the ONE implementation, invoked with no argument (exactly `/files`).
-      const ctx = args.length > 0 ? args[args.length - 1] : undefined;
+      const ctx = (args.length > 0 ? args[args.length - 1] : undefined) as FilesCommandContext | undefined;
       try {
-        void run("", ctx);
+        void run("", ctx as FilesCommandContext);
       } catch {
         // A key never breaks the host.
       }
@@ -574,12 +667,12 @@ function bindFilesShortcut(pi) {
 
 // The picker's whole registration: the command, then the key that runs it. The key is bound through
 // `filesCommandHandler`, so it is bound after the command exists and after nothing else.
-function registerFilesSurface(pi) {
+function registerFilesSurface(pi: FilesHost) {
   registerFilesCommand(pi);
   bindFilesShortcut(pi);
 }
 
-export default function (pi) {
+export default function (pi: FilesHost) {
   // Nothing of this package registers without a compatible published object, and `/files` is a
   // surface. A slot another plugin filled with an incompatible object first ("first wins") is not
   // one this package may load on, so the command and its key stay out and the shell API records the

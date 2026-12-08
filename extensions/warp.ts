@@ -1,13 +1,10 @@
-// @ts-nocheck
 // The WARP group as its own extension: `/warp` moves this session to another checkout of the project,
 // and everything that move needs — the handoff token the queue re-dispatches through the host, the
 // busy state a request waits for, the pending-changes question, `performWorktreeWarp`, the selector
 // and the create panel, the delete confirmation, and the queued line's own entry renderer — beside the
 // one card that confirms a move.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.ts` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
 // entries share in-memory module state and none may rely on having loaded first. That is why every
 // top-level name here is unique across the entries.
 //
@@ -48,6 +45,54 @@ import { setWarpHandoffHost, warpHandoffHost } from "../lib/extension-support/wa
 // core's own factory.
 import "../lib/shell-api/api.ts";
 
+// A `tool_execution_start` / `tool_execution_end` event, the host TUI the panels are handed, and the
+// context a command, a picker or an observation runs in: the UI that draws the panels and reports a
+// refusal, the session manager `/warp` switches on, and the checkout it runs in. What comes back from
+// `lib/` — the git readings, the pickers, the panel views and the session facts — is the lib seam's own
+// shape and stays `any` here.
+// The one host seam the queued row paints through: the above-editor widget zone.
+interface WarpWidgetUi {
+	setWidget: (key: string, content: unknown, options: { placement: string }) => unknown;
+}
+
+interface WarpHostTui {
+	terminal?: { rows?: number };
+	requestRender?: (force?: boolean) => unknown;
+}
+
+interface WarpContext {
+	ui?: {
+		// Every host UI reports; the overlay, the menu and the widget zone are the members a host
+		// without them may answer `undefined` for, so each call site guards that one with `typeof`.
+		notify: (text: string, level?: string) => void;
+		custom?: (
+			factory: (hostTui: any, theme: any, keybindings: unknown, done: (value?: unknown) => void) => unknown,
+			overlay?: unknown,
+		) => Promise<unknown>;
+		confirm?: (title: string, body: string) => Promise<boolean>;
+		select?: (title: string, options: string[]) => Promise<string | undefined>;
+		setWidget?: (key: string, content: unknown, options: { placement: string }) => unknown;
+	};
+	sessionManager?: any;
+	tools?: unknown;
+	executeTool?: (name: string, args: unknown) => Promise<unknown>;
+	isIdle?: () => unknown;
+	waitForIdle?: () => Promise<unknown>;
+	switchSession?: (target: unknown, options?: any) => Promise<unknown>;
+	abort?: () => unknown;
+	cwd?: string;
+}
+
+interface WarpHost {
+	registerCommand?: (name: string, command: {
+		description: string;
+		handler: (args: string, ctx: WarpContext) => Promise<void>;
+	}) => void;
+	registerMessageRenderer?: (type: string, renderer: (message: any, options: any, theme: any) => unknown) => unknown;
+	registerEntryRenderer?: (customType: string, renderer: (entry: any, options: any, theme: any) => unknown) => unknown;
+	on?: (event: string, handler: (event: any, ctx: any) => unknown) => unknown;
+}
+
 // This load's own resolver base for the host packages. It is NOT the core's `require`: Pi gives every
 // entry its own module, and two entries in one composed copy cannot bind one name twice.
 const warpRequire = createRequire(import.meta.url);
@@ -61,9 +106,9 @@ let warpModulesOn = false;
 // Pi's TUI helpers are resolved lazily INSIDE a handler, never imported at
 // module load: a top-level import would force every test loader to stub it.
 // Tests replace this seam per load.
-let warpTuiLoader = () => import("@earendil-works/pi-tui");
+let warpTuiLoader: () => Promise<any> = () => import("@earendil-works/pi-tui");
 
-function setWarpTuiLoader(loader) {
+function setWarpTuiLoader(loader: () => Promise<any>) {
   warpTuiLoader = loader;
 }
 
@@ -87,13 +132,14 @@ function worktreeCloseFront() {
 // flattened here: reading `.text` off a tool result yields undefined, and the
 // reason then never reaches the human at all. Both shapes are accepted exactly
 // as they are; nothing is invented.
-function toolResultText(result) {
+function toolResultText(result: unknown): string {
   if (!result || typeof result !== "object") return "";
-  if (typeof result.text === "string" && result.text.length > 0) return result.text;
-  const parts = Array.isArray(result.content) ? result.content : [];
+  const shape = result as { text?: unknown; content?: unknown };
+  if (typeof shape.text === "string" && shape.text.length > 0) return shape.text;
+  const parts = Array.isArray(shape.content) ? shape.content : [];
   return parts
-    .map((part) => (part && typeof part.text === "string" ? part.text : ""))
-    .filter((text) => text.length > 0)
+    .map((part: { text?: unknown }) => (part && typeof part.text === "string" ? part.text : ""))
+    .filter((text: string) => text.length > 0)
     .join("\n");
 }
 
@@ -107,25 +153,25 @@ function toolResultText(result) {
 // the host has no such module. keyHint rides along only when the
 // coding-agent module resolves; otherwise the lib's static ctrl+o hint
 // stands in.
-let worktreeCardHelpersOverride;
+let worktreeCardHelpersOverride: any;
 // The runtime resolution below runs once per process: rebuilding the
 // helpers object on every render would defeat the per-identity deps
 // memo below. The injectable seam still wins whenever set, and resetting
 // it returns to this stable resolution — never to a fresh rebuild.
-let worktreeCardAutoHelpers;
+let worktreeCardAutoHelpers: any;
 let worktreeCardAutoResolved = false;
 
-function setWorktreeCardHelpers(helpers) {
+function setWorktreeCardHelpers(helpers: any) {
   worktreeCardHelpersOverride = helpers;
 }
 
-function loadRuntimeCardHelpers() {
+function loadRuntimeCardHelpers(): any {
   try {
     const tui = warpRequire("@earendil-works/pi-tui");
-    const helpers = {};
+    const helpers: any = {};
     if (tui && typeof tui.visibleWidth === "function") helpers.visibleWidth = tui.visibleWidth;
     if (tui && typeof tui.truncateToWidth === "function") {
-      helpers.truncateToWidth = (text, width, ellipsis) => tui.truncateToWidth(text, width, ellipsis);
+      helpers.truncateToWidth = (text: string, width: number, ellipsis?: string) => tui.truncateToWidth(text, width, ellipsis);
     }
     try {
       const agent = warpRequire("@earendil-works/pi-coding-agent");
@@ -139,7 +185,7 @@ function loadRuntimeCardHelpers() {
   }
 }
 
-function resolveWorktreeCardHelpers() {
+function resolveWorktreeCardHelpers(): any {
   if (worktreeCardHelpersOverride !== undefined) return worktreeCardHelpersOverride || null;
   if (!worktreeCardAutoResolved) {
     worktreeCardAutoResolved = true;
@@ -148,7 +194,7 @@ function resolveWorktreeCardHelpers() {
   return worktreeCardAutoHelpers;
 }
 
-function warpForkSourceUsable(file) {
+function warpForkSourceUsable(file: any) {
   try {
     if (typeof file !== "string" || file.length === 0) return false;
     const st = fs.statSync(file);
@@ -184,7 +230,7 @@ function warpForkSourceUsable(file) {
 // fake path the real filesystem never sees), so usability consults it
 // too: disk proof first, then the seam's entries. Production passes no
 // seam, so only the disk decides there. Never throws.
-function warpSourceUsable(file, open) {
+function warpSourceUsable(file: any, open: unknown) {
   if (warpForkSourceUsable(file)) return true;
   if (typeof open === "function") {
     try {
@@ -207,9 +253,9 @@ function warpSourceUsable(file, open) {
 // guard went with that step. It stays exported so tests keep pinning the
 // refusal it produced, while every real fork is validated where a warp actually
 // forks (`warpForkSourceUsable` / `warpSourceUsable`, above, in the carry path).
-function warpCreatePreflight(ctx) {
+function warpCreatePreflight(ctx: WarpContext | null | undefined) {
   const sm = ctx && ctx.sessionManager;
-  const safe = (fn) => {
+  const safe = (fn: () => any) => {
     try {
       return fn();
     } catch {
@@ -231,7 +277,7 @@ function warpCreatePreflight(ctx) {
 // point mutates NOTHING, and the copy that does run never mutates the source or
 // either index (lib/worktree/worktree-changes.ts): an unknown file, a destination overlap
 // or a drifted snapshot rejects with zero destination mutation. Never throws.
-async function warpHandoffCopyChanges({ git, fromCheckout, targetCwd, changes }) {
+async function warpHandoffCopyChanges({ git, fromCheckout, targetCwd, changes }: { git: any; fromCheckout: string; targetCwd: string; changes: any }): Promise<any> {
   if (!changes || changes.mode === 'none') return { ok: true, copied: null };
   let changesLib = null;
   try {
@@ -250,7 +296,7 @@ async function warpHandoffCopyChanges({ git, fromCheckout, targetCwd, changes })
     // have struck after a write landed. The report therefore claims only what is
     // certainly true — the session stays where it is — and sends the human to
     // the destination before retrying.
-    return { error: `cannot copy changes: ${(err && err.message) || err} (the session stays where it is; inspect the destination before retrying)` };
+    return { error: `cannot copy changes: ${(err && (err as { message?: unknown }).message) || err} (the session stays where it is; inspect the destination before retrying)` };
   }
   if (!copied || copied.ok !== true) {
     return { error: (copied && copied.error) || 'cannot copy changes' };
@@ -267,7 +313,7 @@ async function warpHandoffCopyChanges({ git, fromCheckout, targetCwd, changes })
 // says nothing about the state at all: neither is read as this case.
 const WARP_COPY_NOTHING_LANDED = /nothing was copied/;
 const WARP_COPY_PARTIAL = /already copied/;
-function warpCopyRefusedWithoutWriting(gate) {
+function warpCopyRefusedWithoutWriting(gate: any) {
   if (!gate || typeof gate.error !== 'string') return false;
   if (WARP_COPY_PARTIAL.test(gate.error)) return false;
   return WARP_COPY_NOTHING_LANDED.test(gate.error);
@@ -276,7 +322,7 @@ function warpCopyRefusedWithoutWriting(gate) {
 // The ONE disclosure line of a refused carry-copy (S9): which copies could not
 // be carried, and the two facts that follow — nothing was overwritten, and the
 // move happened without them. One line, never a second paragraph.
-function warpCopyRefusedText(files) {
+function warpCopyRefusedText(files: any) {
   const summary = warpCopyFilesSummary(files);
   const what = summary.count > 0
     ? `${summary.line} could not be carried`
@@ -287,7 +333,7 @@ function warpCopyRefusedText(files) {
 // The moved result carries that line, and a command front — which never prints a
 // result — says it once, so the human learns what the move left behind. Never
 // throws, and never prints anything for a move that carries it in its details.
-function notifyWarpCopyRefused(notify, out) {
+function notifyWarpCopyRefused(notify: ((text: string, level?: string) => void) | null | undefined, out: any): void {
   if (typeof notify !== 'function' || !out || out.isError === true) return;
   const line = out.details && typeof out.details.copyRefused === 'string' ? out.details.copyRefused : null;
   if (line === null || line.length === 0) return;
@@ -304,13 +350,13 @@ function notifyWarpCopyRefused(notify, out) {
 // evidence of absence (treating it as "absent on both sides" is exactly how an
 // unreadable selected file was once passed off as an already-applied copy).
 // Never throws.
-function warpProofRead(file) {
+function warpProofRead(file: string): any {
   try {
     let stat;
     try {
       stat = fs.lstatSync(file);
     } catch (err) {
-      return err && err.code === 'ENOENT' ? { state: 'missing' } : { state: 'failed' };
+      return (err as { code?: unknown } | null | undefined)?.code === 'ENOENT' ? { state: 'missing' } : { state: 'failed' };
     }
     // A symlink is not provable: the copy materializes the referent's BYTES as a
     // regular file, so "equal content" says nothing about the resulting file
@@ -337,7 +383,7 @@ function warpProofRead(file) {
 // Anything unreadable (any non-ENOENT failure), non-regular, escaping or
 // different reads as NOT proved, so the caller fails closed instead of guessing.
 // Never throws.
-async function warpHandoffCopyAlreadyApplied({ git, fromCheckout, targetCwd, changes }) {
+async function warpHandoffCopyAlreadyApplied({ git, fromCheckout, targetCwd, changes }: { git: any; fromCheckout: string; targetCwd: string; changes: any }): Promise<any> {
   const notProved = { ok: false, applied: false, identical: [], differing: [], unreadable: [] };
   try {
     if (!changes || changes.mode === 'none') return notProved;
@@ -397,7 +443,7 @@ async function warpHandoffCopyAlreadyApplied({ git, fromCheckout, targetCwd, cha
 const WARP_COPY_REPORT_MAX_FILES = 12;
 
 // The `N files: a, b (+M more)` cell every copy report uses. Never throws.
-function warpCopyFilesSummary(files) {
+function warpCopyFilesSummary(files: any): { count: number; line: string } {
   const list = Array.isArray(files) ? files.filter((entry) => typeof entry === 'string') : [];
   const count = list.length;
   const shown = list.slice(0, WARP_COPY_REPORT_MAX_FILES);
@@ -443,7 +489,7 @@ const WARP_HANDOFF_MAX_NAME = 200;
 // The ONE token contract, shared by the encode and the decode side: a non-empty
 // base64url spelling within the length cap. Anything else is refused, and never
 // echoed back.
-function warpHandoffTokenAccepted(token) {
+function warpHandoffTokenAccepted(token: unknown) {
   return typeof token === 'string'
     && token.length > 0
     && token.length <= WARP_HANDOFF_MAX_TOKEN
@@ -455,14 +501,14 @@ function warpHandoffTokenAccepted(token) {
 // The copy is applied by the command at move time, so the selection must travel
 // WITH the request instead of being acted on before it is queued. Null means the
 // value is not one of those three shapes. Never throws.
-function warpHandoffChangesPayload(changes) {
+function warpHandoffChangesPayload(changes: any) {
   try {
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return undefined;
     if (changes.mode === 'none') return undefined;
     if (changes.mode === 'all') return { mode: 'all' };
     if (changes.mode === 'paths' && Array.isArray(changes.paths) && changes.paths.length > 0) {
-      const paths = changes.paths.map((entry) => String(entry));
-      if (paths.some((entry) => entry.trim().length === 0)) return null;
+      const paths = changes.paths.map((entry: unknown) => String(entry));
+      if (paths.some((entry: string) => entry.trim().length === 0)) return null;
       return { mode: 'paths', paths };
     }
     return null;
@@ -473,7 +519,7 @@ function warpHandoffChangesPayload(changes) {
 
 // Normalize a decoded/injected `changes` value into the internal shape. Null
 // means an unusable shape; `undefined`/absent means "copy nothing". Never throws.
-function normalizeHandoffChanges(value) {
+function normalizeHandoffChanges(value: any) {
   try {
     if (value === undefined || value === null) return { mode: 'none', paths: [] };
     if (typeof value !== 'object' || Array.isArray(value)) return null;
@@ -482,7 +528,7 @@ function normalizeHandoffChanges(value) {
     if (value.mode === 'paths') {
       if (!Array.isArray(value.paths) || value.paths.length === 0) return null;
       const paths = value.paths;
-      if (!paths.every((entry) => typeof entry === 'string' && entry.trim().length > 0)) return null;
+      if (!paths.every((entry: any) => typeof entry === 'string' && entry.trim().length > 0)) return null;
       return { mode: 'paths', paths: paths.slice() };
     }
     return null;
@@ -498,10 +544,10 @@ function normalizeHandoffChanges(value) {
 // command always rejected. Returns {ok:true, token} or {ok:false, error}; the
 // error names the limit but never the rejected value or the produced token.
 // Never throws.
-function encodeWarpHandoff(request) {
+function encodeWarpHandoff(request: any) {
   let token;
   try {
-    const payload = {
+    const payload: any = {
       v: WARP_HANDOFF_VERSION,
       name: String(request && request.name !== undefined ? request.name : ''),
       target: String(request && request.target !== undefined ? request.target : ''),
@@ -543,7 +589,7 @@ function encodeWarpHandoff(request) {
 // all, so a token the command could never decode refuses here with nothing
 // queued, nothing copied and nothing claimed. Returns {ok:true, token, request}
 // or {ok:false, error}. Never throws.
-function prepareWarpHandoff(request) {
+function prepareWarpHandoff(request: any) {
   const encoded = encodeWarpHandoff(request);
   if (!encoded.ok) return encoded;
   // Round-trip through the command's own decoder: the front may only claim the
@@ -560,7 +606,7 @@ function prepareWarpHandoff(request) {
 // version, absolute paths, bounded name, a legal change selection) and any doubt
 // reads as a refusal with no echo of the rejected value. Returns {ok:true,
 // request} or {ok:false, error}. Never throws.
-function decodeWarpHandoff(raw) {
+function decodeWarpHandoff(raw: unknown) {
   try {
     if (typeof raw !== 'string' || !raw.startsWith(WARP_HANDOFF_PREFIX)) {
       return { ok: false, error: 'invalid warp handoff' };
@@ -615,7 +661,7 @@ function decodeWarpHandoff(raw) {
 // would reject can never leave this function claiming success. A host without
 // the route, or one that throws synchronously, refuses here with nothing
 // dispatched. Never throws.
-function dispatchWarpHandoff(prepared) {
+function dispatchWarpHandoff(prepared: any) {
   const pi = warpHandoffHost();
   if (!pi || typeof pi.sendUserMessage !== 'function') {
     return { ok: false, error: 'the host cannot dispatch the warp command here' };
@@ -626,7 +672,7 @@ function dispatchWarpHandoff(prepared) {
   try {
     pi.sendUserMessage(`/warp ${prepared.token}`, { expandPromptTemplates: true });
   } catch (err) {
-    return { ok: false, error: `the warp handoff could not be queued: ${(err && err.message) || err}` };
+    return { ok: false, error: `the warp handoff could not be queued: ${(err && (err as { message?: unknown }).message) || err}` };
   }
   return { ok: true };
 }
@@ -634,7 +680,7 @@ function dispatchWarpHandoff(prepared) {
 // Normalize the handoff a command invocation carries (already decoded by
 // decodeWarpHandoff; re-read defensively so a direct caller cannot smuggle a
 // different shape). Null means an ordinary, name-resolved warp. Never throws.
-function normalizeWarpHandoff(value) {
+function normalizeWarpHandoff(value: any) {
   try {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const name = typeof value.name === 'string' ? value.name.trim() : '';
@@ -660,7 +706,7 @@ function normalizeWarpHandoff(value) {
 
 // One acceptance stamp, as the handoff carries it: a finite, non-negative
 // millisecond value, or undefined for "this request carries none". Never throws.
-function handoffRequestedAt(value) {
+function handoffRequestedAt(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
   return value;
 }
@@ -670,7 +716,7 @@ function handoffRequestedAt(value) {
 // `oscStream` uses). This is the ONLY clock in the warp path, and it is never
 // read while a card renders: the number it produces travels in the message
 // details. Never throws: a hostile clock falls back to the real one.
-function warpNow(options) {
+function warpNow(options?: any): number {
   try {
     if (options && typeof options.now === 'function') {
       const value = options.now();
@@ -686,7 +732,7 @@ function warpNow(options) {
 // its handoff token carries, so a request that waited keeps ONE start and its
 // wait belongs to the same span), else the moment this invocation began. Never a
 // value read at render time.
-function warpRequestStart(options, handoff) {
+function warpRequestStart(options: any, handoff: any): any {
   try {
     if (handoff && Number.isFinite(handoff.requestedAt) && handoff.requestedAt >= 0) return handoff.requestedAt;
   } catch {
@@ -701,7 +747,7 @@ function warpRequestStart(options, handoff) {
 // in the number. Null when the two do not form one (an absent, non-finite or
 // backdated pair). Null is never rendered: the card then has no elapsed time at
 // all — never a 0 as a stand-in.
-function warpMeasuredSpan(startedAt, endedAt) {
+function warpMeasuredSpan(startedAt: number, endedAt: number) {
   if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt)) return null;
   const span = endedAt - startedAt;
   return Number.isFinite(span) && span >= 0 ? span : null;
@@ -736,7 +782,7 @@ function warpMeasuredSpan(startedAt, endedAt) {
 // space or a non-ASCII character is percent-encoded instead of splitting
 // the OSC-7 argument. The stream is injectable so tests can assert the
 // exact bytes.
-function emitOsc7(stream, cwd) {
+function emitOsc7(stream: any, cwd: string): boolean {
   try {
     if (!stream || stream.isTTY !== true || typeof stream.write !== "function") return false;
     if (typeof cwd !== "string" || cwd.length === 0) return false;
@@ -754,7 +800,7 @@ function emitOsc7(stream, cwd) {
 // imports from the same package), else the session instance's own
 // constructor — the class that produced it, whose statics (`forkFrom`,
 // `create`, `open`) are the mechanism. Null when neither is available.
-async function sessionManagerClassFor(ctx) {
+async function sessionManagerClassFor(ctx: WarpContext | null | undefined) {
   try {
     const mod = await import("@earendil-works/pi-coding-agent");
     if (mod && mod.SessionManager && typeof mod.SessionManager.forkFrom === "function") {
@@ -783,22 +829,22 @@ async function sessionManagerClassFor(ctx) {
 // members are kept for a queued warp's lifetime, so a 30-minute record pins one
 // host method (and a projected tool list) instead of the whole command context.
 // A host without the tool answers `unknown` and blocks nothing.
-function warpJobHost(ctx) {
+function warpJobHost(ctx: WarpContext | null | undefined) {
   try {
     if (!ctx || typeof ctx.executeTool !== "function") return null;
     const tools = Array.isArray(ctx.tools) ? ctx.tools : null;
     if (tools === null) return null;
     const executeTool = ctx.executeTool;
     return {
-      tools: tools.map((tool) => ({ name: tool && typeof tool.name === "string" ? tool.name : "" })),
-      executeTool: (name, args) => executeTool.call(ctx, name, args),
+      tools: tools.map((tool: any) => ({ name: tool && typeof tool.name === "string" ? tool.name : "" })),
+      executeTool: (name: string, args: unknown) => executeTool.call(ctx, name, args),
     };
   } catch {
     return null;
   }
 }
 
-async function warpSessionActivityById(sessionId, host) {
+async function warpSessionActivityById(sessionId: string, host: any) {
   if (typeof sessionId !== "string" || sessionId.length === 0) return null;
   let lib = null;
   try {
@@ -819,7 +865,7 @@ async function warpSessionActivityById(sessionId, host) {
 // brief sentence, exactly like Pi's `Steering:` row. It comes from the module
 // that produced the counters, so the row and the notice cannot drift apart, and
 // a missing module falls back to the same sentence.
-function warpQueuedText(name, activity) {
+function warpQueuedText(name: unknown, activity: any) {
   try {
     const lib = libRequire("worktree-warp-busy.js");
     if (lib && typeof lib.queuedText === "function") return lib.queuedText(name, activity);
@@ -850,7 +896,7 @@ const WARP_QUEUE_ENTRY_TYPE = "odd-worktree-warp-queue";
 // narrow terminal loses the tail (with an ellipsis) instead of wrapping into
 // several. The trailing space before the ellipsis is dropped, so a cut always
 // reads as one word.
-function warpTruncateLine(text, width) {
+function warpTruncateLine(text: string, width: number): string {
   const room = Number.isSafeInteger(width) && width > 0 ? width : 0;
   if (room === 0) return "";
   const chars = [...String(text ?? "")];
@@ -862,10 +908,10 @@ function warpTruncateLine(text, width) {
 // the exact width the host offers instead of being wrapped by a `Text`. A theme
 // that is absent or throws renders the same line unpainted rather than failing
 // the render.
-function warpSteeringWidget(line) {
+function warpSteeringWidget(line: string) {
   const text = String(line ?? "");
-  return (tui, theme) => ({
-    render(width) {
+  return (tui: unknown, theme: any) => ({
+    render(width: number) {
       const cut = warpTruncateLine(text, width);
       if (cut.length === 0) return [];
       try {
@@ -892,10 +938,10 @@ function warpSteeringWidget(line) {
 // row. The latch is per call — one painter per pending record — so the entry is
 // appended once for the record, never once per poll, and the durable line can
 // never be withdrawn (a record's terminal outcome clears the ROW only).
-function warpSteeringPainter(ctx) {
-  let ui = null;
+function warpSteeringPainter(ctx: WarpContext | null | undefined) {
+  let ui: WarpWidgetUi | null = null;
   try {
-    ui = ctx && ctx.ui && typeof ctx.ui.setWidget === "function" ? ctx.ui : null;
+    ui = ctx && ctx.ui && typeof ctx.ui.setWidget === "function" ? (ctx.ui as WarpWidgetUi) : null;
   } catch {
     ui = null;
   }
@@ -905,9 +951,9 @@ function warpSteeringPainter(ctx) {
   // the line, so the queued answer never repeats a sentence the human can already
   // see. `true` means the row above the editor (or the one durable fallback
   // entry) is showing it; `false` means this request has no surface at all.
-  return (line) => {
+  return (line: string) => {
     const text = typeof line === "string" && line.length > 0 ? line : null;
-    if (ui === null) {
+    if (ui === null || setWidget === null) {
       if (text === null) return false;
       if (!fellBack) fellBack = warpAppendQueueEntry(text);
       return fellBack === true;
@@ -928,7 +974,7 @@ function warpSteeringPainter(ctx) {
 // The one durable line: `pi.appendEntry` plus the entry renderer registered at
 // load. A host without the seam, or one that throws, simply shows nothing — the
 // queue itself never depends on presentation.
-function warpAppendQueueEntry(line) {
+function warpAppendQueueEntry(line: string): any {
   const pi = warpHandoffHost();
   if (!pi || typeof pi.appendEntry !== "function") return false;
   try {
@@ -941,9 +987,9 @@ function warpAppendQueueEntry(line) {
 
 // The entry renderer that makes the fallback one plain, dim, width-cut line —
 // the same component the row uses, so the two surfaces cannot look different.
-function registerWarpQueueEntryRenderer(pi) {
+function registerWarpQueueEntryRenderer(pi: WarpHost | null | undefined): void {
   if (typeof pi?.registerEntryRenderer !== "function") return;
-  pi.registerEntryRenderer(WARP_QUEUE_ENTRY_TYPE, (entry, _options, theme) => {
+  pi.registerEntryRenderer(WARP_QUEUE_ENTRY_TYPE, (entry: any, _options: any, theme: any) => {
     const line = entry && entry.data && typeof entry.data.line === "string" ? entry.data.line : "";
     return warpSteeringWidget(line)(null, theme);
   });
@@ -957,7 +1003,7 @@ function registerWarpQueueEntryRenderer(pi) {
 // finalized call still gets its `tool_execution_end`. The module counts
 // top-level executions only, which is also why the queue's own `job_list` probe
 // (a nested call inside a parent execution) never counts as busy.
-function warpNoteToolExecution(event, ended) {
+function warpNoteToolExecution(event: unknown, ended: boolean): void {
   try {
     const lib = libRequire("worktree-warp-busy.js");
     const note = lib && (ended ? lib.noteToolEnd : lib.noteToolStart);
@@ -979,14 +1025,15 @@ function forgetInFlightWarpTools() {
   }
 }
 
-function warpPendingRefusalText(pending, requestedName) {
+function warpPendingRefusalText(pending: unknown, requestedName: unknown) {
   try {
     const lib = libRequire("worktree-warp-busy.js");
     if (lib && typeof lib.pendingWarpRefusalText === "function") return lib.pendingWarpRefusalText(pending, requestedName);
   } catch {
     // fall through to the fixed sentence
   }
-  const name = pending && typeof pending.name === "string" && pending.name.length > 0 ? pending.name : "that checkout";
+  const named = pending && typeof (pending as { name?: unknown }).name === "string" ? (pending as { name: string }).name : "";
+  const name = named.length > 0 ? named : "that checkout";
   return `a warp to ${name} is already pending for this session — it runs when this session's tools, agent tasks and background jobs finish; wait for it or let it expire`;
 }
 
@@ -995,7 +1042,7 @@ function warpPendingRefusalText(pending, requestedName) {
 // command can never disagree about whether a warp is queued. `retry` is true
 // only for the pending request's OWN re-dispatched handoff, which must not be
 // refused as a second warp.
-function warpPendingGate(ctx, fromCwd, handoff) {
+function warpPendingGate(ctx: WarpContext | null | undefined, fromCwd: any, handoff: any) {
   const empty = { key: null, pending: null, retry: false };
   let lib = null;
   try {
@@ -1030,7 +1077,7 @@ function warpPendingGate(ctx, fromCwd, handoff) {
 // 30-minute queue must not pin a command context). Never throws; `ok:false`
 // with `pending` means another request got there first, and `ok:false` alone
 // means this process cannot hold a queue at all.
-function warpQueuePending({ ctx, fromCwd, name, prepared, activity }) {
+function warpQueuePending({ ctx, fromCwd, name, prepared, activity }: { ctx: WarpContext | null | undefined; fromCwd: any; name: unknown; prepared: any; activity: any }): any {
   let lib = null;
   try {
     lib = libRequire("worktree-warp-busy.js");
@@ -1071,17 +1118,17 @@ function warpQueuePending({ ctx, fromCwd, name, prepared, activity }) {
       host,
       isIdle,
       read: () => warpSessionActivityById(sessionId, host),
-      dispatch: (queuedHandoff) => {
+      dispatch: (queuedHandoff: any) => {
         // The queue's own shape carries the acceptance stamp natively
         // (`handoffShape`), so the re-dispatched token reports the SAME one span
         // (request accepted -> the confirmation handed over, exactly as the
         // first dispatch would), never one restarted at dispatch.
-        const reprepared = prepareWarpHandoff(queuedHandoff);
+        const reprepared: any = prepareWarpHandoff(queuedHandoff);
         if (!reprepared.ok) return { ok: false, error: reprepared.error };
         return dispatchWarpHandoff(reprepared);
       },
       notify: ui
-        ? (text, level) => { try { ui.notify(text, level); } catch { /* a dead UI never fails the queue */ } }
+        ? (text: string, level?: string) => { try { ui.notify(text, level); } catch { /* a dead UI never fails the queue */ } }
         : null,
       paint,
     });
@@ -1090,7 +1137,7 @@ function warpQueuePending({ ctx, fromCwd, name, prepared, activity }) {
   }
 }
 
-function warpSettlePending(key) {
+function warpSettlePending(key: unknown): any {
   if (typeof key !== "string" || key.length === 0) return;
   try {
     const lib = libRequire("worktree-warp-busy.js");
@@ -1100,7 +1147,7 @@ function warpSettlePending(key) {
   }
 }
 
-function warpResumePending(key) {
+function warpResumePending(key: unknown): any {
   if (typeof key !== "string" || key.length === 0) return;
   try {
     const lib = libRequire("worktree-warp-busy.js");
@@ -1112,7 +1159,7 @@ function warpResumePending(key) {
 
 // Nothing deferred survives its session: a queued warp dies with the session
 // that asked for it, so no timer outlives the context it would move.
-function forgetPendingWarp(ctx) {
+function forgetPendingWarp(ctx: WarpContext | null | undefined): void {
   try {
     const lib = libRequire("worktree-warp-busy.js");
     if (!lib || typeof lib.pendingKeyFor !== "function" || typeof lib.settlePendingWarp !== "function") return;
@@ -1131,7 +1178,7 @@ function forgetPendingWarp(ctx) {
 // request even though no tool, task or job reports the work. Null when the
 // context offers no such seam, or it throws: the decision then degrades to the
 // counters alone, exactly as before.
-function warpHostIdle(ctx) {
+function warpHostIdle(ctx: WarpContext | null | undefined) {
   try {
     if (ctx && typeof ctx.isIdle === "function") return ctx.isIdle() === true;
   } catch {
@@ -1144,7 +1191,7 @@ function warpHostIdle(ctx) {
 // poller can ask the host whether it is idle before every dispatch instead of
 // only at request time. `null` when this host offers no such seam: the queue then
 // behaves exactly as it does with any other unknown source and blocks nothing.
-function warpIdleSeam(ctx) {
+function warpIdleSeam(ctx: WarpContext | null | undefined) {
   try {
     if (!ctx || typeof ctx.isIdle !== "function") return null;
   } catch {
@@ -1172,7 +1219,7 @@ function warpIdleSeam(ctx) {
 // needs the id, and `sessionActivity` answers that source `unknown` — which
 // blocks nothing — when it is missing. Null only when the module is unavailable
 // (best effort, blocks nothing).
-async function warpRequestActivity(ctx, options) {
+async function warpRequestActivity(ctx: WarpContext | null | undefined, options: any): Promise<any> {
   const opts = options && typeof options === "object" ? options : {};
   let lib = null;
   try {
@@ -1192,7 +1239,7 @@ async function warpRequestActivity(ctx, options) {
   }
 }
 
-function warpFail(text, details) {
+function warpFail(text: string, details: any) {
   return { text, details: details || {}, isError: true };
 }
 
@@ -1200,7 +1247,7 @@ function warpFail(text, details) {
 // The S19 compact: exactly two ordered lines — the checkout left, then
 // the checkout entered as `name · branch`. Never a paragraph dump; the
 // longer explanation lives in the transition notice and the docs.
-function warpCompactText(fromDesc, name, branch) {
+function warpCompactText(fromDesc: unknown, name: unknown, branch: unknown) {
   const from = worktreeCreateFront().warpClean(fromDesc, '(unknown checkout)');
   const toName = worktreeCreateFront().warpClean(name, 'worktree');
   const toBranch = worktreeCreateFront().warpClean(branch, '(detached)');
@@ -1212,7 +1259,7 @@ function warpCompactText(fromDesc, name, branch) {
 // and the resume path send exactly this through withSession; already-there
 // warps, cancelled switches (the host never runs withSession for those)
 // and refusals never reach it.
-function warpNoticeText(targetCwd, branch) {
+function warpNoticeText(targetCwd: unknown, branch: unknown) {
   const to = worktreeCreateFront().warpClean(targetCwd, '(unknown checkout)');
   const cleanBranch = worktreeCreateFront().warpClean(branch, '(detached)');
   return `Worktree warp: now in ${to} (branch '${cleanBranch}').`;
@@ -1222,7 +1269,7 @@ function warpNoticeText(targetCwd, branch) {
 // WHERE the session now is and never a move: nothing was carried, so the
 // `moved:`/`to:` compact — and the card that accompanies it — would claim a
 // transition that did not happen.
-function warpEmptyText(name, targetCwd) {
+function warpEmptyText(name: unknown, targetCwd: unknown) {
   const toName = worktreeCreateFront().warpClean(name, 'worktree');
   const to = worktreeCreateFront().warpClean(targetCwd, '(unknown checkout)');
   return `worktree warp: ${toName} (empty session, nothing to carry; now at ${to})`;
@@ -1232,7 +1279,7 @@ function warpEmptyText(name, targetCwd) {
 // rule the listing, the selector title and the already-there check share.
 // `extraIds` lets the already-there check keep its target-cwd candidate
 // without a second notion of containment.
-function warpDeepestContaining(sessionId, ids) {
+function warpDeepestContaining(sessionId: any, ids: any) {
   if (sessionId === null) return null;
   let active = null;
   for (const id of ids || []) {
@@ -1244,8 +1291,8 @@ function warpDeepestContaining(sessionId, ids) {
   return active;
 }
 
-function warpLiveIdentities(live, repoRoot) {
-  const ids = [];
+function warpLiveIdentities(live: any, repoRoot: unknown) {
+  const ids: string[] = [];
   for (const entry of live || []) {
     if (!entry || typeof entry.path !== 'string' || entry.path.length === 0) continue;
     const st = checkoutState(entry.path, repoRoot);
@@ -1255,7 +1302,7 @@ function warpLiveIdentities(live, repoRoot) {
   return ids;
 }
 
-function warpSessionIdentity(fromCwd, repoRoot) {
+function warpSessionIdentity(fromCwd: unknown, repoRoot: unknown) {
   const sessionState = checkoutState(fromCwd, repoRoot);
   return sessionState.real !== null ? sessionState.real : sessionState.absolute;
 }
@@ -1265,7 +1312,7 @@ function warpSessionIdentity(fromCwd, repoRoot) {
 // so the warp and the listing print the CURRENT branch from git instead.
 // Returns the live branch string, or null when git names no such checkout
 // (the caller then falls back to the registry field).
-function warpLiveBranchFor(targetCwd, live, repoRoot) {
+function warpLiveBranchFor(targetCwd: unknown, live: any, repoRoot: unknown) {
   try {
     if (typeof targetCwd !== "string" || targetCwd.length === 0) return null;
     for (const entry of live || []) {
@@ -1285,7 +1332,7 @@ function warpLiveBranchFor(targetCwd, live, repoRoot) {
 
 // `name · branch` for a checkout identity, or null when the session sits
 // outside every known checkout (the caller then prints the raw path).
-function warpDescribeCheckout(identity, git, live, repoRoot, principal) {
+function warpDescribeCheckout(identity: any, git: any, live: any, repoRoot: any, principal: any) {
   try {
     if (identity === null) return null;
     if (principal && typeof principal.path === 'string' && principal.path.length > 0) {
@@ -1316,7 +1363,7 @@ function warpDescribeCheckout(identity, git, live, repoRoot, principal) {
 // the fromDesc text). Parallel to warpDescribeCheckout, which keeps the
 // `name · branch` form the agent text prints; the card reads this field
 // for its names-only `moved:` row.
-function warpDescribeName(identity, git, live, repoRoot, principal) {
+function warpDescribeName(identity: any, git: any, live: any, repoRoot: any, principal: any) {
   try {
     if (identity === null) return null;
     if (principal && typeof principal.path === 'string' && principal.path.length > 0) {
@@ -1344,7 +1391,7 @@ function warpDescribeName(identity, git, live, repoRoot, principal) {
 // so the custom-entry sequence never accumulates one paragraph per warp.
 // Unreadable entries read as absent — the record is history and is never
 // silently dropped when it cannot be inspected.
-function warpTransitionRecorded(target, fromCwd, targetCwd) {
+function warpTransitionRecorded(target: any, fromCwd: any, targetCwd: any) {
   try {
     const carried = target && typeof target.getEntries === 'function' ? target.getEntries() : undefined;
     if (!Array.isArray(carried)) return false;
@@ -1389,13 +1436,13 @@ function warpTransitionRecorded(target, fromCwd, targetCwd) {
 // copy) instead of blocking the scripted path. Copying uses the shared
 // lib/worktree/worktree-changes.ts transfer (snapshot preflight, destination
 // overlap rejects with zero mutation, dry-run patch validation).
-let warpDirtyAsker = null;
-function setWarpDirtyAsker(asker) {
+let warpDirtyAsker: ((ctx: WarpContext | null | undefined, summaryLine: string) => Promise<unknown>) | null = null;
+function setWarpDirtyAsker(asker: any) {
   warpDirtyAsker = asker;
 }
 // Returns 'yes' | 'no' | null (null = cancel). Never throws: any UI
 // failure reads as cancel (no switch, no mutation).
-async function askWarpDirtyChoice(ctx, summaryLine, opts) {
+async function askWarpDirtyChoice(ctx: WarpContext | null | undefined, summaryLine: string, opts?: any): Promise<any> {
   if (typeof warpDirtyAsker === 'function') {
     try {
       const value = await warpDirtyAsker(ctx, summaryLine);
@@ -1419,10 +1466,10 @@ async function askWarpDirtyChoice(ctx, summaryLine, opts) {
       pickerLib = null;
     }
     if (pickerLib && typeof pickerLib.createSingleSelect === 'function') {
-      let out;
+      let out: any;
       try {
         out = await ctx.ui.custom(
-          (hostTui, theme, _keybindings, done) => pickerLib.createSingleSelect({
+          (hostTui: any, theme: any, _keybindings: unknown, done: (value?: unknown) => void) => pickerLib.createSingleSelect({
             title: `Uncommitted changes: ${summaryLine}. Copy to the destination checkout?`,
             // S11 (T8, warp-queue-boundary): the ONE question that writes files
             // into another checkout opens on the NON-destructive answer (`NO
@@ -1469,7 +1516,7 @@ async function askWarpDirtyChoice(ctx, summaryLine, opts) {
 // REQUEST time is applied here (S1, warp-queue-order), so this path never asks
 // the question a second time. A `none` selection copies nothing. Returns
 // {ok:true, copied} or {error} to refuse with no switch. Never throws.
-async function warpCopyRequestedChanges({ git, fromCheckout, targetCwd, changes }) {
+async function warpCopyRequestedChanges({ git, fromCheckout, targetCwd, changes }: { git: any; fromCheckout: string; targetCwd: string; changes: any }): Promise<any> {
   if (!changes || changes.mode === 'none') return { ok: true, copied: null };
   let changesLib = null;
   try {
@@ -1489,7 +1536,7 @@ async function warpCopyRequestedChanges({ git, fromCheckout, targetCwd, changes 
       { git },
     );
   } catch (err) {
-    return { error: `cannot copy changes: ${(err && err.message) || err} (nothing was warped)` };
+    return { error: `cannot copy changes: ${(err && (err as { message?: unknown }).message) || err} (nothing was warped)` };
   }
   if (!copied || copied.ok !== true) {
     return { error: `${(copied && copied.error) || 'cannot copy changes'} (nothing was warped)` };
@@ -1502,7 +1549,7 @@ async function warpCopyRequestedChanges({ git, fromCheckout, targetCwd, changes 
 // answer instead of asking again. The answer travels in the queued token and
 // the copy itself still runs at move time. Cancelling queues nothing. Never
 // throws.
-async function warpRequestChangesSelection({ ctx, git, fromCheckout, skipPrompt, options }) {
+async function warpRequestChangesSelection({ ctx, git, fromCheckout, skipPrompt, options }: { ctx: WarpContext | null | undefined; git: any; fromCheckout: string; skipPrompt?: unknown; options?: any }): Promise<any> {
   const none = { ok: true, changes: { mode: 'none', paths: [] } };
   if (skipPrompt === true) return none;
   let changesLib = null;
@@ -1534,7 +1581,7 @@ async function warpRequestChangesSelection({ ctx, git, fromCheckout, skipPrompt,
 // every terminal outcome (moved, refused, cancelled) clears the record so a
 // later warp is accepted again. A retry that finds the counters busy again
 // resumes the queue instead of settling it.
-async function executeWorktreeWarp(rawName, ctx, opts) {
+async function executeWorktreeWarp(rawName: unknown, ctx: WarpContext | null | undefined, opts?: any): Promise<any> {
   const options = opts || {};
   const gate = warpPendingGate(ctx, toolCwd(ctx), normalizeWarpHandoff(options.handoff));
   if (gate.pending && gate.retry !== true) {
@@ -1552,7 +1599,7 @@ async function executeWorktreeWarp(rawName, ctx, opts) {
   return out;
 }
 
-async function performWorktreeWarp(rawName, ctx, opts, retry) {
+async function performWorktreeWarp(rawName: unknown, ctx: WarpContext | null | undefined, opts: any, retry?: unknown): Promise<any> {
   const options = opts || {};
   const git = libRequire("worktree-git.js");
   const registry = libRequire("worktree-registry.js");
@@ -1600,7 +1647,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   try {
     live = await git.listWorktreesAsync(repo.root, { runAsync });
   } catch (err) {
-    return warpFail(`worktree warp: cannot list worktrees: ${(err && err.message) || err}`, { name, alreadyThere: false, cancelled: false });
+    return warpFail(`worktree warp: cannot list worktrees: ${(err && (err as { message?: unknown }).message) || err}`, { name, alreadyThere: false, cancelled: false });
   }
   // S3: the name resolves against Git's listing. There is no stored row, so a live
   // checkout is warpable the moment it exists and one Git no longer lists is not.
@@ -1748,7 +1795,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       requestedAt,
     });
     if (!queuedHandoff.ok) {
-      return warpFail(`worktree warp: ${queuedHandoff.error}`, { name, alreadyThere: false, cancelled: false });
+      return warpFail(`worktree warp: ${(queuedHandoff as any).error}`, { name, alreadyThere: false, cancelled: false });
     }
     const queued = warpQueuePending({ ctx, fromCwd, name: displayName, prepared: queuedHandoff, activity: sessionLoad });
     // S3/S4 (warp-queue-boundary): ONE brief sentence, exactly the row above the
@@ -1814,12 +1861,12 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // failure after it names the destination, the copied files and the recovery.
   // `skipped` marks the retry that PROVED the destination already holds exactly
   // those bytes, so the wording says "already holds" instead of "copied now".
-  let handoffCopy = null;
+  let handoffCopy: any = null;
   // S9 (warp-queue-boundary): a handoff copy the destination REFUSED without
   // writing anything. The move goes ahead without it, so this holds the one line
   // that says what could not be carried — never an error, never a second
   // paragraph.
-  let copyRefused = null;
+  let copyRefused: any = null;
   const handoffCopyDetails = () => (handoffCopy
     ? {
       copyDestination: targetCwd,
@@ -1831,14 +1878,14 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       : {});
   // What the moved result says: the move's own compact, plus the one disclosure
   // line when the carry-copy never happened. One line, no log.
-  const movedText = (text) => (copyRefused ? `${text}\n${copyRefused.line}` : text);
+  const movedText = (text: string) => (copyRefused ? `${text}\n${copyRefused.line}` : text);
   const handoffCopyLanding = () => {
     const summary = warpCopyFilesSummary(handoffCopy && handoffCopy.copied);
     return handoffCopy && handoffCopy.skipped === true
       ? `${targetCwd} already holds the requested changes (${summary.line}, proved byte for byte from an earlier attempt)`
       : `copied into ${targetCwd} before the move failed: ${summary.line}`;
   };
-  const failAfterCopy = (text, details) => {
+  const failAfterCopy = (text: string, details: any) => {
     if (!handoffCopy) return warpFail(text, details);
     // Two tails, because the two states are not the same: a copy this attempt
     // made is REAL new state, while a skipped copy means the destination already
@@ -1960,7 +2007,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // AND on the resume path, which is silent for a human.
   const warpNotice = warpNoticeText(targetCwd, displayBranch);
   const warpHandoffNotice = `${warpNotice} Continue the task from here.`;
-  const warpConfirm = async (r, content, triggerTurn) => {
+  const warpConfirm = async (r: any, content: any, triggerTurn: boolean) => {
     try {
       r.ui.setStatus("worktree", `${displayName} (${targetCwd})`);
     } catch {
@@ -1995,10 +2042,10 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       },
     }, triggerTurn ? { triggerTurn: true, deliverAs: "followUp" } : { triggerTurn: false });
   };
-  const warpWithSession = async (r) => {
+  const warpWithSession = async (r: any) => {
     await warpConfirm(r, handoff ? warpHandoffNotice : warpNotice, handoff !== null);
   };
-  const warpResumeWithSession = async (r) => {
+  const warpResumeWithSession = async (r: any) => {
     try {
       r.ui.setStatus("worktree", `${displayName} (${targetCwd})`);
     } catch {
@@ -2012,7 +2059,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // session carries no task yet (the already-there no-op answers a handoff
   // with text only, for the same reason). The status line stays: it says
   // WHERE the session is, not what it carried.
-  const warpSilentWithSession = async (r) => {
+  const warpSilentWithSession = async (r: any) => {
     try {
       r.ui.setStatus("worktree", `${displayName} (${targetCwd})`);
     } catch {
@@ -2034,7 +2081,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // exactly one card (R2).
   const warpSessions = libRequire("worktree-warp-sessions.js");
   const smEarly = ctx.sessionManager || {};
-  const safeEarly = (fn) => {
+  const safeEarly = (fn: () => any) => {
     try {
       return fn();
     } catch {
@@ -2074,7 +2121,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   const warpFileOpen = options && typeof options.warpSessionFileOpen === "function"
     ? options.warpSessionFileOpen
     : undefined;
-  const warpFreshPoint = (sessionFile) => {
+  const warpFreshPoint = (sessionFile: any) => {
     try {
       return warpSessions.pointOfSessionFile(sessionFile, warpFileOpen ? { open: warpFileOpen } : {});
     } catch {
@@ -2092,7 +2139,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // already-there equality checks below, never as the rename base — the
   // latest is the already-appended one, so suffixing onto it stacks a
   // pair of segments per hop.
-  const lastSessionInfoName = (entries) => {
+  const lastSessionInfoName = (entries: any) => {
     try {
       const list = Array.isArray(entries) ? entries : [];
       for (let index = list.length - 1; index >= 0; index -= 1) {
@@ -2114,7 +2161,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // current name when the entries carry none (getEntries() copies the
   // session while getSessionName() reads the live list, so one can
   // answer when the other cannot). Empty when there is no name at all.
-  const firstSessionInfoName = (entries) => {
+  const firstSessionInfoName = (entries: any) => {
     try {
       const list = Array.isArray(entries) ? entries : [];
       for (let index = 0; index < list.length; index += 1) {
@@ -2149,7 +2196,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // the stable default (still a usable name). Sanitized and
   // structurally bounded — one segment per fork, never accumulated.
   // Empty only when there is nothing to say.
-  const warpForkName = (entries) => {
+  const warpForkName = (entries: any) => {
     const label = worktreeCreateFront().warpClean(displayName, '');
     if (label.length === 0) return '';
     let base = firstSessionInfoName(entries);
@@ -2165,7 +2212,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // while the already-there check reads the fork itself. Best-effort and
   // never on resume: a name that is already there is left alone, and a
   // rename failure never fails the warp that already switched.
-  const nameForkAfterCheckout = (renameView, sourceEntries, forkEntries) => {
+  const nameForkAfterCheckout = (renameView: any, sourceEntries: any, forkEntries: any) => {
     try {
       if (!renameView || typeof renameView.appendSessionInfo !== 'function') return;
       const wanted = warpForkName(sourceEntries);
@@ -2179,7 +2226,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       // Best effort: the warp already succeeded.
     }
   };
-  const recordBothSides = (destCwd, destFile, destPoint, srcCwd, srcFile, srcPoint) => {
+  const recordBothSides = (destCwd: any, destFile: any, destPoint: any, srcCwd: any, srcFile: any, srcPoint: any) => {
     try {
       // A null destination point skips its side instead of recording a
       // borrowed one: each side reflects its OWN file, never copied.
@@ -2259,14 +2306,14 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   }
   const recordedSessionFile = recordedSession !== null ? recordedSession.sessionFile : null;
   if (recordedSessionFile !== null) {
-    let resumed;
+    let resumed: any;
     try {
       resumed = await ctx.switchSession(recordedSessionFile, {
         withSession: sessionEmpty ? warpSilentWithSession : warpResumeWithSession,
       });
     } catch (err) {
       return failAfterCopy(
-        `worktree warp: the session switch to ${targetCwd} failed: ${(err && err.message) || err}; the recorded warp session was kept`,
+        `worktree warp: the session switch to ${targetCwd} failed: ${(err && (err as { message?: unknown }).message) || err}; the recorded warp session was kept`,
         { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
       );
     }
@@ -2299,7 +2346,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
     };
   }
   const sm = ctx.sessionManager || {};
-  const safe = (fn) => {
+  const safe = (fn: () => any) => {
     try {
       return fn();
     } catch {
@@ -2357,16 +2404,16 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       emptyFile = allocatedFile;
     } catch (err) {
       return failAfterCopy(
-        `worktree warp: could not change this session's path to ${targetCwd}: ${(err && err.message) || err}`,
+        `worktree warp: could not change this session's path to ${targetCwd}: ${(err && (err as { message?: unknown }).message) || err}`,
         { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
       );
     }
-    let changed;
+    let changed: any;
     try {
       changed = await ctx.switchSession(emptyFile, { withSession: warpSilentWithSession });
     } catch (err) {
       return failAfterCopy(
-        `worktree warp: the session switch to ${targetCwd} failed: ${(err && err.message) || err}; the new session file was kept at ${emptyFile}`,
+        `worktree warp: the session switch to ${targetCwd} failed: ${(err && (err as { message?: unknown }).message) || err}; the new session file was kept at ${emptyFile}`,
         { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
       );
     }
@@ -2407,7 +2454,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
     );
   }
-  let target = null;
+  let target: any = null;
   let targetFile = null;
   // Only a validated source forks; an allocated-but-unwritten file
   // falls through to the in-memory carry path below.
@@ -2433,7 +2480,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       target = SM.forkFrom(forkSource, targetCwd, sessionDir);
     } catch (err) {
       return failAfterCopy(
-        `worktree warp: could not fork the session into ${targetCwd}: ${(err && err.message) || err}`,
+        `worktree warp: could not fork the session into ${targetCwd}: ${(err && (err as { message?: unknown }).message) || err}`,
         { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
       );
     }
@@ -2460,7 +2507,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       target = SM.open(allocatedFile, sessionDir, targetCwd);
     } catch (err) {
       return failAfterCopy(
-        `worktree warp: could not carry this session into ${targetCwd}: ${(err && err.message) || err}`,
+        `worktree warp: could not carry this session into ${targetCwd}: ${(err && (err as { message?: unknown }).message) || err}`,
         { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
       );
     }
@@ -2496,7 +2543,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       else target.resetLeaf();
     } catch (err2) {
       return failAfterCopy(
-        `worktree warp: could not position the forked session at ${targetFile}: ${(err2 && err2.message) || err2}; the forked session file was kept for inspection`,
+        `worktree warp: could not position the forked session at ${targetFile}: ${(err2 && (err2 as { message?: unknown }).message) || err2}; the forked session file was kept for inspection`,
       { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
       );
     }
@@ -2511,7 +2558,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       target.appendCustomEntry("worktree-warp", { from: fromCwd, to: targetCwd, name: displayName, branch: displayBranch });
     } catch (err) {
       return failAfterCopy(
-        `worktree warp: could not record the transition into ${targetCwd}: ${(err && err.message) || err}; the forked session file was kept for inspection`,
+        `worktree warp: could not record the transition into ${targetCwd}: ${(err && (err as { message?: unknown }).message) || err}; the forked session file was kept for inspection`,
         { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
       );
     }
@@ -2534,12 +2581,12 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   } catch {
     // Best effort: the warp already succeeded.
   }
-  let switched;
+  let switched: any;
   try {
     switched = await ctx.switchSession(targetFile, { withSession: warpWithSession });
   } catch (err) {
     return failAfterCopy(
-      `worktree warp: the session switch to ${targetCwd} failed: ${(err && err.message) || err}; the forked session file was kept at ${targetFile}`,
+      `worktree warp: the session switch to ${targetCwd} failed: ${(err && (err as { message?: unknown }).message) || err}; the forked session file was kept at ${targetFile}`,
       { name, path: targetCwd, branch: displayBranch, kind: resolved.kind, alreadyThere: false, cancelled: false },
     );
   }
@@ -2608,7 +2655,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
 // still lists it), so a hand-deleted checkout or a path replaced by a file
 // is never offered. Nothing here is written to the registry: unregistered
 // checkouts are offered without being adopted.
-function warpOfferedCheckouts(git, read, principal, live, repoRoot) {
+function warpOfferedCheckouts(git: any, read: any, principal: any, live: any, repoRoot: any) {
   const liveIds = worktreeCloseFront().liveIdentities(live, repoRoot);
   const offered = [];
   if (principal) {
@@ -2661,7 +2708,7 @@ function warpOfferedCheckouts(git, read, principal, live, repoRoot) {
 // and never a lexical resolve alone), so a symlink spelling of a checkout
 // still matches it. Returns the identity string, or null when the session
 // sits outside every checkout.
-function warpActiveIdentity(live, repoRoot, principal, fromCwd) {
+function warpActiveIdentity(live: any, repoRoot: any, principal: any, fromCwd: any) {
   const sessionState = checkoutState(fromCwd, repoRoot);
   const sessionId = sessionState.real !== null ? sessionState.real : sessionState.absolute;
   if (sessionId === null) return null;
@@ -2687,8 +2734,8 @@ function warpActiveIdentity(live, repoRoot, principal, fromCwd) {
 // spells the checkout exactly as the options would), then against the live
 // listing for a checkout the registry does not own. A session outside
 // every checkout titles itself honestly instead of inventing one.
-function warpTitleEntry(git, offered, live, repoRoot, active, fromCwd) {
-  const current = offered.find((entry) => entry.path === active);
+function warpTitleEntry(git: any, offered: any, live: any, repoRoot: any, active: any, fromCwd: any) {
+  const current = offered.find((entry: any) => entry.path === active);
   if (current) return current;
   if (active !== null) {
     for (const entry of live || []) {
@@ -2713,21 +2760,21 @@ function warpTitleEntry(git, offered, live, repoRoot, active, fromCwd) {
 // acting, so a stale cache can never move the session somewhere stale.
 let warpDiscoveryCache = null;
 
-function noteWarpDiscovery(repoRoot, live) {
+function noteWarpDiscovery(repoRoot: any, live: any) {
   warpDiscoveryCache = { repoRoot, live, at: Date.now() };
   return warpDiscoveryCache;
 }
 
 
-function registerWarpMessageRenderer(pi) {
+function registerWarpMessageRenderer(pi: WarpHost | null | undefined): void {
   if (typeof pi?.registerMessageRenderer !== "function") return;
   try {
     const factory = libRequire("worktree-card.js");
     if (typeof factory.createWarpMessageRenderer !== "function") return;
     // Resolved per render (memoized by dependency identity) so an injected test
     // seam takes effect on the next card; the renderer needs no session UI.
-    let cache = null;
-    pi.registerMessageRenderer("worktree-warp", (message, options, theme) => {
+    let cache: any = null;
+    pi.registerMessageRenderer("worktree-warp", (message: any, options: any, theme: any) => {
       const deps = resolveWorktreeCardHelpers() || undefined;
       if (!cache || cache.deps !== deps) {
         cache = { deps, render: factory.createWarpMessageRenderer(deps) };
@@ -2792,11 +2839,11 @@ const WARP_CHANGE_TYPES = [
 // `rowsAvailable` is the ceiling it may use; creation and editing are bounded
 // the same way they were.
 const WARP_PANEL_MAX_ROWS = 24;
-function warpPanelRows(hostTui) {
+function warpPanelRows(hostTui: WarpHostTui | null | undefined): number {
   let rows = WARP_PANEL_MAX_ROWS;
   try {
     const value = hostTui && hostTui.terminal ? hostTui.terminal.rows : undefined;
-    if (Number.isFinite(value) && value > 0) rows = value;
+    if (value !== undefined && Number.isFinite(value) && value > 0) rows = value;
   } catch {
     // A hostile host object never breaks the view.
   }
@@ -2807,9 +2854,9 @@ function warpPanelRows(hostTui) {
 // lib/worktree/warp-selector-view.ts renders. Each fact stays independently
 // honest (S9): an unavailable read is the literal `unavailable`, never
 // zero and never an empty list, so the popup can say so.
-function warpFactsForView(entry) {
+function warpFactsForView(entry: any): any {
   if (!entry || typeof entry !== "object") return null;
-  const value = (fact) => (fact && fact.available === true ? fact.value : "unavailable");
+  const value = (fact: any) => (fact && fact.available === true ? fact.value : "unavailable");
   const branch = entry.branch && entry.branch.available === true
     ? (entry.branch.detached === true || entry.branch.value === null ? "detached" : entry.branch.value)
     : "unavailable";
@@ -2841,9 +2888,9 @@ function warpFactsForView(entry) {
 // production leaves it null and the loop builds lib/worktree/checkout-facts.ts. Tests
 // inject a deterministic delayed provider to prove the selector mounts before
 // the facts resolve.
-let warpFactsFactory = null;
+let warpFactsFactory: ((options: any) => any) | null = null;
 
-function setWarpFactsFactory(factory) {
+function setWarpFactsFactory(factory: any) {
   warpFactsFactory = typeof factory === "function" ? factory : null;
 }
 
@@ -2852,7 +2899,7 @@ function setWarpFactsFactory(factory) {
 // paints immediately and a re-mount reuses whatever ages were already read.
 // A checkout with no cached facts keeps no timestamp (it sorts last until the
 // background enrichment arrives).
-function warpCheckoutsWithCachedActivity(checkoutFacts, entries) {
+function warpCheckoutsWithCachedActivity(checkoutFacts: any, entries: any) {
   const rows = Array.isArray(entries) ? entries : [];
   if (!checkoutFacts || typeof checkoutFacts.peek !== "function") return rows;
   return rows.map((entry) => {
@@ -2881,7 +2928,7 @@ function warpCheckoutsWithCachedActivity(checkoutFacts, entries) {
 // no caller re-sorts (S12, S15). The reads share lib/worktree/checkout-facts.ts's
 // cache, and a checkout whose value cannot be read keeps no timestamp and
 // sorts last with its reason attached (S9).
-async function warpCheckoutsWithActivity(checkoutFacts, entries) {
+async function warpCheckoutsWithActivity(checkoutFacts: any, entries: any) {
   const rows = Array.isArray(entries) ? entries : [];
   if (!checkoutFacts || typeof checkoutFacts.facts !== "function") return rows;
   return Promise.all(rows.map(async (entry) => {
@@ -2916,7 +2963,7 @@ async function warpCheckoutsWithActivity(checkoutFacts, entries) {
 // checkout answers nothing), because the ONE warp that follows this create must
 // not ask the same question a second time. Returns {ok:true, copy, asked} /
 // {cancelled:true}; never throws.
-async function askCreatePendingChanges({ ctx, git, fromCheckout }) {
+async function askCreatePendingChanges({ ctx, git, fromCheckout }: { ctx: WarpContext | null | undefined; git: any; fromCheckout: string }) {
   let changesLib = null;
   try {
     changesLib = libRequire('worktree-changes.js');
@@ -2932,7 +2979,7 @@ async function askCreatePendingChanges({ ctx, git, fromCheckout }) {
   try {
     summary = await changesLib.summarizeChanges(fromCheckout, { git });
   } catch (err) {
-    summary = { ok: false, error: (err && err.message) || String(err) };
+    summary = { ok: false, error: (err && (err as { message?: unknown }).message) || String(err) };
   }
   // FAIL CLOSED (S2): only a POSITIVE "nothing pending" answer skips the
   // question. An unreadable summary is not clean — creating from it would
@@ -2955,9 +3002,9 @@ async function askCreatePendingChanges({ ctx, git, fromCheckout }) {
 // removed checkout's stale row from hiding an ODD that is free again. Never
 // throws — an unreadable side contributes nothing, and the create still refuses
 // a collision with its own sentence.
-async function warpOccupiedCheckoutPaths(git, cwd) {
+async function warpOccupiedCheckoutPaths(git: any, cwd: string) {
   const paths = new Set();
-  const add = (value) => {
+  const add = (value: unknown) => {
     if (typeof value !== "string" || value.length === 0) return;
     try {
       paths.add(path.resolve(value));
@@ -2996,7 +3043,7 @@ async function warpOccupiedCheckoutPaths(git, cwd) {
 // is what closing the flow means. Only the paths that never reached a panel at
 // all (no host UI, the panel cannot load, the panel threw — each already
 // notified) return `undefined` and end the flow.
-async function warpCreateAndEnter(ctx, git, notify) {
+async function warpCreateAndEnter(ctx: WarpContext | null | undefined, git: any, notify: any) {
   if (!ctx || !ctx.ui || typeof ctx.ui.custom !== "function") {
     notify?.("warp: the host UI cannot open the create panel here; create one with the worktree_create tool first, then /warp <name>.", "error");
     return undefined;
@@ -3005,7 +3052,7 @@ async function warpCreateAndEnter(ctx, git, notify) {
   try {
     panelLib = libRequire("warp-create-panel.js");
   } catch (err) {
-    notify?.(`warp: the create panel cannot load (${(err && err.message) || err}); nothing was created.`, "error");
+    notify?.(`warp: the create panel cannot load (${(err && (err as { message?: unknown }).message) || err}); nothing was created.`, "error");
     return undefined;
   }
   if (!panelLib || typeof panelLib.createWarpCreatePanel !== "function") {
@@ -3038,10 +3085,10 @@ async function warpCreateAndEnter(ctx, git, notify) {
   // live listing plus the registry rows whose directory still exists, so a stale
   // row for a removed checkout never hides an ODD that is free again.
   const occupiedPaths = await warpOccupiedCheckoutPaths(git, panelCwd);
-  let out;
+  let out: any;
   try {
     out = await ctx.ui.custom(
-      (hostTui, theme, _keybindings, done) => panelLib.createWarpCreatePanel({
+      (hostTui: any, theme: any, _keybindings: unknown, done: (value?: unknown) => void) => panelLib.createWarpCreatePanel({
         cwd: panelCwd,
         changeTypes: WARP_CHANGE_TYPES,
         oddOptions,
@@ -3056,7 +3103,7 @@ async function warpCreateAndEnter(ctx, git, notify) {
       }),
     );
   } catch (err) {
-    notify?.(`warp: the create panel failed (${(err && err.message) || err}); nothing was created.`, "error");
+    notify?.(`warp: the create panel failed (${(err && (err as { message?: unknown }).message) || err}); nothing was created.`, "error");
     return undefined;
   }
   // Esc cancels the CREATION quietly — no branch, no checkout, no registry row
@@ -3080,7 +3127,7 @@ async function warpCreateAndEnter(ctx, git, notify) {
     notify?.('warp: the branch is required (for example "feat/login-ui"); nothing was created.', "error");
     return { closed: true, created: false };
   }
-  const createParams = { branch, odd };
+  const createParams: any = { branch, odd };
   // S2: before anything is written, offer the invoking checkout's pending work:
   // the new worktree is either born from the commit or carries what is pending
   // here. A cancel (Esc / Ctrl+C at the question) is a real outcome — no
@@ -3147,7 +3194,7 @@ async function warpCreateAndEnter(ctx, git, notify) {
   };
 }
 
-async function warpDeleteCheckout(targetPath, ctx, deps) {
+async function warpDeleteCheckout(targetPath: string, ctx: WarpContext | null | undefined, deps: any) {
   const git = deps.git;
   const registry = deps.registry;
   const repo = deps.repo;
@@ -3170,7 +3217,7 @@ async function warpDeleteCheckout(targetPath, ctx, deps) {
   }
 
   // 1. The exact checkout this selector listed, or nothing.
-  const target = offered.find((entry) => entry && entry.path === targetPath) || null;
+  const target = offered.find((entry: any) => entry && entry.path === targetPath) || null;
   if (!target) {
     notify?.(`warp: refusing to delete ${JSON.stringify(targetPath)}: it is not one of the checkouts this selector listed; nothing was removed.`, "error");
     return;
@@ -3344,7 +3391,7 @@ async function warpDeleteCheckout(targetPath, ctx, deps) {
   try {
     result = await worktreeCloseFront().executeWorktreeClose({ path: target.path, force: prompt.force === true }, ctx, { approved: true, expectedReal: approvedReal, expectedPin: approvedPin, moduleOn: warpModulesOn === true });
   } catch (err) {
-    notify?.(`worktree delete failed at ${target.path}: ${(err && err.message) || err}; inspect the checkout before retrying.`, "error");
+    notify?.(`worktree delete failed at ${target.path}: ${(err && (err as { message?: unknown }).message) || err}; inspect the checkout before retrying.`, "error");
     return;
   }
   if (result && result.isError === true) {
@@ -3377,7 +3424,7 @@ async function warpDeleteCheckout(targetPath, ctx, deps) {
 // whatever a remover resolves it to is no longer the approved target; and a
 // `dev`/`ino` pair that moved is a DIFFERENT directory reached through the same
 // spelling — the one swap a realpath comparison alone cannot see.
-function warpSameIdentity(before, after) {
+function warpSameIdentity(before: any, after: any) {
   const a = before && typeof before === "object" ? before : {};
   const b = after && typeof after === "object" ? after : {};
   return (a.real ?? null) === (b.real ?? null)
@@ -3403,12 +3450,12 @@ function warpSameIdentity(before, after) {
 // A component that cannot be read makes the whole snapshot `ok:false`, because
 // a comparison against an unreadable value would either pass on nothing or
 // refuse on nothing.
-async function warpDeleteSnapshot({ git, repo, targetPath, confirmLib }) {
+async function warpDeleteSnapshot({ git, repo, targetPath, confirmLib }: { git: any; repo: any; targetPath: string; confirmLib: any }) {
   let live;
   try {
     live = await git.listWorktreesAsync(repo.root, { runAsync: libRunner(git) });
   } catch (err) {
-    return { ok: false, text: `refusing to delete ${targetPath}: the live worktree listing could not be read (${(err && err.message) || err}); nothing was removed.` };
+    return { ok: false, text: `refusing to delete ${targetPath}: the live worktree listing could not be read (${(err && (err as { message?: unknown }).message) || err}); nothing was removed.` };
   }
   const listing = Array.isArray(live) ? live : [];
   const liveIds = worktreeCloseFront().liveIdentities(listing, repo.root);
@@ -3441,7 +3488,7 @@ async function warpDeleteSnapshot({ git, repo, targetPath, confirmLib }) {
 // in the human's words. An empty list is the only state in which the deletion
 // may proceed; every entry names ONE component, so a message never says
 // "something changed" without saying what.
-function warpDeleteSnapshotDelta(before, after) {
+function warpDeleteSnapshotDelta(before: any, after: any) {
   const moved = [];
   // FIRST, because it outranks everything else: when the path stopped naming
   // the approved checkout, no other matching component means anything.
@@ -3491,7 +3538,7 @@ function warpDeleteSnapshotDelta(before, after) {
 
 // One short phrase per evidence read, used only by the refusal above so the
 // human can see WHAT moved between the dialog and the removal.
-function warpEvidenceSummary(evidence) {
+function warpEvidenceSummary(evidence: any) {
   const read = evidence && typeof evidence === "object" ? evidence : {};
   const changes = read.changes && typeof read.changes === "object" ? read.changes : {};
   let pending;
@@ -3524,7 +3571,9 @@ function warpEvidenceSummary(evidence) {
 // are `warp`, `create`, `delete` and `null` — and `delete` is only ever an
 // explicit question asked by a human (`warpDeleteCheckout` above); nothing
 // here reads a permission mode, and a worktree is never modified.
-async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
+// The caller enters this loop only when the host offered its overlay seam (`ctx.ui.custom`), which the
+// type keeps optional because a host without one falls back to the plain menu.
+async function runWarpSelectorLoop(ctx: WarpContext, git: any, registry: any, repo: any, fromCwd: any, notify: any) {
   let viewLib = null;
   try {
     viewLib = libRequire("warp-selector-view.js");
@@ -3564,7 +3613,7 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
       // is awaited — the panel stays repaintable and keyed between reads.
       freshLive = await git.listWorktreesAsync(repo.root, { runAsync });
     } catch (err) {
-      notify?.(`warp: cannot list worktrees: ${(err && err.message) || err}`, "error");
+      notify?.(`warp: cannot list worktrees: ${(err && (err as { message?: unknown }).message) || err}`, "error");
       return undefined;
     }
     // S3: the rows the selector offers ARE Git's listing; there is no document to
@@ -3575,7 +3624,7 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
     const freshOffered = warpOfferedCheckouts(git, freshRead, freshPrincipal, freshLive, repo.root);
     const freshActive = warpActiveIdentity(freshLive, repo.root, freshPrincipal, fromCwd);
     const freshCurrent = warpTitleEntry(git, freshOffered, freshLive, repo.root, freshActive, fromCwd);
-    const withPrincipalFlag = (principal, offered) => offered.map((entry) => ({
+    const withPrincipalFlag = (principal: any, offered: any) => offered.map((entry: any) => ({
       ...entry,
       isPrincipal: !!(principal && entry.path === principal.path),
     }));
@@ -3598,10 +3647,10 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
     // apply to the still-alive component.
     const mountEntries = withPrincipalFlag(freshPrincipal, freshOffered);
     const mountedCheckouts = warpCheckoutsWithCachedActivity(checkoutFacts, mountEntries);
-    let out;
+    let out: any;
     try {
-      out = await ctx.ui.custom(
-        (hostTui, theme, _keybindings, done) => {
+      out = await ctx.ui?.custom?.(
+        (hostTui: any, theme: any, _keybindings: unknown, done: (value?: unknown) => void) => {
           const view = viewLib.createWarpSelectorView({
             checkouts: mountedCheckouts,
             current: { name: freshCurrent.name, path: freshCurrent.path },
@@ -3609,12 +3658,12 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
             // extended list never offer the current checkout under a second
             // spelling (a symlink, a `..` segment). The same realpath-with-
             // absolute-fallback identity every other surface uses.
-            canonicalPath: (value) => {
+            canonicalPath: (value: string) => {
               const st = checkoutState(value, repo.root);
               if (st.real !== null) return st.real;
               return st.absolute !== null ? st.absolute : value;
             },
-            facts: checkoutFacts ? (checkoutPath) => checkoutFacts.facts(checkoutPath).then(warpFactsForView) : undefined,
+            facts: checkoutFacts ? (checkoutPath: string) => checkoutFacts.facts(checkoutPath).then(warpFactsForView) : undefined,
             reload,
             helpers,
             theme,
@@ -3710,11 +3759,11 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
 // toggle: the switch belongs to the Pi session, so it must exist even
 // while the worktree tools themselves are unregistered. Hosts without
 // commands simply skip it.
-function registerWarpCommand(pi) {
+function registerWarpCommand(pi: WarpHost | null | undefined) {
   if (typeof pi?.registerCommand !== "function") return;
   pi.registerCommand("warp", {
     description: "Move this session to another checkout of the project: pick from a selector, or warp <name>",
-    handler: async (args, ctx) => {
+    handler: async (args: string | undefined, ctx: WarpContext) => {
       const notify = ctx?.ui?.notify;
       const raw = String(args ?? "").trim();
       // S5: one pending warp per session, refused on EVERY front here — the
@@ -3742,7 +3791,7 @@ function registerWarpCommand(pi) {
           notify?.(`worktree warp: ${decoded.error}; nothing was moved.`, "error");
           return;
         }
-        const moved = await executeWorktreeWarp(decoded.request.name, ctx, { handoff: decoded.request });
+        const moved = await executeWorktreeWarp(decoded.request?.name, ctx, { handoff: decoded.request });
         if (moved && moved.isError) notify?.(moved.text, "error");
         else notifyWarpCopyRefused(notify, moved);
         return;
@@ -3792,7 +3841,7 @@ function registerWarpCommand(pi) {
       try {
         live = await git.listWorktreesAsync(repo.root, { runAsync });
       } catch (err) {
-        notify?.(`warp: cannot list worktrees: ${(err && err.message) || err}`, "error");
+        notify?.(`warp: cannot list worktrees: ${(err && (err as { message?: unknown }).message) || err}`, "error");
         return;
       }
       // S3: a checkout is offered because Git lists it, not because a document
@@ -3886,12 +3935,13 @@ function registerWarpCommand(pi) {
 // an assistant message that carried tool calls and repainted every one of them as a failed `Operation
 // aborted` result. Nothing on this path may await before that decision: `ctx.abort()` fires inside the
 // call below, in the same synchronous stretch as the host's `turn_end`.
-async function warpTurnBoundary(event, ctx) {
+async function warpTurnBoundary(event: unknown, ctx: WarpContext | null | undefined): Promise<void> {
   try {
     const lib = libRequire("worktree-warp-busy.js");
     if (!lib || typeof lib.pendingWarpTurnBoundary !== "function") return;
-    const abort = ctx && typeof ctx.abort === "function" ? () => { ctx.abort(); } : null;
-    const sawTools = Array.isArray(event?.toolResults) && event.toolResults.length > 0;
+    const abort = ctx && typeof ctx.abort === "function" ? () => { ctx.abort?.(); } : null;
+    const toolResults = (event as { toolResults?: unknown } | null | undefined)?.toolResults;
+    const sawTools = Array.isArray(toolResults) && toolResults.length > 0;
     await lib.pendingWarpTurnBoundary({ abort, sawTools });
   } catch {
     // A turn boundary must never break the host.
@@ -3927,12 +3977,12 @@ function registerWarpPieces() {
   registerPiece("odd-worktree/warp/turn_end", {
     id: "warp-turn-boundary",
     priority: 10,
-    run: (event, ctx) => warpTurnBoundary(event, ctx),
+    run: (event: unknown, ctx: WarpContext | null | undefined) => warpTurnBoundary(event, ctx),
   });
   registerPiece("odd-worktree/warp/session_shutdown", {
     id: "warp-session-teardown",
     priority: 10,
-    run: (event, ctx) => {
+    run: (event: unknown, ctx: WarpContext | null | undefined) => {
       forgetPendingWarp(ctx);
       forgetInFlightWarpTools();
     },
@@ -3946,7 +3996,7 @@ function registerWarpPieces() {
 // from the require cache on its FIRST call (one load, one fresh read), and a first call made from an
 // event purges mid-session — handing the next reader a fresh module and forgetting every seam a suite
 // had patched onto the old one.
-function registerWarpEntry(pi) {
+function registerWarpEntry(pi: WarpHost) {
   libRequire("modules.js");
   if (warpModulesOn !== true) return;
   // A host that refuses a registration keeps what it accepted: a refused surface costs that surface,
@@ -3974,7 +4024,7 @@ function registerWarpEntry(pi) {
   }
 }
 
-export default function (pi) {
+export default function (pi: WarpHost) {
   // Nothing of this package registers without a compatible published object, and `/warp` is a surface.
   // A slot another plugin filled with an incompatible object first ("first wins") is not one this
   // package may load on, so the command, the card and the queue stay out.

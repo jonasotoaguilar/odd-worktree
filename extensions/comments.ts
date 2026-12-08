@@ -1,10 +1,7 @@
-// @ts-nocheck
 // The `## Code comments` block of the orchestrator prompt, as its own extension.
 //
-// Plain JavaScript under a `.ts` name (`// @ts-nocheck`), like every entry, because
-// `tests/fixtures/load-extension.js` copies an entry to a scratch `.mjs` and imports it under plain
-// node. Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two
-// entries share in-memory module state and none may rely on having loaded first.
+// Pi loads each entry as an INDEPENDENT module instance, in `readdirSync` order, so no two entries
+// share in-memory module state and none may rely on having loaded first.
 //
 // It registers no `pi.on` of its own, and that is the contract. The four prompt blocks are appended
 // in ONE fixed order — the ODD worktrees rules, the CodeGraph section with the `bash` line, the
@@ -28,7 +25,9 @@ import "../lib/shell-api/api.ts";
 // The inline-comment rules ride the prompt's append-only channel, for the
 // primary session and for a `gentle-ai-worker` child only (`assets/prompts/comments/code-comments.md`).
 // `Comments+` is their only switch, so nothing here reads `ODD_WORKTREE_PROMPT`.
-function appendCommentsBlock(event) {
+// The event is the host's `before_agent_start` and this entry reads nothing in it: the block behind
+// `libRequire` owns the fields it looks at and appends its section to them.
+function appendCommentsBlock(event: unknown) {
   try {
     libRequire("comments-prompt.js").appendCommentsSection(event);
   } catch {
@@ -44,11 +43,13 @@ function registerCommentsPieces() {
   registerPiece("odd-worktree/prompt/comments", {
     id: "comments-section",
     priority: 10,
-    run: (event) => appendCommentsBlock(event),
+    run: (event: unknown) => appendCommentsBlock(event),
   });
 }
 
-export default function (pi) {
+// The host object is unused: the piece above rides this package's own channel, and the core's single
+// `before_agent_start` handler is the one that runs it.
+export default function (pi: unknown) {
   // Nothing of this package registers without a compatible published object, and a slot another plugin
   // filled with an incompatible object first ("first wins") is not one this package may load on, so
   // nothing registers.

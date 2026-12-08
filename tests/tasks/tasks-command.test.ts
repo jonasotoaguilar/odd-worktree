@@ -365,10 +365,12 @@ function withSlowGit(run) {
   });
 }
 
-// The real `tool_result` hook that captures a PR, as this extension load holds it, and the
-// `gh pr create` result it reads.
+// The real `tool_result` observation that captures a PR, as this extension load holds it, and the
+// `gh pr create` result it reads. The board's two captures are PIECES of the core's one observation —
+// `extensions/tasks.ts` registers them, the core keeps the position — so what a suite drives is that
+// observation.
 function captureOf(loaded) {
-  return loaded.hooks.find(([name, fn]) => name === 'tool_result' && fn.toString().includes('observeTasksPullRequest'))[1];
+  return loaded.hooks.find(([name, fn]) => name === 'tool_result' && fn.toString().includes('runTasksPieces("tool_result"'))[1];
 }
 
 const prResult = (number) => ({
@@ -391,7 +393,7 @@ test('a delayed PR result never completes the next card', async () => {
   assert.equal((await move(1, 'in_progress')).ok, true);
   const notices = [];
   await withSlowGit(async () => {
-    const [, capture] = loaded.hooks.find(([name, fn]) => name === 'tool_result' && fn.toString().includes('observeTasksPullRequest'));
+    const [, capture] = loaded.hooks.find(([name, fn]) => name === 'tool_result' && fn.toString().includes('runTasksPieces("tool_result"'));
     capture({ type: 'tool_result', toolName: 'bash', input: { command: 'gh pr create --fill' },
       content: [{ type: 'text', text: 'https://github.com/o/r/pull/17' }], isError: false },
     { cwd: dir, ui: { notify: (text, level) => notices.push([level, text]) },

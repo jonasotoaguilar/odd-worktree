@@ -27,7 +27,7 @@ const { test, describe, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, loadExtension, stubbedSource } = require('../fixtures/load-extension.ts');
+const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, installDefaultShellApi, loadExtension, stubbedSource } = require('../fixtures/load-extension.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -89,8 +89,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'usage.ts', 'video.ts'],
-      'exactly nine entries — the comments, files, identity, image, settings, skills, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts'],
+      'exactly ten entries — the comments, files, identity, image, settings, skills, tasks, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -217,8 +217,8 @@ describe('manifest', () => {
     assert.equal(/herdr/i.test(JSON.stringify(PKG)), false, 'the manifest claims no integration the package does not have');
     // The gate the package ships and the shell API's own script are the two globs CI runs.
     assert.equal(PKG.scripts.test,
-      "node --test $(find tests \\( -name '*.test.js' -o -name '*.test.ts' \\) -not -path 'tests/shell-api/*')",
-      'the gate runs every suite under tests/ in either language, and leaves shell-api to its own script');
+      "node --test $(find tests \\( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \\) -not -path 'tests/shell-api/*')",
+      'the gate runs every suite under tests/ in any of its three extensions, and leaves shell-api to its own script');
     assert.equal(PKG.scripts['test:shell-api'], 'node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs',
       'the shell API suite has its own script');
   });
@@ -300,6 +300,7 @@ describe('manifest', () => {
       path.join('extensions', 'image.ts'),
       path.join('extensions', 'settings.ts'),
       path.join('extensions', 'skills.ts'),
+      path.join('extensions', 'tasks.ts'),
       path.join('extensions', 'usage.ts'),
       path.join('extensions', 'video.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
@@ -1039,6 +1040,108 @@ describe('a click expands only the card it hit', () => {
     const source = fs.readFileSync(path.join(ROOT, 'extensions', 'odd-worktree-tools.ts'), 'utf8');
     for (const name of ['getToolsExpanded', 'setToolsExpanded']) {
       assert.equal(source.includes(name), false, `${name} is not on a click path: one click moves one card, and ctrl+o stays the global one`);
+    }
+  });
+});
+
+// ---- the tasks board is its own entry ----
+//
+// S4: `/tasks` and the machine around it leave the monolith. The group is the easiest one to split
+// because it shares no handler it cannot contribute a piece to: the command and its key are its own,
+// and its two captures and its claim guard are observations whose POSITION stays in the core. What
+// these cases pin is exactly that split — the core declares none of it, the entry declares all of it,
+// and the surface a person uses is unchanged: one command, one key, one observation per event.
+const CORE_ENTRY = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
+const TASKS_ENTRY = path.join(ROOT, 'extensions', 'tasks.ts');
+const BOARD_NAMES = [
+  'registerTasksCommand',
+  'bindTasksShortcut',
+  'tasksCommandHandler',
+  'observeTasksPullRequest',
+  'observeTasksIssue',
+  'guardTasksClaimedInput',
+  'tasksArrivalSnapshot',
+  'tasksCheckoutRepository',
+  'tasksSeams',
+];
+
+// The description the key carries is the one phrase the host shows for it, so a surface claim can be
+// read from the host's own record instead of from a spelling in the source.
+const isBoardKey = (shortcut) => /tasks board/i.test(String(shortcut && shortcut.options && shortcut.options.description));
+
+// The observations the core keeps for the board's pieces: one per shared event, found by the call the
+// core's own handler makes, never by the name of a function another entry declares.
+const tasksPositions = (hooks) => hooks
+  .filter(([event, handler]) => (event === 'tool_result' || event === 'input') && handler.toString().includes('runTasksPieces'))
+  .map(([event]) => event);
+
+describe('the tasks board is its own entry (S4)', () => {
+  test('the core declares none of the board, and the entry declares all of it', () => {
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const entry = fs.readFileSync(TASKS_ENTRY, 'utf8');
+    for (const name of BOARD_NAMES) {
+      assert.equal(core.includes(name), false, `the core declares no ${name}`);
+      assert.ok(entry.includes(name), `extensions/tasks.ts declares ${name}`);
+    }
+    // The POSITIONS are the core's, and they are the whole of what it keeps: one observation per
+    // shared event, which runs the pieces the entry registers in priority order.
+    assert.ok(core.includes('runTasksPieces("tool_result"'), 'the core keeps the tool_result position for the two captures');
+    assert.ok(core.includes('runTasksPieces("input"'), 'and the input position for the claim guard');
+    // The entry registers the command, its key and one piece per event, and registers no host
+    // observation of its own: a second `pi.on` would be a position Pi could load anywhere.
+    assert.equal(entry.split("pi.registerCommand('tasks'").length - 1, 1, 'the entry registers /tasks once');
+    assert.equal(entry.split("registerPiece('odd-worktree/tasks/tool_result'").length - 1, 2,
+      'the pull request capture and the issue capture are pieces of the core\'s one observation');
+    assert.equal(entry.split("registerPiece('odd-worktree/tasks/input'").length - 1, 1,
+      'and the claim guard is a piece of the other');
+    assert.equal(/pi\.on\(/.test(entry), false, 'the entry registers no observation of its own');
+  });
+
+  test('the composed package offers one board command, one board key and one observation per event', async () => {
+    const shortcuts = [];
+    const { commands, hooks } = await loadExtension({ registerShortcut: (key, options) => shortcuts.push({ key, options }) });
+    assert.equal(typeof (commands.get('tasks') || {}).handler, 'function', '/tasks is registered, and it is the board\'s handler');
+    const keys = shortcuts.filter(isBoardKey);
+    assert.equal(keys.length, 1, 'the board has exactly one key, and no entry bound a second');
+    assert.equal(typeof keys[0].key, 'string', 'and the host received the key it opens with');
+    assert.deepEqual(tasksPositions(hooks), ['tool_result', 'input'],
+      'the core keeps one observation per event for the board, and the entry adds none of its own');
+  });
+
+  // The other half of the same claim: the board is the ENTRY's. With the entry out of the load — which
+  // is what Pi does when it is not there — the core still holds the positions a later load lands in, and
+  // registers no command, no key and no piece of its own.
+  test('with the entry absent the core registers nothing of the board', async () => {
+    process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
+    const previous = globalThis[SHELL_SLOT];
+    installDefaultShellApi();
+    const commands = new Map();
+    const shortcuts = [];
+    const hooks = [];
+    const dir = scratch('odd-core-only-');
+    try {
+      const copy = path.join(dir, 'core.mjs');
+      fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
+      const factory = (await import(pathToFileURL(copy).href)).default;
+      factory({
+        registerCommand: (name, handler) => commands.set(name, handler),
+        registerShortcut: (key, options) => shortcuts.push({ key, options }),
+        registerTool: () => {},
+        registerMessageRenderer: () => {},
+        registerEntryRenderer: () => {},
+        appendEntry: () => {},
+        sendMessage: () => {},
+        registerProvider: () => {},
+        events: { emit: () => true, on: () => {}, off: () => {} },
+        on: (event, handler) => hooks.push([event, handler]),
+      });
+      assert.equal(commands.has('tasks'), false, 'no /tasks command without the entry');
+      assert.deepEqual(shortcuts.filter(isBoardKey), [], 'and no board key');
+      assert.deepEqual(tasksPositions(hooks), ['tool_result', 'input'],
+        'the positions stay, so the entry lands where the monolith ran it whenever the host loads it');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
     }
   });
 });

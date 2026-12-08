@@ -407,8 +407,8 @@ describe('the extension observation (S8)', () => {
   before(async () => {
     const loaded = await loadExtension({});
     capture = loaded.hooks.find(([name, handler]) => name === 'tool_result'
-      && handler.toString().includes('observeTasksIssue'))?.[1] ?? null;
-    assert.equal(typeof capture, 'function', 'the extension registers the issue capture on tool_result');
+      && handler.toString().includes('runTasksPieces("tool_result"'))?.[1] ?? null;
+    assert.equal(typeof capture, 'function', 'the core keeps one tool_result observation that runs the board\'s issue capture');
   });
 
   const claimedCard = async (file, owner, input = { title: 'Work in flight', createIssue: true }) => {

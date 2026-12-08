@@ -93,8 +93,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts', 'worktree.ts'],
-      'exactly thirteen entries — the cards, CodeGraph, comments, files, identity, image, settings, skills, tasks, usage, video and worktree groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts', 'warp.ts', 'worktree.ts'],
+      'exactly fourteen entries — the cards, CodeGraph, comments, files, identity, image, settings, skills, tasks, usage, video, warp and worktree groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -1603,6 +1603,185 @@ describe('the worktree group is its own entry (S4)', () => {
       // this process left there, and this load added nothing to it.
       assert.deepEqual(piecesOf(channel).map((piece) => [piece.id, piece.priority]), before,
         'and it registers no refusal of its own: every piece on the channel is the entry\u2019s');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+});
+
+// ---- the warp group is its own entry ----
+//
+// `/warp` moves the SESSION, and everything it needs for that leaves the monolith together: the
+// handoff token and the queue that re-dispatches it, the busy state it waits for, the pending-changes
+// question, `performWorktreeWarp`, the selector and the create panel, the delete confirmation, and the
+// queued line's own entry renderer. What the core keeps is the POSITION of the two moments the group
+// shares with another surface — `turn_end`, where the issues rail already re-syncs, and
+// `session_shutdown`, where the session's own state is torn down — beside the one host API the queue
+// dispatches through, which is `lib/extension-support/warp-handoff.ts`.
+const WARP_ENTRY = path.join(ROOT, 'extensions', 'warp.ts');
+
+// What the ENTRY declares: the move, the token it is queued as, the queue and its row, the question,
+// the selector, the create and the delete.
+const WARP_ENTRY_NAMES = [
+  'performWorktreeWarp',
+  'executeWorktreeWarp',
+  'registerWarpCommand',
+  'registerWarpMessageRenderer',
+  'registerWarpQueueEntryRenderer',
+  'runWarpSelectorLoop',
+  'warpCreateAndEnter',
+  'warpDeleteCheckout',
+  'prepareWarpHandoff',
+  'decodeWarpHandoff',
+  'dispatchWarpHandoff',
+  'warpPendingGate',
+  'warpQueuePending',
+  'warpNoteToolExecution',
+  'forgetPendingWarp',
+  'forgetInFlightWarpTools',
+  'askWarpDirtyChoice',
+  'setWarpDirtyAsker',
+  'warpOfferedCheckouts',
+  'warpSteeringPainter',
+  'warpAppendQueueEntry',
+  'noteWarpDiscovery',
+  'warpDiscoveryCache',
+];
+
+// The checkout LIFECYCLE the warp runs is `lib/worktree/`'s, reached by name: the entry holds no copy
+// of what the two agent tools run, and the two fronts are called where they sit.
+const WARP_FRONTS = ['worktreeCreateFront', 'worktreeCloseFront'];
+const WARP_LIFECYCLE_NAMES = ['executeWorktreeCreate', 'executeWorktreeClose', 'runPortedWorktreeCreate', 'checkoutSessionGuard'];
+
+// The position the core keeps for one shared event, found by the call the core's own handler makes —
+// never by the name of a function another entry declares.
+const warpPositions = (hooks, event) => hooks
+  .filter(([name, handler]) => name === event && handler.toString().includes('runWarpPieces'))
+  .map(([name]) => name);
+
+// The core alone, as the host would run it with the warp entry absent: the fake host carries every
+// member this package registers through, and what came back is what the host received.
+async function loadCoreWithoutWarp() {
+  const commands = new Map();
+  const tools = new Map();
+  const messageRenderers = new Map();
+  const entryRenderers = new Map();
+  const hooks = [];
+  const copy = path.join(scratch('odd-warp-core-only-'), 'core.mjs');
+  fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
+  const factory = (await import(pathToFileURL(copy).href)).default;
+  factory({
+    registerCommand: (name, handler) => { commands.set(name, handler); },
+    registerShortcut: () => {},
+    registerTool: (tool) => { tools.set(tool.name, tool); },
+    registerToolRenderer: () => {},
+    registerMessageRenderer: (type, renderer) => { messageRenderers.set(type, renderer); },
+    registerEntryRenderer: (type, renderer) => { entryRenderers.set(type, renderer); },
+    appendEntry: () => {},
+    sendMessage: () => {},
+    registerProvider: () => {},
+    events: { emit: () => true, on: () => {}, off: () => {} },
+    on: (event, handler) => { hooks.push([event, handler]); },
+  });
+  return { commands, tools, messageRenderers, entryRenderers, hooks };
+}
+
+describe('the warp group is its own entry (S4)', () => {
+  test('the core declares none of the group, and the entry declares all of it', () => {
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const entry = fs.readFileSync(WARP_ENTRY, 'utf8');
+    for (const name of WARP_ENTRY_NAMES) {
+      assert.equal(declares(core, name), false, `the core declares no ${name}`);
+      assert.ok(entry.includes(name), `extensions/warp.ts declares ${name}`);
+    }
+    for (const name of WARP_LIFECYCLE_NAMES) {
+      assert.equal(declares(entry, name), false, `the entry holds no copy of ${name}`);
+    }
+    for (const name of WARP_FRONTS) {
+      assert.ok(entry.includes(`${name}()`), `the entry reaches the checkout lifecycle through ${name}()`);
+    }
+    // The POSITIONS are the core's and they are the whole of what it keeps: one `runWarpPieces` call per
+    // event the group shares with another surface. A handler of the entry's own could not promise the
+    // place it has to land in, because Pi loads entries in `readdirSync` order.
+    assert.equal(declares(core, 'runWarpPieces'), true, 'the core runs the pieces in its own positions');
+    assert.ok(core.includes('runWarpPieces("turn_end"'), 'the turn boundary keeps the core\u2019s turn_end position');
+    assert.ok(core.includes('runWarpPieces("session_shutdown"'), 'and the teardown the core\u2019s shutdown position');
+    // The entry registers the surfaces and the pieces, and NO observation of either shared event.
+    assert.equal(entry.split('pi.registerCommand("warp"').length - 1, 1, 'the entry registers /warp once');
+    assert.equal(entry.split('pi.registerMessageRenderer("worktree-warp"').length - 1, 1,
+      'and the one visible confirmation, the warp card, once');
+    assert.equal(entry.split('pi.registerEntryRenderer(WARP_QUEUE_ENTRY_TYPE').length - 1, 1,
+      'and the durable queued line\u2019s renderer once');
+    assert.equal(entry.split('registerPiece("odd-worktree/warp/turn_end"').length - 1, 1,
+      'the turn boundary is a piece of the core\u2019s `turn_end` observation');
+    assert.equal(entry.split('registerPiece("odd-worktree/warp/session_shutdown"').length - 1, 1,
+      'and the teardown a piece of the core\u2019s shutdown');
+    assert.equal(/pi\.on\("turn_end"/.test(entry), false, 'the entry registers no `turn_end` observation of its own');
+    assert.equal(/pi\.on\("session_shutdown"/.test(entry), false, 'and no shutdown of its own');
+    // The one host API two entries share travels through the slot the core no longer holds: the queue
+    // re-dispatches `/warp` through the host that registered the surface, and that is the entry.
+    assert.equal(entry.split('setWarpHandoffHost(pi)').length - 1, 1, 'the entry hands the host to the queue');
+    assert.equal(core.includes('setWarpHandoffHost'), false, 'and the core hands it nothing');
+  });
+
+  test('the composed package offers the same warp surface, from the core\u2019s positions', async () => {
+    const loaded = await loadExtension({});
+    assert.ok(loaded.commands.has('warp'), 'one /warp command');
+    assert.equal(typeof loaded.commands.get('warp').handler, 'function', 'and it is the warp handler');
+    assert.deepEqual([...loaded.tools.keys()].filter((name) => /warp/i.test(name)), [],
+      'no agent surface moves the session: the command is the only front');
+    assert.ok(loaded.messageRenderers.has('worktree-warp'), 'the one visible confirmation is still the warp card');
+    assert.deepEqual([...loaded.entryRenderers.keys()].filter((type) => /warp/i.test(type)), ['odd-worktree-warp-queue'],
+      'the durable queued line keeps its own renderer, and nothing else of the warp is an entry');
+    // The pieces the entry contributes, and the positions the core asks them in.
+    const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+    assert.deepEqual(piecesOf('odd-worktree/warp/turn_end').map((piece) => [piece.id, piece.priority]),
+      [['warp-turn-boundary', 10]], 'the turn boundary is one piece of the core\u2019s turn_end');
+    assert.deepEqual(piecesOf('odd-worktree/warp/session_shutdown').map((piece) => [piece.id, piece.priority]),
+      [['warp-session-teardown', 10]], 'and the teardown one piece of its shutdown');
+    assert.deepEqual(warpPositions(loaded.hooks, 'turn_end'), ['turn_end'],
+      'the core keeps one turn_end observation for it, beside the issues rail\u2019s own work');
+    assert.deepEqual(warpPositions(loaded.hooks, 'session_shutdown'), ['session_shutdown'],
+      'and one shutdown observation, in the boundary that tears the session down');
+    // The moments nobody else answers are the entry\u2019s own registrations on the host.
+    assert.equal(loaded.hooks.filter(([name]) => name === 'agent_settled').length, 1,
+      'the settle tick is one observation, the entry\u2019s own');
+    assert.equal(loaded.hooks.filter(([name]) => name === 'tool_execution_start').length, 1,
+      'the in-flight tool counter is fed by one observation, the entry\u2019s own');
+    assert.equal(loaded.hooks.filter(([name]) => name === 'tool_execution_end').length, 1, 'and closed by one');
+    // The host the queue re-dispatches through is this load\u2019s: it crossed the entry boundary through
+    // the slot, not through a module variable one entry cannot read from another.
+    const { warpHandoffHost } = require('../../lib/extension-support/warp-handoff.ts');
+    assert.equal(warpHandoffHost(), loaded.host, 'the queue re-dispatches through the host that registered the surface');
+  });
+
+  // The other half of the same claim: the group is the ENTRY's. With the entry out of the load — which
+  // is what Pi does when it is not there — the core still holds both positions a later load lands in,
+  // and registers no warp surface and no warp observation of its own.
+  test('with the entry absent the core registers nothing of the warp, and keeps its two positions', async () => {
+    // The channel is process-wide and outlives the load that filled it, so what this case can claim is
+    // no ADDITION: the pieces an earlier load registered are still there, and this load adds none.
+    const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+    const channel = (name) => piecesOf(`odd-worktree/warp/${name}`).map((piece) => [piece.id, piece.priority]);
+    const before = { turn: channel('turn_end'), shutdown: channel('session_shutdown') };
+    assert.deepEqual(before.turn, [['warp-turn-boundary', 10]], 'an earlier load in this process registered the turn boundary');
+    const previous = globalThis[SHELL_SLOT];
+    installDefaultShellApi();
+    try {
+      const core = await loadCoreWithoutWarp();
+      assert.equal(core.commands.has('warp'), false, 'no /warp without the entry');
+      assert.equal(core.messageRenderers.has('worktree-warp'), false, 'and no warp card');
+      assert.equal(core.entryRenderers.has('odd-worktree-warp-queue'), false, 'and no queued-line renderer');
+      assert.equal(core.hooks.some(([name]) => name === 'agent_settled'), false, 'and no settle tick');
+      assert.equal(core.hooks.some(([name]) => name === 'tool_execution_start'), false, 'and no tool counter');
+      assert.equal(core.hooks.some(([name]) => name === 'tool_execution_end'), false, 'and nothing closing it');
+      assert.deepEqual(warpPositions(core.hooks, 'turn_end'), ['turn_end'],
+        'the turn_end position stays, so the entry lands where the monolith ran it whenever the host loads it');
+      assert.deepEqual(warpPositions(core.hooks, 'session_shutdown'), ['session_shutdown'],
+        'and so does the shutdown position');
+      assert.deepEqual({ turn: channel('turn_end'), shutdown: channel('session_shutdown') }, before,
+        'and it registers no piece of its own: every piece on the channels is the entry\u2019s');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];
       else globalThis[SHELL_SLOT] = previous;

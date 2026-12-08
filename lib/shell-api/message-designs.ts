@@ -236,7 +236,7 @@ function assertPreview(id: string, preview: unknown): void {
     throw new Error(
       `odd-worktree: invalid message design ${JSON.stringify(id)}: preview must be a function ` +
         "`() => ({ title, sample })` that depicts what this value draws. The customize preview is " +
-        "how the user sees what a value does, so a design that cannot show one is not offered (S7).",
+        "how the user sees what a value does, so a design that cannot show one is not offered.",
     );
   }
 }

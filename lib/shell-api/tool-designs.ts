@@ -527,7 +527,7 @@ function assertApplyFunction(subject: string, id: string, apply: unknown): void 
       `odd-worktree: invalid tool design ${JSON.stringify(id)} for ${subject}: apply must be ` +
         "a function of (lines, ctx) that returns the lines to draw. A design rewrites the rows the " +
         "host's card produced; the shell API hands a copy, isolates its throw and records it as a " +
-        "failure (S5).",
+        "failure.",
     );
   }
 }
@@ -544,7 +544,7 @@ function assertPreviewFunction(subject: string, id: string, preview: unknown): v
       `odd-worktree: invalid tool design ${JSON.stringify(id)} for ${subject}: preview must be ` +
         "a function () => ({ title, sample }) that depicts what this value draws. The customize " +
         "preview is how the user sees what a value does, so a design that cannot show one is not " +
-        "offered (S7).",
+        "offered.",
     );
   }
 }
@@ -680,7 +680,7 @@ function assertToolsAreFree(registration: NormalizedRegistration, design: ToolDe
         : `the line ${JSON.stringify(live.line.line)}`;
     const message =
       `odd-worktree: tool ${JSON.stringify(tool)} already belongs to ${current}, so design ` +
-      `${JSON.stringify(design.id)} for ${subjectOf(registration)} was refused whole (S5/D1). A tool ` +
+      `${JSON.stringify(design.id)} for ${subjectOf(registration)} was refused whole. A tool ` +
       "belongs to at most one line; register it on that line or remove the other registration.";
     recordConflict({ tool, id: design.id, kind: "line", message });
     throw new Error(message);
@@ -856,12 +856,12 @@ function assertOneScopePerClaim(
           ? `odd-worktree: design ${JSON.stringify(design.id)} for ${subjectOf(registration)} was ` +
             `refused whole: the line already carries a different scope on design ` +
             `${JSON.stringify(entry.design.id)}. One line is one switch, so every live registration of a ` +
-            "line must share the SAME scope object (S8); re-register the same (line, id) to change it."
+            "line must share the SAME scope object; re-register the same (line, id) to change it."
           : `odd-worktree: design ${JSON.stringify(design.id)} for ${subjectOf(registration)} ` +
             `was refused whole: the line already carries a different scope on tool ` +
             `${JSON.stringify(tool)} (design ${JSON.stringify(entry.design.id)}). One line is one switch ` +
             `per call of a tool, so every live registration of a line that names tool ` +
-            `${JSON.stringify(tool)} must share the SAME scope object for it (S8); a registration that ` +
+            `${JSON.stringify(tool)} must share the SAME scope object for it; a registration that ` +
             "does not name the tool does not constrain it, and re-registering the same (line, id) is " +
             "exempt. Re-register the same (line, id) to change a scope.";
       recordConflict({ tool: registration.line, id: design.id, kind: "scope", message });

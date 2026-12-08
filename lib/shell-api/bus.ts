@@ -1156,7 +1156,7 @@ function assertCardFrame(id: string, frame: unknown): void {
     if (typeof (frame as Record<string, unknown>)[member] !== "function") {
       throw new Error(
         `odd-worktree: invalid card style ${JSON.stringify(id)}: frame.${member} must be a ` +
-          "function. A style draws chrome and nothing else (S2).",
+          "function. A style draws chrome and nothing else.",
       );
     }
   }
@@ -1308,7 +1308,7 @@ function assertTransformFunction(id: string, transform: unknown): void {
     throw new Error(
       `odd-worktree: invalid transform ${JSON.stringify(id)}: transform must be a function `
         + `of (lines, ctx) that returns the lines to draw. A transform rewrites rows; the shell API `
-        + `clips them, isolates its throw and records it in the diagnostics record (S1).`,
+        + `clips them, isolates its throw and records it in the diagnostics record.`,
     );
   }
 }

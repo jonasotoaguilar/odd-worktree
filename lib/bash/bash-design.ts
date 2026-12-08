@@ -50,7 +50,7 @@ const { fileCardIdentity, FILE_CARD_TOOLS } = require('../cards/skill-odd-card.t
 // only while this line answers that this design draws the tool being drawn.
 const { JOB_TOOLS } = require('../cards/jobs-card.ts');
 const { CODEGRAPH_NATIVE_TOOL_NAMES, CODEGRAPH_TOOL } = require('../codegraph/codegraph-card.ts');
-// Every name the CodeGraph card claims — the `codegraph` tool and the four native tools — taken from
+// Every name the CodeGraph card claims — the `codegraph` tool and the six native tools — taken from
 // the card's own list so the line can never cover fewer tools than the card draws: one card, one line.
 const CODEGRAPH_TOOLS = Object.freeze([CODEGRAPH_TOOL, ...CODEGRAPH_NATIVE_TOOL_NAMES]);
 const { cardElapsed, charColumns, elapsedRow, paintFrame, rowColumns, sgrBefore, textColumns, visibleChars } = require('./bash-frame.ts');

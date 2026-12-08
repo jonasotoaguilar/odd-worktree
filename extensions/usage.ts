@@ -15,10 +15,10 @@
 // never ends early.
 //
 // The one thing this entry cannot own is the `Alert` page's switch rows: `registerAlertRows` is the
-// core's, registered beside the other `/gentle:customize` pages at load, and its `onChange` re-syncs
+// cards entry's, registered beside the other pages that entry draws at load, and its `onChange` re-syncs
 // these rows. The sync it needs sits in `lib/extension-support/usage-alert.ts`, behind a process slot
-// this entry fills at registration — a plain holder, so the core asks the question without owning an
-// answer.
+// this entry fills at registration — a plain holder, so the cards entry asks the question without owning
+// an answer.
 //
 // No module switch gates this group: no row, no source and no timer of it is behind one.
 import { libRequire } from "../lib/extension-support/lib-seam.ts";

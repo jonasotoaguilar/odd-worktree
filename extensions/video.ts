@@ -24,8 +24,8 @@ import "../lib/shell-api/api.ts";
 //   the picker that configures the four sections.
 // - THE TWO TOOLS (`video_assets`, `video_compose`) register at the FACTORY, each on its own: one
 //   refusal leaves the other, the command and every other surface of this package exactly as it was.
-// - THE FIVE LOGIN ENTRIES (`video-pexels`, `video-pixabay`, `video-freesound`, `video-azure`,
-//   `video-elevenlabs`) register from ONE `session_start` event, with `ctx.modelRegistry` handed on,
+// - THE SIX LOGIN ENTRIES (`video-pexels`, `video-pixabay`, `video-freesound`, `video-azure`,
+//   `video-elevenlabs`, `video-google`) register from ONE `session_start` event, with `ctx.modelRegistry` handed on,
 //   because `registerVideoAuth` establishes absence through that registry before it writes anything
 //   — Pi 1.8 applies a factory provider write blind, and `unregisterProvider` deletes without an
 //   owner check, so the factory must write no provider at all and nothing is ever removed.

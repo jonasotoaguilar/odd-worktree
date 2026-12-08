@@ -1,11 +1,11 @@
 // The one sync the `Alert` page's switches may ask for, behind ONE process-wide slot.
 //
 // `extensions/usage.ts` owns the peak rows above the editor: the widget binding, the one timer and the
-// sync that paints a provider's row. The switch row that shows or hides that row lives in the core
-// extension instead — `registerAlertRows`, the `Alert` page of `/gentle:customize`, registered beside
-// the other pages on the published shell API — and its `onChange` re-syncs the rows the moment the
-// human picks On or Off. Pi gives each entry its own module instances, so the sync the entry holds is
-// not reachable from the core's row, and a copy of it in the core would be a second answer to the same
+// sync that paints a provider's row. The switch row that shows or hides that row lives in the cards
+// entry instead — `registerAlertRows`, the `Alert` page of the package's own settings panel, registered
+// with the other pages the entry draws — and its `onChange` re-syncs the rows the moment the human picks
+// On or Off. Pi gives each entry its own module instances, so the sync the usage entry holds is
+// not reachable from the cards entry's row, and a copy of it there would be a second answer to the same
 // question (and a second timer).
 //
 // The slot is a plain holder and nothing else: one callback, `null` until the entry registers it. A

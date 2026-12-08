@@ -93,8 +93,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts'],
-      'exactly twelve entries — the cards, CodeGraph, comments, files, identity, image, settings, skills, tasks, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts', 'worktree.ts'],
+      'exactly thirteen entries — the cards, CodeGraph, comments, files, identity, image, settings, skills, tasks, usage, video and worktree groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -309,6 +309,9 @@ describe('manifest', () => {
       path.join('extensions', 'tasks.ts'),
       path.join('extensions', 'usage.ts'),
       path.join('extensions', 'video.ts'),
+      path.join('extensions', 'worktree.ts'),
+      path.join('lib', 'worktree', 'worktree-create-front.ts'),
+      path.join('lib', 'worktree', 'worktree-close-front.ts'),
       // The shipped `tests/` directory is scanned: this suite lives in it, and so does the
       // credential suite that once carried the deleted login name.
       path.join('tests', 'image', 'image-auth.test.ts'),
@@ -500,12 +503,22 @@ describe('registration', () => {
     // Invariant 22: Worktrees+ gates the two worktree guards; Skills+ gates the two read rules and
     // the skill-trigger refusal of invariant 34. S4 (T10b): those three handlers are
     // `extensions/skills.ts`'s now and arrive on the core's channel as pieces, so the core keeps the
-    // POSITION with ONE observation per event — two worktree guards and the one skills `tool_call`.
+    // POSITION with ONE observation per event — the one worktree observation that runs the two
+    // refusals ahead of it, then the one skills `tool_call`.
     const source = stubbedSource();
-    assert.equal(source.split('pi.on("tool_call"').length - 1, 4, 'the two worktree guards, the one skills observation that runs the skill-read guard, the whole-read rule and the trigger refusal, and the one CodeGraph observation that runs its piece');
+    assert.equal(source.split('pi.on("tool_call"').length - 1, 3, 'the one worktree observation that runs the two refusals, the one skills observation that runs the skill-read guard, the whole-read rule and the trigger refusal, and the one CodeGraph observation that runs its piece');
     assert.ok(source.includes('libRequire("skill-read-guard.js")'), 'the decision comes from lib/skill-read-guard.js');
     assert.ok(source.includes('libRequire("artifact-read-full.js")'), 'the whole-read decision comes from lib/artifact-read-full.js');
     assert.ok(source.includes('registerPiece("odd-worktree/skills/tool_call"'), 'and the worktree guards decide first because the skills handlers register as pieces of a later observation');
+    assert.ok(source.includes('registerPiece(\'odd-worktree/worktree/tool_call\''), 'while the two worktree refusals are pieces of the observation that comes before every other one');
+    // The POSITION is what the order rests on, so it is pinned as one: in the core the worktree
+    // observation is registered before the skills one and before the CodeGraph one, whichever order Pi
+    // loaded the entries in.
+    const worktreeAt = source.indexOf('runWorktreePieces("tool_call"');
+    const skillsAt = source.indexOf('runSkillPieces("tool_call"');
+    const codegraphAt = source.indexOf('runCodegraphPieces("tool_call"');
+    assert.ok(worktreeAt > 0 && skillsAt > worktreeAt && codegraphAt > worktreeAt,
+      'the worktree refusals are asked before the skills rules and before the CodeGraph join, so a call that breaks both shows the worktree sentence');
     const { commands, tools } = await loadExtension({});
     for (const gone of ['skill-read', 'skill_read', 'skill-read-guard']) {
       assert.equal(commands.has(gone), false, `the guard adds no /${gone} command`);
@@ -679,20 +692,31 @@ describe('removed surface', () => {
     // with the runner they ask. The two `oddModules` lines this filter drops are the switch itself.
     const core = fs.readFileSync(CORE_ENTRY, 'utf8');
     const cards = fs.readFileSync(CARDS_ENTRY, 'utf8');
+    const create = fs.readFileSync(CREATE_FRONT, 'utf8');
     const mentions = core.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
     assert.deepEqual(
       mentions.map((line) => line.trim()),
       [
-        'function planPortedWorktreeCodegraph(input) {',
-        'const worktreeCodegraph = libRequire("codegraph-worktree.js");',
-        'const started = worktreeCodegraph.startWorktreeCodegraph({',
-        'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
         'function runCodegraphPieces(name, event, ctx) {',
         'for (const piece of piecesOf(`odd-worktree/codegraph/${name}`)) {',
         'pi.on("tool_call", (event, ctx) => runCodegraphPieces("tool_call", event, ctx));',
         'pi.on("tool_result", (event, ctx) => runCodegraphPieces("tool_result", event, ctx));',
       ],
-      'the CodeGraph references in the core are the create\u2019s post-create step and the two observations whose position the core keeps',
+      'the CodeGraph references in the core are the two observations whose position the core keeps and the channel they ask',
+    );
+    // The create's own post-create step went with the worktree group (S4), and it is still the same step:
+    // the checkout `worktree_create` produced is prepared for CodeGraph in the background, through the same
+    // init/seed/index/sync decision and not through `lib/worktree/worktree-hooks.ts`. It lives in the front
+    // the tool and the panel's create both run.
+    assert.deepEqual(
+      create.split('\n').filter((line) => /codegraph/i.test(line.replace(/\/\/.*$/, ''))).map((line) => line.trim()),
+      [
+        'function planPortedWorktreeCodegraph(input) {',
+        'const worktreeCodegraph = require("../codegraph/codegraph-worktree.ts");',
+        'const started = worktreeCodegraph.startWorktreeCodegraph({',
+        'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
+      ],
+      'the create front keeps the one post-create CodeGraph step, unchanged',
     );
     // The two positions the core keeps are this file's contract, and each is asked behind the switch
     // read at registration, so a piece a previous load left behind can never speak.
@@ -724,8 +748,9 @@ describe('removed surface', () => {
     const create = tools.get('worktree_create').parameters;
     assert.ok(create.properties.base, 'worktree_create has a base parameter');
     // The host's schema builder is a shim in this harness, so optionality is read where it is
-    // declared: `base` goes through `opt(...)` like `copy_changes`, `odd` and `branch` do not.
-    const source = fs.readFileSync(path.join(ROOT, 'extensions', 'odd-worktree-tools.ts'), 'utf8');
+    // declared: `base` goes through `opt(...)` like `copy_changes`, `odd` and `branch` do not. The
+    // declaration is the worktree entry's now (S4), so the claim is read there.
+    const source = fs.readFileSync(WORKTREE_ENTRY, 'utf8');
     assert.match(source, /\n    base: opt\(Type\.String\(/, 'base is optional: nothing changes without it');
     assert.doesNotMatch(source, /\n    (odd|branch): opt\(/, 'odd and branch stay required');
     assert.match(tools.get('worktree_create').description, /`base`/, 'the description names it');
@@ -1267,8 +1292,8 @@ describe('the CodeGraph wiring is its own entry (S4)', () => {
         events: { emit: () => true, on: () => {}, off: () => {} },
         on: (event, handler) => hooks.push([event, handler]),
       });
-      assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'],
-        'no native CodeGraph tool is registered without the entry: the two worktree tools are the core\u2019s own');
+      assert.deepEqual([...tools.keys()].sort(), [],
+        'no tool is registered without the entry: both worktree tools are extensions/worktree.ts\u2019s now');
       const cardClaims = resolvers.filter((resolver) => ['codegraph', 'explore_code', 'symbol_search', 'callers_of', 'impact_of', 'changed_tests', 'run_tests']
         .some((tool) => resolver(tool, () => UNCLAIMED_CHAIN) !== UNCLAIMED_CHAIN));
       assert.deepEqual(cardClaims, [], 'and no CodeGraph card: that registration is the entry\u2019s, outside the switch');
@@ -1409,6 +1434,175 @@ describe('the card and design registrations are their own entry (S4)', () => {
       assert.deepEqual(pageIds(shellApi), [], 'and neither the Tools page nor the Alert page');
       assert.equal(promptRepaintSeam().request, before,
         'and the repaint seam is left as it was: what a repaint is belongs to the prompt card');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+});
+
+// ---- the worktree group is its own entry ----
+//
+// S4: the two agent tools, the resolution behind them and the two refusals leave the monolith. What the
+// core keeps is the POSITION of `tool_call` — ONE observation, registered before every other entry's
+// pieces, because the guards must refuse before anything else decides — and Pi loads entries in
+// `readdirSync` order with separate module instances, so a handler of the group's own could not promise
+// that place. The checkout lifecycle has TWO callers: the two tools and the `/warp` panel's own create
+// and delete. A module of one entry cannot reach another's scope, so the front both run is `lib/`'s —
+// `lib/worktree/worktree-create-front.ts` and `lib/worktree/worktree-close-front.ts`, moved out of the
+// core verbatim. These cases pin the split: the core declares none of the group, the entry and its two
+// fronts declare all of it, the composed package offers the same two tools and the same refusals in the
+// same order, and the core alone offers neither.
+const WORKTREE_ENTRY = path.join(ROOT, 'extensions', 'worktree.ts');
+const CREATE_FRONT = path.join(ROOT, 'lib', 'worktree', 'worktree-create-front.ts');
+const CLOSE_FRONT = path.join(ROOT, 'lib', 'worktree', 'worktree-close-front.ts');
+
+// What the ENTRY declares: the two tool definitions, their two handlers, the renderers they carry and
+// the two refusals — the surface `Worktrees+` gates.
+const WORKTREE_ENTRY_NAMES = [
+  'executePortedWorktreeCreate',
+  'executePortedWorktreeList',
+  'worktreeCreateTool',
+  'worktreeListTool',
+  'worktreeToolRenderers',
+  'guardWorktreeBashCall',
+  'guardWorktreeWriteCall',
+  'WRITE_GUARD_TOOLS',
+];
+// What each front declares: the create the panel and the tool both run, and the close both remove with.
+const CREATE_FRONT_NAMES = ['executeWorktreeCreate', 'runPortedWorktreeCreate', 'planPortedWorktreeSetup', 'planPortedWorktreeCodegraph', 'resolveCreateBase', 'panelChangesSelection'];
+const CLOSE_FRONT_NAMES = ['executeWorktreeClose', 'resolveCheckoutByName', 'principalForName', 'checkoutSessionGuard', 'liveIdentities', 'warpDeleteIdentity'];
+
+// The docs the two fronts read their lib neighbours with: a plain relative `require`, because a lib
+// module may not reach the entry-side seam.
+const frontRequiresLib = (source) => /libRequire\s*\(/.test(source) === false;
+
+// The observation the core keeps for the guards' pieces: one per shared event, found by the call the
+// core's own handler makes, never by the name of a function another entry declares.
+const worktreePositions = (hooks) => hooks
+  .filter(([event, handler]) => event === 'tool_call' && handler.toString().includes('runWorktreePieces'))
+  .map(([event]) => event);
+
+// `git worktree add` is refused from the command TEXT alone, in any cwd and with nothing on disk, so a
+// case can prove the composed chain still refuses through the one observation the core keeps.
+const WORKTREE_ADD = '`git worktree add` did not run: create the ODD\'s checkout with `worktree_create`.';
+const addInvocation = { toolName: 'bash', input: { command: 'git worktree add ../odd-b' } };
+
+// The host's own round trip over a composed load: every `tool_call` handler in turn, the first answer
+// being the answer the host sees.
+async function callToolThrough(hooks, event, cwd) {
+  for (const [name, handler] of hooks) {
+    if (name !== 'tool_call') continue;
+    const answer = await handler(event, { cwd });
+    if (answer !== undefined) return answer;
+  }
+  return undefined;
+}
+
+// A name a module DECLARES: the core still calls the fronts' functions by name (that is how its own
+// `/warp` reaches them), so the claim of the split is that the declarations left, not the mentions.
+const declares = (source, name) => new RegExp(`(?:^|\\n)\\s*(?:async\\s+)?(?:function|const|let|var)\\s+${name}\\b`).test(source);
+
+describe('the worktree group is its own entry (S4)', () => {
+  test('the core declares none of the group, and the entry and its two fronts declare all of it', () => {
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const entry = fs.readFileSync(WORKTREE_ENTRY, 'utf8');
+    const create = fs.readFileSync(CREATE_FRONT, 'utf8');
+    const close = fs.readFileSync(CLOSE_FRONT, 'utf8');
+    for (const name of WORKTREE_ENTRY_NAMES) {
+      assert.equal(declares(core, name), false, `the core declares no ${name}`);
+      assert.ok(entry.includes(name), `extensions/worktree.ts declares ${name}`);
+    }
+    for (const name of CREATE_FRONT_NAMES) {
+      assert.equal(declares(core, name), false, `the core declares no ${name}`);
+      assert.ok(create.includes(name), `lib/worktree/worktree-create-front.ts declares ${name}`);
+    }
+    for (const name of CLOSE_FRONT_NAMES) {
+      assert.equal(declares(core, name), false, `the core declares no ${name}`);
+      assert.ok(close.includes(name), `lib/worktree/worktree-close-front.ts declares ${name}`);
+    }
+    // The POSITION is the core's, and it is the whole of what it keeps: one observation, which runs the
+    // pieces the entry registers in priority order.
+    assert.ok(core.includes('runWorktreePieces("tool_call"'), 'the core keeps the tool_call position for the two refusals');
+    // The entry registers the two tools and two pieces, reads its lib modules at registration, and
+    // registers no host observation of its own: a second `pi.on` would be a position Pi could load
+    // anywhere, and the guards must refuse before any other entry's pieces.
+    assert.equal(entry.split('pi.registerTool(worktreeCreateTool)').length - 1, 1, 'the entry registers worktree_create once');
+    assert.equal(entry.split('pi.registerTool(worktreeListTool)').length - 1, 1, 'and worktree_list once');
+    assert.equal(entry.split("registerPiece('odd-worktree/worktree/tool_call'").length - 1, 2,
+      'the bash refusal and the write refusal are pieces of the core\u2019s one observation');
+    assert.equal(/pi\.on\("tool_call"/.test(entry), false, 'the entry registers no `tool_call` observation of its own');
+    assert.equal(entry.split('pi.on("session_start"').length - 1, 1,
+      'the one host event it does own is the startup discovery scan, which nobody else\u2019s answer depends on');
+    // The order of the two refusals is the order the monolith registered them in: the destructive command
+    // first, the write second, so a call that would break both shows the command refusal.
+    const bashAt = entry.indexOf("id: 'worktree-bash-guard'");
+    const writeAt = entry.indexOf("id: 'worktree-write-guard'");
+    assert.ok(bashAt > 0 && writeAt > bashAt, 'the bash refusal is registered before the write refusal');
+    // The fronts carry moved code, not an entry-side reach: no `libRequire` in either.
+    assert.ok(frontRequiresLib(create), 'the create front reaches its lib neighbours with a relative require');
+    assert.ok(frontRequiresLib(close), 'and so does the close front');
+  });
+
+  test('the composed package offers the same two tools and the same refusals, from one position', async () => {
+    const { tools, hooks } = await loadExtension({});
+    for (const name of ['worktree_create', 'worktree_list']) {
+      assert.equal(typeof (tools.get(name) || {}).execute, 'function', `${name} is registered, and it is the worktree handler`);
+      assert.equal(tools.get(name).renderShell, 'self', `${name} still frames its own card`);
+    }
+    assert.deepEqual(worktreePositions(hooks), ['tool_call'],
+      'the core keeps one observation for the two refusals, and the entry adds none of its own');
+    // The pieces the entry contributed, in the order they run: the command refusal first.
+    const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+    assert.deepEqual(piecesOf('odd-worktree/worktree/tool_call').map((piece) => [piece.id, piece.priority]),
+      [['worktree-bash-guard', 10], ['worktree-write-guard', 20]],
+      'the one channel holds both refusals, in the monolith\u2019s order');
+    // And the refusal itself, through the composed chain: the same sentence, from the same text rule.
+    assert.deepEqual(await callToolThrough(hooks, addInvocation, ROOT), { block: true, reason: WORKTREE_ADD },
+      'the composed package still refuses `git worktree add` with the worktree sentence');
+    assert.equal(await callToolThrough(hooks, { toolName: 'bash', input: { command: 'git status' } }, ROOT), undefined,
+      'and lets an ordinary command through');
+  });
+
+  // The other half of the same claim: the group is the ENTRY's. With the entry out of the load — which is
+  // what Pi does when it is not there — the core still holds the position a later load lands in, and
+  // registers neither tool and no refusal of its own.
+  test('with the entry absent the core registers neither tool and adds no refusal', async () => {
+    // The channel is process-wide and outlives the load that filled it, so what this case can claim is
+    // no ADDITION: the pieces an earlier load registered are still there, and this load adds none.
+    const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+    const channel = 'odd-worktree/worktree/tool_call';
+    const before = piecesOf(channel).map((piece) => [piece.id, piece.priority]);
+    assert.ok(before.length > 0, 'an earlier load in this process registered the two refusals');
+    const previous = globalThis[SHELL_SLOT];
+    installDefaultShellApi();
+    const tools = new Map();
+    const hooks = [];
+    const dir = scratch('odd-worktree-core-only-');
+    try {
+      const copy = path.join(dir, 'core.mjs');
+      fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
+      const factory = (await import(pathToFileURL(copy).href)).default;
+      factory({
+        registerCommand: () => {},
+        registerShortcut: () => {},
+        registerTool: (tool) => tools.set(tool.name, tool),
+        registerToolRenderer: () => {},
+        registerMessageRenderer: () => {},
+        registerEntryRenderer: () => {},
+        appendEntry: () => {},
+        sendMessage: () => {},
+        registerProvider: () => {},
+        events: { emit: () => true, on: () => {}, off: () => {} },
+        on: (event, handler) => hooks.push([event, handler]),
+      });
+      assert.deepEqual([...tools.keys()].sort(), [], 'neither worktree tool without the entry');
+      assert.deepEqual(worktreePositions(hooks), ['tool_call'],
+        'the position stays, so the entry lands where the monolith ran it whenever the host loads it');
+      // The core registers no refusal of its own: the channel it asks holds what an earlier load in
+      // this process left there, and this load added nothing to it.
+      assert.deepEqual(piecesOf(channel).map((piece) => [piece.id, piece.priority]), before,
+        'and it registers no refusal of its own: every piece on the channel is the entry\u2019s');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];
       else globalThis[SHELL_SLOT] = previous;

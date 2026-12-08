@@ -25,6 +25,9 @@ const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = requ
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
 const SKILLS = path.join(ROOT, 'extensions', 'skills.ts');
+// The worktree refusals are `extensions/worktree.ts`'s pieces now, so the entry that registers them has
+// to be part of the load for the precedence case to have anything to be first WITH.
+const WORKTREE = path.join(ROOT, 'extensions', 'worktree.ts');
 
 const savedEnv = { libDir: process.env.GENTLE_WORKTREE_LIB_DIR, shellApi: globalThis[SHELL_SLOT] };
 after(() => {
@@ -100,17 +103,24 @@ describe('the skills observations keep the monolith position whatever order the 
   const cwd = os.tmpdir();
 
   for (const [label, order] of [
-    ['skills first', [SKILLS, CORE]],
-    ['core first', [CORE, SKILLS]],
+    ['skills first', [SKILLS, WORKTREE, CORE]],
+    ['core first', [CORE, SKILLS, WORKTREE]],
   ]) {
     test(`${label}: one observation per event, and the worktree guard still decides first`, async () => {
       const hooks = await withGhPath('present', () => loadInOrder(order));
-      // The mechanism itself: the core keeps ONE `tool_call` observation for the whole group, so an
-      // entry that registered three of its own could not move the position. `Skills+` On adds it;
-      // `Worktrees+` On adds the two guards before it (and, wherever the CodeGraph CLI is installed,
-      // its own observation after them).
+      // The mechanism itself: the core keeps ONE `tool_call` observation per group, so an entry that
+      // registered handlers of its own could not move the position. With `Codegraph+` off this load has
+      // two — the worktree one and the skills one — and the worktree entry contributes no third.
       const toolCalls = hooks.filter(([name]) => name === 'tool_call').length;
-      assert.ok(toolCalls >= 3, `the two worktree guards and the one skills observation are all here, got ${toolCalls}`);
+      assert.ok(toolCalls >= 2, `the one worktree observation and the one skills observation are both here, got ${toolCalls}`);
+      // Both worktree refusals ride the first of those, in the order the monolith registered them, so
+      // the precedence below is two pieces of one observation and never a second position.
+      const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+      assert.deepEqual(
+        piecesOf('odd-worktree/worktree/tool_call').map((piece) => [piece.id, piece.priority]),
+        [['worktree-bash-guard', 10], ['worktree-write-guard', 20]],
+        'the command refusal and the write refusal are pieces of the observation that comes first',
+      );
 
       // The skills half is LIVE in this order, not merely absent: a call only the skill-read rule
       // refuses is refused with its own sentence. Without this, the precedence case below would pass
@@ -130,12 +140,19 @@ describe('the skills observations keep the monolith position whatever order the 
   }
 
   test('both orders leave the host the same shape: the same event list and the same answers', async () => {
-    const skillsFirst = await withGhPath('present', () => loadInOrder([SKILLS, CORE]));
-    const coreFirst = await withGhPath('present', () => loadInOrder([CORE, SKILLS]));
+    const skillsFirst = await withGhPath('present', () => loadInOrder([SKILLS, WORKTREE, CORE]));
+    const coreFirst = await withGhPath('present', () => loadInOrder([CORE, SKILLS, WORKTREE]));
+    // The one hook whose place is its own load's is the worktree entry's discovery `session_start`: it
+    // is nobody else's event and nobody's answer depends on where it lands, so it is held aside. Every
+    // other hook — the core's and the skills entry's, the two `tool_call` observations included —
+    // lands in the same order in both loads, and neither entry adds a position to a shared event.
+    const discovery = ([name, handler]) => name === 'session_start' && handler.toString().includes('runStartupDiscovery');
+    assert.equal(skillsFirst.filter(discovery).length, 1, 'the worktree entry owns exactly one discovery handler');
+    assert.equal(coreFirst.filter(discovery).length, 1, 'in either load order');
     assert.deepEqual(
-      skillsFirst.map(([name]) => name),
-      coreFirst.map(([name]) => name),
-      'the hooks land in the same order and the skills entry adds none of its own',
+      skillsFirst.filter((hook) => !discovery(hook)).map(([name]) => name),
+      coreFirst.filter((hook) => !discovery(hook)).map(([name]) => name),
+      'the hooks land in the same order, and no entry adds a position of its own to a shared event',
     );
     for (const event of [SKILL_ONLY, BOTH]) {
       assert.deepEqual(await refuse(skillsFirst, bash(event), cwd), await refuse(coreFirst, bash(event), cwd), event);

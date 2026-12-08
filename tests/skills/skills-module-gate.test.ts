@@ -20,14 +20,17 @@ const { LIB_DIR, SHELL_SLOT, defaultShellApi, stubbedSource, withGhPath } = requ
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
 const SKILLS = path.join(ROOT, 'extensions', 'skills.ts');
+// The two worktree refusals are `extensions/worktree.ts`'s pieces now, so the entry that registers them
+// loads with the other two: `Worktrees+` On is what puts them behind the core's one observation.
+const WORKTREE = path.join(ROOT, 'extensions', 'worktree.ts');
 
 const SKILL_ONLY = 'cat skills/x/SKILL.md';
 const WORKTREE_ONLY = 'git worktree add ../odd-b';
 
 /**
- * The core and the skills entry loaded in that order, each against the store value handed to it:
- * what a load sees is read in the factory, so `modulesPerEntry[i]` is the switch the entry at
- * position `i` registers under.
+ * The core, the skills entry and the worktree entry loaded in that order, each against the store value
+ * handed to it: what a load sees is read in the factory, so `modulesPerEntry[i]` is the switch the entry
+ * at position `i` registers under.
  */
 async function loadWithSwitches(modulesPerEntry) {
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
@@ -53,7 +56,7 @@ async function loadWithSwitches(modulesPerEntry) {
       sendMessage: () => {},
       on: (event, handler) => { hooks.push([event, handler]); },
     };
-    for (const [index, entryPath] of [CORE, SKILLS].entries()) {
+    for (const [index, entryPath] of [CORE, SKILLS, WORKTREE].entries()) {
       current = { worktrees: true, skills: true, ...modulesPerEntry[index] };
       const copy = path.join(dir, `${index}-${path.basename(entryPath, '.ts')}.mjs`);
       fs.writeFileSync(copy, stubbedSource(entryPath));
@@ -79,8 +82,17 @@ async function refuse(hooks, command) {
 
 test('Skills+ gates the pieces themselves, not only the observation that runs them', async () => {
   // The core read `Skills+` On, so the group's ONE `tool_call` observation is registered...
-  const off = await withGhPath('present', () => loadWithSwitches([{ skills: true }, { skills: false }]));
-  assert.ok(off.filter(([name]) => name === 'tool_call').length >= 3, 'the two worktree guards and the core observation are registered');
+  const off = await withGhPath('present', () => loadWithSwitches([{ skills: true }, { skills: false }, { worktrees: true }]));
+  // Two observations, not three: the worktree refusals are pieces of ONE (`extensions/worktree.ts`), so
+  // `Worktrees+` On adds that one and the skills group adds its own.
+  assert.ok(off.filter(([name]) => name === 'tool_call').length >= 2, `the worktree observation and the core observation are registered, got ${off.filter(([name]) => name === 'tool_call').length}`);
+  // ...and both worktree refusals ride the first of them, in the order the monolith registered them.
+  const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
+  assert.deepEqual(
+    piecesOf('odd-worktree/worktree/tool_call').map((piece) => [piece.id, piece.priority]),
+    [['worktree-bash-guard', 10], ['worktree-write-guard', 20]],
+    'the two refusals of the worktree half are pieces of the observation that comes first',
+  );
   // ...and the entry read it Off, so nothing of the group answered: a reader of a skill file passes,
   // which is what `Skills+` Off has always meant — no read rule, no refusal, no prompt text.
   assert.equal(await refuse(off, SKILL_ONLY), undefined, 'the skill-read refusal registers with the piece, not with the observation');
@@ -89,7 +101,7 @@ test('Skills+ gates the pieces themselves, not only the observation that runs th
 
   // With both halves On the same call IS refused, so the case above proves the gate and not a broken
   // registration.
-  const on = await withGhPath('present', () => loadWithSwitches([{ skills: true }, { skills: true }]));
+  const on = await withGhPath('present', () => loadWithSwitches([{ skills: true }, { skills: true }, { worktrees: true }]));
   const answer = await refuse(on, SKILL_ONLY);
   assert.equal(answer?.block, true, 'the skill-read guard is live with Skills+ On');
   assert.ok(answer.reason.includes('skills/x/SKILL.md'), `and names the file it read: ${answer.reason}`);

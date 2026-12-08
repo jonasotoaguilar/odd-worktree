@@ -11,6 +11,9 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { SHELL_SLOT, defaultShellApi, loadExtension } = require('../fixtures/load-extension.ts');
+// The channel the two worktree refusals are pieces of (`lib/extension-support/process-slot.ts`): what a
+// load contributes is read here, because the pieces live on a process-wide slot rather than on the host.
+const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
 
 // The prompt assertions below read the extension's own `before_agent_start`, which honors these
 // two switches from the ambient environment: a suite that ran inside a subagent child (or under
@@ -107,9 +110,16 @@ describe('Worktrees+', () => {
     assert.equal(off.commands.has('warp'), false);
     assert.equal(off.messageRenderers.has('worktree-warp'), false);
     assert.doesNotMatch(await promptOf(off, []), /## ODD worktrees/);
-    // Worktrees+ gates the two worktree guards and nothing else, now that the read rules are
-    // the `Skills+` half.
-    assert.equal(toolCallHandlers(on) - toolCallHandlers(off), 2);
+    // Worktrees+ gates the two worktree refusals, and nothing else now that the read rules are the
+    // `Skills+` half. They are ONE `tool_call` observation since the group left the monolith
+    // (`extensions/worktree.ts`), which runs the two refusals as pieces in the order the monolith
+    // registered them, so what the module adds at registration is that one observation.
+    assert.equal(toolCallHandlers(on) - toolCallHandlers(off), 1, 'one observation, which runs the bash refusal and the write refusal in that order');
+    assert.deepEqual(
+      piecesOf('odd-worktree/worktree/tool_call').map((piece) => [piece.id, piece.priority]),
+      [['worktree-bash-guard', 10], ['worktree-write-guard', 20]],
+      'and both refusals ride it, the command refusal first',
+    );
     // The two read rules are their own module, and the CodeGraph wiring adds ONE `tool_call`
     // observation of its own, and only where its CLI is installed — so neither answer is this
     // half's.

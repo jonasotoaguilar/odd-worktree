@@ -50,6 +50,9 @@ const {
   stubbedSource,
   withGhPath,
 } = require('../fixtures/load-extension.ts');
+// The channel the two worktree refusals are pieces of (`lib/extension-support/process-slot.ts`): the
+// host receives ONE observation for them, so what that observation will run is read from the slot.
+const { piecesOf } = require('../../lib/extension-support/process-slot.ts');
 
 const CWD = '/odd-session-wiring/checkout';
 const ENTRY_TYPE = 'odd-worktree.odd-touch';
@@ -461,7 +464,14 @@ describe('the module switch and the neighbouring observations', () => {
       publishShellApi({ skills: true, worktrees: true, codegraph: true });
       const loaded = await loadModule();
       const results = await fire(loaded, 'tool_call', writeEvent(), ctxOf());
-      assert.ok(results.length >= 4, 'the guards are all still there');
+      assert.ok(results.length >= 3, 'the observations are all still there');
+      // ...and the two worktree refusals ride the first of them: one observation per event is the
+      // core's contract, and both pieces are on it, the command refusal before the write one.
+      assert.deepEqual(
+        piecesOf('odd-worktree/worktree/tool_call').map((piece) => [piece.id, piece.priority]),
+        [['worktree-bash-guard', 10], ['worktree-write-guard', 20]],
+        'the guards are all still there, behind the one observation that runs them',
+      );
       for (const result of results) assert.equal(result, undefined, 'nothing blocks a write on an odd document');
       assert.deepEqual(touches(loaded), [], 'a call that has not finished is not a touch');
     });

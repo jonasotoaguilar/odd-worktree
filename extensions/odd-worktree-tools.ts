@@ -32,8 +32,6 @@
 // annotations), so the test copy-to-.mjs loading pattern keeps working under
 // plain node.
 
-import { Type } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-coding-agent";
 // S2/S4 (native-shell API T5): the shell API is THIS PACKAGE'S OWN CODE (`lib/shell-api/`), not a
 // second plugin. Importing it publishes the frozen API object at
 // `Symbol.for("odd-worktree/shell-api/v1")` at MODULE LOAD — before any `session_start`,
@@ -49,7 +47,7 @@ import { libModule, libRequire, libRunner } from "../lib/extension-support/lib-s
 import { issuesSidebarShellApi, subscribeShellReady } from "../lib/extension-support/shell-api.ts";
 import { oddChildSession, toolCwd } from "../lib/extension-support/context.ts";
 import { resolveCardMetrics, setCardMetricsOverride } from "../lib/extension-support/card-metrics.ts";
-import { checkoutState, isLiveGitRecord, notGitRepositoryLine } from "../lib/extension-support/checkouts.ts";
+import { checkoutState, notGitRepositoryLine } from "../lib/extension-support/checkouts.ts";
 import { diffDesignSeam } from "../lib/extension-support/diff-design-seam.ts";
 import { openExternalSuspended } from "../lib/extension-support/host-terminal.ts";
 import { filesSessionWorktreeRoots as sessionWorktreeRootsOf, setFilesAgentLoader, setFilesTuiLoader } from "../lib/extension-support/files-seams.ts";
@@ -57,9 +55,8 @@ import { oddAssociatedNames, oddSessionRecord, replaceOddAssociated, requestOddS
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
 import { sessionContext, setSessionContext } from "../lib/extension-support/session-context.ts";
 import { skillTriggerSessionSlot } from "../lib/extension-support/skill-trigger-session.ts";
-import { advanceStartupEpoch, awaitPendingStartupTasks, beginStartupTask, startStartupTasks, startupTaskLive, trackStartupTask } from "../lib/extension-support/startup-tasks.ts";
+import { advanceStartupEpoch, awaitPendingStartupTasks, startStartupTasks, trackStartupTask } from "../lib/extension-support/startup-tasks.ts";
 import { setWarpHandoffHost, warpHandoffHost } from "../lib/extension-support/warp-handoff.ts";
-import { memoizedDefaultBranch, memoizedRepoIdentity } from "../lib/extension-support/worktree-git-caches.ts";
 import { createRequire } from "node:module";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -82,70 +79,19 @@ function setWarpTuiLoader(loader) {
   warpTuiLoader = loader;
 }
 
-// Realpath identities of live checkouts, for symlink-transparent
-// liveness: a registry row that reaches a live checkout through a
-// symlink shares its realpath even though the spellings differ. Built
-// through checkoutState: a git entry contributes only when something
-// exists there AND it is a directory, so a hand-deleted checkout git
-// still records never makes a row live. Relative list paths (never
-// expected from git) resolve against the repository root, never the
-// process cwd.
-function liveIdentities(listed, repoRoot) {
-  const ids = new Set();
-  for (const entry of listed || []) {
-    if (!entry || typeof entry.path !== "string" || entry.path.length === 0) continue;
-    const st = checkoutState(entry.path, repoRoot);
-    if (!st.exists || !st.isDirectory) continue;
-    if (st.real !== null) ids.add(st.real);
-    else if (st.absolute !== null) ids.add(st.absolute);
-  }
-  return ids;
+// The checkout lifecycle these tools run is `lib/worktree/`'s, because `/warp` runs the same code
+// from another entry and Pi gives every entry its own module instances: the create front holds the
+// plan, the hooks and the registry chain; the close front holds the removal and the readings around
+// it. What remains here is how this file reaches them — the lib seam, like every other lib module —
+// with the names its call sites always used, and the switch the close front's guard answers with.
+function worktreeCreateFront() {
+  return libRequire("worktree-create-front.js");
 }
 
-// Marks a TypeBox property optional. Production `Type` is the full TypeBox
-// export, but older test doubles stub only the constructors the tools
-// needed; falling back to the bare schema keeps the module loadable there
-// while production still gets true optionals. (The string-or-array `Union`
-// helper went with the `worktree_warp` tool's `changes` option, T6/S3.)
-function opt(schema) {
-  if (Type && typeof Type.Optional === "function") return Type.Optional(schema);
-  return schema;
+function worktreeCloseFront() {
+  return libRequire("worktree-close-front.js");
 }
 
-// Thread identity source precedence (which source won is returned in
-// `source` so callers and tests can tell):
-//  1. GENTLE_WORKTREE_THREAD environment override (tests).
-//  2. The Pi host session id via ctx.sessionManager.getSessionId() — the
-//     documented accessor on the session manager. Never invented, never
-//     guessed.
-function resolveThread(ctx) {
-  const override = process.env.GENTLE_WORKTREE_THREAD;
-  if (typeof override === "string" && override.length > 0) {
-    return { thread: override, source: "env:GENTLE_WORKTREE_THREAD" };
-  }
-  let id;
-  try {
-    id = ctx && ctx.sessionManager && typeof ctx.sessionManager.getSessionId === "function"
-      ? ctx.sessionManager.getSessionId()
-      : undefined;
-  } catch {
-    id = undefined;
-  }
-  if (typeof id === "string" && id.length > 0) {
-    return { thread: id, source: "session:getSessionId" };
-  }
-  return { thread: undefined, source: "none" };
-}
-
-function textResult(text, details, isError) {
-  const result = { content: [{ type: "text", text }], details };
-  if (isError) result.isError = true;
-  return result;
-}
-
-function errorResult(text, details) {
-  return textResult(text, details || {}, true);
-}
 
 // The visible text of a TOOL result — the shape `textResult`/`errorResult`
 // build: `{ content: [{ type: "text", text }] }`. A warp failure is a
@@ -163,52 +109,6 @@ function toolResultText(result) {
     .join("\n");
 }
 
-// S19 bounded agent text: short ordered lines in the warp moved/to
-// spirit. Branch names, paths and session ids reach the transcript
-// through these builders only, cleaned by the shared warpClean helper
-// (defined below; hoisted) so the text and the card never drift into
-// two notions of cleaning. Failure texts are untouched and stay
-// byte-identical. `slugOf` mirrors lib/worktree/worktree-git.ts slugifyBranch —
-// the flattened slug the listing prints and warp accepts — so the agent
-// text and the card agree without a new import. (Named slugPart: slugOf
-// already names the git-backed resolver further below.)
-function slugPart(branch) {
-  try {
-    const slug = String(branch ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    return slug === '' ? 'worktree' : slug;
-  } catch {
-    return 'worktree';
-  }
-}
-
-// S6: a create result names the checkout and where it landed — never an
-// issue or ODD association, which this tool no longer accepts, verifies or
-// records. `alreadyExists` keeps the historical no-op wording: a thread that
-// already owns the checkout gets that checkout back, stated as such.
-function createSuccessText(branch, target, alreadyExists) {
-  const name = warpClean(branch, 'worktree');
-  const head = alreadyExists === true
-    ? `created: ${slugPart(branch)} · ${name} · already exists`
-    : `created: ${slugPart(branch)} · ${name}`;
-  return [head, `path: ${warpClean(target, '(unknown path)')}`].join('\n');
-}
-
-// Warnings are already summarized prose, but a hook can hand over a child's
-// stderr: the create text keeps the one-fact-per-line shape by folding every
-// warning onto a single escape-free line, exactly like the card does.
-function warningRow(warning) {
-  const text = String(warning ?? '')
-    .replace(/\x1b\[[0-9;]*m|\x1b\]8;;.*?\x07/g, '')
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return text.length > 0 ? `warning: ${text}` : null;
-}
-
-function closeSuccessText(branch, branchKept) {
-  const name = warpClean(branch, 'worktree');
-  return `removed: ${slugPart(branch)} · ${name}\n${branchKept === false ? 'branch deleted' : 'branch kept'}`;
-}
 
 // Warp message card wiring: the warp is a COMMAND, so its one visible
 // confirmation is the `worktree-warp` custom message renderer built on
@@ -260,458 +160,11 @@ function resolveWorktreeCardHelpers() {
   return worktreeCardAutoHelpers;
 }
 
-// The one sentence every `changes` refusal uses for the accepted forms, so the
-// create cannot drift into describing three different contracts.
-const CHANGES_FORMS = 'pass \"all\" to copy every pending change, \"none\" to create the worktree from the '
-  + 'commit with nothing copied, or an explicit list of checkout-relative file paths';
-
-// S2: the base of a NEW branch — LOCAL `main`, or nothing.
-//
-// The create used to seed a new branch from whatever `HEAD` the invoking
-// checkout had checked out, so a session running inside a linked worktree put
-// its own unmerged commits into a branch described as a fresh worktree. The
-// base is now the commit `refs/heads/main` points at, read with one fixed argv
-// on the async runner (never a shell string, never a blocking child).
-//
-// There is NO fallback: a repository without a local `main` (a plain
-// `git init` lands on `master`, a project may use another trunk, a bare clone
-// has no local branches) refuses the create before anything is written, and the
-// refusal names the missing base. The resolved base rides back as
-// `{source: 'main', ref: 'main', commit}` so the answer states what it used;
-// null means "no local main" and every caller treats it as a refusal.
-async function resolveCreateBase(runGit, repo) {
-  try {
-    const out = await runGit("git", ["rev-parse", "--verify", "--quiet", "refs/heads/main^{commit}"], { cwd: repo.root });
-    if (out && out.status === 0) {
-      const commit = String(out.stdout || "").trim();
-      if (commit.length > 0) return { source: "main", ref: "main", commit };
-    }
-  } catch {
-    // An unreadable ref means no base; the caller refuses in plain words.
-  }
-  return null;
-}
-
-// S1/S4: the `/warp` panel's create front.
-//
-// The panel is a SECOND caller of the same create, never a second create: the plan,
-// the refusals, the hook chain, the one-document write, the registry row, the setup
-// runner and the session registration are the ported ones below. The one thing the
-// panel keeps of its own is the selection a human can make instead of the tool's
-// boolean — a list of checkout-relative paths carried by the existing
-// lib/worktree/worktree-changes.ts transfer once the checkout exists, reported on its own line.
-//
-// One owner per mode, so exactly one line reaches the human:
-//   - "copy everything" becomes `copy_changes: true`, and the ported hook copies and
-//     prints the ported `copy_changes:` line;
-//   - a path list plans and executes with `copy_changes: false`, so the ported hook
-//     never runs the copy (and never prints its line), and the panel's transfer prints
-//     its own `copied:` / `copy_changes (paths):` line instead.
-function panelChangesSelection(changesLib, raw) {
-  // The panel's own selection is optional: omitted means the commit is copied as-is.
-  if (raw === undefined || raw === null) return { ok: true, mode: 'none', paths: [] };
-  // The panel's documented value set includes the word "none" (lib/worktree/worktree-changes.ts
-  // keeps its own contract, where "none" is spelled by omission), so it is adapted
-  // here instead of widening a helper the warp also uses.
-  if (typeof raw === 'string' && raw.trim() === 'none') return { ok: true, mode: 'none', paths: [] };
-  if (typeof raw === 'string' && raw.trim() === 'all') return { ok: true, mode: 'all', paths: [] };
-  let selection;
-  try {
-    selection = changesLib.normalizeChangesSelection(raw);
-  } catch (err) {
-    selection = { ok: false, error: (err && err.message) || String(err) };
-  }
-  if (!selection || selection.ok !== true) {
-    let shown = 'an unusable value';
-    try {
-      shown = JSON.stringify(raw);
-    } catch {
-      // A value that cannot even be printed is still refused, never echoed.
-    }
-    return {
-      ok: false,
-      error: `invalid changes selection ${shown}: ${CHANGES_FORMS} (${(selection && selection.error) || 'unusable value'}; nothing was created)`,
-    };
-  }
-  return selection;
-}
-
-async function executeWorktreeCreate(params, ctx, opts) {
-  const changesLib = libRequire('worktree-changes.js');
-  const branch = params ? params.branch : undefined;
-  const selection = panelChangesSelection(changesLib, params ? params.changes : undefined);
-  if (selection.ok !== true) return errorResult(selection.error, { branch });
-  return runPortedWorktreeCreate(
-    {
-      request: {
-        odd: params ? params.odd : undefined,
-        branch,
-        // S18: only "copy everything" becomes the boolean the ported hook owns; a path
-        // list travels through the panel's own transfer below.
-        copy_changes: selection.mode === 'all',
-      },
-      selection,
-      // A completion notice belongs to the caller that asked for one: the panel
-      // supplies the UI a human is watching, the tool front supplies none.
-      notify: opts && typeof opts.notify === 'function' ? opts.notify : null,
-    },
-    ctx,
-  );
-}
-
-// ---- worktree_create (S1, S4) ----
-//
-// The checkout decisions live in lib/worktree/worktree-create.ts (plan, execute, view), the
-// preparation chain in lib/worktree/worktree-hooks.ts, the setup plan and its background task
-// in lib/worktree/worktree-setup.ts plus lib/worktree/worktree-setup-runner.ts, and the one ownership
-// rule in lib/worktree/worktree-registry.ts (the canonical directory, no document). This front
-// only joins them: it resolves the canonical main worktree through the package's own
-// Git seam, refuses with the ported sentence untouched, and prints the fixed lines the
-// view built.
-
-// The ported cores answer `{code, stdout}`; the package's one Git seam is the
-// fixed-argv async runner, so this adapter is the only place the two shapes meet and
-// every create-side child is awaited instead of blocking the host event loop.
-function portedGitSeam(runAsync) {
-  return async (cwd, args) => {
-    const answer = await runAsync("git", args, cwd);
-    return {
-      code: answer && typeof answer.status === "number" ? answer.status : 1,
-      stdout: answer && typeof answer.stdout === "string" ? answer.stdout : "",
-    };
-  };
-}
-
-// S20/S22 (ported): the setup chain resolved from the closed table and STARTED as
-// this package's own tracked task (lib/worktree/worktree-setup-runner.ts). S4 gives this
-// package no configuration file, so setup belongs to every create. The runner owns the
-// child, its log under the system temp directory and the completion notice; this front
-// only starts it. No state is persisted anywhere (S1/S3): a create never waits for an
-// install, prints no setup line and never reports a state it cannot back. The tool
-// call supplies no `notify`: an agent's result is its report, so a create fires no UI
-// notification the call did not ask for.
-async function planPortedWorktreeSetup(input) {
-  const runner = libRequire("worktree-setup-runner.js");
-  return runner.startWorktreeSetup({
-    path: input.path,
-    name: input.name,
-    sessionId: input.sessionId,
-    copiedChanges: input.copiedChanges,
-    // The completion notice belongs to the caller that asked for one: the panel
-    // supplies the UI a human is watching, the tool supplies none.
-    ...(typeof input.notify === "function" ? { notify: input.notify } : {}),
-  });
-}
-
-// S2 (create-codegraph-index): the created checkout's own CodeGraph index is prepared
-// BESIDE the setup chain, in the background and never awaited. This is NOT a hook of
-// lib/worktree/worktree-hooks.ts: that chain is awaited, reaches the world only through its
-// seams and each of its records is part of the create's result, while this step answers
-// nothing the create prints. lib/codegraph/codegraph-worktree.ts decides init/seed/index/sync
-// itself through the module the session wiring already uses, and refuses without the
-// CLI, on the documented opt-out and in a read-only role. A preparation that fails is
-// never a failed create.
-function planPortedWorktreeCodegraph(input) {
-  try {
-    const worktreeCodegraph = libRequire("codegraph-worktree.js");
-    const started = worktreeCodegraph.startWorktreeCodegraph({
-      cwd: input.path,
-      env: process.env,
-      // The notice belongs to the caller that asked for one: the panel supplies the UI a
-      // human is watching, the tool supplies none and so is never notified. The module
-      // speaks the CodeGraph notice shape `{ text, level }` (the one lib/codegraph/codegraph-session.ts
-      // uses); a create's caller supplies Pi's `(text, level)`, so this is where the two
-      // shapes meet and nothing is delivered as an object a UI cannot print.
-      ...(typeof input.notify === "function"
-        ? { notify: (notice) => input.notify(notice && notice.text, notice && notice.level) }
-        : {}),
-    });
-    // The caller never waits. The promise is joined only so a rejection cannot surface as
-    // an unhandled one; the module's own answer never rejects either.
-    if (started && started.settled && typeof started.settled.then === "function") {
-      started.settled.then(() => {}, () => {});
-    }
-    return started ? started.started === true : false;
-  } catch {
-    // A preparation that cannot even be started never fails a create.
-    return false;
-  }
-}
-
-/**
- * S1: the whole create, from the canonical main worktree to the printed view.
- *
- * Every refusal is the ported one, returned verbatim: the plan validates the request
- * before anything is written, and nothing here rewrites its sentence. The create owns
- * the same holders the source branch owns — the checkout, the preparation hooks and
- * the session registration — so the line `worktree register in session` only prints
- * when that registration really happened. No record and no registry row is written:
- * the directory the checkout lands in is the only record there is.
- *
- * `input.request` is the ported call (`odd`, `branch`, `copy_changes`).
- * `input.selection` is the PANEL's own selection (`undefined` on the tool front):
- * `{mode: 'none'|'all'|'paths', paths: []}`. A boolean "copy everything" still belongs
- * to the ported `copy_changes` hook, so only `paths` reaches the panel's transfer.
- * `input.notify` is the completion notice a caller asked for; the tool asks for none.
- */
-async function runPortedWorktreeCreate(input, ctx) {
-  const git = libRequire("worktree-git.js");
-  const create = libRequire("worktree-create.js");
-  const hooks = libRequire("worktree-hooks.js");
-  const registry = libRequire("worktree-registry.js");
-  const sessionRegister = libRequire("session-worktree-register.js");
-  const selection = input.selection;
-  const changesLib = selection === undefined ? null : libRequire("worktree-changes.js");
-  const notify = typeof input.notify === "function" ? input.notify : null;
-  const request = input.request || {};
-  const cwd = toolCwd(ctx);
-  const branch = request.branch;
-  const runAsync = libRunner(git);
-  const portedGit = portedGitSeam(runAsync);
-
-  // A create is attributed in the session registration, so one without a session
-  // identity is refused before anything exists on disk.
-  const createdBy = resolveThread(ctx).thread;
-  if (!createdBy) {
-    return errorResult("cannot resolve thread identity: set GENTLE_WORKTREE_THREAD or run inside a Pi session", { branch });
-  }
-
-  let repo;
-  try {
-    repo = await git.repoIdentityAsync(cwd, { runAsync });
-  } catch {
-    return errorResult(create.WORKTREE_NOT_A_REPOSITORY, { tool: "worktree_create" });
-  }
-  // The canonical main worktree decides the destination AND runs the create, so a
-  // session standing in a linked worktree still creates beside the clone.
-  const listing = await portedGit(cwd, ["worktree", "list", "--porcelain"]);
-  const liveEntries = registry.parseWorktreePorcelain(listing.code === 0 ? listing.stdout : "");
-  const main = liveEntries[0];
-  if (main === undefined) return errorResult(`could not list the worktrees of ${repo.root}`, { branch });
-  let mainRoot = main.path;
-  try {
-    mainRoot = fs.realpathSync(main.path);
-  } catch {
-    // Git's own spelling is all it answered.
-  }
-
-  // S11 (warp-branch-field): one ODD is one worktree, so a create for an ODD
-  // that already owns one refuses by saying THAT — the answer is "work there",
-  // never "pick another odd". Only a LIVE checkout of this clone earns this
-  // sentence: a plain directory at the destination keeps the core's own
-  // `worktree path already exists` refusal below, untouched. Read-only, so the
-  // refusal happens before anything is written.
-  if (typeof create.isWorktreeSegment === "function" && create.isWorktreeSegment(request.odd)) {
-    let destination = null;
-    try {
-      destination = create.worktreeDestinationPath(mainRoot, request.odd);
-    } catch {
-      destination = null;
-    }
-    if (destination !== null) {
-      const target = checkoutState(destination, repo.root);
-      const targetId = target.real !== null ? target.real : target.absolute;
-      const owner = targetId === null ? undefined : liveEntries.find((entry) => {
-        const state = checkoutState(entry.path, repo.root);
-        const id = state.real !== null ? state.real : state.absolute;
-        return id !== null && id === targetId;
-      });
-      if (owner !== undefined) {
-        return errorResult(
-          `odd ${request.odd} already has a worktree: ${owner.path}\nUse that worktree instead of creating another.`,
-          { branch, odd: request.odd },
-        );
-      }
-    }
-  }
-
-  // The panel's own selection is PREFLIGHTED read-only, before the plan writes anything:
-  // an unknown file refuses with nothing created, exactly as this front always did.
-  // The copy itself still runs after the checkout exists (below).
-  if (selection !== undefined && selection.mode === "paths") {
-    let source;
-    try {
-      source = await changesLib.summarizeChanges(cwd, { git });
-    } catch (err) {
-      source = { ok: false, error: (err && err.message) || String(err) };
-    }
-    if (!source || source.ok !== true) {
-      return errorResult(
-        `cannot read the pending changes of ${cwd}: ${(source && source.error) || "unknown error"} (nothing was created)`,
-        { branch },
-      );
-    }
-    let matched;
-    try {
-      matched = changesLib.matchSelection(source, "paths", selection.paths);
-    } catch (err) {
-      matched = { ok: false, error: (err && err.message) || String(err) };
-    }
-    if (!matched || matched.ok !== true) {
-      return errorResult(`${(matched && matched.error) || "invalid changes selection"} (nothing was created)`, { branch });
-    }
-  }
-
-  const decision = await create.planWorktreeCreate(
-    {
-      odd: request.odd,
-      branch,
-      // S18: the boolean mode belongs to the ported hook; a path list travels on the
-      // panel's own line instead, so the plan never carries both at once.
-      copy_changes: request.copy_changes === true,
-      base: request.base,
-    },
-    { mainRoot },
-    { git: portedGit, exists: (target) => fs.existsSync(target) },
-  );
-  // S1: a refused plan is the result, sentence for sentence.
-  if (decision.ok === false) return errorResult(decision.error.message, { branch });
-
-  // S3/S4: no document, no row, no record. The checkout exists at
-  // `<repo-name>-worktrees/<odd>`, and that path is the whole record: the panel, the
-  // `warp` resolver and a later list all derive this checkout from it.
-  const execution = await create.executeWorktreeCreatePlan({
-    plan: decision.plan,
-    git: portedGit,
-  });
-  if (execution.ok === false) return errorResult(execution.error.message, { path: decision.plan.path });
-
-  // S19: the hooks run once the worktree exists and before the output is rendered.
-  // Nothing here throws: a failing hook is reported by its own outcome, so a create
-  // that succeeded is never reported as failed.
-  const hooksResult = await hooks.runWorktreeHooks({
-    mainRoot,
-    // S18: `copy_changes` copies the uncommitted delta of the checkout the call was
-    // made in — the session's own checkout, which is not necessarily the canonical
-    // main worktree — so a session standing on another branch copies its own line of
-    // work instead of main's. `mainRoot` still feeds the main-relative steps.
-    changesRoot: cwd,
-    path: decision.plan.path,
-    odd: decision.plan.odd,
-    copyChanges: decision.plan.copyChanges,
-    configPath: hooks.worktreeHooksFilePath(repo.commonDir),
-    seams: {
-      git: portedGit,
-      kind: async (target) => {
-        try {
-          const stats = await fs.promises.lstat(target);
-          if (stats.isSymbolicLink()) return "symlink";
-          return stats.isDirectory() ? "directory" : "file";
-        } catch {
-          return undefined;
-        }
-      },
-      readdir: async (target) => {
-        try { return await fs.promises.readdir(target); } catch { return []; }
-      },
-      readText: async (target) => {
-        try { return await fs.promises.readFile(target, "utf8"); } catch { return undefined; }
-      },
-      copyFile: (from, to) => fs.promises.copyFile(from, to),
-      mkdir: async (target) => { await fs.promises.mkdir(target, { recursive: true }); },
-      symlink: (target, link, type) => fs.promises.symlink(target, link, type),
-      platform: process.platform,
-    },
-  });
-
-  // S18 (panel only): the explicitly selected paths travel through the shared
-  // lib/worktree/worktree-changes.ts transfer ONCE the checkout exists, and after the hooks so
-  // nothing they linked or copied is overwritten by a stale read of the source. The
-  // boolean mode never reaches here: the tool's `copy_changes` and the panel's "copy
-  // everything" are the ported hook's, so one owner runs per mode.
-  let panelCopy = null;
-  let panelCopyError = null;
-  if (selection !== undefined && selection.mode === "paths") {
-    let outcome;
-    try {
-      outcome = await changesLib.copyChanges(
-        { from: cwd, to: decision.plan.path, selectMode: "paths", selection: selection.paths },
-        { git },
-      );
-    } catch (err) {
-      outcome = { ok: false, error: (err && err.message) || String(err) };
-    }
-    if (!outcome || outcome.ok !== true) {
-      panelCopyError = (outcome && outcome.error) || "cannot copy the selected changes";
-    } else {
-      panelCopy = {
-        files: outcome.files,
-        added: outcome.added,
-        deleted: outcome.deleted,
-        paths: Array.isArray(outcome.copied) ? outcome.copied.slice() : [],
-      };
-    }
-  }
-
-  // S17: only a registration that really happened may claim it did.
-  const registered = await sessionRegister.registerSessionWorktree(ctx, decision.plan.path);
-  // S21 (ported): the copied count decides whether a lockfile flag may stay frozen.
-  // Only one owner ever copied, so the two counts can never both be non-zero.
-  const hookCopied = hooksResult.results.find((result) => result.name === "copy_changes")?.copyChanges?.copied ?? 0;
-  const copiedChanges = hookCopied + (panelCopy === null ? 0 : panelCopy.files);
-  // S1/S3: the chain is started and left behind; it persists no state, so nothing here
-  // waits for it and the create prints no setup line.
-  await planPortedWorktreeSetup({
-    path: decision.plan.path,
-    // The checkout IS the ODD, so that is the name the setup reports.
-    name: decision.plan.odd,
-    sessionId: createdBy,
-    copiedChanges,
-    notify,
-  });
-  // S2 (create-codegraph-index): the checkout is prepared for CodeGraph after the hooks
-  // and the setup chain were started, so the index sees the final tree. Not awaited, and
-  // it adds no line or field to the answer below.
-  planPortedWorktreeCodegraph({ path: decision.plan.path, notify });
-
-  const view = create.worktreeCreateView({
-    plan: decision.plan,
-    registered,
-    hooks: hooksResult.results,
-  });
-  // The panel's transfer reports on ITS OWN line, never the ported `copy_changes:` one
-  // (that line belongs to the boolean mode): a reader sees one line naming the mode
-  // that ran. A failure still names the checkout the human now owns.
-  if (panelCopyError !== null) {
-    return errorResult(
-      `${view.text}\ncopy_changes (paths): ${panelCopyError}`,
-      { ...view.details, copyError: panelCopyError },
-    );
-  }
-  if (panelCopy !== null) {
-    return textResult(
-      `${view.text}\ncopied: ${panelCopy.files} file${panelCopy.files === 1 ? "" : "s"}, +${panelCopy.added}/-${panelCopy.deleted}`,
-      { ...view.details, copied: panelCopy },
-      false,
-    );
-  }
-  // No renderer is wired to this shape yet: the text and its details are the result,
-  // and the card is a later task.
-  return textResult(view.text, view.details, false);
-}
-
-// ---- S5: the two tools' own cards ----
-//
-// Both tool definitions render their call and result through
-// lib/worktree/worktree-cards.ts, the renderer that draws on the substrate of
-// lib/cards/shell-card.ts (S5). The host seam is `renderCall` / `renderResult` on a
-// ToolDefinition registered through `defineTool` + `pi.registerTool`
-// (@earendil-works/pi-coding-agent `dist/core/extensions/types.d.ts`).
-//
-// The text measurement those cards need (`visibleWidth`, `truncateToWidth`,
-// `wrapTextWithAnsi`) belongs to @earendil-works/pi-tui and is resolved INSIDE
-// the hook, never imported at load: this package ships no node_modules, and the
-// test loader stubs only the two package import lines. When the host has no such
-// module the same hooks answer PLAIN TEXT — the tool's own call name and its own
-// result text — so a missing TUI package only costs the frame, never the answer,
-// and nothing can throw while the extension loads.
-//
-// The measurement itself sits on the process-wide slot in
-// `lib/extension-support/card-metrics.ts`: the file card, the message cards, the jobs,
-// image and CodeGraph cards and the CodeGraph session ask for the SAME measurement from
-// entries of their own, and a module variable here would be one measurement per entry.
-let worktreeToolCardsCache;
-
+// The measurement the four cards this file still registers render with (`file-card-resolver`,
+// `jobs-card-resolver`, the image card and the message cards), and the seam a suite injects. The two
+// worktree tool cards left with their tools (`extensions/worktree.ts`), which reads the SAME slot
+// through its own resolver: `lib/extension-support/card-metrics.ts` is process-wide, so one
+// injection reaches every card of the package.
 /** The measurement seam tests inject; `undefined` restores the runtime lookup. */
 function setWorktreeToolCardMetrics(metrics) {
   setCardMetricsOverride(metrics);
@@ -744,1167 +197,7 @@ function resolveWorktreeToolCardMetrics() {
 }
 
 // One factory per metrics identity, so a render never rebuilds the cards. The
-// cards need no host handle: expansion is each card's own choice, kept in the
-// render context's row state, and the host's `ctrl+o` flag arrives on that same
-// context.
-function worktreeCardRenderer(toolName, metrics) {
-  const cached = worktreeToolCardsCache;
-  if (cached === undefined || cached.metrics !== metrics) {
-    const cards = libRequire("worktree-cards.js").createWorktreeCards({ metrics });
-    worktreeToolCardsCache = { metrics, cards };
-  }
-  return worktreeToolCardsCache.cards.renderer(toolName);
-}
 
-function plainTextComponent(text) {
-  const lines = String(text).split("\n");
-  return {
-    render() { return lines; },
-    invalidate() {},
-  };
-}
-
-// The heading the plain fallback shows: the tool's own name plus the one
-// argument that changes what it does, in the same words the card's detail uses.
-function worktreeCallPlainText(toolName, args) {
-  const value = args !== null && typeof args === "object" ? args : {};
-  const detail = toolName === "worktree_create"
-    ? (typeof value.branch === "string" && value.branch.length > 0 ? ` ${value.branch}` : "")
-    : (value.all === true ? " all" : "");
-  return `${toolName.replace("_", " ")}${detail}`;
-}
-
-/** The two render hooks one tool definition carries, bound to that tool's card. */
-function worktreeToolRenderers(toolName) {
-  return {
-    // The card frames itself in both styles; without this the host wraps every tool in its own filled box, and a neon
-    // frame drawn inside it is two designs at once.
-    renderShell: "self",
-    renderCall(args, theme, context) {
-      const metrics = resolveWorktreeToolCardMetrics();
-      if (metrics !== null) {
-        try {
-          return worktreeCardRenderer(toolName, metrics).renderCall(args, theme, context);
-        } catch {
-          // The card is presentation; the call is never lost to it.
-        }
-      }
-      return plainTextComponent(worktreeCallPlainText(toolName, args));
-    },
-    renderResult(result, options, theme, context) {
-      const metrics = resolveWorktreeToolCardMetrics();
-      if (metrics !== null) {
-        try {
-          return worktreeCardRenderer(toolName, metrics).renderResult(result, options, theme, context);
-        } catch {
-          // The card is presentation; the tool's own answer is never lost to it.
-        }
-      }
-      return plainTextComponent(toolResultText(result));
-    },
-  };
-}
-
-/** S1: the `worktree_create` tool's own front — the ported request and nothing else. */
-async function executePortedWorktreeCreate(params, ctx) {
-  return runPortedWorktreeCreate({
-    request: {
-      odd: params ? params.odd : undefined,
-      branch: params ? params.branch : undefined,
-      copy_changes: params ? params.copy_changes === true : false,
-      // Only the agent tool carries a base; the panel's create never does.
-      base: params ? params.base : undefined,
-    },
-  }, ctx);
-}
-
-const worktreeCreateTool = defineTool({
-  name: "worktree_create",
-  label: "Worktree Create",
-  // S1: no `exposure`, so the host's `direct` stands and a bare call resolves.
-  // `codemode` put the tool behind `tools.worktree_create(...)` inside a script
-  // while its sibling `worktree_list` stayed direct, and the prompt names both
-  // bare: the asymmetry is what a bare call reported as "Tool not found".
-  description: "Create a Git worktree for this clone at <repo-parent>/<repo-name>-worktrees/<odd>, starting from the base branch (main when it exists, or the branch `base` names). `odd` names the ODD this worktree serves and is REQUIRED: it IS the checkout's directory name. The branch is created with the worktree when it does not exist and checked out when it is free; no command ever passes --force. `copy_changes` carries the uncommitted changes of the checkout the call was made from — not necessarily the canonical main checkout — and that source checkout keeps them.",
-  parameters: Type.Object({
-    odd: Type.String({ description: "The ODD this worktree serves, and the name of its directory under <repo-name>-worktrees. One path segment (letters, digits, dash, underscore, dot). It need not exist as a file." }),
-    branch: Type.String({ description: "The branch this worktree works on. It is created with the worktree when it does not exist and checked out when it is free." }),
-    base: opt(Type.String({ description: "The branch the new branch starts from, instead of main: for example `dev` in a git-flow repository, or a feature branch to resume from. A local branch is used first, then `origin/<base>`. Omitted, the base is main as always. It only applies when the branch is created: with an existing branch it is refused." })),
-    copy_changes: opt(Type.Boolean({ description: "Omitted or false copies nothing. true carries the uncommitted changes of the checkout the call was made from — the one the session stands in, not necessarily the main checkout — staged and unstaged plus untracked non-ignored files, into the new worktree; the source checkout keeps them." })),
-  }),
-  ...worktreeToolRenderers("worktree_create"),
-  async execute(toolCallId, params, signal, onUpdate, ctx) {
-    return executePortedWorktreeCreate(params || {}, ctx);
-  },
-});
-
-// ---- worktree_list (S2, S3) ----
-//
-// Git's own listing is the whole answer: which checkouts exist and which branch each
-// one holds. lib/worktree/worktree-registry.ts adds the one rule Git does not carry — which of
-// them this package created, by the canonical
-// `<repo-parent>/<repo-name>-worktrees/<odd>` directory — and lib/worktree/worktree-list.ts
-// decides what a reader sees. This front only feeds them. The listing is READ-ONLY:
-// it reads no document (there is none), writes nothing and prunes nothing.
-
-async function executePortedWorktreeList(params, ctx) {
-  const git = libRequire("worktree-git.js");
-  const list = libRequire("worktree-list.js");
-  const cwd = toolCwd(ctx);
-  const runAsync = libRunner(git);
-
-  let repo;
-  try {
-    repo = await git.repoIdentityAsync(cwd, { runAsync });
-  } catch {
-    return errorResult(`not a git repository: ${cwd}`, { tool: "worktree_list" });
-  }
-  let entries;
-  try {
-    entries = await git.listWorktreesAsync(repo.root, { runAsync });
-  } catch (err) {
-    return errorResult(`could not list the worktrees of ${repo.root}: ${(err && err.message) || err}`, { tool: "worktree_list" });
-  }
-  const main = entries[0];
-  if (main === undefined) return errorResult(`could not list the worktrees of ${repo.root}`, { tool: "worktree_list" });
-  // The canonical main root decides the directory a checkout must live in to be one
-  // of ours, so a session standing in a linked worktree still lists the same set.
-  let mainRoot = main.path;
-  try {
-    mainRoot = fs.realpathSync(main.path);
-  } catch {
-    // Git's own spelling is all it answered.
-  }
-  // Git keeps the administrative record of a checkout deleted outside Pi and marks
-  // it prunable, so the record and the directory disagree and the row would name a
-  // checkout nothing sits at. Invariant 11 settles it: one that does not exist is
-  // simply not listed. The same `isLiveGitRecord` predicate the create and the close
-  // pre-check already trust decides it, so the listing keeps no second opinion.
-  const listed = [main, ...entries.slice(1).filter((entry) => isLiveGitRecord(entry, repo.root))];
-  const view = list.worktreeListView({
-    entries: listed,
-    mainRoot,
-    project: path.basename(mainRoot),
-    all: params && params.all === true,
-  });
-  return textResult(view.text, view.details, false);
-}
-
-
-// Rank registry entries by common-prefix score against the query so an
-// unregistered close target can name the closest registered candidates.
-function rankCandidates(query, entries) {
-  const q = String(query);
-  return entries
-    .map((entry) => {
-      const name = String(entry.branch || "");
-      const shared = Math.min(q.length, name.length);
-      let score = 0;
-      while (score < shared && q[score] === name[score]) score += 1;
-      let pathBonus = 0;
-      try {
-        if (typeof entry.path === "string" && entry.path.includes(q)) {
-          pathBonus = Math.min(3, Math.floor(q.length / 4));
-        }
-      } catch {
-        pathBonus = 0;
-      }
-      return { entry, score: score + pathBonus };
-    })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
-    .map((ranked) => ranked.entry);
-}
-
-// Checkouts from the pre-removal snapshot that are gone now, excluding
-// the target itself. A hostile or confused remover that deleted another
-// checkout fails loudly through this: the caller names the vanished path
-// instead of treating the close as successful (or as a bare failure).
-// Never throws and never masks the caller's own error. Pass the
-// already-fetched post listing when there is one; otherwise one is fetched
-// best-effort. When no post-removal listing is available (it failed), the
-// comparison falls back to an existence check on the pre-removal live
-// paths: a pre-removal live checkout whose directory no longer exists has
-// vanished. Every probe is absolute and never consults the process cwd.
-async function vanishedCheckouts(git, repoRoot, live, resolvedTarget, after) {
-  // S21: the only child here is a fallback listing, awaited like every other
-  // interactive read so a slow repository never freezes the host.
-  const runAsync = libRunner(git);
-  // Identity through the consolidated predicate: compare resolved
-  // realpaths (absolute fallback), never bare spellings, so a symlink
-  // spelling of a surviving checkout is not misreported as vanished. The
-  // target itself is excluded by the same resolved identity (absolute OR
-  // realpath), never by lexical spelling alone. Both legs name only paths
-  // where NOTHING exists — a path replaced by a FILE reads `missing` in
-  // the list and is not reported vanished here either, so list, create and
-  // close agree that exists AND is-a-directory is the rule.
-  let targetReal = null;
-  try {
-    targetReal = checkoutState(resolvedTarget, repoRoot).real;
-  } catch {
-    targetReal = null;
-  }
-  const isTarget = (st) => {
-    if (st.absolute === null) return true;
-    if (st.absolute === resolvedTarget) return true;
-    if (st.real !== null && targetReal !== null && st.real === targetReal) return true;
-    return false;
-  };
-  const identityOf = (item) => {
-    if (!item || typeof item.path !== "string" || item.path.length === 0) return null;
-    const st = checkoutState(item.path, repoRoot);
-    if (st.absolute === null) return null;
-    if (isTarget(st)) return null;
-    return { id: st.real !== null ? st.real : st.absolute, absolute: st.absolute, exists: st.exists, isDirectory: st.isDirectory };
-  };
-  let current = after;
-  if (!current) {
-    try {
-      current = await git.listWorktreesAsync(repoRoot, { runAsync });
-    } catch {
-      current = null;
-    }
-  }
-  if (current) {
-    try {
-      const afterSet = new Set();
-      for (const item of current) {
-        const seen = identityOf(item);
-        // The target itself is excluded by identityOf; every other listed
-        // record counts as present by resolved identity.
-        if (seen !== null) afterSet.add(seen.id);
-      }
-      const vanished = [];
-      for (const item of live || []) {
-        const before = identityOf(item);
-        if (before === null) continue;
-        if (!afterSet.has(before.id)) {
-          // Same rule as the fallback: only a path where NOTHING exists
-          // has vanished; a FILE reads missing, never vanished.
-          if (!before.exists) vanished.push(before.absolute);
-        }
-      }
-      return vanished;
-    } catch {
-      // Fall through to the existence check below.
-    }
-  }
-  const vanished = [];
-  try {
-    for (const item of live || []) {
-      const before = identityOf(item);
-      if (before === null) continue;
-      // Only a path where nothing exists has vanished: something present
-      // (even a FILE) is reported `missing` elsewhere, never vanished.
-      if (!before.exists) vanished.push(before.absolute);
-    }
-  } catch {
-    return [];
-  }
-  return vanished;
-}
-
-// S24 name resolution — the ONE place checkout names resolve to
-// checkouts. The `/warp` command and the removal path both call this, never
-// separate logic. A name is the flattened branch
-// slug (`slugifyBranch`, already exported by lib/worktree/worktree-git.ts), or
-// `principal` for the principal checkout.
-//
-// `principal` is `{path, branch} | null` (null when git's listing names
-// no principal). Returns either:
-// - `{ok: true, kind: "principal", name, path, branch, entry: null}`, or
-// - `{ok: true, kind: "agent", name, path, branch, entry}`, or
-// - `{ok: false, error, candidates}` where candidates are the known names
-//   for the fail-closed message.
-// An unknown name fails closed; two registry rows flattening to one name
-// are AMBIGUOUS and fail closed naming every matching row, never picking
-// one.
-// Names are the flattened branch slug, and `principal` is reserved for the
-// principal checkout. A branch whose slug is also `principal`, or a live
-// checkout the registry does not own that shares a name with a registered
-// row, makes that name genuinely ambiguous to whoever read it in the
-// listing — so those cases fail closed instead of silently selecting one
-// checkout. The caller can always pass the path or the branch.
-function slugOf(git, branch) {
-  try {
-    const slug = typeof branch === "string" ? git.slugifyBranch(branch) : null;
-    return typeof slug === "string" && slug.length > 0 ? slug : null;
-  } catch {
-    return null;
-  }
-}
-
-function prefixScore(query, slug) {
-  const q = String(query);
-  const s = String(slug);
-  const shared = Math.min(q.length, s.length);
-  let score = 0;
-  while (score < shared && q[score] === s[score]) score += 1;
-  return score;
-}
-
-// Live checkouts git lists that no registry row owns, by resolved identity.
-// `all: true` prints them, so a name they share with a registered row is
-// ambiguous to the reader even though only the registered row is selectable.
-// The principal checkout is NOT one of them: it prints as `principal`, never
-// by its branch, so a branch whose slug happens to equal the principal's own
-// branch slug leaves the name unique instead of colliding with it.
-function liveUnregisteredEntries(rows, live, repoRoot, principal) {
-  const owned = new Set();
-  for (const row of rows) {
-    if (!row || typeof row.path !== "string" || row.path.length === 0) continue;
-    const st = checkoutState(row.path, repoRoot);
-    if (st.absolute !== null) owned.add(st.absolute);
-    if (st.real !== null) owned.add(st.real);
-  }
-  let principalId = null;
-  if (principal && typeof principal.path === "string" && principal.path.length > 0) {
-    const st = checkoutState(principal.path, repoRoot);
-    principalId = st.real !== null ? st.real : st.absolute;
-  }
-  const out = [];
-  for (const entry of live || []) {
-    if (!entry || typeof entry.path !== "string" || entry.path.length === 0) continue;
-    const st = checkoutState(entry.path, repoRoot);
-    // The same liveness the listing applies: a git record whose directory is
-    // gone (prunable) is not printed as an unregistered checkout, so it must
-    // not make a name ambiguous either.
-    if (!st.exists || !st.isDirectory) continue;
-    const id = st.real !== null ? st.real : st.absolute;
-    if (id === null || owned.has(id)) continue;
-    if (principalId !== null && id === principalId) continue;
-    out.push({ path: id, branch: entry.branch || "(detached)" });
-  }
-  return out;
-}
-
-// S29 name-or-path resolution shared by close (and, through its own
-// call below, session open): the SAME field accepts a name OR a path —
-// the name first (the caller tries `resolveCheckoutByName`), then the
-// path. A path resolves only when it exists, is a directory, and belongs
-// to this project's worktrees: it must match a registered row by
-// resolved identity AND be a live checkout in git's listing. Anything
-// else yields null so the caller fails closed with the name error.
-function resolveClosePathEntry(raw, git, read, live, repoRoot) {
-  try {
-    if (typeof raw !== "string" || raw.length === 0) return null;
-    const st = checkoutState(raw, repoRoot);
-    if (st.absolute === null || !st.exists || !st.isDirectory) return null;
-    const id = st.real !== null ? st.real : st.absolute;
-    if (id === null) return null;
-    if (!liveIdentities(live, repoRoot).has(id)) return null;
-    const rows = read && Array.isArray(read.worktrees) ? read.worktrees : [];
-    for (const row of rows) {
-      if (!row || typeof row.path !== "string" || !path.isAbsolute(row.path)) continue;
-      const rst = checkoutState(row.path, repoRoot);
-      const rid = rst.real !== null ? rst.real : rst.absolute;
-      if (rid !== null && rid === id) return row;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-// S39 current branch, shared by the resolver, the listing, the selector
-// and the warp: map each live checkout identity to its CURRENT branch from
-// git. The registry row keeps the branch recorded at creation time, so this
-// map is the refresh source and the registry field is the fallback only.
-function liveBranchMap(live, repoRoot) {
-  const map = new Map();
-  try {
-    for (const record of live || []) {
-      if (!record || typeof record.path !== "string" || record.path.length === 0) continue;
-      const rst = checkoutState(record.path, repoRoot);
-      const rid = rst.real !== null ? rst.real : rst.absolute;
-      if (rid === null) continue;
-      if (typeof record.branch === "string" && record.branch.length > 0 && !map.has(rid)) {
-        map.set(rid, record.branch);
-      }
-    }
-  } catch {
-    // No live map: every caller falls back to its registry field.
-  }
-  return map;
-}
-
-// How many registry rows claim each checkout identity. The CURRENT branch
-// replaces a row's stored branch only when that row is the checkout's sole
-// claimant: several rows may deliberately reach one checkout (a symlink
-// spelling kept under its own name), and there the stored names stay so the
-// ambiguity keeps resolving.
-function registryClaimCounts(rows, repoRoot) {
-  const counts = new Map();
-  try {
-    for (const row of rows || []) {
-      if (!row || typeof row.path !== "string" || !path.isAbsolute(row.path)) continue;
-      const rst = checkoutState(row.path, repoRoot);
-      const rid = rst.real !== null ? rst.real : rst.absolute;
-      if (rid === null) continue;
-      counts.set(rid, (counts.get(rid) || 0) + 1);
-    }
-  } catch {
-    // No counts: callers keep their registry fields.
-  }
-  return counts;
-}
-
-function resolveCheckoutByName(name, git, read, principal, live, repoRoot, opts) {
-  // S14: the warp allows a single unregistered match (`{allowUnregistered:
-  // true}`); close-by-name and session-open keep the default refusal so
-  // their semantics do not change.
-  const rows = read && Array.isArray(read.worktrees) ? read.worktrees : [];
-  const extras = liveUnregisteredEntries(rows, live, repoRoot, principal);
-  const knownNames = [];
-  if (principal) knownNames.push("principal");
-  const seen = new Set();
-  for (const item of [...rows, ...extras]) {
-    const slug = slugOf(git, item && item.branch);
-    if (slug === null || seen.has(slug)) continue;
-    seen.add(slug);
-    knownNames.push(slug);
-  }
-  if (name === "principal") {
-    const clashes = [];
-    for (const row of rows) {
-      if (slugOf(git, row && row.branch) === "principal") clashes.push(`'${row.branch}' at ${row.path}`);
-    }
-    for (const extra of extras) {
-      if (slugOf(git, extra.branch) === "principal") clashes.push(`'${extra.branch}' at ${extra.path} (unregistered)`);
-    }
-    if (clashes.length > 0) {
-      return {
-        ok: false,
-        error: `worktree name "principal" is ambiguous: it names the principal checkout and ${clashes.join(", ")}; pass the path or branch instead`,
-        candidates: knownNames,
-      };
-    }
-    if (principal) {
-      return {
-        ok: true, kind: "principal", name: "principal",
-        path: principal.path, branch: principal.branch, entry: null,
-      };
-    }
-    return {
-      ok: false,
-      error: `no registered worktree for "principal": the principal checkout could not be determined; known worktrees: ${knownNames.join(", ") || "(none)"}`,
-      candidates: knownNames,
-    };
-  }
-  // S39: a row matches by its stored slug OR by its CURRENT live-branch
-  // slug, so the refreshed name the listing and the selector show stays
-  // warpable. One row matching twice still counts once.
-  const liveById = liveBranchMap(live, repoRoot);
-  const matches = [];
-  for (const row of rows) {
-    if (slugOf(git, row && row.branch) === name) {
-      matches.push(row);
-      continue;
-    }
-    if (row && typeof row.path === "string" && path.isAbsolute(row.path)) {
-      const rst = checkoutState(row.path, repoRoot);
-      const rid = rst.real !== null ? rst.real : rst.absolute;
-      const current = rid !== null ? liveById.get(rid) : undefined;
-      if (typeof current === "string" && slugOf(git, current) === name) matches.push(row);
-    }
-  }
-  const extraMatches = extras.filter((extra) => slugOf(git, extra.branch) === name);
-  if (matches.length + extraMatches.length > 1) {
-    const named = [
-      ...matches.map((row) => `'${row.branch}' at ${row.path}`),
-      ...extraMatches.map((extra) => `'${extra.branch}' at ${extra.path} (unregistered)`),
-    ].join(", ");
-    return {
-      ok: false,
-      error: `worktree name "${name}" is ambiguous: ${named}; pass the path or branch instead`,
-      candidates: knownNames,
-    };
-  }
-  if (matches.length === 1) {
-    const row = matches[0];
-    return {
-      ok: true, kind: "agent", name,
-      path: row.path, branch: row.branch, entry: row,
-    };
-  }
-  if (extraMatches.length === 1) {
-    const only = extraMatches[0];
-    // S14: the warp moves to a lone unregistered checkout; every other
-    // caller keeps the refusal (close never acts on one).
-    if (opts && opts.allowUnregistered === true) {
-      return {
-        ok: true, kind: "unregistered", name,
-        path: only.path, branch: only.branch, entry: null,
-      };
-    }
-    return {
-      ok: false,
-      error: `no registered worktree for ${JSON.stringify(name)}: '${only.branch}' at ${only.path} is unregistered, and neither close nor warp acts on an unregistered checkout`,
-      candidates: knownNames,
-    };
-  }
-  // Unknown: fail closed in the style of the unknown-path error, naming
-  // the closest known candidates by name.
-  const ranked = [
-    ...rows.map((row) => ({ branch: row && row.branch, path: row && row.path })),
-    ...extras,
-  ]
-    .map((item) => ({ item, slug: slugOf(git, item.branch) || "" }))
-    .sort((a, b) => prefixScore(name, b.slug) - prefixScore(name, a.slug))
-    .slice(0, 3);
-  const named = ranked.map((item) => `'${item.slug}' (branch '${item.item.branch}') at ${item.item.path}`).join(", ");
-  const suffix = ranked.length > 0 ? `: closest worktrees: ${named}` : ": no worktrees are registered";
-  return {
-    ok: false,
-    error: `no registered worktree for ${JSON.stringify(name)}${suffix}`,
-    candidates: knownNames,
-  };
-}
-
-// The principal checkout for name resolution: the live listing entry
-// whose resolved identity equals the main root recovered from the shared
-// common dir (the same recovery the list uses). Null when git's listing
-// names no such entry, so no principal line — and no `principal` name —
-// is invented.
-function principalForName(git, repoRoot, repo, live) {
-  try {
-    if (typeof repo.commonDir !== "string" || path.basename(repo.commonDir) !== ".git") return null;
-    const rawPrincipal = path.resolve(path.dirname(repo.commonDir));
-    const principalState = checkoutState(rawPrincipal, repoRoot);
-    const principalPath = principalState.real !== null ? principalState.real : principalState.absolute;
-    if (principalPath === null) return null;
-    for (const entry of live || []) {
-      if (!entry || typeof entry.path !== "string" || entry.path.length === 0) continue;
-      const st = checkoutState(entry.path, repoRoot);
-      if (st.absolute === null) continue;
-      const entryId = st.real !== null ? st.real : st.absolute;
-      if (entryId === principalPath) {
-        return { path: principalPath, branch: entry.branch || "(detached)" };
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-// Best-effort session-manager string accessor for the close sequence:
-// the current session id or session file, or null when the context
-// carries no such accessor. Never throws.
-function closeSessionString(ctx, method) {
-  try {
-    const sm = ctx && ctx.sessionManager;
-    if (!sm || typeof sm[method] !== "function") return null;
-    const value = sm[method]();
-    return typeof value === "string" && value.length > 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-// S7/S8/S9: the active-session refusal, shared by the removal path the warp
-// panel's Ctrl+D drives (lib/worktree/worktree-session-guard.ts).
-//
-// The guard answers one question per checkout: is a live Pi session working
-// there? It reads Gentle Shell's published presence records (heartbeat +
-// workspace) and, deterministically, the checkout THIS session stands on. Both
-// callers run it, so the panel's refusal and the close can never disagree.
-//
-// Two outcomes refuse with nothing mutated:
-//   - this session is in the checkout: the human is told to warp first
-//     (`/warp`), then close. The tool NEVER warps by itself and never closes a
-//     pane or workspace: a destructive action that first moves the
-//     session would hide the state it was approved on;
-//   - another session is in the checkout: the refusal names its RAW session id,
-//     joined from the published transport record whose id hashes to that
-//     session's presence header, and asks the human to make sure it finished,
-//     then close or warp it away from that session. When no transport record
-//     joins, the refusal shows the presence hash and says the id could not be
-//     resolved — it never invents an id from a label.
-// A stale, unattributable or truncated record blocks nothing — it is disclosed
-// in `notices` — because the stores are bounded and can outlive a crashed
-// process (L13). The guard is BEST EFFORT and is never claimed to be
-// exhaustive.
-// Returns {refused, text, notices, guard}. A broken guard module fails closed:
-// the removal cannot run without the check that gates it.
-async function checkoutSessionGuard({ ctx, target }) {
-  // modular-tools (`Worktrees+`): the guard belongs to the worktree half, like the removal
-  // it gates — with that module off the close path is not registered either, so the check
-  // answers clear instead of reading any store. This is the switch that owns the rule, not a
-  // way around it: it is the same `oddModules` every registration above and below reads.
-  if (!oddModules.worktrees) return { refused: false, text: null, notices: [], guard: { status: "module-off" } };
-  let guardLib;
-  try {
-    guardLib = libRequire("worktree-session-guard.js");
-  } catch (err) {
-    return {
-      refused: true,
-      text: `cannot close the worktree at ${target}: the active-session guard is unavailable (${(err && err.message) || err}); the checkout and the registry were left untouched`,
-      notices: [],
-      guard: { status: "unavailable" },
-    };
-  }
-  if (typeof guardLib.readGentlePresence !== "function" || typeof guardLib.evaluateCheckoutSessions !== "function") {
-    return {
-      refused: true,
-      text: `cannot close the worktree at ${target}: the active-session guard is incomplete; the checkout and the registry were left untouched`,
-      notices: [],
-      guard: { status: "unavailable" },
-    };
-  }
-  try {
-    // Read-only, bounded and awaited so a slow filesystem never freezes the
-    // host event loop the human is typing into. The transport registry is what
-    // turns a presence hash into the RAW session id a refusal names; when it is
-    // absent the guard says so instead of guessing one.
-    const presence = await guardLib.readGentlePresence();
-    const transport = typeof guardLib.readTransportSessions === "function"
-      ? await guardLib.readTransportSessions()
-      : null;
-    const result = guardLib.evaluateCheckoutSessions({
-      targetPath: target,
-      presence,
-      transport,
-      currentSessionId: closeSessionString(ctx, "getSessionId"),
-      currentCwd: toolCwd(ctx),
-    });
-    const notices = Array.isArray(result.notices) ? result.notices : [];
-    if (result.verdict !== "clear") {
-      return { refused: true, text: result.text, notices: [], guard: result.evidence };
-    }
-    return { refused: false, text: null, notices, guard: result.evidence };
-  } catch (err) {
-    return {
-      refused: true,
-      text: `cannot close the worktree at ${target}: the active-session check failed (${(err && err.message) || err}); the checkout and the registry were left untouched`,
-      notices: [],
-      guard: { status: "failed" },
-    };
-  }
-}
-
-// gentle-shell owns the live session's permission mode, and its YOLO grant is
-// in-memory there: it answers on this host channel with an adapter whose read()
-// is "ON" only while the grant still binds THIS live session (upstream
-// lib/yolo-session-policy.ts, discovered through `pi.events`).
-const YOLO_HOST_CHANNEL = "gentle:yolo:host-ui";
-const YOLO_DISCOVERY_TIMEOUT_MS = 100;
-let hostEvents = null;
-
-// True only on an explicit "ON" answer. Everything else — gentle-shell absent,
-// no `pi.events`, no responder, a malformed answer, a throw or the discovery
-// timeout — reads as "not YOLO", so every caller keeps asking.
-async function yoloActiveFor(ctx) {
-  const events = hostEvents;
-  if (!events || typeof events.emit !== "function" || !ctx) return false;
-  let adapter = null;
-  await new Promise((resolve) => {
-    let settled = false;
-    const timer = setTimeout(() => { settled = true; resolve(); }, YOLO_DISCOVERY_TIMEOUT_MS);
-    const respond = (value) => {
-      if (!value || typeof value !== "object" || typeof value.read !== "function") return;
-      if (settled) {
-        // A late second answer is disposed rather than read.
-        try { value.dispose?.(); } catch { /* display only */ }
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      adapter = value;
-      resolve();
-    };
-    try {
-      events.emit(YOLO_HOST_CHANNEL, { context: ctx, respond });
-    } catch {
-      settled = true;
-      clearTimeout(timer);
-      resolve();
-    }
-  });
-  if (!adapter) return false;
-  try {
-    return (await adapter.read()) === "ON";
-  } catch {
-    return false;
-  } finally {
-    try { adapter.dispose?.(); } catch { /* display only */ }
-  }
-}
-
-// Core of a removal (S7, D6, S6-S9): remove the checkout, keep the branch, drop
-// the registry entry. Exported for unit tests and called by the warp panel's
-// Ctrl+D with `opts.approved` after its own question — it is the panel's only
-// removal path, because no agent tool deletes a checkout (S4).
-//
-// The S7 rule is that the BRANCH IS KEPT: this function never deletes a
-// branch, never passes `--trust-repository`, and passes `--force` only when the
-// caller asked for it. Removal is `git worktree remove` and nothing else (S6):
-// no other process is asked to remove a checkout. A dirty checkout without
-// `force` fails with the backend's own reason and nothing is mutated. The
-// registry entry is dropped only after `listWorktrees` confirms the path is gone.
-//
-// S7-S9: a live Pi session working in the target refuses the close — before the
-// approval question and again immediately before the removal — through the
-// shared `checkoutSessionGuard`. Nothing is auto-warped and nothing is closed on
-// the human's behalf.
-async function executeWorktreeClose(params, ctx, opts) {
-  const git = libRequire("worktree-git.js");
-  const registry = libRequire("worktree-registry.js");
-  const cwd = toolCwd(ctx);
-
-  const rawPath = params ? params.path : undefined;
-  const rawBranch = params ? params.branch : undefined;
-  const rawName = params ? params.name : undefined;
-  const force = !!params && params.force === true;
-  const runAsync = libRunner(git);
-  const hasPath = typeof rawPath === "string" && rawPath.length > 0;
-  const hasBranch = typeof rawBranch === "string" && rawBranch.length > 0;
-  const hasName = typeof rawName === "string" && rawName.length > 0;
-  if (!hasPath && !hasBranch && !hasName) {
-    return errorResult(
-      "closing a worktree requires a path or a branch or a name: pass the worktree path, branch, or name to close",
-      { force },
-    );
-  }
-  // S24: `name` is a third selector beside `path` and `branch` — at most
-  // one of the three. (The pre-existing path+branch pair keeps its
-  // agree-or-disagree behaviour below.)
-  if (hasName && (hasPath || hasBranch)) {
-    return errorResult(
-      "closing a worktree accepts only one of path, branch, or name: pass only one",
-      { path: rawPath, branch: rawBranch, name: rawName, force },
-    );
-  }
-
-  let repo;
-  try {
-    // S21: awaited, so a slow `git rev-parse` cannot freeze the confirmed
-    // delete's repaint or keyboard input.
-    repo = await git.repoIdentityAsync(cwd, { runAsync });
-  } catch (err) {
-    return errorResult(`not a git repository: ${cwd}`, { force });
-  }
-  // S3: the rows this resolver matches are Git's own listing. There is no document to
-  // read, so a checkout that exists and is listed can be closed by path or branch — and
-  // one that Git no longer lists resolves to nothing, the same refusal as before.
-  let closeLive;
-  try {
-    closeLive = await git.listWorktreesAsync(repo.root, { runAsync });
-  } catch (err) {
-    return errorResult(`cannot list worktrees: ${(err && err.message) || err}`, { force });
-  }
-  const read = { ok: true, worktrees: registry.checkoutRows(closeLive) };
-  const byPath = hasPath && !hasName ? registry.findCheckoutByPath(read.worktrees, rawPath) : null;
-  const byBranch = hasBranch && !hasName ? registry.findCheckoutByBranch(read.worktrees, rawBranch) : null;
-  if (hasPath && hasBranch && byPath && byBranch && byPath.branch !== byBranch.branch) {
-    return errorResult(
-      `closing a worktree: path and branch disagree: path resolves to branch '${byPath.branch}' but branch '${rawBranch}' is registered elsewhere; pass only one`,
-      { path: rawPath, branch: rawBranch, force },
-    );
-  }
-  // S24: resolve `name` through the shared resolver (the same one `warp`
-  // uses). An unknown or ambiguous name fails closed here, before
-  // anything is verified or removed.
-  let entry = byPath || byBranch || null;
-  if (hasName) {
-    let liveForName;
-    try {
-      liveForName = await git.listWorktreesAsync(repo.root, { runAsync });
-    } catch (err) {
-      return errorResult(
-        `cannot list worktrees: ${(err && err.message) || err}`,
-        { name: rawName, force },
-      );
-    }
-    const resolved = resolveCheckoutByName(rawName, git, read, principalForName(git, repo.root, repo, liveForName), liveForName, repo.root);
-    if (!resolved.ok) {
-      // S29: the same field accepts a name OR a path — the name first,
-      // then the path. A path resolves only when it exists and belongs
-      // to this project's worktrees (checked against the registry and
-      // the live listing); anything else fails closed with the name
-      // resolution error and no side effect.
-      const pathEntry = resolveClosePathEntry(rawName, git, read, liveForName, repo.root);
-      if (pathEntry) {
-        entry = pathEntry;
-      } else {
-        return errorResult(resolved.error, { query: rawName, candidates: resolved.candidates, force });
-      }
-    } else if (resolved.kind === "principal") {
-      return errorResult(
-        `cannot close the principal checkout at ${resolved.path}: the removal path only closes registered agent worktrees; the checkout and the registry were left untouched`,
-        { name: rawName, path: resolved.path, branch: resolved.branch, force },
-      );
-    } else {
-      entry = resolved.entry;
-    }
-    // S32: a path that resolves to the principal checkout (or to
-    // anything that is not a registered agent worktree) is refused here,
-    // before any approval, removal or registry write.
-    if (entry) {
-      const entryState = checkoutState(entry.path, repo.root);
-      const entryId = entryState.real !== null ? entryState.real : entryState.absolute;
-      const principalRef = principalForName(git, repo.root, repo, liveForName);
-      if (principalRef && typeof principalRef.path === "string") {
-        const pst = checkoutState(principalRef.path, repo.root);
-        const pid = pst.real !== null ? pst.real : pst.absolute;
-        if (entryId !== null && pid !== null && entryId === pid) {
-          return errorResult(
-            `cannot close the principal checkout at ${principalRef.path}: the removal path only closes registered agent worktrees; the checkout and the registry were left untouched`,
-            { name: rawName, path: principalRef.path, branch: principalRef.branch, force },
-          );
-        }
-      }
-    }
-  }
-  if (!entry) {
-    // Never remove an unknown checkout: refuse and name the closest
-    // registered candidates instead.
-    const query = hasPath ? rawPath : rawBranch;
-    if (read.worktrees.length === 0) {
-      return errorResult(
-        `no registered worktree for ${JSON.stringify(query)}: no worktrees are registered`,
-        { query, force },
-      );
-    }
-    const candidates = rankCandidates(query, read.worktrees);
-    const named = candidates.map((item) => `'${item.branch}' at ${item.path}`).join(", ");
-    return errorResult(
-      `no registered worktree for ${JSON.stringify(query)}: closest registered worktrees: ${named}`,
-      { query, candidates: candidates.map((item) => ({ branch: item.branch, path: item.path })), force },
-    );
-  }
-  const target = entry.path;
-  const branch = entry.branch;
-  // C1: a registry entry whose path is not absolute is refused here,
-  // before anything is verified or removed. Resolving it against the
-  // process cwd would name a checkout relative to wherever the caller
-  // happens to run, while `git worktree remove` runs with cwd = the
-  // repository root — the check and the removal would name different
-  // checkouts. No mutation, no registry change.
-  if (typeof target !== 'string' || !path.isAbsolute(target)) {
-    return errorResult(
-      `refusing to close worktree for branch '${branch}': registry entry path ${JSON.stringify(target)} is not absolute (registry entry paths must be absolute); the checkout and the registry were left untouched`,
-      { branch, path: target, force },
-    );
-  }
-  // The single absolute value derived from the entry: the pre-removal
-  // check, any removal argv, and the post-removal verification all use
-  // this, never the process cwd.
-  // L7: the checkout belongs to a thread. Closing another thread's
-  // checkout is legitimate (a delivered thread is often closed from a later
-  // session), so this reports the owner instead of refusing: the human sees
-  // whose checkout the approval would remove.
-  const owner = typeof entry.thread === "string" && entry.thread.length > 0 ? entry.thread : null;
-  const resolvedTarget = path.resolve(target);
-
-  let live;
-  try {
-    live = await git.listWorktreesAsync(repo.root, { runAsync });
-  } catch (err) {
-    return errorResult(
-      `cannot list worktrees: ${(err && err.message) || err}`,
-      { branch, path: target, force },
-    );
-  }
-  // Pre-removal liveness through the same predicate: the target must exist
-  // as a directory AND be recorded by git. A hand-deleted checkout git
-  // still records, or a path replaced by a FILE, is stale — the entry is
-  // kept, exactly like the list's `missing`.
-  const closeLiveIds = liveIdentities(live, repo.root);
-  const targetState = checkoutState(target, repo.root);
-  const targetLive = targetState.absolute !== null && targetState.exists && targetState.isDirectory
-    && (targetState.real !== null ? closeLiveIds.has(targetState.real) : closeLiveIds.has(targetState.absolute));
-  if (!targetLive) {
-    return errorResult(
-      `worktree at ${target} is not a live checkout (stale registry entry for branch '${branch}'): the entry was kept`,
-      { branch, path: target, force },
-    );
-  }
-
-  // The warp keyboard delete pins the identity it approved (`opts.expectedReal`,
-  // the realpath the selector listed) and this function re-checks it — once
-  // before any pre-removal side effect, and again immediately before a remover
-  // is invoked. Without that, a path replaced by a symbolic link while the
-  // human answered would be handed to `git worktree remove`, which resolves the
-  // spelling it is given and would name ANOTHER checkout. Only the panel's
-  // ctrl+d reaches this function and it always passes its approved identity.
-  const expectedReal = opts && typeof opts.expectedReal === "string" && opts.expectedReal.length > 0
-    ? opts.expectedReal
-    : null;
-  // The approved DIRECTORY, pinned beyond its spelling: `dev`/`ino` name the
-  // object a removal would destroy. A realpath comparison alone cannot see a
-  // path replaced by a DIFFERENT directory at that same path — the spelling and
-  // the resolved path are identical, the object is not — so the warp delete
-  // pins the inode and this function re-reads it here.
-  const expectedPin = expectedReal !== null && opts && opts.expectedPin && typeof opts.expectedPin === "object"
-    ? opts.expectedPin
-    : null;
-  const pinDev = expectedPin && typeof expectedPin.dev === "number" ? expectedPin.dev : null;
-  const pinIno = expectedPin && typeof expectedPin.ino === "number" ? expectedPin.ino : null;
-  const identityRefusal = () => {
-    const fresh = warpDeleteIdentity(target, repo.root);
-    const realMatches = fresh.real !== null && fresh.real === expectedReal;
-    // Every offered row is a live checkout's own realpath, never a link, so a
-    // path that IS one now is a spelling nobody approved whatever it resolves to.
-    const notALink = fresh.link === false;
-    const sameDirectory = pinDev === null || pinIno === null
-      ? true
-      : (fresh.dev === pinDev && fresh.ino === pinIno);
-    if (realMatches && notALink && sameDirectory) return null;
-    let why;
-    if (!realMatches) why = `it now resolves to ${warpIdentityWords(fresh)}`;
-    else if (!notALink) why = `its path is now ${warpIdentityWords(fresh)}`;
-    else why = "the directory at that path is no longer the confirmed checkout (the path names a different directory)";
-    return `refusing to close worktree for branch '${branch}': ${target} no longer resolves to the approved checkout ${JSON.stringify(expectedReal)} (${why}); the checkout and the registry were left untouched`;
-  };
-  if (expectedReal !== null) {
-    const refusal = identityRefusal();
-    if (refusal !== null) {
-      return errorResult(refusal, { branch, path: target, force, removed: false });
-    }
-  }
-
-  // S7/S8/S9: a live Pi session working in the target is a REFUSAL, and it is
-  // decided BEFORE the approval question: the human is never asked to confirm a
-  // removal the guard would refuse, and nothing (checkout, branch, registry) is
-  // touched. This runs BEFORE the question so a blocked delete costs one read
-  // instead of a dialog that cannot be honored.
-  const sessionCheck = await checkoutSessionGuard({ ctx, target: resolvedTarget });
-  if (sessionCheck.refused) {
-    return errorResult(sessionCheck.text, {
-      branch, path: target, force, removed: false, sessionCheck: sessionCheck.guard,
-    });
-  }
-
-  // Approval when the host offers dialog UI; non-interactive modes
-  // proceed without it. A refusal mutates nothing and keeps the entry.
-  //
-  // S61: the confirmation names the checkout's pending changes when it has
-  // any (N files +N/-N read through lib/worktree/worktree-changes.ts); a clean checkout
-  // omits the dirty warning.
-  //
-  // gentle-shell YOLO waives this confirmation for a CLEAN checkout only: that
-  // grant is standing human permission for ordinary work. A checkout with
-  // pending changes is never waived, YOLO or not — the branch survives either
-  // way and uncommitted work does not. Nothing here ever forces: force still
-  // comes only from the caller's params.
-  //
-  // `opts.approved === true` means the CALLER already asked its own question
-  // about exactly this checkout with its own disclosure — that is the warp
-  // selector's keyboard delete, which never consults YOLO at all
-  // (`warpDeleteCheckout`). It suppresses the second dialog only: every check
-  // above and below, the live-session protections and the removal itself are
-  // unchanged, and no caller reaches it without an approval: the panel's
-  // ctrl+d is the only removal path.
-  const alreadyApproved = !!(opts && opts.approved === true);
-  if (ctx && ctx.hasUI && !alreadyApproved) {
-    const canAsk = ctx.ui && typeof ctx.ui.confirm === "function";
-    let approved = false;
-    if (canAsk) {
-      let dirtyLine = '';
-      // Only a positive "no pending changes" may waive anything: an unreadable
-      // or failed summary counts as dirty and keeps asking.
-      let dirty = true;
-      try {
-        const changesLib = libRequire('worktree-changes.js');
-        const summary = await changesLib.summarizeChanges(target, { git });
-        if (summary && summary.ok === true) {
-          dirty = summary.files > 0;
-          if (dirty) {
-            dirtyLine = ` Pending changes: ${summary.files} file${summary.files === 1 ? '' : 's'}, +${summary.added}/-${summary.deleted}.`;
-          }
-        }
-      } catch {
-        dirty = true;
-      }
-      approved = !dirty && await yoloActiveFor(ctx);
-      if (!approved) {
-        try {
-          approved = await ctx.ui.confirm(
-            `Close worktree '${branch}'?`,
-            `Remove the worktree checkout at ${target} for branch '${branch}'? The branch '${branch}' will be kept.`
-              + (owner
-                ? ` This checkout is owned by thread '${owner}'.`
-                : " This checkout has no recorded owning thread.")
-              + dirtyLine,
-          );
-        } catch {
-          approved = false;
-        }
-      }
-    }
-    if (!approved) {
-      return errorResult(
-        `worktree delete cancelled: approval declined for branch '${branch}'`,
-        { cancelled: true, branch, path: target, force },
-      );
-    }
-  }
-
-  // The removal module is a required control, so a copy that cannot load fails
-  // closed instead of falling back to a hand-rolled child.
-  let closeLib;
-  try {
-    closeLib = libRequire("worktree-remove.js");
-  } catch (err) {
-    return errorResult(
-      `cannot remove the worktree at ${target}: the removal module is unavailable (${(err && err.message) || err}); the checkout and the registry were left untouched`,
-      { branch, path: target, force, removed: false },
-    );
-  }
-
-  // S7/S8/S9: rechecked immediately before the removal, after every
-  // confirmation and after the awaits above. A session that appeared while the
-  // human answered — or whose heartbeat became recent — refuses here, with the
-  // checkout, the branch and the registry entry untouched.
-  const sessionRecheck = await checkoutSessionGuard({ ctx, target: resolvedTarget });
-  if (sessionRecheck.refused) {
-    return errorResult(sessionRecheck.text, {
-      branch, path: target, force, removed: false, sessionCheck: sessionRecheck.guard,
-    });
-  }
-
-  // S6: git is the ONLY remover. The workspace reconcile (closing every
-  // workspace of the checkout's group and opening one at the principal) and an
-  // out-of-process `worktree remove` are gone: a close never closes, opens or
-  // retires a pane, and it never asks another program to remove the checkout.
-  // `git worktree remove` runs with a fixed argv, the absolute verified path,
-  // and `--force` only when the caller asked for it; the branch is never
-  // deleted and --trust-repository is never passed.
-  //
-  // ORDER IS PART OF THE PROTECTION, not an implementation detail. The
-  // active-session recheck just above is an await, and an await is the longest
-  // window a swap gets between an identity check and a remover. So the recheck
-  // resolves FIRST and the final identity check runs after it, with NO await
-  // between that check and the spawn (lib/worktree/worktree-remove.ts spawns the
-  // git child synchronously, before it returns its promise).
-  //
-  // LIMITATION, stated rather than papered over: `git worktree remove` takes a
-  // path and resolves it in ANOTHER process, so the check and the removal
-  // cannot be one atomic act — there is no handle-based removal available here
-  // (no `openat`/`O_NOFOLLOW` "remove this exact directory") and the filesystem
-  // offers no compare-and-swap. A swap landing between this check and the
-  // remover's own `stat` is therefore not impossible. What is closed: every
-  // await-sized window, plus any replacement of the path (a link, or a
-  // different directory at the same path caught by the pinned inode), so an
-  // attacker must win a race measured in microseconds inside another process
-  // instead of one measured in an arbitrarily slow child.
-  if (expectedReal !== null) {
-    const refusal = identityRefusal();
-    if (refusal !== null) {
-      return errorResult(refusal, { branch, path: target, force, removed: false });
-    }
-  }
-
-  const removal = await closeLib.removeCheckout({
-    runAsync: (bin, argv, options) => git.runArgvAsync(bin, argv, options),
-    repoRoot: repo.root,
-    resolvedTarget,
-    force,
-  });
-  const removedBy = removal.removed ? removal.removedBy : null;
-  const removeError = removal.removed ? null : removal.error;
-  if (!removedBy) {
-    // The remover exited non-zero — but a lying backend may still have
-    // deleted a checkout other than the target on its way out, so the
-    // vanished comparison runs BEFORE this early return, never after it.
-    // Either way the registry entry is kept; only the message differs.
-    const vanishedOnFailure = await vanishedCheckouts(git, repo.root, live, resolvedTarget);
-    if (vanishedOnFailure.length > 0) {
-      return errorResult(
-        `worktree removal failed (${removeError || "failed to remove worktree"}) and removed an unexpected checkout at ${vanishedOnFailure[0]}: expected only ${target} to be removed; the checkout and the registry entry were left for inspection`,
-        { branch, path: target, force, removed: false, vanished: vanishedOnFailure },
-      );
-    }
-    // The backend's own reason (e.g. git's dirty-checkout refusal) is the
-    // whole message; checkout and registry entry are left untouched.
-    return errorResult(removeError || "failed to remove worktree", {
-      branch, path: target, force, removed: false,
-    });
-  }
-
-  // Verify against git before dropping the entry: the path must be gone.
-  // The check never depends on the post-removal listing alone: when the
-  // listing itself fails, the existence fallback above still names a
-  // vanished checkout (registry kept) instead of hiding it behind an
-  // unverifiable-removal message. Covers the removal path whether or not the
-  // post-removal listing succeeds.
-  let after;
-  try {
-    after = await git.listWorktreesAsync(repo.root, { runAsync });
-  } catch (err) {
-    const vanishedWithoutList = await vanishedCheckouts(git, repo.root, live, resolvedTarget, null);
-    if (vanishedWithoutList.length > 0) {
-      return errorResult(
-        `worktree removal removed an unexpected checkout at ${vanishedWithoutList[0]}: expected only ${target} to be removed; the checkout and the registry entry were left for inspection`,
-        { branch, path: target, force, removedBy, vanished: vanishedWithoutList },
-      );
-    }
-    return errorResult(
-      `worktree removal could not be verified at ${target}: ${(err && err.message) || err}`,
-      { branch, path: target, force, removedBy },
-    );
-  }
-  // R4-2: the backend must not have removed anything but the target. A
-  // hostile or confused remover that deleted another checkout fails
-  // loudly here: the vanished path is named, the close is not treated as
-  // successful, and the registry entry is left in place. A legitimate
-  // single-checkout removal (only the target gone) never trips it.
-  const vanished = await vanishedCheckouts(git, repo.root, live, resolvedTarget, after);
-  if (vanished.length > 0) {
-    return errorResult(
-      `worktree removal removed an unexpected checkout at ${vanished[0]}: expected only ${target} to be removed; the checkout and the registry entry were left for inspection`,
-      { branch, path: target, force, removedBy, vanished },
-    );
-  }
-  if (after.some((item) => {
-    const st = checkoutState(item.path, repo.root);
-    return st.absolute !== null && st.absolute === resolvedTarget;
-  })) {
-    return errorResult(
-      `worktree removal could not be verified at ${target}: the checkout is still listed`,
-      { branch, path: target, force, removedBy },
-    );
-  }
-  // S3/S4: nothing to drop. The checkout's directory was the only record, and `git
-  // worktree remove` above is the whole removal; the branch is kept.
-  //
-  // The removed/branch-kept contract is byte-identical on every path that was not
-  // refused.
-  const successLines = [closeSuccessText(branch, true)];
-  // S1: a worktree carries no issue and no ODD document, so the close output names no
-  // association — no association line and no warning. There is no stored row either,
-  // so nothing can be lost by removing the checkout.
-  const successDetails = {
-    path: target, branch, removed: true, branchKept: true, thread: owner,
-    sessionCheck: sessionRecheck.guard,
-  };
-  // S7/S8/S9: stale, unattributable and truncated presence evidence is
-  // disclosed instead of silently ignored. `warnings` is the channel the
-  // model-result formatter keeps verbatim, so each caveat reaches both the human
-  // and the agent — and none of them ever blocks the removal.
-  if (sessionRecheck.notices.length > 0) {
-    successDetails.warnings = [...sessionRecheck.notices];
-  }
-  return textResult(
-    successLines.join("\n"),
-    successDetails,
-    false,
-  );
-}
-
-const worktreeListTool = defineTool({
-  name: "worktree_list",
-  label: "Worktree List",
-  description: "List this clone's Git worktrees: the main worktree first, then the checkouts this package created under <repo-name>-worktrees (each row is the checkout's absolute path, whose last segment is the ODD, and its branch). Use it to see whether an ODD already has a worktree. Read-only; it writes nothing.",
-  parameters: Type.Object({
-    all: opt(Type.Boolean({ description: "Omit it: the default lists the ODD checkouts, which is what finds an ODD's worktree. true also lists the worktrees Git knows outside <repo-name>-worktrees, which belong to no ODD; use it only to look for one of those." })),
-  }),
-  ...worktreeToolRenderers("worktree_list"),
-  async execute(toolCallId, params, signal, onUpdate, ctx) {
-    return executePortedWorktreeList(params, ctx);
-  },
-});
 
 function warpForkSourceUsable(file) {
   try {
@@ -2501,13 +794,6 @@ function oddEventCwd(event, ctx) {
   return process.cwd();
 }
 
-// Bash and write guards reuse the repository identity for a checkout. The memo is the
-// process-wide one in `lib/extension-support/worktree-git-caches.ts`, so an entry that judges the
-// same checkout never asks git for an identity another entry already knows.
-function cachedRepoIdentity(git, cwd) {
-  const key = String(cwd);
-  return memoizedRepoIdentity(key, () => git.repoIdentity(key));
-}
 
 function oddSessionId(ctx) {
   try {
@@ -2736,70 +1022,6 @@ function restoreOddSession(ctx) {
   }
 }
 
-// The worktree guard (S1–S6, S8–S10): one `tool_call` observation that REFUSES the
-// `bash` commands which would take work out of the ODD's own checkout. The decision
-// is `lib/worktree/worktree-guard.ts`'s — text-only, and only for the `bash` tool — and this
-// is the wiring that hands it the git answers it needs, which is the only part that
-// touches git. Nothing is registered here: the guard adds no command, no tool, no
-// option and no setting (S7).
-//
-// S8: the handler never throws, because a thrown `tool_call` handler blocks the tool
-// fail-safe. It returns `{block: true, reason}` to refuse the call and `undefined` to
-// let the host run it, exactly like a handler that has nothing to say.
-
-// One git text read: a fixed argv with a bounded timeout (invariant 9), or undefined
-// for any answer that is not a value. Never throws.
-function readGitTextSync(git, cwd, args) {
-  try {
-    if (!git || typeof git.runArgv !== "function") return undefined;
-    const result = git.runArgv("git", args, { cwd, timeoutMs: 5000 });
-    if (!result || result.status !== 0) return undefined;
-    const text = String(result.stdout || "").trim();
-    return text.length > 0 ? text : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-// S5: the repository's own default branch, resolved exactly like the create's base
-// (`lib/worktree/worktree-create.ts`): a local `main`, else the branch `origin/HEAD` names,
-// else `init.defaultBranch`. A candidate whose ref does not resolve is passed over, so
-// there is no `main`/`master` allowlist. Undefined when nothing resolves — the guard
-// then refuses no switch (S8), because the real default must stay reachable.
-function resolveDefaultBranch(git, root) {
-  const candidates = [{ branch: "main", ref: "refs/heads/main" }];
-  const originHead = readGitTextSync(git, root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
-  if (typeof originHead === "string") {
-    const remoteBranch = originHead.replace(/^origin\//, "");
-    if (remoteBranch.length > 0) candidates.push({ branch: remoteBranch, ref: `refs/remotes/origin/${remoteBranch}` });
-  }
-  const configured = readGitTextSync(git, root, ["config", "--get", "init.defaultBranch"]);
-  if (typeof configured === "string") candidates.push({ branch: configured, ref: `refs/heads/${configured}` });
-  for (const candidate of candidates) {
-    if (readGitTextSync(git, root, ["rev-parse", "--verify", "--quiet", candidate.ref])) return candidate.branch;
-  }
-  return undefined;
-}
-
-// The default branch memo is the process-wide one in
-// `lib/extension-support/worktree-git-caches.ts`, bounded and most-recently-used exactly like the
-// repository identity above: a session switches branches in a handful of checkouts, and a `bash`
-// call must never pay a spawn per call. The answer is a random-access fact of the checkout, so it is
-// resolved once per root per process, and "no resolvable default" is itself an answer worth caching.
-function cachedDefaultBranch(git, root) {
-  const key = String(root);
-  return memoizedDefaultBranch(key, () => resolveDefaultBranch(git, key));
-}
-
-// S4: the branch that checkout is on RIGHT NOW, read fresh at each judgement and
-// NEVER memoized the way `cachedDefaultBranch` is. The branch a checkout points at is
-// the one fact a process must not remember: it changes outside this process — a switch
-// in another session, a `worktree_create`, a rebase — so a remembered answer would
-// judge the next call against a branch that checkout left long ago. A detached HEAD
-// and a read that fails both answer undefined, and the guard refuses no switch then.
-function readCurrentBranch(git, root) {
-  return readGitTextSync(git, root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-}
 
 // WHERE the SKILLS group's observations sit is this file's, and that is the contract: the skill-read
 // refusal comes after the two worktree guards, and the `input` observation after every input guard this
@@ -2844,6 +1066,14 @@ function runUsagePieces(name, event, ctx) {
   for (const piece of piecesOf(`odd-worktree/usage/${name}`)) piece.run(event, ctx);
 }
 
+function runWorktreePieces(name, event, ctx) {
+  for (const piece of piecesOf(`odd-worktree/worktree/${name}`)) {
+    const answer = piece.run(event, ctx);
+    if (answer !== undefined) return answer;
+  }
+  return undefined;
+}
+
 // WHERE the TASKS group's two moments sit is this file's too, and for the same reason: the captures
 // must observe a finished `bash` call after the rail's forced refresh, and the claim guard must judge
 // an input BEFORE the skills reminder. The positions stay here; the handlers arrive as pieces on
@@ -2879,90 +1109,6 @@ function runCodegraphPieces(name, event, ctx) {
   return undefined;
 }
 
-// The registered `tool_call` handler: the guard's one host surface. A non-`bash` call
-// returns before any module is read, and the git answers ride in as the guard's seams:
-// the identity and the default branch memoized per checkout, the current branch read
-// on demand, so the hot path costs one `Map` hit per call plus one git read for a
-// switch.
-// Worktree creation and the principal checkout's branch are the ORCHESTRATOR's actions: a subagent child is
-// handed the worktree it works in and never creates one or leaves the default branch, so neither worktree
-// guard judges a child (`GENTLE_PI_AGENTS_CHILD`, the signal the prompt blocks use).
-function guardWorktreeBashCall(event, ctx) {
-  try {
-    // `ODD_WORKTREE_GUARD=0` turns the guards off for this process, the way
-    // `ODD_WORKTREE_PROMPT=0` turns off the prompt blocks. Read per call: a guard is
-    // cheap, and an escape hatch that needs a restart is not one.
-    if (process.env.ODD_WORKTREE_GUARD === "0") return undefined;
-    if (oddChildSession()) return undefined;
-    if (!event || event.toolName !== "bash") return undefined;
-    const guard = libRequire("worktree-guard.js");
-    if (!guard || typeof guard.decideBashGuard !== "function") return undefined;
-    const git = libRequire("worktree-git.js");
-    const input = event.input || {};
-    const decision = guard.decideBashGuard({
-      toolName: event.toolName,
-      command: input.command,
-      cwd: oddEventCwd(event, ctx),
-      repoIdentity: (cwd) => cachedRepoIdentity(git, cwd),
-      defaultBranch: (root) => cachedDefaultBranch(git, root),
-      currentBranch: (root) => readCurrentBranch(git, root),
-      pathExists: (cwd, value) => fs.existsSync(path.resolve(cwd, value)),
-    });
-    if (decision && decision.block === true && typeof decision.reason === "string") {
-      return { block: true, reason: decision.reason };
-    }
-    return undefined;
-  } catch {
-    // S8: the guard never throws into the host, and a command it cannot judge passes.
-    return undefined;
-  }
-}
-
-// S4 (T3): the WRITE guard's `tool_call` handler, a sibling of the bash one on the same
-// hook. An `edit` or `write` whose path lies inside the primary checkout, while that
-// checkout is on the repository's default branch, is refused with one sentence (L1:
-// the human chose a block, not a warning). Every other tool, and every path outside the
-// session's own repository — tmp, another repository, a linked worktree (L2) — passes,
-// and the same `ODD_WORKTREE_GUARD=0` switch turns it off with the bash guards.
-//
-// It reads the touched paths the naming handler already reads (`oddTouchedPaths` over
-// the call's own arguments) and its cwd the same way (`oddEventCwd`), and hands the
-// guard the SAME memoized identity/default-branch seams, so the two guards can never
-// disagree about which checkout the session stands in. The current branch is read
-// fresh for every judgement: the checkout's own answer, never a remembered one.
-const WRITE_GUARD_TOOLS = new Set(["edit", "write"]);
-
-function guardWorktreeWriteCall(event, ctx) {
-  try {
-    if (process.env.ODD_WORKTREE_GUARD === "0") return undefined;
-    if (oddChildSession()) return undefined;
-    const toolName = oddToolNameOf(event);
-    if (!WRITE_GUARD_TOOLS.has(toolName)) return undefined;
-    const paths = oddTouchedPaths(oddArgsOf(event));
-    if (paths.length === 0) return undefined;
-    const guard = libRequire("worktree-guard.js");
-    if (!guard || typeof guard.decideWriteGuard !== "function") return undefined;
-    const git = libRequire("worktree-git.js");
-    const decision = guard.decideWriteGuard({
-      toolName,
-      paths,
-      cwd: oddEventCwd(event, ctx),
-      repoIdentity: (cwd) => cachedRepoIdentity(git, cwd),
-      // The owner of a written path's directory is read live (only for a path already
-      // inside the principal), because a nested worktree can appear during the session.
-      ownerIdentity: (dir) => git.repoIdentity(String(dir)),
-      defaultBranch: (root) => cachedDefaultBranch(git, root),
-      currentBranch: (root) => readCurrentBranch(git, root),
-    });
-    if (decision && decision.block === true && typeof decision.reason === "string") {
-      return { block: true, reason: decision.reason };
-    }
-    return undefined;
-  } catch {
-    // S8: the guard never throws into the host, and a call it cannot judge passes.
-    return undefined;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // `/warp <name>` (S23): move the SESSION to another
@@ -3263,7 +1409,7 @@ function warpPendingGate(ctx, fromCwd, handoff) {
   if (!lib || typeof lib.pendingKeyFor !== "function" || typeof lib.pendingWarpFor !== "function") return empty;
   let key = null;
   try {
-    key = lib.pendingKeyFor({ sessionId: closeSessionString(ctx, "getSessionId"), root: fromCwd });
+    key = lib.pendingKeyFor({ sessionId: worktreeCloseFront().closeSessionString(ctx, "getSessionId"), root: fromCwd });
   } catch {
     return empty;
   }
@@ -3295,7 +1441,7 @@ function warpQueuePending({ ctx, fromCwd, name, prepared, activity }) {
     return { ok: false };
   }
   if (!lib || typeof lib.queuePendingWarp !== "function" || typeof lib.pendingKeyFor !== "function") return { ok: false };
-  const sessionId = closeSessionString(ctx, "getSessionId");
+  const sessionId = worktreeCloseFront().closeSessionString(ctx, "getSessionId");
   const host = warpJobHost(ctx);
   let key = null;
   try {
@@ -3374,7 +1520,7 @@ function forgetPendingWarp(ctx) {
     const lib = libRequire("worktree-warp-busy.js");
     if (!lib || typeof lib.pendingKeyFor !== "function" || typeof lib.settlePendingWarp !== "function") return;
     const root = ctx && typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? ctx.cwd : null;
-    const key = lib.pendingKeyFor({ sessionId: closeSessionString(ctx, "getSessionId"), root });
+    const key = lib.pendingKeyFor({ sessionId: worktreeCloseFront().closeSessionString(ctx, "getSessionId"), root });
     if (key !== null) lib.settlePendingWarp(key);
   } catch {
     // A shutdown never fails on bookkeeping.
@@ -3440,7 +1586,7 @@ async function warpRequestActivity(ctx, options) {
   if (!lib || typeof lib.sessionActivity !== "function") return null;
   try {
     return await lib.sessionActivity({
-      sessionId: closeSessionString(ctx, "getSessionId"),
+      sessionId: worktreeCloseFront().closeSessionString(ctx, "getSessionId"),
       host: warpJobHost(ctx),
       hostIdle: opts.hostIdle === false ? null : warpHostIdle(ctx),
     });
@@ -3453,29 +1599,14 @@ function warpFail(text, details) {
   return { text, details: details || {}, isError: true };
 }
 
-// S18/S19 warp text hygiene. Branch names and checkout paths reach the
-// transcript through the two-line moved/to compact and the one-line
-// transition notice, so control characters and ANSI escapes are stripped
-// at this layer — the card renderer never sees a command notification.
-function warpClean(value, fallback) {
-  try {
-    const line = String(value ?? '')
-      .replace(/\x1b\[[0-9;]*m|\x1b\]8;;.*?\x07/g, '')
-      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
-      .split('\n')[0].trim().replace(/\s+/g, ' ');
-    return line.length > 0 ? line : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 // The S19 compact: exactly two ordered lines — the checkout left, then
 // the checkout entered as `name · branch`. Never a paragraph dump; the
 // longer explanation lives in the transition notice and the docs.
 function warpCompactText(fromDesc, name, branch) {
-  const from = warpClean(fromDesc, '(unknown checkout)');
-  const toName = warpClean(name, 'worktree');
-  const toBranch = warpClean(branch, '(detached)');
+  const from = worktreeCreateFront().warpClean(fromDesc, '(unknown checkout)');
+  const toName = worktreeCreateFront().warpClean(name, 'worktree');
+  const toBranch = worktreeCreateFront().warpClean(branch, '(detached)');
   return `moved: ${from}\nto: ${toName} · ${toBranch}`;
 }
 
@@ -3485,8 +1616,8 @@ function warpCompactText(fromDesc, name, branch) {
 // warps, cancelled switches (the host never runs withSession for those)
 // and refusals never reach it.
 function warpNoticeText(targetCwd, branch) {
-  const to = warpClean(targetCwd, '(unknown checkout)');
-  const cleanBranch = warpClean(branch, '(detached)');
+  const to = worktreeCreateFront().warpClean(targetCwd, '(unknown checkout)');
+  const cleanBranch = worktreeCreateFront().warpClean(branch, '(detached)');
   return `Worktree warp: now in ${to} (branch '${cleanBranch}').`;
 }
 
@@ -3495,8 +1626,8 @@ function warpNoticeText(targetCwd, branch) {
 // `moved:`/`to:` compact — and the card that accompanies it — would claim a
 // transition that did not happen.
 function warpEmptyText(name, targetCwd) {
-  const toName = warpClean(name, 'worktree');
-  const to = warpClean(targetCwd, '(unknown checkout)');
+  const toName = worktreeCreateFront().warpClean(name, 'worktree');
+  const to = worktreeCreateFront().warpClean(targetCwd, '(unknown checkout)');
   return `worktree warp: ${toName} (empty session, nothing to carry; now at ${to})`;
 }
 
@@ -3564,7 +1695,7 @@ function warpDescribeCheckout(identity, git, live, repoRoot, principal) {
       const st = checkoutState(principal.path, repoRoot);
       const id = st.real !== null ? st.real : st.absolute;
       if (id !== null && id === identity) {
-        return `principal · ${warpClean(principal.branch, '(detached)')}`;
+        return `principal · ${worktreeCreateFront().warpClean(principal.branch, '(detached)')}`;
       }
     }
     for (const entry of live || []) {
@@ -3572,8 +1703,8 @@ function warpDescribeCheckout(identity, git, live, repoRoot, principal) {
       const st = checkoutState(entry.path, repoRoot);
       const id = st.real !== null ? st.real : st.absolute;
       if (id === identity) {
-        const slug = slugOf(git, entry.branch);
-        return `${warpClean(slug || 'worktree', 'worktree')} · ${warpClean(entry.branch || '(detached)', '(detached)')}`;
+        const slug = worktreeCloseFront().slugOf(git, entry.branch);
+        return `${worktreeCreateFront().warpClean(slug || 'worktree', 'worktree')} · ${worktreeCreateFront().warpClean(entry.branch || '(detached)', '(detached)')}`;
       }
     }
   } catch {
@@ -3601,8 +1732,8 @@ function warpDescribeName(identity, git, live, repoRoot, principal) {
       const st = checkoutState(entry.path, repoRoot);
       const id = st.real !== null ? st.real : st.absolute;
       if (id === identity) {
-        const slug = slugOf(git, entry.branch);
-        return warpClean(slug || 'worktree', 'worktree');
+        const slug = worktreeCloseFront().slugOf(git, entry.branch);
+        return worktreeCreateFront().warpClean(slug || 'worktree', 'worktree');
       }
     }
   } catch {
@@ -3881,7 +2012,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   noteWarpDiscovery(repo.root, live);
   // The SAME resolver as close-by-name (S14: the warp allows a lone
   // unregistered match): unknown or ambiguous fails closed.
-  const resolved = resolveCheckoutByName(name, git, read, principalForName(git, repo.root, repo, live), live, repo.root, { allowUnregistered: true });
+  const resolved = worktreeCloseFront().resolveCheckoutByName(name, git, read, worktreeCloseFront().principalForName(git, repo.root, repo, live), live, repo.root, { allowUnregistered: true });
   if (!resolved.ok) {
     return warpFail(`worktree warp: ${resolved.error}`, { name, alreadyThere: false, cancelled: false, candidates: resolved.candidates });
   }
@@ -3894,7 +2025,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   const targetCwd = targetState.real !== null ? targetState.real
     : targetState.absolute !== null ? targetState.absolute
     : path.resolve(resolved.path);
-  if (!targetState.exists || !targetState.isDirectory || !liveIdentities(live, repo.root).has(targetCwd)) {
+  if (!targetState.exists || !targetState.isDirectory || !worktreeCloseFront().liveIdentities(live, repo.root).has(targetCwd)) {
     return warpFail(
       `worktree warp: no live checkout for "${name}" at ${targetCwd}: the path is missing or is not a checkout of this repository; run 'git worktree list' to see the live checkouts`,
       { name, alreadyThere: false, cancelled: false },
@@ -3930,7 +2061,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // git (the registry field is the fallback only). Sole claimants refresh;
   // shared checkouts keep the resolved row so the ambiguity keeps resolving.
   // The principal keeps its reserved name whatever the default branch is.
-  const liveBranch = (registryClaimCounts(read.worktrees, repo.root).get(targetCwd) || 0) <= 1
+  const liveBranch = (worktreeCloseFront().registryClaimCounts(read.worktrees, repo.root).get(targetCwd) || 0) <= 1
     ? warpLiveBranchFor(targetCwd, live, repo.root)
     : null;
   let displayName = resolved.name;
@@ -3938,7 +2069,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   if (typeof liveBranch === "string" && liveBranch.length > 0) {
     displayBranch = liveBranch;
     if (resolved.kind !== "principal") {
-      const liveSlug = slugOf(git, liveBranch);
+      const liveSlug = worktreeCloseFront().slugOf(git, liveBranch);
       if (liveSlug !== null) displayName = liveSlug;
     }
   }
@@ -4116,9 +2247,9 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
     // made is REAL new state, while a skipped copy means the destination already
     // held it and this attempt changed nothing there.
     const tail = handoffCopy.skipped === true
-      ? `nothing was overwritten: ${warpClean(dirtyFrom, 'the source checkout')} keeps its pending work and ${targetCwd} keeps the copy it already held\n`
+      ? `nothing was overwritten: ${worktreeCreateFront().warpClean(dirtyFrom, 'the source checkout')} keeps its pending work and ${targetCwd} keeps the copy it already held\n`
         + `recovery: this attempt changed nothing in ${targetCwd}; warp again (the same byte-for-byte proof runs first), or warp again without changes to leave it as it is`
-      : `nothing was rolled back: ${warpClean(dirtyFrom, 'the source checkout')} keeps its pending work and ${targetCwd} keeps its copy\n`
+      : `nothing was rolled back: ${worktreeCreateFront().warpClean(dirtyFrom, 'the source checkout')} keeps its pending work and ${targetCwd} keeps its copy\n`
         + 'recovery: warp again with the same changes (a copy the destination already holds byte for byte is skipped, never duplicated), or commit or revert those files in the destination and warp again, or warp again without changes to leave the copy in place';
     return warpFail(`${text}\n\n${handoffCopyLanding()}\n${tail}`, { ...details, ...handoffCopyDetails() });
   };
@@ -4212,13 +2343,13 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // fromDesc keeps the `name · branch` form the agent text prints; fromName
   // carries the source worktree's name alone for the card's S42 `moved:` row.
   const sourceCheckout = warpDeepestContaining(sessionId, warpLiveIdentities(live, repo.root));
-  const principalCheckout = principalForName(git, repo.root, repo, live);
+  const principalCheckout = worktreeCloseFront().principalForName(git, repo.root, repo, live);
   const fromDesc = warpDescribeCheckout(
     sourceCheckout,
     git, live, repo.root, principalCheckout,
   ) || fromCwd;
   const fromName = warpDescribeName(sourceCheckout, git, live, repo.root, principalCheckout)
-    || warpClean(fromDesc, '(unknown checkout)');
+    || worktreeCreateFront().warpClean(fromDesc, '(unknown checkout)');
   const moveText = warpCompactText(fromDesc, displayName, displayBranch);
   // The notice the switched-to session delivers on a FORK: the new fork
   // carries the session's work into a new checkout. One closure, one short
@@ -4370,7 +2501,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       for (let index = list.length - 1; index >= 0; index -= 1) {
         const entry = list[index];
         if (entry && entry.type === 'session_info' && typeof entry.name === 'string') {
-          const clean = warpClean(entry.name, '');
+          const clean = worktreeCreateFront().warpClean(entry.name, '');
           if (clean.length > 0) return clean;
         }
       }
@@ -4392,7 +2523,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
       for (let index = 0; index < list.length; index += 1) {
         const entry = list[index];
         if (entry && entry.type === 'session_info' && typeof entry.name === 'string') {
-          const clean = warpClean(entry.name, '');
+          const clean = worktreeCreateFront().warpClean(entry.name, '');
           if (clean.length > 0) return clean;
         }
       }
@@ -4405,7 +2536,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
     try {
       const sm = ctx.sessionManager || {};
       if (typeof sm.getSessionName === 'function') {
-        return warpClean(sm.getSessionName(), '');
+        return worktreeCreateFront().warpClean(sm.getSessionName(), '');
       }
     } catch {
       // No current name: the checkout label stands alone below.
@@ -4422,7 +2553,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
   // structurally bounded — one segment per fork, never accumulated.
   // Empty only when there is nothing to say.
   const warpForkName = (entries) => {
-    const label = warpClean(displayName, '');
+    const label = worktreeCreateFront().warpClean(displayName, '');
     if (label.length === 0) return '';
     let base = firstSessionInfoName(entries);
     if (base.length === 0) base = currentSessionName();
@@ -4881,7 +3012,7 @@ async function performWorktreeWarp(rawName, ctx, opts, retry) {
 // is never offered. Nothing here is written to the registry: unregistered
 // checkouts are offered without being adopted.
 function warpOfferedCheckouts(git, read, principal, live, repoRoot) {
-  const liveIds = liveIdentities(live, repoRoot);
+  const liveIds = worktreeCloseFront().liveIdentities(live, repoRoot);
   const offered = [];
   if (principal) {
     offered.push({ name: "principal", path: principal.path, branch: principal.branch });
@@ -4898,8 +3029,8 @@ function warpOfferedCheckouts(git, read, principal, live, repoRoot) {
   // S39: sole claimants offer the CURRENT git branch; shared checkouts keep
   // their stored names so the ambiguity keeps resolving (and every offered
   // name stays warpable through the resolver's live-slug match).
-  const liveBranchById = liveBranchMap(live, repoRoot);
-  const claimCounts = registryClaimCounts(rows, repoRoot);
+  const liveBranchById = worktreeCloseFront().liveBranchMap(live, repoRoot);
+  const claimCounts = worktreeCloseFront().registryClaimCounts(rows, repoRoot);
   for (const row of rows) {
     if (!row || typeof row.path !== "string" || !path.isAbsolute(row.path)) continue;
     const st = checkoutState(row.path, repoRoot);
@@ -4909,7 +3040,7 @@ function warpOfferedCheckouts(git, read, principal, live, repoRoot) {
     if (principalId !== null && id === principalId) continue;
     const liveShown = (claimCounts.get(id) || 0) === 1 ? liveBranchById.get(id) : undefined;
     const shownBranch = liveShown || row.branch;
-    const name = slugOf(git, shownBranch);
+    const name = worktreeCloseFront().slugOf(git, shownBranch);
     if (name === null) continue;
     offered.push({ name, path: id, branch: typeof shownBranch === "string" ? shownBranch : "(detached)" });
   }
@@ -4917,8 +3048,8 @@ function warpOfferedCheckouts(git, read, principal, live, repoRoot) {
   // too (never written or adopted here). A name already offered keeps its
   // registered row: the duplicate fails closed at resolution time instead
   // of hiding a checkout.
-  for (const extra of liveUnregisteredEntries(rows, live, repoRoot, principal)) {
-    const name = slugOf(git, extra.branch);
+  for (const extra of worktreeCloseFront().liveUnregisteredEntries(rows, live, repoRoot, principal)) {
+    const name = worktreeCloseFront().slugOf(git, extra.branch);
     if (name === null) continue;
     offered.push({ name, path: extra.path, branch: extra.branch || "(detached)" });
   }
@@ -4968,7 +3099,7 @@ function warpTitleEntry(git, offered, live, repoRoot, active, fromCwd) {
       const st = checkoutState(entry.path, repoRoot);
       const id = st.real !== null ? st.real : st.absolute;
       if (id === active) {
-        return { name: slugOf(git, entry.branch) || "worktree", path: active };
+        return { name: worktreeCloseFront().slugOf(git, entry.branch) || "worktree", path: active };
       }
     }
   }
@@ -4990,30 +3121,6 @@ function noteWarpDiscovery(repoRoot, live) {
   return warpDiscoveryCache;
 }
 
-// Best-effort live scan for `session_start`: `{repo, live}` or null when
-// the session is outside a repository or git cannot list. Never throws,
-// never touches the registry.
-//
-// It reads through the async runner: the sync readers resolve via
-// `spawnSync`, which froze the host event loop for the whole scan. Resolves to
-// the identical `{repo, live}` shape, or null for the same reasons; never
-// rejects. Falls back to the sync readers only when an older installed lib copy
-// does not carry the async twins.
-async function scanLiveCheckouts(cwd) {
-  try {
-    const git = libRequire("worktree-git.js");
-    const from = typeof cwd === "string" && cwd.length > 0 ? cwd : process.cwd();
-    const repo = typeof git.repoIdentityAsync === "function"
-      ? await git.repoIdentityAsync(from)
-      : git.repoIdentity(from);
-    const live = typeof git.listWorktreesAsync === "function"
-      ? await git.listWorktreesAsync(repo.root)
-      : git.listWorktrees(repo.root);
-    return { repo, live };
-  } catch {
-    return null;
-  }
-}
 
 // Startup work that must not sit on the host's AWAITED `session_start` path
 // (the host awaits every handler it is handed, one at a time, so any awaited
@@ -5025,25 +3132,9 @@ async function scanLiveCheckouts(cwd) {
 // the gate, the preload and the discovery scan all capture and advance the ONE epoch, whatever
 // entry dispatches them.
 // No startup task is awaited by `session_start` any more: the one that was — the
-// discovery scan — produced a cache nothing reads, so it is dispatched and
-// tracked like every other, and the host never waits for a git probe.
+// discovery scan, which `extensions/worktree.ts` dispatches — produced a cache nothing reads, so it is
+// tracked like every other and the host never waits for a git probe.
 
-// The discovery body the deferred startup task runs: scan and refresh the warp cache.
-// S3/S4: there is nothing to register — a checkout this package created is already
-// identified by its directory — so startup writes nothing at all. Never throws, and a
-// task whose session ended before git answered drops instead of writing into the
-// session that replaced it. Returns the scan for tests and in-process callers.
-async function runStartupDiscovery(cwd, epoch) {
-  try {
-    const scanned = await scanLiveCheckouts(cwd);
-    if (scanned === null) return null;
-    if (!startupTaskLive(epoch)) return null;
-    noteWarpDiscovery(scanned.repo.root, scanned.live);
-    return scanned;
-  } catch {
-    return null;
-  }
-}
 function registerWarpMessageRenderer(pi) {
   if (typeof pi?.registerMessageRenderer !== "function") return;
   try {
@@ -5438,7 +3529,7 @@ async function warpCreateAndEnter(ctx, git, notify) {
   // is still AWAITED inside the create — it must be complete before the session
   // can move, or the human would switch into a checkout that is missing the
   // work they just asked to carry.
-  const created = await executeWorktreeCreate(createParams, ctx, {
+  const created = await worktreeCreateFront().executeWorktreeCreate(createParams, ctx, {
     principalLayout: true,
     backgroundHooks: true,
     ...(typeof notify === 'function' ? { notify } : {}),
@@ -5465,7 +3556,7 @@ async function warpCreateAndEnter(ctx, git, notify) {
   return {
     closed: true,
     created: true,
-    worktree: slugOf(git, storedBranch) || storedBranch,
+    worktree: worktreeCloseFront().slugOf(git, storedBranch) || storedBranch,
     branch: storedBranch,
     dirtyAsked: pending.asked === true,
     dirtyCopy: pending.copy === true,
@@ -5537,7 +3628,7 @@ async function warpDeleteCheckout(targetPath, ctx, deps) {
   // first, and the checkout is left exactly as it was. `approvedReal` is the
   // identity the panel listed, so the guard is asked about the same checkout the
   // human is looking at.
-  const sessionCheck = await checkoutSessionGuard({ ctx, target: approvedReal });
+  const sessionCheck = await worktreeCloseFront().checkoutSessionGuard({ ctx, target: approvedReal, moduleOn: oddModules.worktrees === true });
   if (sessionCheck.refused) {
     notify?.(sessionCheck.text, 'error');
     return;
@@ -5574,7 +3665,7 @@ async function warpDeleteCheckout(targetPath, ctx, deps) {
   // it is checked here, before any question is asked about a path that no
   // longer names the checkout the human believes they are answering about.
   if (before.identity.real === null || before.identity.real !== approvedReal) {
-    notify?.(`warp: refusing to delete ${target.path}: it no longer resolves to the checkout this selector listed (it now resolves to ${warpIdentityWords(before.identity)}); nothing was removed — reopen the warp selector to review the checkouts.`, "error");
+    notify?.(`warp: refusing to delete ${target.path}: it no longer resolves to the checkout this selector listed (it now resolves to ${worktreeCloseFront().warpIdentityWords(before.identity)}); nothing was removed — reopen the warp selector to review the checkouts.`, "error");
     return;
   }
   // 5c. The approved DIRECTORY is pinned too, not only its spelling: the
@@ -5667,7 +3758,7 @@ async function warpDeleteCheckout(targetPath, ctx, deps) {
   // (S8: the check precedes the question, and it is repeated after it).
   let result;
   try {
-    result = await executeWorktreeClose({ path: target.path, force: prompt.force === true }, ctx, { approved: true, expectedReal: approvedReal, expectedPin: approvedPin });
+    result = await worktreeCloseFront().executeWorktreeClose({ path: target.path, force: prompt.force === true }, ctx, { approved: true, expectedReal: approvedReal, expectedPin: approvedPin, moduleOn: oddModules.worktrees === true });
   } catch (err) {
     notify?.(`worktree delete failed at ${target.path}: ${(err && err.message) || err}; inspect the checkout before retrying.`, "error");
     return;
@@ -5695,52 +3786,6 @@ async function warpDeleteCheckout(targetPath, ctx, deps) {
   // removal happened.
 }
 
-// The EXACT checkout a deletion names, read on both sides of the question.
-// `absolute` is the path the selector offered, `real` the checkout that path
-// resolves to right now, and `link`/`linkTarget` say whether that path IS a
-// symbolic link — the shape a swap takes, because every offered row is a live
-// checkout's own realpath (`warpOfferedCheckouts`), never a link.
-function warpDeleteIdentity(targetPath, repoRoot) {
-  const state = checkoutState(targetPath, repoRoot);
-  let link = false;
-  let linkTarget = null;
-  let dev = null;
-  let ino = null;
-  if (state.absolute !== null) {
-    try {
-      link = fs.lstatSync(state.absolute).isSymbolicLink();
-      if (link) linkTarget = fs.readlinkSync(state.absolute);
-    } catch {
-      // A path that cannot be lstat'ed is not readable as a link; `exists`
-      // already reports that it is not there.
-      link = false;
-      linkTarget = null;
-    }
-    // The DIRECTORY behind the path (`statSync` follows a link, which is
-    // reported above): its device/inode pair is what tells the approved
-    // checkout apart from a different directory later placed at the same path,
-    // which a realpath comparison cannot see. Best-effort: `null` means the
-    // reading is unavailable, and callers decide whether that fails closed.
-    try {
-      const stats = fs.statSync(state.absolute);
-      dev = typeof stats.dev === "number" ? stats.dev : null;
-      ino = typeof stats.ino === "number" ? stats.ino : null;
-    } catch {
-      dev = null;
-      ino = null;
-    }
-  }
-  return {
-    absolute: state.absolute,
-    real: state.real,
-    exists: state.exists,
-    isDirectory: state.isDirectory,
-    link,
-    linkTarget,
-    dev,
-    ino,
-  };
-}
 
 // Two readings name the same checkout through the same kind of path only when
 // every one of these agrees. A realpath that moved is a different checkout; a
@@ -5760,18 +3805,6 @@ function warpSameIdentity(before, after) {
     && (a.ino ?? null) === (b.ino ?? null);
 }
 
-// What the path is NOW, in the human's words, for a refusal. A link is named
-// with the target it carries and what that resolves to, because "a symlink"
-// alone does not say which checkout a remover would reach.
-function warpIdentityWords(identity) {
-  const read = identity && typeof identity === "object" ? identity : {};
-  const real = typeof read.real === "string" ? `'${read.real}'` : "nothing (the path does not resolve)";
-  if (read.link === true) {
-    const target = typeof read.linkTarget === "string" ? `'${read.linkTarget}'` : "an unreadable target";
-    return `a symbolic link to ${target}, which resolves to ${real}`;
-  }
-  return real;
-}
 
 // One reading of the deletion target, taken BEFORE the question and again after
 // the answer. Every component is compared with its own twin:
@@ -5794,8 +3827,8 @@ async function warpDeleteSnapshot({ git, repo, targetPath, confirmLib }) {
     return { ok: false, text: `refusing to delete ${targetPath}: the live worktree listing could not be read (${(err && err.message) || err}); nothing was removed.` };
   }
   const listing = Array.isArray(live) ? live : [];
-  const liveIds = liveIdentities(listing, repo.root);
-  const identityRead = warpDeleteIdentity(targetPath, repo.root);
+  const liveIds = worktreeCloseFront().liveIdentities(listing, repo.root);
+  const identityRead = worktreeCloseFront().warpDeleteIdentity(targetPath, repo.root);
   const identity = identityRead.real !== null ? identityRead.real : identityRead.absolute;
   const isLive = identity !== null && identityRead.exists && identityRead.isDirectory && liveIds.has(identity);
   // The branch git reports for THAT identity, never for another spelling of it.
@@ -5835,16 +3868,16 @@ function warpDeleteSnapshotDelta(before, after) {
     const sameKind = beforeLink === afterLink
       && (before.identity.linkTarget ?? null) === (after.identity.linkTarget ?? null);
     if (!beforeLink && afterLink) {
-      moved.push(`its path was replaced by a symbolic link to the other checkout (it now resolves to ${warpIdentityWords(after.identity)}, not to the confirmed checkout ${warpIdentityWords(before.identity)})`);
+      moved.push(`its path was replaced by a symbolic link to the other checkout (it now resolves to ${worktreeCloseFront().warpIdentityWords(after.identity)}, not to the confirmed checkout ${worktreeCloseFront().warpIdentityWords(before.identity)})`);
     } else if (beforeLink && !afterLink) {
-      moved.push(`its path stopped being a symbolic link (it now names ${warpIdentityWords(after.identity)})`);
+      moved.push(`its path stopped being a symbolic link (it now names ${worktreeCloseFront().warpIdentityWords(after.identity)})`);
     } else if (sameResolution && sameKind) {
       // Same spelling, same resolved path, same kind of path — and still a
       // different object: the approved directory was moved aside and another
       // directory put at that path, which only the pinned inode can reveal.
       moved.push("the directory at that path was replaced by a different one (the same path, a different directory: the confirmed checkout is no longer there)");
     } else {
-      moved.push(`its resolved checkout changed from ${warpIdentityWords(before.identity)} to ${warpIdentityWords(after.identity)}`);
+      moved.push(`its resolved checkout changed from ${worktreeCloseFront().warpIdentityWords(before.identity)} to ${worktreeCloseFront().warpIdentityWords(after.identity)}`);
     }
   }
   if (before.live.present !== after.live.present) {
@@ -5954,7 +3987,7 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
     // read, so nothing can fail here and nothing has to be kept in step with it.
     const freshRead = { ok: true, worktrees: registry.checkoutRows(freshLive) };
     noteWarpDiscovery(repo.root, freshLive);
-    const freshPrincipal = principalForName(git, repo.root, repo, freshLive);
+    const freshPrincipal = worktreeCloseFront().principalForName(git, repo.root, repo, freshLive);
     const freshOffered = warpOfferedCheckouts(git, freshRead, freshPrincipal, freshLive, repo.root);
     const freshActive = warpActiveIdentity(freshLive, repo.root, freshPrincipal, fromCwd);
     const freshCurrent = warpTitleEntry(git, freshOffered, freshLive, repo.root, freshActive, fromCwd);
@@ -5967,7 +4000,7 @@ async function runWarpSelectorLoop(ctx, git, registry, repo, fromCwd, notify) {
         const live = await git.listWorktreesAsync(repo.root, { runAsync });
         const read = { ok: true, worktrees: registry.checkoutRows(live) };
         noteWarpDiscovery(repo.root, live);
-        const principal = principalForName(git, repo.root, repo, live);
+        const principal = worktreeCloseFront().principalForName(git, repo.root, repo, live);
         const offered = warpOfferedCheckouts(git, read, principal, live, repo.root);
         return warpCheckoutsWithActivity(checkoutFacts, withPrincipalFlag(principal, offered));
       } catch {
@@ -6194,7 +4227,7 @@ function registerWarpCommand(pi) {
         // "fallback": the host custom UI is unusable here — fall through
         // to the plain select path below, unchanged.
       }
-      const principal = principalForName(git, repo.root, repo, live);
+      const principal = worktreeCloseFront().principalForName(git, repo.root, repo, live);
       const offered = warpOfferedCheckouts(git, read, principal, live, repo.root);
       const active = warpActiveIdentity(live, repo.root, principal, fromCwd);
       // The active checkout is never an option: it stays out of the list
@@ -10510,10 +8543,6 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // picker's — bound after its command exists, and therefore never when the
   // `gh`-absent gate left that command unregistered.
   bindIssuesShortcut(pi);
-  if (oddModules.worktrees) {
-    pi.registerTool(worktreeCreateTool);
-    pi.registerTool(worktreeListTool);
-  }
   if (typeof pi?.on !== "function") return;
   // S5: the cards follow the style chosen in Gentle Shell with no hook of their
   // own. The shell publishes the live value on a process-wide slot and the card
@@ -10669,15 +8698,15 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // group's pieces, and the observation stays here — in its own registration, ahead of the warp
   // boundary's — so the row settles before the boundary decides anything.
   pi.on("turn_end", (event, ctx) => runUsagePieces("turn_end", event, ctx));
-  // S1/S3/S4/S9: the worktree guard, the first `tool_call` observation that refuses a
-  // `bash` command instead of observing it. Nothing about the guard is callable
-  // by the agent (S7).
-  if (oddModules.worktrees) pi.on("tool_call", (event, ctx) => guardWorktreeBashCall(event, ctx));
-  // S4 (T3): the write guard, a second `tool_call` observation that refuses an `edit`
-  // or `write` into the primary checkout while it sits on the default branch. It is a
-  // sibling of the bash guard, not a part of it: the two read different inputs, and a
-  // `bash` call and a file write are refused for different reasons.
-  if (oddModules.worktrees) pi.on("tool_call", (event, ctx) => guardWorktreeWriteCall(event, ctx));
+  // The WORKTREE group's two refusals arrive as PIECES on `odd-worktree/worktree/tool_call`, in the
+  // order the monolith registered them: the `bash` command refusal first, the write refusal second, so a
+  // call that would break both shows the command sentence. The POSITION is this file's, and it is the
+  // whole of what the split keeps: it is registered BEFORE every other entry's `tool_call` pieces —
+  // the skills rules and the CodeGraph join below — because Pi loads entries in `readdirSync` order
+  // with separate module instances and a handler of the group's own could not promise to refuse first.
+  // Nothing about either guard is callable by the agent (S7), and `Worktrees+` is read here before the
+  // channel is asked, so a piece a previous load left behind can never speak.
+  if (oddModules.worktrees) pi.on("tool_call", (event, ctx) => runWorktreePieces("tool_call", event, ctx));
   // The SKILLS group's three `tool_call` handlers arrive as PIECES on
   // `odd-worktree/skills/tool_call`, in priority order: the skill-read guard — a `bash` reader pointed
   // at a skill file is refused, sharing the same `ODD_WORKTREE_GUARD=0` switch — then the whole-read
@@ -10920,23 +8949,6 @@ function registerOddWorktreeSurfaceEntries(pi) {
   } catch {
     // The card is cosmetic.
   }
-  // The live-checkout scan is DISPATCHED and never awaited. Its only product is
-  // `warpDiscoveryCache`, which nothing reads — every warp lists fresh before
-  // acting — so the old "startup barrier" awaited three git reads for a result the
-  // next thing the session does never consumes. Measured on this checkout:
-  // 483 ms → 72 ms of awaited `session_start`, and the rest of that 72 ms went with
-  // the barrier. The task is still TRACKED, so `awaitPendingStartupTasks` and a
-  // shutdown barrier can wait for it, and a failure still cannot break a session.
-  if (oddModules.worktrees) pi.on("session_start", (event, ctx) => {
-    try {
-      const cwd = ctx && typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? ctx.cwd
-        : event && typeof event.cwd === "string" && event.cwd.length > 0 ? event.cwd
-        : process.cwd();
-      trackStartupTask(runStartupDiscovery(cwd, beginStartupTask()));
-    } catch {
-      // Discovery must never break startup.
-    }
-  });
 }
 
-export { executeWorktreeCreate, executePortedWorktreeCreate, executePortedWorktreeList, executeWorktreeClose, resolveThread, executeWorktreeWarp, emitOsc7, awaitPendingStartupTasks, scanLiveCheckouts, runStartupDiscovery, setWarpTuiLoader, setOddTuiLoader, setIssuesTuiLoader, setFilesTuiLoader, setFilesAgentLoader, setWorktreeCardHelpers, setWorktreeToolCardMetrics, setWarpDirtyAsker, setWarpFactsFactory, warpCreatePreflight, warpForkSourceUsable, dispatchIssuesPanel, issuesSidebarGeneration, issuesOpenInBrowser, libModule, oddSession, oddAssociated, setOddSessionRefresh };
+export { executeWorktreeWarp, emitOsc7, awaitPendingStartupTasks, setWarpTuiLoader, setOddTuiLoader, setIssuesTuiLoader, setFilesTuiLoader, setFilesAgentLoader, setWorktreeCardHelpers, setWorktreeToolCardMetrics, setWarpDirtyAsker, setWarpFactsFactory, warpCreatePreflight, warpForkSourceUsable, dispatchIssuesPanel, issuesSidebarGeneration, issuesOpenInBrowser, libModule, oddSession, oddAssociated, setOddSessionRefresh };

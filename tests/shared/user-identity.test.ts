@@ -20,10 +20,10 @@ const STORE = 'odd-worktree';
 // A shell API whose `createStore` keeps ONE in-memory document per plugin id, with the same
 // key-merge the published store has (`get` and `set` only). `deletable: false` models that real
 // store exactly: the shell API's `Store` interface has no `delete`.
-function fakeShellApi(initial = {}, options = {}) {
-  const documents = new Map(Object.entries(initial));
+function fakeShellApi(initial = {}, options: any = {}) {
+  const documents = new Map<string, any>(Object.entries(initial));
   const writes = [];
-  const store = {
+  const store: any = {
     get(key, fallback) {
       const document = documents.get(STORE);
       return document !== undefined && Object.hasOwn(document, key) ? document[key] : fallback;
@@ -388,7 +388,7 @@ const NOT_SET = 'identity: not set · messages head with "You"';
 const REFUSAL = 'identity: a name needs 1-40 printable characters and no markdown heading';
 
 /** The extension loaded over a shell API this test owns, with a live session that owns the repaint. */
-async function loadIdentityCommand(initialIdentity, modules) {
+async function loadIdentityCommand(initialIdentity?: any, modules?: any) {
   const made = commandShellApi();
   if (initialIdentity !== undefined) made.documents.set(STORE, { identity: initialIdentity });
   if (modules !== undefined) made.documents.set(STORE, { ...(made.documents.get(STORE) ?? {}), modules });

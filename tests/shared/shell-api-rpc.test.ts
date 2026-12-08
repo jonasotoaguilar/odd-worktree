@@ -3,7 +3,7 @@
 // loaded, so it proves what the fixture-stubbed suite cannot: odd-worktree's own shell API
 // publishes the slot, arms, and a third party can extend it. It needs the host binary and a
 // type-stripping Node, so it is opt-in:
-//   SHELL_API_PI="$(command -v pi)" node --test tools/shell-api-rpc.test.js
+//   SHELL_API_PI="$(command -v pi)" node --test tests/shared/shell-api-rpc.test.ts
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');

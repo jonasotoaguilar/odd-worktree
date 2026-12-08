@@ -83,7 +83,7 @@ const LARGEST_ENTRY = 'wan22-ti2v-5b-q8';
  * order of the layers, and the fake runner of a successful install writes the binding back into it —
  * the way npm really lands the package.
  */
-function makeInstaller(options = {}) {
+function makeInstaller(options: any = {}) {
   const agentDir = scratchDir();
   const root = path.join(agentDir, 'video', 'models');
   const records = { order: [], runs: [], installs: [] };

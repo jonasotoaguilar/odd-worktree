@@ -33,10 +33,10 @@ test("pieces run by priority, and equal priorities keep their registration order
 test("registration order across entries never changes the run order", () => {
   const forward = fresh("forward");
   const backward = fresh("backward");
-  for (const [id, priority] of [["odd", 10], ["codegraph", 20], ["comments", 30], ["identity", 40]]) {
+  for (const [id, priority] of [["odd", 10], ["codegraph", 20], ["comments", 30], ["identity", 40]] as [string, number][]) {
     registerPiece(forward, { id, priority, run: id });
   }
-  for (const [id, priority] of [["identity", 40], ["comments", 30], ["codegraph", 20], ["odd", 10]]) {
+  for (const [id, priority] of [["identity", 40], ["comments", 30], ["codegraph", 20], ["odd", 10]] as [string, number][]) {
     registerPiece(backward, { id, priority, run: id });
   }
   assert.deepEqual(piecesOf(forward).map((piece) => piece.run), piecesOf(backward).map((piece) => piece.run));

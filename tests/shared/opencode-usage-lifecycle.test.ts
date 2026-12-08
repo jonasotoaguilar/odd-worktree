@@ -40,13 +40,13 @@ async function fixture(t) {
     if (name === 'gentle-pi:usage-source/v1' && payload.provider === 'opencode-go') sources.push(payload);
   } } }, { gh: false });
   let now = PEAK;
-  const timers = new Set();
+  const timers = new Set<any>();
   Date.now = () => now;
-  global.setTimeout = (fire, delay) => {
+  global.setTimeout = ((fire, delay) => {
     const timer = { fire, at: now + delay, detached: false, unref() { this.detached = true; return this; } };
     timers.add(timer);
     return timer;
-  };
+  }) as any;
   global.clearTimeout = (timer) => timers.delete(timer);
   const alerts = () => [...timers].filter((timer) => timer.detached);
   const rows = new Map();

@@ -65,7 +65,7 @@ const run = (event, deps = {}) => prompt.appendCommentsSection(event, deps);
 
 describe('the section text (S1)', () => {
   test('the injected block is exactly the specified text', () => {
-    const options = {};
+    const options: any = {};
     assert.equal(run(primaryEvent(options), { env: {} }), undefined);
     assert.equal(options.appendSystemPrompt, SPEC_SECTION);
   });
@@ -143,7 +143,7 @@ describe('append-only injection (S3)', () => {
 
 describe('the sessions it reaches (S4)', () => {
   test('the primary session gets the block', () => {
-    const options = {};
+    const options: any = {};
     run(primaryEvent(options), { env: {} });
     assert.equal(options.appendSystemPrompt, SPEC_SECTION);
   });
@@ -155,21 +155,21 @@ describe('the sessions it reaches (S4)', () => {
       { agent: { name: 'worker' }, systemPromptOptions: {} },
       { name: 'worker', systemPromptOptions: {} },
       { subagent: { name: 'worker' }, systemPromptOptions: {} },
-    ]) {
+    ] as any[]) {
       run(event, { env: {} });
       assert.equal(event.systemPromptOptions.appendSystemPrompt, undefined, JSON.stringify(event));
     }
   });
 
   test('a gentle-ai-worker child gets the block', () => {
-    const options = {};
+    const options: any = {};
     run(primaryEvent(options), { env: CHILD_ENV, argv: argvOf('gentle-ai-worker') });
     assert.equal(options.appendSystemPrompt, SPEC_SECTION);
   });
 
   test('every other child agent gets nothing', () => {
     for (const agent of ['gentle-ai-explore', 'gentle-ai-verify', 'jd-fix-agent', 'jd-judge-a', 'review-1', 'unknown-agent']) {
-      const options = {};
+      const options: any = {};
       run(primaryEvent(options), { env: CHILD_ENV, argv: argvOf(agent) });
       assert.equal(options.appendSystemPrompt, undefined, agent);
     }
@@ -178,7 +178,7 @@ describe('the sessions it reaches (S4)', () => {
   test('a child named after the worker is not the worker', () => {
     // The shared role parser matches by prefix on purpose; this block reaches the worker alone.
     for (const agent of ['gentle-ai-worker-review', 'gentle-ai-worker2', 'gentle-ai-worker-fix']) {
-      const options = {};
+      const options: any = {};
       run(primaryEvent(options), { env: CHILD_ENV, argv: argvOf(agent) });
       assert.equal(options.appendSystemPrompt, undefined, agent);
     }
@@ -194,7 +194,7 @@ describe('the sessions it reaches (S4)', () => {
       '/tmp/gentle-pi-subagent-gentle-ai-worker-a1B2c3/instructions.md',
       'instructions.md',
     ]) {
-      const options = {};
+      const options: any = {};
       const argv = ['node', '--append-system-prompt', explore, extra];
       run(primaryEvent(options), { env: CHILD_ENV, argv });
       assert.equal(options.appendSystemPrompt, undefined, extra);
@@ -217,7 +217,7 @@ describe('the sessions it reaches (S4)', () => {
 
   test('a child whose agent cannot be read from its argv gets nothing', () => {
     for (const argv of [undefined, [], ['node', '/tmp/elsewhere/instructions.md'], ['node', '/tmp/gentle-pi-subagent-/x']]) {
-      const options = {};
+      const options: any = {};
       run(primaryEvent(options), { env: CHILD_ENV, argv });
       assert.equal(options.appendSystemPrompt, undefined, JSON.stringify(argv));
     }
@@ -232,7 +232,7 @@ describe('the sessions it reaches (S4)', () => {
 
 describe('idempotency and fail-safety (S5)', () => {
   test('two runs leave exactly one occurrence', () => {
-    const options = {};
+    const options: any = {};
     run(primaryEvent(options), { env: {} });
     const once = options.appendSystemPrompt;
     run(primaryEvent(options), { env: {} });
@@ -267,7 +267,7 @@ describe('idempotency and fail-safety (S5)', () => {
 
 describe('no environment escape (S6)', () => {
   test('ODD_WORKTREE_PROMPT=0 keeps disabling only the blocks that honour it', () => {
-    const options = {};
+    const options: any = {};
     run(primaryEvent(options), { env: { ODD_WORKTREE_PROMPT: '0' } });
     assert.equal(options.appendSystemPrompt, SPEC_SECTION);
   });
@@ -289,7 +289,7 @@ describe('the extension under the switch (S2)', () => {
   }
 
   async function promptOf(loaded) {
-    const options = {};
+    const options: any = {};
     for (const [name, handler] of loaded.hooks) {
       if (name === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: os.tmpdir() });
     }

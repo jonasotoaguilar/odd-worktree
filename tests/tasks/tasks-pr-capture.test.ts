@@ -259,8 +259,8 @@ describe('the extension observation refuses another repository\'s pull request',
   before(async () => {
     const loaded = await loadExtension({});
     capture = loaded.hooks.find(([name, handler]) => name === 'tool_result'
-      && handler.toString().includes('observeTasksPullRequest'))?.[1] ?? null;
-    assert.equal(typeof capture, 'function', 'the extension registers the pull-request capture on tool_result');
+      && handler.toString().includes('runTasksPieces("tool_result"'))?.[1] ?? null;
+    assert.equal(typeof capture, 'function', 'the core keeps one tool_result observation that runs the board\'s pull-request capture');
   });
 
   const claimedCard = async (file, owner) => {

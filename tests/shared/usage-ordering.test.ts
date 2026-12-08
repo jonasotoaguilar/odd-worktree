@@ -11,8 +11,8 @@
 // session was cleared. The mechanism is the core's: it keeps the ONE handler of each event and asks a
 // process-wide channel for that moment's pieces at the exact point this handler already ran them
 // (`lib/extension-support/process-slot.ts`), so the entry only registers pieces. This suite is the
-// witness: the same two entries loaded in BOTH orders, against one host each, paint, re-sync and tear
-// down in the same place relative to the other owners.
+// witness: the same three entries loaded in BOTH orders, against one host each, paint, re-sync and tear
+// down in the same place relative to the other owners — the ODD group's rail beside them.
 //
 // Nothing here reads internals: it loads the entries the way the host does (each in its own scratch
 // module, its stubs and relative-import rewriting included) and observes the calls the host received —
@@ -29,6 +29,7 @@ const { PEAK_WIDGET_KEY } = require('../../lib/shared/peak-labels.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CORE = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
+const ODD = path.join(ROOT, 'extensions', 'odd.ts');
 const USAGE = path.join(ROOT, 'extensions', 'usage.ts');
 
 // The one slot another entry shares with the core, read through its `Symbol.for` key exactly like the
@@ -110,7 +111,7 @@ function hostDouble(calls) {
 const witness = (calls) => calls.map((call) => `${call[0]} · ${call[1]}`);
 
 /**
- * The two entries loaded in the given order, each as its own module against ONE host and ONE shell
+ * The three entries loaded in the given order, each as its own module against ONE host and ONE shell
  * API — what Pi does when it picks an order this suite does not. Nothing is composed, so an entry
  * loaded first cannot see the other's module state.
  */
@@ -174,9 +175,15 @@ const painters = (phase) => phase
   .filter((hook) => hook.calls.some((call) => call[0] === 'paint'))
   .map((hook) => ({ index: hook.index, seen: witness(hook.calls), calls: hook.calls, threw: hook.threw }));
 
+// The ODD entry is loaded FIRST in both orders: it registers two observations of its own (the
+// `tool_result` that records a touch and the `message_end` that follows a subagent's report), so the
+// hook sequence compared below would otherwise differ by ITS load order without saying anything about
+// the usage lines. What the two orders vary is the one thing this suite measures — the core against the
+// usage entry — and the rail the usage row must come after is bound by the core's own `session_start`,
+// through the piece the ODD entry registered before either of them loaded.
 const ORDERS = [
-  ['the usage entry before the core', [USAGE, CORE]],
-  ['the core before the usage entry', [CORE, USAGE]],
+  ['the usage entry before the core', [ODD, USAGE, CORE]],
+  ['the core before the usage entry', [ODD, CORE, USAGE]],
 ];
 
 describe('the usage lines keep the monolith position whatever order the entries load in', () => {

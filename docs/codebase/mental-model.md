@@ -15,7 +15,7 @@ optional sidebar sections — the `GITHUB` issues rail and the `ODD` rail — an
 value of its `Card tool` line (`bash`, the read-only shell tools `grep`, `find`,
 `ls`, `read`, `write` and `edit`, the last two through a scope limited to
 skill and ODD paths, which is what lets the file cards ask about them, the four
-background-job tools, and the five native CodeGraph tools this package registers) and the
+background-job tools, and the six native CodeGraph tools this package registers) and the
 `color` value of its `Card file` line (`write` and `edit`, drawn as an IDE pane
 in the active theme's own syntax roles) — and two stored values of its own behind two
 `Cards` rows: the user's name, kept by `/identity` in the shell API's store, which heads
@@ -37,10 +37,10 @@ package's OWN code under `lib/shell-api/`
 is published at module load with nothing installed beside this package. Other plugins keep
 using that slot, so they extend gentle-shell through odd-worktree too. That API carries
 three control surfaces: the two
-rail sections and the design (which the file cards read). The two host shortcuts are
-neither: the file picker's `alt+p` and the issues panel's `alt+i` are
-bound directly on the host, and `GENTLE_PI_FILES_KEY` and `GENTLE_PI_ISSUES_KEY`
-override them. `gh` is optional and belongs to the three GitHub surfaces
+rail sections and the design (which the file cards read). The three host shortcuts are
+neither: the file picker's `alt+p`, the issues panel's `alt+i` and the tasks board's `alt+t` are
+bound directly on the host, and `GENTLE_PI_FILES_KEY`, `GENTLE_PI_ISSUES_KEY` and
+`GENTLE_PI_TASKS_KEY` override them. `gh` is optional and belongs to the three GitHub surfaces
 alone — `/issues`, `/prs` and the `GITHUB` rail section: it is a local `PATH` walk
 (`lib/shared/which-command.ts`), never a child process,
 and when it finds nothing, neither command is ever registered and the `GITHUB` rail section is
@@ -73,33 +73,34 @@ never added — every other surface keeps working.
 
 ## Main Flow
 
-1. `extensions/` — one independent extension per group: the core `odd-worktree-tools.ts` and the
-   group entries `comments.ts`, `files.ts`, `identity.ts`, `image.ts`, `settings.ts`, `skills.ts`, `usage.ts` and
-   `video.ts`. Pi discovers every file there as its own extension, in `readdirSync` order, each
-   with its own module instances, so no entry may rely on another having loaded first. The core's
-   factory calls the shell API's factory first (`lib/shell-api/`, imported as
-   `../lib/shell-api/extension.ts`, which published the API slot at module load), so
-   the API is published before anything here looks for its object; then, if the slot
-   holds a compatible object, it registers the core's own surfaces: `/warp`, `/odd` and `/tasks`
-   always, `/issues` and `/prs`
-   only when the
-   local `gh` probe finds the CLI, the two worktree tools, the message renderer, the file
-   card, the two rail sections (`GITHUB`, also `gh` only, and `ODD`, scoped to the
-   ODDs the session is associated with inside its registered worktrees and therefore
-   outside `Worktrees+`), the two tool
-   designs, the `Card message` design, its `/gentle:customize` pages and the prompt card's
-   lifecycle. It also KEEPS THE POSITION of every shared host event: the `tool_call`, `tool_result`,
-   `before_agent_start`, `input`, `session_start`, `session_shutdown` and `turn_end` handlers stay
-   here, and the ones a group contributes to run the pieces the other entries register, in priority
-   order, while shared state crosses entries through the slots in `lib/extension-support/`. The eight group entries register what the
-   core does not, each on its own: `/files` and its `alt+p` (`files.ts`), `/identity`
-   (`identity.ts`), the `## Code comments` block (`comments.ts`), `/odd-settings`
-   (`settings.ts`), the skill read rules and the
-   skill-trigger reminders under `Skills+` (`skills.ts`), the usage sources and the peak rows
-   (`usage.ts`), `/image-generation` with `image_generate` and its login (`image.ts`), and
-   `/video-generation` with both video tools and their six logins (`video.ts`). The THIRD tool,
-   `image_generate`, is a surface too — it registers inside that slot check, like every other one —
-   but it sits OUTSIDE the module switches,
+1. `extensions/` — sixteen flat entries: the core `odd-worktree-tools.ts` and fifteen group entries
+   beside it — `cards.ts`, `codegraph.ts`, `comments.ts`, `files.ts`, `identity.ts`, `image.ts`,
+   `issues.ts`, `odd.ts`, `settings.ts`, `skills.ts`, `tasks.ts`, `usage.ts`, `video.ts`, `warp.ts`
+   and `worktree.ts`. Pi discovers every file there as its own extension, in `readdirSync` order,
+   each in its own module instance (jiti, `moduleCache: false`), so no entry may rely on another
+   having loaded first and none can read another's module variables: shared state crosses entries
+   through the slots in `lib/extension-support/`, and every shared event position stays in the core.
+   The core's factory calls the shell API's factory first (`lib/shell-api/`, imported as
+   `../lib/shell-api/extension.ts`, which published the API slot at module load), then — with a
+   compatible object on the slot — registers what it still owns: the file card, the jobs card, the
+   image card and the message cards, plus the measurement every card renders with. It
+   registers no command, panel, rail section or tool of its own, and it KEEPS THE POSITION of every
+   shared host event: the `session_start`, `session_shutdown`, `turn_end`, `tool_call`,
+   `tool_result`, `before_agent_start` and `input` handlers stay here and ask the group channels for
+   their pieces in priority order, the first answer ending the chain where an answer decides.
+   Every group registers its own surfaces, each on its own: `/warp` with its card and its queue
+   (`warp.ts`), `/odd` with the `ODD` rail and the attribution (`odd.ts`), `/files` and its `alt+p`
+   (`files.ts`), `/identity` (`identity.ts`), the `## Code comments` block (`comments.ts`),
+   `/odd-settings` (`settings.ts`), the skill read rules and the skill-trigger reminders under
+   `Skills+` (`skills.ts`), the usage sources and the peak rows (`usage.ts`), `/tasks` with its key,
+   its captures and its claim guard (`tasks.ts`), `/issues`, `/prs` and the `GITHUB` rail — all
+   three only when the local `gh` probe finds the CLI (`issues.ts`), `/image-generation` with
+   `image_generate` and its login (`image.ts`), `/video-generation` with both video tools and their
+   six logins (`video.ts`), the two worktree tools with their guards (`worktree.ts`), the CodeGraph
+   wiring and its card (`codegraph.ts`), and the two tool designs, the `Card message` design, the
+   `/gentle:customize` pages and the prompt card's lifecycle (`cards.ts`). `image_generate` and the
+   two video tools are surfaces too — they register inside that slot check, like every other one —
+   but they sit OUTSIDE the module switches,
    because image generation is not a worktree surface: `lib/image-generation/`'s one tool loads
    whatever the switches say, on every host — it registers no provider of its own and resolves
    the Codex OAuth login Pi already holds when it runs. Its provider is the one `/image-generation`
@@ -163,20 +164,20 @@ Every module and what it owns is one row in [`code-map.md`](code-map.md).
 
 | Area | Responsibility | Start here |
 | --- | --- | --- |
-| Extension entry point | The core: registration, renderers, the optional shell API surfaces and the one handler per shared event | `extensions/odd-worktree-tools.ts` |
-| Extension entries | One entry per group — the file picker, the identity line, the comment rules, the package's own settings panel, the skill rules, the usage sources and the two generation slices | `extensions/files.ts`, `extensions/identity.ts`, `extensions/comments.ts`, `extensions/settings.ts`, `extensions/skills.ts`, `extensions/usage.ts`, `extensions/image.ts`, `extensions/video.ts` |
-| Extension support | The slots two entries share and the seams they must not re-implement: the lib seam, the shell API's one reader, the piece registry, the `/files` seams, three plain holders and the stateless checkout, terminal and context questions | `lib/extension-support/` |
+| Extension entry point | The core: the shell API gate and factory, the four module switches, the card registrations no group owns, the card measurement seam, one handler per shared host event and the export the suites read | `extensions/odd-worktree-tools.ts` |
+| Extension entries | One entry per group — the warp panel, the ODD reader and rail, the file picker, the identity line, the comment rules, the package's own settings panel, the skill rules, the usage sources, the tasks board, the GitHub surfaces and rail, the two generation slices, the worktree tools, the CodeGraph wiring, and the cards and designs | `extensions/cards.ts`, `extensions/codegraph.ts`, `extensions/comments.ts`, `extensions/files.ts`, `extensions/identity.ts`, `extensions/image.ts`, `extensions/issues.ts`, `extensions/odd.ts`, `extensions/settings.ts`, `extensions/skills.ts`, `extensions/tasks.ts`, `extensions/usage.ts`, `extensions/video.ts`, `extensions/warp.ts`, `extensions/worktree.ts` |
+| Extension support | The slots the entries share and the seams they must not re-implement: the lib seam, the shell API's one reader and ready subscription, the piece registry, the `/files` seams, the card measurement, the diff-design and warp-handoff slots, the per-session slots (ODD, session context, startup tasks, skills machine, prompt repaint, usage alert), the worktree git memos, and the stateless checkout, terminal and context questions | `lib/extension-support/` |
 | Shell API | This package's own extension point for gentle-shell — the slot and every compat key, rows, the rail, card styles and transforms, tool and message designs, the store — plus its own suite and docs | `lib/shell-api/index.ts`, `lib/shell-api/extension.ts`, `docs/shell-api/` |
 | Tasks board | The per-clone kanban: model, append-only journal store, view, controller, panel, the issue field the board keeps to ONE rule with its create mark (`issuePair`: a card relates an issue or creates its own, never both, and an edit sets or clears the mark it shows), the PR capture and the issue capture (each only in this checkout's own repository), the claim tag the `input` hook verifies on a consumed text (only when it STARTS with the tag, and then whole), and the deep brief a send dispatches (`tasks-brief.ts`: the claim tag, the card's own words and the brief, with no heading and no issue marker; the exploration is delegated to the read-only explorer first, with the four Depth questions, and a closing half that settles the questions and turns the work into an ODD document to implement — with one clause for a card marked as one that must create its issue, the prose being one file per language with Spanish as the default, and `lib/tasks/tasks-language.ts` deciding which one a dispatch carries). A busy agent is intentionally unsupported: `x` only says to retry, so there is no queue, no marker and no grace | `lib/tasks/tasks-board.ts` |
-| Worktrees | Create, list, ownership, removal, the `bash` guards | `lib/worktree/worktree-create.ts` |
+| Worktrees | Create, list, ownership, removal, the `bash` guards — the create and close fronts (`worktree-create-front.ts`, `worktree-close-front.ts`) are the one lifecycle the tools and `/warp` both run | `lib/worktree/worktree-create-front.ts` |
 | `/warp` panel | Selector, extended list, create wizard, delete confirmation, queued warp | `lib/worktree/warp-selector-view.ts` |
 | ODD reader | `odd/tasks/*.md` discovery, ordering and markdown rendering; the grouped model and the `ODD` rail | `lib/odd/odd-view.ts` |
 | `/issues` | The `gh` client, the view, the repository pin, the linked-PR click and the rail section with its two cache halves | `lib/issues/gh-issues.ts` |
 | `/prs` | The pull-request `gh` client, the panel, its preview, the linked-issue click and the rail's pull-request count | `lib/issues/gh-prs.ts` |
 | Cards | The card substrate, the tool cards, the file cards and the two tool designs | `lib/cards/shell-card.ts` |
 | Prompt blocks | The `## ODD worktrees` text and the `## Code exploration` role texts | `lib/codegraph/codegraph-rules.ts` |
-| CodeGraph wiring | Index, lock, daemon, the five native tools, the agents' `tools.json`, the MCP entry it takes out, compaction, edit sync | `lib/codegraph/codegraph-session.ts` |
-| Tests | The plain-JS suites and their fixtures (`tests/<module>/*.test.js`), plus the shell API's own TypeScript suite (`tests/shell-api/*.test.ts`, `.test.mjs`) | `tests/<module>/*.test.js` |
+| CodeGraph wiring | Index, lock, daemon, the six native tools, the agents' `tools.json`, the MCP entry it takes out, compaction, edit sync | `lib/codegraph/codegraph-session.ts` |
+| Tests | The TypeScript suites and their fixtures (`tests/<module>/*.test.ts`, and the `*.test.mts` that load a module twice through distinct URLs), plus the shell API's own suite (`tests/shell-api/*.test.ts`, `.test.mjs`) | `tests/<module>/*.test.ts` |
 
 ## Core Invariants
 
@@ -228,15 +229,15 @@ for each is in [`invariants.md`](invariants.md).
 
 Work on a branch, never on `main`: an ODD gets its own checkout at
 `<repo-parent>/<repo-name>-worktrees/<odd>`, created with `worktree_create`
-(invariant 12). Verify with `node --test tests/*/*.test.js`, or with
-`node --test tests/issues/issues-command.test.js` for one suite while iterating; the
+(invariant 12). Verify with `npm test` — every `tests/**/*.test.ts` and `*.test.mts` except
+`tests/shell-api` — or with `node --test tests/issues/issues-command.test.ts` for one suite while iterating; the
 shell API has its own gate under `node --test tests/shell-api/*.test.ts
 tests/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs the `engines` range because
 it is TypeScript.
 
 | Change | Start here |
 | --- | --- |
-| Add or change a command, a tool or a hook | The entry that owns it (`extensions/odd-worktree-tools.ts` for the core's surfaces), then the `lib/<module>/` module behind it |
+| Add or change a command, a tool or a hook | The entry that owns it (`extensions/<group>.ts`: the core owns only the shared event positions and the cards), then the `lib/<module>/` module behind it |
 | The image tool, its login, its format acceptance or its temp directory | `lib/image-generation/tool.ts`, `lib/image-generation/auth.ts`, `lib/image-generation/subscription.ts`, `skills/image-generation/SKILL.md` |
 | The video slice: the picker, the two tools, the six logins or the skill | `lib/video-generation/command.ts`, `lib/video-generation/assets-tool.ts`, `lib/video-generation/compose-tool.ts`, `lib/video-generation/auth.ts`, `skills/video-generation/SKILL.md` |
 | The local Wan pool, its install layers or the generated clip | `lib/video-generation/wan/catalog.ts` (the nine files and the four entries), `wan/store.ts`, `wan/download.ts`, `wan/engine.ts` (`detectBinding`, `detectVulkan`, `fitOf`), `wan/install.ts` (the three layers), `lib/video-generation/generate.ts` (one clip), and the two shared halves `lib/shared/sd-binding.ts` and `lib/shared/gpu-detect.ts` |

@@ -35,7 +35,7 @@ const MARKERS = ['## ODD worktrees', '## Code exploration', '## Code comments', 
 
 // Both workspace modules On, so all four blocks are live; `Skills+` stays out, which is its default
 // and not this suite's question, so the core registers exactly ONE `before_agent_start`.
-const ALL = Object.freeze({ codegraph: true, worktrees: true, comments: true, skills: false });
+const ALL: any = Object.freeze({ codegraph: true, worktrees: true, comments: true, skills: false });
 
 const savedEnv = {
   libDir: process.env.GENTLE_WORKTREE_LIB_DIR,
@@ -115,14 +115,14 @@ async function loadInOrder(order, modules = ALL) {
 
 /** The host's own `before_agent_start` round trip: every observation, and the prompt it leaves. */
 async function promptOf(hooks) {
-  const options = { selectedTools: ['explore_code'] };
+  const options: any = { selectedTools: ['explore_code'] };
   for (const [name, handler] of hooks) {
     if (name === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: REPO });
   }
   return options.appendSystemPrompt ?? '';
 }
 
-const ORDERS = [
+const ORDERS: [string, string[]][] = [
   ['the entries before the core', [COMMENTS, IDENTITY, CORE]],
   ['the core before the entries', [CORE, IDENTITY, COMMENTS]],
 ];

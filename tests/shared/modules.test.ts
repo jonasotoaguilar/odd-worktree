@@ -11,7 +11,7 @@ const modules = require('../../lib/shared/modules.ts');
 
 // A shell API whose `createStore` keeps one in-memory file per plugin id, like the real one.
 function fakeShellApi(initial = {}) {
-  const files = new Map(Object.entries(initial));
+  const files = new Map<string, any>(Object.entries(initial));
   const writes = [];
   const createStore = (id) => ({
     get: (key, fallback) => (files.get(id)?.[key] !== undefined ? files.get(id)[key] : fallback),

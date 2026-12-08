@@ -76,7 +76,7 @@ function outsideFile(assetsDir) {
 }
 
 /** The injected runner: records every call and answers with `outcome`. */
-function fakeRun(outcome = { status: 0, stdout: '', stderr: '', error: null }) {
+function fakeRun(outcome: any = { status: 0, stdout: '', stderr: '', error: null }) {
   const calls = [];
   const run = async (bin, argv, opts) => {
     calls.push({ bin, argv, opts });
@@ -100,7 +100,7 @@ function fakeProbe(durations) {
   return probe;
 }
 
-function refusesSync(call, message, code) {
+function refusesSync(call, message, code?: any) {
   assert.throws(call, (error) => {
     assert.ok(error instanceof WorkspaceError, `expected a WorkspaceError, got ${error && error.name}`);
     assert.equal(error.message, message);
@@ -616,7 +616,7 @@ function sineWav(file, seconds, hz, amplitude = 0.25) {
 
 /** The real runner: a bounded `execFile`, never a shell string. */
 function realRun() {
-  const run = (bin, argv, opts = {}) => new Promise((resolve) => {
+  const run = (bin, argv, opts: any = {}) => new Promise((resolve) => {
     execFile(bin, argv, {
       timeout: opts.timeoutMs,
       maxBuffer: 16 * 1024 * 1024,

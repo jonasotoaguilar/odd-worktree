@@ -238,7 +238,7 @@ describe('the peak rows above the editor', () => {
 
   // The two real windows never overlap today (DeepSeek 01:00–04:00 and 06:00–10:00 UTC, Claude
   // 12:00–18:00 UTC under PDT and 13:00–19:00 UTC under PST), so "two rows at once" is proved where
-  // it can be: on the engine, with two providers told apart (tools/peak-schedule.test.js). What the
+  // it can be: on the engine, with two providers told apart (tests/shared/peak-schedule.test.ts). What the
   // wiring owes that engine is the loop, and the case below is its shape — every provider whose own
   // switch is On contributes its own line, in the registry's order, and nothing merges them.
   test('the rows are built per provider, never merged into one line', async () => {

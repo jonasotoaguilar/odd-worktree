@@ -37,7 +37,7 @@ afterEach(() => {
 
 // A shell API whose own-store `modules` document is the one handed in; everything else the
 // default shell API does stays as it is.
-async function load(modules, { selection, host } = {}) {
+async function load(modules, { selection, host }: any = {}) {
   const shellApi = defaultShellApi();
   const document = modules === undefined ? undefined : { ...modules };
   shellApi.api.createStore = () => ({
@@ -65,7 +65,7 @@ fs.mkdirSync(path.join(REPO, '.git'));
 after(() => fs.rmSync(REPO, { recursive: true, force: true }));
 
 async function promptOf(loaded, selectedTools) {
-  const options = { selectedTools };
+  const options: any = { selectedTools };
   for (const [name, handler] of loaded.hooks) {
     if (name === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: REPO });
   }
@@ -321,7 +321,7 @@ describe('the CodeGraph card', () => {
   // file can observe is the ROWS — with any answer but `activity`, and with no reader at all, the
   // chain's own renderer keeps them untouched — and that the card is still the one answering,
   // which is what a flip depends on. (This load injects no text seam, so the card itself degrades
-  // to the host's drawing here; tools/codegraph-card.test.js proves the card's own rows.)
+  // to the host's drawing here; tests/codegraph/codegraph-card.test.ts proves the card's own rows.)
   const CHAIN = {
     renderShell: 'self',
     renderCall: () => ({ render: () => ['the chain drew this'], invalidate() {} }),

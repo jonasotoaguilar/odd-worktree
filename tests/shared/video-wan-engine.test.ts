@@ -78,7 +78,7 @@ function fakeFs({ files = {}, dirs = [], throwing = false } = {}) {
     readFileSync(file, encoding) {
       if (throwing) throw new Error('EIO');
       if (!(file in files)) {
-        const error = new Error(`ENOENT: ${file}`);
+        const error: any = new Error(`ENOENT: ${file}`);
         error.code = 'ENOENT';
         throw error;
       }
@@ -87,7 +87,7 @@ function fakeFs({ files = {}, dirs = [], throwing = false } = {}) {
     statSync(file) {
       if (throwing) throw new Error('EIO');
       if (!present.has(file)) {
-        const error = new Error(`ENOENT: ${file}`);
+        const error: any = new Error(`ENOENT: ${file}`);
         error.code = 'ENOENT';
         throw error;
       }
@@ -116,7 +116,7 @@ function installed({ version = '0.15.0', platformPackage = true } = {}) {
 
 // The same installed binding with a manifest in the prefix ITSELF, which is the file an install into
 // that shared directory has to notice before it writes (S24).
-function withPrefixManifest(text, options) {
+function withPrefixManifest(text, options: any = {}) {
   const base = installed(options);
   return { files: { ...base.files, [PREFIX_MANIFEST]: text }, dirs: base.dirs };
 }
@@ -295,7 +295,7 @@ describe('detectBinding and the manifest of the shared prefix (S24)', () => {
   });
 
   test('no case of detection writes a single byte (S24c)', () => {
-    const fixtures = [
+    const fixtures: any[] = [
       installed(),
       installed({ version: '0.14.0' }),
       installed({ platformPackage: false }),

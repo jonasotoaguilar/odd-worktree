@@ -14,7 +14,7 @@ const { PROVIDERS } = require('../../lib/shared/peak-providers.ts');
 
 // A shell API whose `createStore` keeps one in-memory file per plugin id, like the real one.
 function fakeShellApi(initial = {}) {
-  const files = new Map(Object.entries(initial));
+  const files = new Map<string, any>(Object.entries(initial));
   const writes = [];
   const createStore = (id) => ({
     get: (key, fallback) => (files.get(id)?.[key] !== undefined ? files.get(id)[key] : fallback),
@@ -35,7 +35,7 @@ function stored(value = {}) {
   return fakeShellApi({ 'odd-worktree': { alerts: { peaks: value } } });
 }
 
-function provider(api, hooks = {}) {
+function provider(api, hooks: any = {}) {
   const calls = { notify: [], onChange: [] };
   const rows = alertRows.alertRowsProvider({
     api,

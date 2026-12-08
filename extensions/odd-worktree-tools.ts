@@ -17,7 +17,9 @@
 // repaints (lib/bash/bash-design.ts). The skill/ODD file card owns no preference at all: it
 // is painted while that same `Card tool` line answers with this design, asked of the
 // shell API per paint (lib/files/file-card-resolver.ts), and the host draws its own row for any
-// other value. Nothing of that is registered here.
+// other value. Nothing of that is registered here: the design, the `Cards`, `Tools` and `Alert`
+// pages and the user prompt card are `extensions/cards.ts`'s, and this file keeps the two rails
+// (the design's own gate is the shell API's published reader, which the file card asks per paint).
 //
 // Plus two tools: worktree_create and worktree_list. Create prompts for approval
 // when the host offers dialog UI; list never mutates anything; `/warp` is the
@@ -48,16 +50,14 @@ import { issuesSidebarShellApi, subscribeShellReady } from "../lib/extension-sup
 import { oddChildSession, toolCwd } from "../lib/extension-support/context.ts";
 import { resolveCardMetrics, setCardMetricsOverride } from "../lib/extension-support/card-metrics.ts";
 import { checkoutState, isLiveGitRecord, notGitRepositoryLine } from "../lib/extension-support/checkouts.ts";
-import { diffDesignSeam, setDiffDesignSeam } from "../lib/extension-support/diff-design-seam.ts";
+import { diffDesignSeam } from "../lib/extension-support/diff-design-seam.ts";
 import { openExternalSuspended } from "../lib/extension-support/host-terminal.ts";
-import { filesAgentSeam, filesSessionWorktreeRoots as sessionWorktreeRootsOf, setFilesAgentLoader, setFilesTuiLoader } from "../lib/extension-support/files-seams.ts";
+import { filesSessionWorktreeRoots as sessionWorktreeRootsOf, setFilesAgentLoader, setFilesTuiLoader } from "../lib/extension-support/files-seams.ts";
 import { oddAssociatedNames, oddSessionRecord, replaceOddAssociated, requestOddSessionRefresh, setOddSessionRefresh, startOddSession } from "../lib/extension-support/odd-session.ts";
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
-import { setPromptRepaint } from "../lib/extension-support/prompt-repaint.ts";
 import { sessionContext, setSessionContext } from "../lib/extension-support/session-context.ts";
 import { skillTriggerSessionSlot } from "../lib/extension-support/skill-trigger-session.ts";
 import { advanceStartupEpoch, awaitPendingStartupTasks, beginStartupTask, startStartupTasks, startupTaskLive, trackStartupTask } from "../lib/extension-support/startup-tasks.ts";
-import { syncUsageAlert } from "../lib/extension-support/usage-alert.ts";
 import { setWarpHandoffHost, warpHandoffHost } from "../lib/extension-support/warp-handoff.ts";
 import { memoizedDefaultBranch, memoizedRepoIdentity } from "../lib/extension-support/worktree-git-caches.ts";
 import { createRequire } from "node:module";
@@ -2877,24 +2877,6 @@ function runCodegraphPieces(name, event, ctx) {
     if (answer !== undefined) return answer;
   }
   return undefined;
-}
-
-// The `Tools` page is the shell API's, so the page, the value it stores and its restart notice stay in
-// this file. What a switch WIRES beyond its own value belongs to the group that owns it — `Codegraph+`
-// On takes this package's MCP entry back out and gives the CodeGraph agents their native names — so
-// that effect arrives as a piece on `odd-worktree/modules/switch` and is asked from the row's own
-// moment. Every piece runs, because a switch is not a question with one answer, and one piece's
-// failure is never the next one's.
-function runModuleSwitchPieces(key, on) {
-  const answers = piecesOf("odd-worktree/modules/switch").map((piece) => {
-    try {
-      return Promise.resolve(piece.run(key, on)).then(() => undefined, () => undefined);
-    } catch {
-      return undefined;
-    }
-  });
-  if (answers.length === 0) return undefined;
-  return Promise.all(answers);
 }
 
 // The registered `tool_call` handler: the guard's one host surface. A non-`bash` call
@@ -9818,220 +9800,6 @@ function mountIssuesSidebar(pi, api) {
   issuesSidebarApi = api;
 }
 
-// The bash activity design reaches the host ONLY through the shell API's
-// published object (`registerToolDesign`), never an import. The shell API owns the
-// renderer resolver, the `bash` customize line, its persistence and the repaint of
-// cards already on screen, so nothing here depends on extension load order.
-// Without a shell API (or one older than the API) nothing is registered.
-function registerBashDesignRows(api) {
-  try {
-    const design = libRequire("bash-design.js");
-    if (!design || typeof design.registerBashDesign !== "function") return false;
-    const disposer = design.registerBashDesign(api);
-    // Only a registration the shell API accepted arms the user prompt card: the card's
-    // whole gate is this line answering with this design, so installing it where
-    // nothing was registered would wrap a class for a card that can never be drawn.
-    if (typeof disposer !== "function") return false;
-    bashActivityRegistered = true;
-    installUserPromptCard();
-    return true;
-  } catch {
-    // The design is cosmetic; the host keeps drawing its own bash cards.
-    return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// The user's own prompt, as a card (`lib/cards/user-prompt-card.ts`).
-//
-// The shell API has no surface for a prompt, so this card is a prototype shim: Pi's
-// `UserMessageComponent.prototype.render` is wrapped. The class is resolved through
-// the same lazy dynamic `import()` every other host package here uses, never a
-// static import, and it is HANDED to the lib module, which imports nothing from Pi
-// and stays testable with a stub class. A host without that export installs
-// nothing, and the card's own gate is the shell API line the block above registers.
-// ---------------------------------------------------------------------------
-let bashActivityRegistered = false;
-// The epoch a deferred install belongs to, and the epoch whose import is in flight. Both are
-// per epoch on purpose: `session_shutdown` moves the epoch and drops the pending claim, so an
-// import from a closed session can neither patch the class nor suppress the NEXT session's own
-// install. (Pi caches this factory, so this state outlives a session boundary.)
-let userPromptCardEpoch = 0;
-let userPromptCardPendingEpoch;
-// Whether the session that owns this shim is the live one. It starts CLOSED — Pi loads the
-// factory before any session exists — and `session_start` opens it. Every path into the host
-// package (the design registration, a `odd-worktree:shell-ready` announcement, a load that
-// resolved late) checks it before arming and again before patching.
-let userPromptCardSessionLive = false;
-// Whether THIS factory call already owns the session boundary (the pair below). A load may arm an
-// install only once it owns the shutdown that unwraps it, whichever path got there first. It is an
-// episode, not a process: Pi caches this factory and calls it again for every session replacement
-// (`/resume`, `/new`, `/fork`) with a NEW `pi` object, and a boundary left on the previous
-// session's object is a handler the new runner never runs — the resumed transcript would keep
-// Pi's own prompt rows forever (`export default` resets it, like the surface registration beside it).
-let userPromptCardLifecycleRegistered = false;
-
-// The host package the shim needs (`UserMessageComponent`), resolved lazily through the same
-// injectable seam every other host-package loader here uses (`warpTuiLoader`, `oddTuiLoader`):
-// a plain-node copy of this file cannot resolve it, and a test drives a resolve that lands
-// AFTER the session ended.
-let userPromptCardHostLoader = () => import("@earendil-works/pi-coding-agent");
-
-function setUserPromptCardHostLoader(loader) {
-  userPromptCardHostLoader = loader;
-}
-
-function installUserPromptCard() {
-  // S7: owning the teardown is a PRECONDITION of installing. A host that refused the shutdown
-  // hook owns no patch, so its prompt stays Pi's own.
-  if (!userPromptCardLifecycleRegistered) return;
-  // S7: no install is armed for a session that is gone — whatever woke this path (the design
-  // registration, a `ready` announcement, a session start).
-  if (!bashActivityRegistered || !userPromptCardSessionLive) return;
-  // S7: this EPOCH's import is in flight already; a claim left by a closed epoch is not ours.
-  if (userPromptCardPendingEpoch === userPromptCardEpoch) return;
-  userPromptCardPendingEpoch = userPromptCardEpoch;
-  // The session this install belongs to, captured before the await: a shutdown that lands
-  // while the import is in flight moves the epoch, and the resolve below then does nothing.
-  const epoch = userPromptCardEpoch;
-  Promise.resolve()
-    .then(() => userPromptCardHostLoader())
-    .then((host) => {
-      // S7: checked AGAIN, immediately before the patch: the epoch that started this work and
-      // the session that owns it must both still be the live ones.
-      if (epoch !== userPromptCardEpoch || !userPromptCardSessionLive) return;
-      const component = host && typeof host === "object" ? host.UserMessageComponent : undefined;
-      if (typeof component !== "function") return;
-      const lib = libRequire("user-prompt-card.js");
-      if (!lib || typeof lib.installUserPromptCard !== "function") return;
-      // The measurement seam is asked on every paint (the TUI package may load late), and
-      // the card reads Pi's own live theme from its process-wide slot, like every other
-      // surface that paints outside a host render call.
-      const outcome = lib.installUserPromptCard({ component, metrics: () => resolveWorktreeToolCardMetrics() });
-      // S2 (prompt-card-fix): a transcript RESTORED from history was built before this import
-      // resolved, so the prompts already on screen keep Pi's rows until something unrelated
-      // repaints them. One request per install — never per paint — is what gives them the card.
-      requestPromptCardRepaint(outcome);
-    })
-    .catch(() => {
-      // A host without the class keeps Pi's own prompt rows (S6).
-    })
-    .finally(() => {
-      // Only this epoch's own claim is released: a NEW epoch may already hold the slot.
-      if (userPromptCardPendingEpoch === epoch) userPromptCardPendingEpoch = undefined;
-    });
-}
-
-/**
- * S2 (prompt-card-fix): the ONE repaint a successful install asks for.
- *
- * A session restored from history builds its whole transcript before the deferred host import
- * above resolves, so the prompts already on screen keep Pi's rows until something unrelated
- * repaints. The shell API's published `requestRepaint` is the only repaint this package may ask
- * for, and it is OPTIONAL (the shell API publishes it; an older one, or none, does
- * not): absent member, no request. The request is made per INSTALL, never per paint, and only
- * for an install that actually happened in a session that is still live — a refused install, a
- * closed session and a shell API without the member all ask nothing. Its answer is irrelevant to
- * the card, so the result is ignored and a throw is swallowed.
- */
-function requestPromptCardRepaint(outcome) {
-  if (outcome === null || typeof outcome !== "object" || outcome.installed !== true) return;
-  requestPromptCardRepaintNow();
-}
-
-/**
- * The one shell API call a repaint IS, extracted so every surface that needs one asks for exactly
- * one the same way: the card's own install (above) and `/identity` after a successful write or
- * clear (identity-command D5).
- *
- * Nothing is asked for by a session that is not the live one — the caller's outcome may not
- * decide that, and a repaint belongs to the transcript still on screen. The shell API's member is
- * OPTIONAL and its answer is irrelevant, so an absent member, an absent shell API and a throw all
- * end the same way: no repaint, no error.
- */
-function requestPromptCardRepaintNow() {
-  if (!userPromptCardSessionLive) return;
-  try {
-    const resolver = libRequire("file-card-resolver.js");
-    const api = resolver && typeof resolver.shellApi === "function" ? resolver.shellApi() : undefined;
-    if (api === undefined || typeof api.requestRepaint !== "function") return;
-    api.requestRepaint();
-  } catch {
-    // A shell API that refuses its own repaint never breaks the surface it belongs to.
-  }
-}
-
-// The one repaint `/identity` asks for belongs to this file: a repaint belongs to the live session,
-// and the prompt card's lifecycle is what knows which session that is. The seam is a plain holder: the
-// entry asks, this file decides.
-setPromptRepaint(requestPromptCardRepaintNow);
-
-/**
- * The prompt card's session boundary — registered ONCE per factory call, by the factory, which owns
- * it beside the surface registration it gates.
- *
- * WHY PER CALL, NOT PER LOAD: Pi caches this extension's factory and calls it again for every
- * session replacement with a fresh `pi` object, while the class the card wraps and the store it
- * reads are the process's. A pair registered only for the first `pi` belongs to a runner no later
- * session emits through, so the class would stay unpatched for the whole resumed session — the
- * prompts would come back as Pi's own rows. The boundary therefore follows the same one-episode
- * rule as the surface registration, and `export default` resets the claim.
- *
- * S7: the boundary may not live behind the surface's own registration (a load whose slot check
- * failed registered no surface and therefore no shutdown hook at all, so a session that woke the
- * surface left the class wrapped), and a shell API announced during a shutdown must find a session
- * that is already closed. Registering the pair is not a SURFACE registration — it contributes no
- * command, tool, section, design or card — so a load that ships nothing still ships no surface.
- *
- * OWNING THE TEARDOWN IS A PRECONDITION OF INSTALLING, so the SHUTDOWN hook is registered FIRST
- * and a host that refuses it (or has no `pi.on`) owns nothing: the start hook is never registered
- * either, the session is never marked live, and `installUserPromptCard` refuses. A host that
- * cannot give this package a shutdown gets no patch, so its prompt stays Pi's own.
- *
- * Answers whether this call OWNS the teardown.
- */
-function registerUserPromptCardLifecycle(pi) {
-  if (userPromptCardLifecycleRegistered) return true;
-  if (typeof pi?.on !== "function") return false;
-  try {
-    pi.on("session_shutdown", () => {
-      userPromptCardSessionLive = false;
-      uninstallUserPromptCard();
-    });
-  } catch {
-    // No teardown owner means no install, ever: nothing else of the pair is registered.
-    return false;
-  }
-  try {
-    pi.on("session_start", () => {
-      // A start hook is only ever registered by a load that already owns a shutdown; the flag is
-      // checked anyway, because it is the one answer the install path trusts.
-      if (!userPromptCardLifecycleRegistered) return;
-      userPromptCardSessionLive = true;
-      installUserPromptCard();
-    });
-  } catch {
-    // An accepted shutdown is still ownership: the teardown exists, so a session this load
-    // opened is still unwrapped. Nothing installs without one of those paths opening the session.
-  }
-  userPromptCardLifecycleRegistered = true;
-  return true;
-}
-
-function uninstallUserPromptCard() {
-  // A pending install belongs to the session that is ending: the epoch moves and the claim is
-  // dropped first, so its resolve installs nothing AND the next session's install is not
-  // suppressed by it; the wrapper is removed now.
-  userPromptCardEpoch += 1;
-  userPromptCardPendingEpoch = undefined;
-  try {
-    const lib = libRequire("user-prompt-card.js");
-    if (lib && typeof lib.uninstallUserPromptCard === "function") lib.uninstallUserPromptCard();
-  } catch {
-    // The prompt stays whatever Pi drew; nothing else of the session is touched.
-  }
-}
-
 // T2 (S1/S2): the `Card file` design paints `write` and `edit` as an IDE pane in the
 // active theme's own roles. Its syntax highlighting is the SAME seam `/files` opens
 // (`filesAgentSeam`, Pi's own `highlightCode` and `getLanguageFromPath`), resolved
@@ -10040,8 +9808,9 @@ function uninstallUserPromptCard() {
 // asks, and answers `undefined` before it does, so the pane is drawn plain rather
 // than not at all. Nothing here imports the host theme or names a colour.
 //
-// The holder is the process-wide one in `lib/extension-support/diff-design-seam.ts`: the file card
-// asks for the same facade from its own entry, and the resolution is warmed once for both.
+// The holder is the process-wide one in `lib/extension-support/diff-design-seam.ts`: the `Card file`
+// design's registration and its warm-up are `extensions/cards.ts`'s now, and that entry asks for the
+// same facade through its own copy of this reader, so the resolution is warmed once for both.
 function diffDesignSeamFacade() {
   const read = (name) => {
     const seam = diffDesignSeam().current;
@@ -10070,112 +9839,19 @@ function diffDesignSeamFacade() {
   };
 }
 
-// S6: a shell API without `registerToolDesign`, or one older than the release whose
-// per-(`line`, `tool`) claim lets a second line name `write` and `edit`, gets NO
-// registration and no seam work at all: the seam is warmed only AFTER a registration
-// the shell API accepted, so nothing is offered for a row the shell API would refuse, no
-// import is started for it, and the host keeps drawing its own card.
-function registerDiffDesignRows(api) {
-  try {
-    const design = libRequire("diff-design.js");
-    if (!design || typeof design.registerDiffDesign !== "function") return;
-    if (api === null || typeof api !== "object" || typeof api.registerToolDesign !== "function") return;
-    if (design.shellApiSupportsDiffLine(api) !== true) return;
-    const registered = design.registerDiffDesign(api, diffDesignSeamFacade());
-    if (registered === null) return;
-    // Warm the seam once, at registration (a session start), so the first card that
-    // paints already has it. The design paints whatever has resolved by its frame, so
-    // a failed import leaves every frame plain.
-    Promise.resolve()
-      .then(() => filesAgentSeam())
-      .then((seam) => {
-        setDiffDesignSeam(seam);
-      })
-      .catch(() => {});
-  } catch {
-    // The design is cosmetic; the host keeps drawing its own write and edit cards.
-  }
-}
-
 // modular-tools: the module switches. `Codegraph+`, `Worktrees+`, `Skills+` and `Comments+` live on
 // the shell API's own `Tools` page as plain Off/On rows (`lib/shared/modules.ts`), persisted in this
 // package's store. They are read ONCE per registration episode, below: a change lands on
 // the next load, and the row says so through the session's own notifier. All four are OFF
-// until someone turns them on, and `Codegraph+` needs the CLI before it can be.
+// until someone turns them on, and `Codegraph+` needs the CLI before it can be. The PAGE, with
+// every other shell API page and design this package contributes, is `extensions/cards.ts`'s.
 let oddModules = { codegraph: false, worktrees: false, skills: false, comments: false };
-
-function notifyModulesChange(text) {
-  const sessionCtx = sessionContext();
-  const ui = sessionCtx && sessionCtx.ui;
-  if (ui && typeof ui.notify === "function") ui.notify(text, "info");
-}
-
-function registerModuleRows(api) {
-  try {
-    if (!api || typeof api.registerRows !== "function") return;
-    const modules = libRequire("modules.js");
-    // S2/S3: a kept `Codegraph+` switch wires the MCP entry and the agents' tools.json. What the flip
-    // DOES is `extensions/codegraph.ts`'s, with `lib/codegraph/codegraph-session.ts` behind it, and it
-    // arrives as a piece of `odd-worktree/modules/switch`: the page is the shell API's, the wiring
-    // beyond a switch's own value is the group's that owns it.
-    api.registerRows(modules.moduleRowsProvider({
-      api,
-      notify: notifyModulesChange,
-      onChange: (key, on) => runModuleSwitchPieces(key, on),
-    }));
-  } catch {
-    // The page is optional: a shell API that refuses it keeps both modules on.
-  }
-}
-
-// card-message: the `Card message` line (`default` | `chat`) on the shell API's own `Cards` page
-// (`lib/cards/card-message.ts`), a tool-design line like `Card file`. Its `chat` value gates the user
-// prompt card and the `## User identity` prompt section, read live on every paint; the shell API
-// owns the row, the stored choice and the repaint. Registered beside the other designs, on the same
-// published object and in the same episode, so a republished shell API gets it again.
-function registerCardMessageRows(api) {
-  try {
-    const cardMessage = libRequire("card-message.js");
-    if (!cardMessage || typeof cardMessage.registerCardMessageDesign !== "function") return;
-    cardMessage.registerCardMessageDesign(api);
-  } catch {
-    // The line is optional: a shell API that refuses it draws no message card.
-  }
-}
-
-// opencode-usage-alert: the usage group's two sources and the peak rows above the editor register
-// their own three moments; THIS page keeps the switches. The `deepseek`/`claude` rows below are the
-// `Alert` page's, registered beside the other pages on the published object, and each one re-syncs the
-// rows through the process slot the usage entry fills (`lib/extension-support/usage-alert.ts`) — the
-// timer and the widget seam are that entry's, and a second copy of them here would be a second answer
-// to the same question. The three moments of the group are asked of its pieces where they sit:
-// `runUsagePieces` below.
-//
-// S5/S8 (opencode-usage-alert): the `Alert` page's switches, one line per registry entry.
-// Each reads its own live value on every build and applies through `onChange`, so the running
-// session shows or hides that provider's row the moment the human picks On or Off.
-function registerAlertRows(api) {
-	try {
-		if (!api || typeof api.registerRows !== "function") return;
-		const alerts = libRequire("alert-rows.js");
-		if (!alerts || typeof alerts.alertRowsProvider !== "function") return;
-		api.registerRows(
-			alerts.alertRowsProvider({
-				api,
-				onChange: () => syncUsageAlert(),
-			}),
-		);
-	} catch {
-		// The page is optional: a shell API that refuses it leaves every row gated by the
-		// documented default alone.
-	}
-}
 
 // S2 (issues-sidebar): the section reaches the rail ONLY through the shell API's
 // published object. A host without it is subscribed to the ready announcement
 // ONCE and nothing else happens: no notify, no throw, no other surface touched.
-// The bash design takes the same two paths, so one subscription carries every
-// shell API surface this package contributes.
+// The pages and the designs this package contributes answer the same two paths from
+// `extensions/cards.ts`, which owns its own subscription for them.
 function registerIssuesSidebar(pi) {
   try {
     const api = issuesSidebarShellApi();
@@ -10184,14 +9860,9 @@ function registerIssuesSidebar(pi) {
       // moment (a `session_start` after a `session_shutdown` disposed the
       // section) binds the rail again only when it has no section; otherwise it
       // contributes nothing twice. A DIFFERENT object is a republished shell API:
-      // its surfaces are registered on it and the previous binding is replaced,
+      // its section is registered on it and the previous binding is replaced,
       // with `mountIssuesSidebar` tearing the old section down first.
       if (api !== issuesSidebarApi) {
-        registerModuleRows(api);
-        registerCardMessageRows(api);
-        registerAlertRows(api);
-        registerBashDesignRows(api);
-        registerDiffDesignRows(api);
         issuesSidebarApi = api;
       } else if (issuesSidebarHandle !== null) {
         return;
@@ -10199,8 +9870,8 @@ function registerIssuesSidebar(pi) {
       // S13 (T11, corrected): without the `gh` CLI this section is NEVER ADDED to
       // the rail — "nunca se agrega a sidebar github sidebar" — and there is no
       // line, notice or refusal to draw for it, because nothing was registered.
-      // Only the GITHUB section is withheld: the bash design above, the picker's
-      // `alt+p` shortcut and every other surface still register.
+      // Only the GITHUB section is withheld: the picker's `alt+p`
+      // shortcut and every other surface still register.
       if (!ISSUES_GH_CLI_ABSENT) mountIssuesSidebar(pi, api);
       return;
     }
@@ -10733,9 +10404,8 @@ function oddSessionStillCurrent(ctx) {
 // the foreign object as a notice instead. Nothing retries it either: the slot is read once
 // per factory call and the observer that used to wait for a later publication is gone.
 //
-// `subscribeShellReady` stays (the rail and the bash design rebind on a
-// republished object, which is generic and harmless), and nothing may register
-// twice, whichever moment arrives first.
+// `subscribeShellReady` stays (the rail rebinds on a republished object, which is generic and
+// harmless), and nothing may register twice, whichever moment arrives first.
 let oddSurfaceRegistered = false;
 
 // ONE registration per factory call. The flag is set FIRST, so a path that fails
@@ -10763,11 +10433,6 @@ export default function (pi) {
   // one's to wait for (the tasks are on a process-wide slot), and the epoch it belonged to stays
   // where it is, because it only ever moves forward.
   startStartupTasks();
-  // The prompt card's session boundary is an episode for the same reason, and one case more:
-  // Pi caches this factory and calls it again for every session REPLACEMENT (`/resume`, `/new`,
-  // `/fork`) with a new `pi` object, so the pair has to land on THAT object — the boundary the
-  // previous session owned belongs to a runner this session never emits through.
-  userPromptCardLifecycleRegistered = false;
   // S2/S3 (native-shell API T5): this package's own shell API factory FIRST. It republishes the
   // slot object and announces it on `pi.events`, and on `session_start` it arms the rows, the
   // rail and the card designs, so those surfaces exist before any part of this package looks for
@@ -10783,9 +10448,9 @@ export default function (pi) {
   // package's surface unregistered. Nothing is said here: the shell API records the foreign
   // object itself as a notice.
   if (issuesSidebarShellApi() !== null) {
-    // S7: the prompt card's session boundary is owned here, before the surface registers, so
-    // this load always has the shutdown hook that closes the session it belongs to.
-    registerUserPromptCardLifecycle(pi);
+    // S7: the user prompt card's session boundary is `extensions/cards.ts`'s: that entry owns the card,
+    // the shutdown that unwraps it and the repaint `/identity` asks for through the seam in
+    // `lib/extension-support/prompt-repaint.ts`.
     registerOddWorktreeSurface(pi);
   }
 }
@@ -10811,9 +10476,8 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // opencode-usage-alert and claude-usage: the OpenCode Go source and the Anthropic ids belong to the
   // usage group, which emits both at its own load and re-targets them at every session start through the
   // `session_start` pieces this file asks for below; a session switch still re-targets the same
-  // providers, and either load order works.
-  // `registerAlertRows` stays here: the `Alert` page's switches are the shell API's page, and they
-  // re-sync the group's rows through the slot in `lib/extension-support/usage-alert.ts`.
+  // providers, and either load order works. The `Alert` page's switches are `extensions/cards.ts`'s, and
+  // they re-sync the group's rows through the slot in `lib/extension-support/usage-alert.ts`.
   // S8/S9 (T8): the record of the ODDs this session wrote or edited is NOT part of the
   // worktree half: the ODD rail is `Worktrees+`'s surface, so the attribution has to be
   // there with that module OFF too. One record per load — a `session_start` restores it
@@ -10829,8 +10493,8 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // S9 (T10): the issues-panel refusal's one visible fallback line.
   registerIssuesRefusalEntryRenderer(pi);
   // S2 (issues-sidebar): the rail section, only when the shell API
-  // is published; otherwise one ready-announcement subscription. The same
-  // path contributes the bash activity design.
+  // is published; otherwise one ready-announcement subscription. The pages, the
+  // designs and the user prompt card are `extensions/cards.ts`'s, on the same object.
   registerIssuesSidebar(pi);
   // T4 (odd-rail-section): the ODD rail, a second section on the SAME published
   // object. It is registered here rather than inside the `Worktrees+` half because
@@ -11275,4 +10939,4 @@ function registerOddWorktreeSurfaceEntries(pi) {
   });
 }
 
-export { executeWorktreeCreate, executePortedWorktreeCreate, executePortedWorktreeList, executeWorktreeClose, resolveThread, executeWorktreeWarp, emitOsc7, awaitPendingStartupTasks, scanLiveCheckouts, runStartupDiscovery, setWarpTuiLoader, setOddTuiLoader, setIssuesTuiLoader, setFilesTuiLoader, setFilesAgentLoader, setUserPromptCardHostLoader, setWorktreeCardHelpers, setWorktreeToolCardMetrics, setWarpDirtyAsker, setWarpFactsFactory, warpCreatePreflight, warpForkSourceUsable, dispatchIssuesPanel, issuesSidebarGeneration, issuesOpenInBrowser, libModule, oddSession, oddAssociated, setOddSessionRefresh };
+export { executeWorktreeCreate, executePortedWorktreeCreate, executePortedWorktreeList, executeWorktreeClose, resolveThread, executeWorktreeWarp, emitOsc7, awaitPendingStartupTasks, scanLiveCheckouts, runStartupDiscovery, setWarpTuiLoader, setOddTuiLoader, setIssuesTuiLoader, setFilesTuiLoader, setFilesAgentLoader, setWorktreeCardHelpers, setWorktreeToolCardMetrics, setWarpDirtyAsker, setWarpFactsFactory, warpCreatePreflight, warpForkSourceUsable, dispatchIssuesPanel, issuesSidebarGeneration, issuesOpenInBrowser, libModule, oddSession, oddAssociated, setOddSessionRefresh };

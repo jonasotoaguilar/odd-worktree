@@ -30,6 +30,10 @@ const path = require('node:path');
 const { SHELL_API_IMPORT, SHELL_SLOT, SHELL_API_STUB, LIB_DIR, defaultShellApi, expectedAgentTools, installDefaultShellApi, loadExtension, stubbedSource } = require('../fixtures/load-extension.ts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
+// S4: the two entries this suite's card and design claims are read from — the monolith, and the cards
+// group that owns the shell API's pages, its three designs and the user prompt card.
+const CORE_ENTRY = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
+const CARDS_ENTRY = path.join(ROOT, 'extensions', 'cards.ts');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 // T3: the one CodeGraph registration also registers the four native tools, and only where the CLI is installed (its own
 // gate). The expected list comes from the fixture's one helper, which settles the same fact for every suite.
@@ -89,8 +93,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts'],
-      'exactly eleven entries — the CodeGraph, comments, files, identity, image, settings, skills, tasks, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['cards.ts', 'codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts'],
+      'exactly twelve entries — the cards, CodeGraph, comments, files, identity, image, settings, skills, tasks, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -294,6 +298,7 @@ describe('manifest', () => {
       path.join('docs', 'codebase', 'invariants.md'),
       path.join('lib', 'image-generation', 'auth.ts'),
       path.join('extensions', 'odd-worktree-tools.ts'),
+      path.join('extensions', 'cards.ts'),
       path.join('extensions', 'codegraph.ts'),
       path.join('extensions', 'comments.ts'),
       path.join('extensions', 'files.ts'),
@@ -672,7 +677,8 @@ describe('removed surface', () => {
     // background, through the same init/seed/index/sync decision and not through
     // `lib/worktree/worktree-hooks.ts`) and the two shared observations whose POSITION is the core's,
     // with the runner they ask. The two `oddModules` lines this filter drops are the switch itself.
-    const core = fs.readFileSync(path.join(ROOT, 'extensions', 'odd-worktree-tools.ts'), 'utf8');
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const cards = fs.readFileSync(CARDS_ENTRY, 'utf8');
     const mentions = core.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
     assert.deepEqual(
       mentions.map((line) => line.trim()),
@@ -692,8 +698,12 @@ describe('removed surface', () => {
     // read at registration, so a piece a previous load left behind can never speak.
     assert.ok(core.includes('if (oddModules.codegraph) runPromptPieces("codegraph", event, ctx);'),
       'the core keeps the prompt block position and asks the entry for its text there');
-    assert.ok(core.includes('onChange: (key, on) => runModuleSwitchPieces(key, on),'),
-      'the `Tools` page stays here, and a flip only asks the group that owns the wiring');
+    // The `Tools` page is not this file's any more: it is a shell API page, so it left with the rest of
+    // the pages and the designs (S4). What the claim keeps is that a flip only ASKS the group that owns
+    // the wiring — the page itself never wires CodeGraph, here or there.
+    assert.ok(cards.includes('onChange: (key, on) => runModuleSwitchPieces(key, on),'),
+      'the `Tools` page belongs to the cards entry, and a flip only asks the group that owns the wiring');
+    assert.equal(core.includes('runModuleSwitchPieces'), false, 'and the core names neither the runner nor the page');
     const { commands, tools } = await loadExtension({});
     for (const gone of ['codegraph-hook', 'codegraph-init', 'codegraph-sync', 'codegraph']) {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
@@ -1056,7 +1066,6 @@ describe('a click expands only the card it hit', () => {
 // and its two captures and its claim guard are observations whose POSITION stays in the core. What
 // these cases pin is exactly that split — the core declares none of it, the entry declares all of it,
 // and the surface a person uses is unchanged: one command, one key, one observation per event.
-const CORE_ENTRY = path.join(ROOT, 'extensions', 'odd-worktree-tools.ts');
 const TASKS_ENTRY = path.join(ROOT, 'extensions', 'tasks.ts');
 const BOARD_NAMES = [
   'registerTasksCommand',
@@ -1265,6 +1274,141 @@ describe('the CodeGraph wiring is its own entry (S4)', () => {
       assert.deepEqual(cardClaims, [], 'and no CodeGraph card: that registration is the entry\u2019s, outside the switch');
       assert.deepEqual(codegraphPositions(hooks), ['tool_call', 'tool_result'],
         'the positions stay, so the entry lands where the monolith ran it whenever the host loads it');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+});
+
+// ---- the card and design registrations are their own entry ----
+//
+// S4: the surfaces this package contributes to the shell API's pages leave the monolith — the `Card tool`
+// activity design the bash drawing is, the `Card file` colour design, the `Card message` line the prompt
+// card follows, the `Tools` page's module switches and the `Alert` page's switches — beside the user's
+// own prompt card, which the shell API has no surface for at all. None of them is a piece of a shared
+// host event, so NOTHING stays behind as a position: the prompt card's one lifecycle pair moves with
+// the card, and the core keeps only its rails. These cases pin that split: the core declares none of the
+// group, the composed package still offers the same three designs and both pages, and the core alone
+// registers none of them.
+const CARDS_NAMES = [
+  'registerBashDesignRows',
+  'bashActivityRegistered',
+  'installUserPromptCard',
+  'requestPromptCardRepaint',
+  'registerUserPromptCardLifecycle',
+  'setUserPromptCardHostLoader',
+  'uninstallUserPromptCard',
+  'registerDiffDesignRows',
+  'registerModuleRows',
+  'registerCardMessageRows',
+  'registerAlertRows',
+  'runModuleSwitchPieces',
+];
+
+/** The pages the shell API receives, by the id each provider names itself with. */
+const pageIds = (shellApi) => shellApi.rows.map((provider) => provider.id).sort();
+
+/** The designs the shell API received, one row per `Cards` line. */
+const designLines = (shellApi) => shellApi.designs.map((design) => [design.line, design.id, design.label]);
+
+async function loadCoreAlone(host) {
+  process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
+  const dir = scratch('odd-cards-core-only-');
+  const copy = path.join(dir, 'core.mjs');
+  fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
+  const factory = (await import(pathToFileURL(copy).href)).default;
+  factory(host);
+}
+
+describe('the card and design registrations are their own entry (S4)', () => {
+  test('the core declares none of the group, and the entry declares all of it', () => {
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const entry = fs.readFileSync(CARDS_ENTRY, 'utf8');
+    for (const name of CARDS_NAMES) {
+      assert.equal(core.includes(name), false, `the core declares no ${name}`);
+      assert.ok(entry.includes(name), `extensions/cards.ts declares ${name}`);
+    }
+    // One registration per design and per page: the count is what a second, drifting wire would break.
+    assert.equal(entry.split('design.registerBashDesign(').length - 1, 1, 'one bash activity design');
+    assert.equal(entry.split('design.registerDiffDesign(').length - 1, 1, 'one colour design for the file line');
+    assert.equal(entry.split('registerCardMessageDesign(').length - 1, 1, 'one Card message line');
+    assert.equal(entry.split('moduleRowsProvider(').length - 1, 1, 'one Tools page');
+    assert.equal(entry.split('alertRowsProvider(').length - 1, 1, 'one Alert page');
+    // The highlighter facade both designs paint through is a process-wide seam, and each entry reads it
+    // through its OWN copy: the core keeps the one its file card hands in, and a module of one entry
+    // cannot reach the other's scope.
+    assert.ok(entry.includes('function cardsDiffDesignSeamFacade('), 'the entry reads the seam through its own copy');
+    assert.equal(core.includes('cardsDiffDesignSeamFacade'), false, 'and the core never names that copy');
+    assert.ok(core.includes('function diffDesignSeamFacade('), 'the core keeps the file card\u2019s facade');
+    // The one repaint `/identity` asks for is decided by the prompt card, so the seam moves with it.
+    assert.ok(entry.includes('setPromptRepaint(requestPromptCardRepaintNow);'), 'the prompt card decides what a repaint is');
+    assert.equal(core.includes('setPromptRepaint'), false, 'and the core no longer fills that seam');
+    // The entry gates on the published slot itself, and imports the package's own publication so its gate
+    // answers the same way whatever order Pi loaded the entries in — and no design or page is registered
+    // for a host that published nothing.
+    assert.ok(entry.includes('import "../lib/shell-api/api.ts";'), 'the entry publishes the slot it gates on at module load');
+    assert.ok(entry.includes('if (issuesSidebarShellApi() === null) return;'), 'and registers nothing without a compatible published object');
+    // The pages are read at registration, never from a row's callback: the first lib read purges this
+    // load's lib subtree from the require cache, and a first read from a paint would purge mid-session.
+    assert.ok(entry.includes('cardsLib("modules.js");'), 'the load\u2019s first lib read is at registration');
+  });
+
+  test('the composed package still offers the three designs, both pages and the prompt card\u2019s seam', async () => {
+    const shellApi = defaultShellApi();
+    shellApi.api.VERSION = '0.9.0';
+    const previous = globalThis[SHELL_SLOT];
+    globalThis[SHELL_SLOT] = shellApi.api;
+    try {
+      await loadExtension({});
+      assert.deepEqual(designLines(shellApi),
+        [['message', 'odd-worktree.chat', 'chat'], ['tool', 'odd-worktree.bash-activity', 'activity'], ['file', 'odd-worktree.file', 'color']],
+        'one design per Card line, once each, in the order the monolith registered them');
+      assert.deepEqual(pageIds(shellApi), ['odd-worktree.alert.peak', 'odd-worktree.tools'],
+        'the Tools page and the Alert page arrive from the same load');
+    } finally {
+      globalThis[SHELL_SLOT] = previous;
+    }
+    // The prompt card has no shell API surface, so what a load must still offer is the module seam its own
+    // suite drives end to end (tests/cards/user-prompt-card.test.ts). Read through the loader's own copy of
+    // the composed package, which is the module the host would receive.
+    const dir = scratch('odd-cards-composed-');
+    const copy = path.join(dir, 'composed.mjs');
+    fs.writeFileSync(copy, stubbedSource());
+    const namespace = await import(pathToFileURL(copy).href);
+    assert.equal(typeof namespace.setUserPromptCardHostLoader, 'function',
+      'the prompt card\u2019s deferred-install seam is exported, so the card is still installable');
+  });
+
+  // The other half of the same claim: the surfaces are the ENTRY's. With the entry out of the load —
+  // which is what Pi does when it is not there — the core registers no design on any `Cards` line and no
+  // page at all, and it fills no repaint seam.
+  test('with the entry absent the core registers none of the group', async () => {
+    const previous = globalThis[SHELL_SLOT];
+    const shellApi = defaultShellApi();
+    shellApi.api.VERSION = '0.9.0';
+    globalThis[SHELL_SLOT] = shellApi.api;
+    const { promptRepaintSeam } = require('../../lib/extension-support/prompt-repaint.ts');
+    const before = promptRepaintSeam().request;
+    try {
+      await loadCoreAlone({
+        registerCommand: () => {},
+        registerShortcut: () => {},
+        registerTool: () => {},
+        registerToolRenderer: () => {},
+        registerMessageRenderer: () => {},
+        registerEntryRenderer: () => {},
+        appendEntry: () => {},
+        sendMessage: () => {},
+        registerProvider: () => {},
+        events: { emit: () => true, on: () => {}, off: () => {} },
+        on: () => {},
+      });
+      assert.deepEqual(designLines(shellApi), [],
+        'no design of any line without the entry: the activity, colour and message lines are its registrations');
+      assert.deepEqual(pageIds(shellApi), [], 'and neither the Tools page nor the Alert page');
+      assert.equal(promptRepaintSeam().request, before,
+        'and the repaint seam is left as it was: what a repaint is belongs to the prompt card');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];
       else globalThis[SHELL_SLOT] = previous;

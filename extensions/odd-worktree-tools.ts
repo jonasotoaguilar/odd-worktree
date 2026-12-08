@@ -2820,9 +2820,9 @@ function runSkillPieces(event, payload, ctx) {
 
 // WHERE each prompt block sits is this file's, exactly like the skills observations above. Pi loads
 // entries in `readdirSync` order with separate module instances, so no entry can promise a position;
-// the position stays here, and the append itself arrives as a piece on that block's own channel
-// (`lib/extension-support/process-slot.ts`) — the ODD worktrees and CodeGraph blocks, then the
-// comments, then the user's name.
+// the position stays here, the ODD worktrees block is appended here, and every other block arrives as
+// a piece on its own channel (`lib/extension-support/process-slot.ts`) — CodeGraph, then the comments,
+// then the user's name.
 //
 // A piece MUTATES the event, which is the whole contract of the append-only channel, so nothing here
 // asks for an answer: every piece runs, in priority order, and each one decides for itself whether
@@ -2859,6 +2859,42 @@ function runTasksPieces(name, event, ctx) {
     if (answer !== undefined) return answer;
   }
   return undefined;
+}
+
+// WHERE the CodeGraph wiring's two observations sit is this file's, and for the same reason as the
+// three groups above: the index work a search may JOIN runs before the call, and the edit/write sync
+// observes the result after every other `tool_result` this package registers. The positions stay
+// here; the handlers arrive as pieces on `odd-worktree/codegraph/<event>`
+// (`lib/extension-support/process-slot.ts`).
+//
+// The chain answers what a row of Pi handlers answers, because the lib handed this file the very
+// handlers it used to register: the pieces run in priority order and the FIRST answer ends it — so a
+// `tool_call` that answers a bounded wait is awaited by the host exactly as before, and a
+// `tool_result` that answers nothing lets the next piece run.
+function runCodegraphPieces(name, event, ctx) {
+  for (const piece of piecesOf(`odd-worktree/codegraph/${name}`)) {
+    const answer = piece.run(event, ctx);
+    if (answer !== undefined) return answer;
+  }
+  return undefined;
+}
+
+// The `Tools` page is the shell API's, so the page, the value it stores and its restart notice stay in
+// this file. What a switch WIRES beyond its own value belongs to the group that owns it — `Codegraph+`
+// On takes this package's MCP entry back out and gives the CodeGraph agents their native names — so
+// that effect arrives as a piece on `odd-worktree/modules/switch` and is asked from the row's own
+// moment. Every piece runs, because a switch is not a question with one answer, and one piece's
+// failure is never the next one's.
+function runModuleSwitchPieces(key, on) {
+  const answers = piecesOf("odd-worktree/modules/switch").map((piece) => {
+    try {
+      return Promise.resolve(piece.run(key, on)).then(() => undefined, () => undefined);
+    } catch {
+      return undefined;
+    }
+  });
+  if (answers.length === 0) return undefined;
+  return Promise.all(answers);
 }
 
 // The registered `tool_call` handler: the guard's one host surface. A non-`bash` call
@@ -10078,11 +10114,14 @@ function registerModuleRows(api) {
   try {
     if (!api || typeof api.registerRows !== "function") return;
     const modules = libRequire("modules.js");
-    // S2/S3: a kept `Codegraph+` switch wires the MCP entry and the agents' tools.json (`lib/codegraph/codegraph-session.ts`).
+    // S2/S3: a kept `Codegraph+` switch wires the MCP entry and the agents' tools.json. What the flip
+    // DOES is `extensions/codegraph.ts`'s, with `lib/codegraph/codegraph-session.ts` behind it, and it
+    // arrives as a piece of `odd-worktree/modules/switch`: the page is the shell API's, the wiring
+    // beyond a switch's own value is the group's that owns it.
     api.registerRows(modules.moduleRowsProvider({
       api,
       notify: notifyModulesChange,
-      onChange: (key, on) => libRequire("codegraph-session.js").onCodegraphSwitch(key, on),
+      onChange: (key, on) => runModuleSwitchPieces(key, on),
     }));
   } catch {
     // The page is optional: a shell API that refuses it keeps both modules on.
@@ -10758,7 +10797,8 @@ function registerOddWorktreeSurfaceEntries(pi) {
   // modular-tools: the four module switches are read ONCE, here. `Worktrees+` off leaves
   // out everything worktree below — the tools, `/warp` with its card and bookkeeping, the
   // worktree guards (the active-session guard included) and the prompt text; `Codegraph+`
-  // off leaves out the CodeGraph wiring and text; `Skills+` off, its own default, leaves out
+  // off leaves out the CodeGraph wiring and text that `extensions/codegraph.ts` contributes;
+  // `Skills+` off, its own default, leaves out
   // the two skill-read rules and the skill-trigger reminders; `Comments+` off leaves out the
   // `## Code comments` prompt text. The fallback is the same shape, with `Skills+` and
   // `Comments+` off like an unset switch: a store that cannot be read keeps the package
@@ -11134,17 +11174,12 @@ function registerOddWorktreeSurfaceEntries(pi) {
         // The prompt block is best effort.
       }
     }
-    // The role's CodeGraph text rides the same append-only channel. It only
-    // advises a session that already holds a CodeGraph tool. Beside it, the `bash` line and rule:
-    // the declared tools are the session's own, asked through the same `sessionTools` the section uses.
-    if (oddModules.codegraph) {
-      try {
-        libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });
-        libRequire("bash-description.js").applyBashPrompt(event, libRequire("codegraph-rules.js").sessionTools(event.systemPromptOptions.selectedTools, process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS, oddChildSession()));
-      } catch {
-        // The prompt block is best effort.
-      }
-    }
+    // The role's CodeGraph text and the `bash` line beside it arrive as the `codegraph` piece on the
+    // same append-only channel, asked at this exact point so they stay after the ODD worktrees block and
+    // before the comments and the name whatever order Pi loaded the entries in. The section only advises
+    // a session that already holds a CodeGraph tool. `Codegraph+` off means the channel is never asked,
+    // so a piece a previous load left behind can never speak.
+    if (oddModules.codegraph) runPromptPieces("codegraph", event, ctx);
     // The inline-comment rules ride the same append-only channel, for the primary session and for a
     // `gentle-ai-worker` child only (`assets/prompts/comments/code-comments.md`). `Comments+` is their
     // only switch, so nothing here reads `ODD_WORKTREE_PROMPT`. They arrive as ONE piece on
@@ -11159,15 +11194,16 @@ function registerOddWorktreeSurfaceEntries(pi) {
     // asked here, so it keeps its position, and it carries its own try/catch at the other end.
     runPromptPieces("identity", event, ctx);
   });
-  // CodeGraph, only with its CLI installed: the global MCP entry, create-or-sync at session
-  // start, the compaction sync, the observed native init and the edit/write sync. Every
-  // piece runs in the background and none can fail the host. The one registration is made with
-  // the module Off too, and then it only keeps the agents' `tools.json` free of the CodeGraph server.
-  const codegraphOn = oddModules.codegraph === true;
-  try {
-    libRequire("codegraph-session.js").registerCodegraph(pi, { enabled: codegraphOn, metrics: () => resolveWorktreeToolCardMetrics() });
-  } catch {
-    // CodeGraph is best effort.
+  // The CodeGraph wiring's two shared observations, at the position the monolith registered them: the
+  // bounded join of the index work a search arrives while in flight, and the edit/write sync a finished
+  // call feeds. The handlers are `extensions/codegraph.ts`'s pieces; the POSITIONS are this file's and
+  // that is the contract, because Pi loads entries in `readdirSync` order with separate module
+  // instances and a handler of the group's own could not promise them. `Codegraph+` is read here before
+  // the channel is asked, so a piece a previous load left behind can never speak. Both run in the
+  // background and neither can fail the host.
+  if (oddModules.codegraph) {
+    pi.on("tool_call", (event, ctx) => runCodegraphPieces("tool_call", event, ctx));
+    pi.on("tool_result", (event, ctx) => runCodegraphPieces("tool_result", event, ctx));
   }
   // S1 (T2): the file cards, through the same host hook. A `read`/`edit`/`write` call whose
   // path names a skill or an ODD artifact heads as that file while the shell API's `Card tool`
@@ -11195,19 +11231,8 @@ function registerOddWorktreeSurfaceEntries(pi) {
   } catch {
     // The card is cosmetic.
   }
-  // The CodeGraph card, through the same host hook and OUTSIDE both module switches: it paints a
-  // call, it does not run CodeGraph, so what decides it is the shell API's `Card tool` line — the
-  // `activity` value the file cards, the jobs card and the message card already follow —
-  // asked on every paint. `Codegraph+` turns the CodeGraph wiring off and leaves this card alone;
-  // `native` leaves every one of these rows exactly as the chain drew it.
-  try {
-    libRequire("codegraph-card.js").registerCodegraphCard(pi, {
-      metrics: () => resolveWorktreeToolCardMetrics(),
-      cwd: () => toolCwd(sessionContext()),
-    });
-  } catch {
-    // The card is cosmetic.
-  }
+  // The CodeGraph card is `extensions/codegraph.ts`'s now, registered there beside the two surfaces that
+  // are not the switch's: it paints a call, it does not run CodeGraph.
   // The image card, through the same host hook and OUTSIDE every module switch: `image_generate` is
   // the ONE image tool (`lib/image-generation/tool.ts`) and ships no renderer of its own, so Pi draws
   // its plain box and the shell's card style never reaches it. While the shell API's `Card tool` line

@@ -89,8 +89,8 @@ describe('manifest', () => {
         if (index !== undefined) discovered.push(index);
       }
     }
-    assert.deepEqual(discovered.sort(), ['comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts'],
-      'exactly ten entries — the comments, files, identity, image, settings, skills, tasks, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
+    assert.deepEqual(discovered.sort(), ['codegraph.ts', 'comments.ts', 'files.ts', 'identity.ts', 'image.ts', 'odd-worktree-tools.ts', 'settings.ts', 'skills.ts', 'tasks.ts', 'usage.ts', 'video.ts'],
+      'exactly eleven entries — the CodeGraph, comments, files, identity, image, settings, skills, tasks, usage and video groups and the monolith — and no module a suite or a reader treats as a helper that Pi would load as an extension of its own');
     assert.deepEqual(nestedManifests, [],
       'no subdirectory declares entries of its own, so the third discovery rule finds nothing here');
     // Pi reads the default export of every entry and fails that extension when it is not a function.
@@ -294,6 +294,7 @@ describe('manifest', () => {
       path.join('docs', 'codebase', 'invariants.md'),
       path.join('lib', 'image-generation', 'auth.ts'),
       path.join('extensions', 'odd-worktree-tools.ts'),
+      path.join('extensions', 'codegraph.ts'),
       path.join('extensions', 'comments.ts'),
       path.join('extensions', 'files.ts'),
       path.join('extensions', 'identity.ts'),
@@ -496,7 +497,7 @@ describe('registration', () => {
     // `extensions/skills.ts`'s now and arrive on the core's channel as pieces, so the core keeps the
     // POSITION with ONE observation per event — two worktree guards and the one skills `tool_call`.
     const source = stubbedSource();
-    assert.equal(source.split('pi.on("tool_call"').length - 1, 3, 'the two worktree guards and the one skills observation that runs the skill-read guard, the whole-read rule and the trigger refusal');
+    assert.equal(source.split('pi.on("tool_call"').length - 1, 4, 'the two worktree guards, the one skills observation that runs the skill-read guard, the whole-read rule and the trigger refusal, and the one CodeGraph observation that runs its piece');
     assert.ok(source.includes('libRequire("skill-read-guard.js")'), 'the decision comes from lib/skill-read-guard.js');
     assert.ok(source.includes('libRequire("artifact-read-full.js")'), 'the whole-read decision comes from lib/artifact-read-full.js');
     assert.ok(source.includes('registerPiece("odd-worktree/skills/tool_call"'), 'and the worktree guards decide first because the skills handlers register as pieces of a later observation');
@@ -665,15 +666,14 @@ describe('removed surface', () => {
   });
 
   test('CodeGraph is wired through one registration and adds no command or tool (S2)', async () => {
-    const source = stubbedSource();
-    // The extension mentions CodeGraph to require the prompt section, the one registration (made with the
-    // module Off too, where it only keeps the agents' tools.json clean), the wiring a kept `Codegraph+` switch
-    // runs and the CARD — which is a design of the `Card tool` line, registered outside the module switch;
-    // the `Codegraph+` switch's own lines (`oddModules`) are the gate in front of the first two. The FIRST
-    // four are the create's own post-create step (`lib/codegraph/codegraph-worktree.ts`): the checkout
-    // `worktree_create` produced is prepared for CodeGraph in the background, through the same
-    // init/seed/index/sync decision, and not through `lib/worktree/worktree-hooks.ts`.
-    const mentions = source.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
+    // The wiring is `extensions/codegraph.ts`'s now (S4), so this reads the CORE alone: what the split
+    // left behind is the create's own post-create step (`lib/codegraph/codegraph-worktree.ts`, the
+    // worktree group's: the checkout `worktree_create` produced is prepared for CodeGraph in the
+    // background, through the same init/seed/index/sync decision and not through
+    // `lib/worktree/worktree-hooks.ts`) and the two shared observations whose POSITION is the core's,
+    // with the runner they ask. The two `oddModules` lines this filter drops are the switch itself.
+    const core = fs.readFileSync(path.join(ROOT, 'extensions', 'odd-worktree-tools.ts'), 'utf8');
+    const mentions = core.split('\n').filter((line) => !/oddModules/.test(line) && /codegraph/i.test(line.replace(/\/\/.*$/, '')));
     assert.deepEqual(
       mentions.map((line) => line.trim()),
       [
@@ -681,14 +681,19 @@ describe('removed surface', () => {
         'const worktreeCodegraph = libRequire("codegraph-worktree.js");',
         'const started = worktreeCodegraph.startWorktreeCodegraph({',
         'planPortedWorktreeCodegraph({ path: decision.plan.path, notify });',
-        'onChange: (key, on) => libRequire("codegraph-session.js").onCodegraphSwitch(key, on),',
-        'libRequire("codegraph-rules.js").appendCodegraphSection(event, { cwd: ctx.cwd, indexed: (dir) => libRequire("codegraph-index.js").isIndexed(dir), exists: (candidate) => libRequire("codegraph-index.js").pathExists(candidate) });',
-        'libRequire("bash-description.js").applyBashPrompt(event, libRequire("codegraph-rules.js").sessionTools(event.systemPromptOptions.selectedTools, process.env.GENTLE_PI_AGENTS_REQUESTED_TOOLS, oddChildSession()));',
-        'libRequire("codegraph-session.js").registerCodegraph(pi, { enabled: codegraphOn, metrics: () => resolveWorktreeToolCardMetrics() });',
-        'libRequire("codegraph-card.js").registerCodegraphCard(pi, {',
+        'function runCodegraphPieces(name, event, ctx) {',
+        'for (const piece of piecesOf(`odd-worktree/codegraph/${name}`)) {',
+        'pi.on("tool_call", (event, ctx) => runCodegraphPieces("tool_call", event, ctx));',
+        'pi.on("tool_result", (event, ctx) => runCodegraphPieces("tool_result", event, ctx));',
       ],
-      'the CodeGraph references in the extension are the prompt section and its bash line, the one registration, the switch wiring, the card and the create\u2019s post-create step',
+      'the CodeGraph references in the core are the create\u2019s post-create step and the two observations whose position the core keeps',
     );
+    // The two positions the core keeps are this file's contract, and each is asked behind the switch
+    // read at registration, so a piece a previous load left behind can never speak.
+    assert.ok(core.includes('if (oddModules.codegraph) runPromptPieces("codegraph", event, ctx);'),
+      'the core keeps the prompt block position and asks the entry for its text there');
+    assert.ok(core.includes('onChange: (key, on) => runModuleSwitchPieces(key, on),'),
+      'the `Tools` page stays here, and a flip only asks the group that owns the wiring');
     const { commands, tools } = await loadExtension({});
     for (const gone of ['codegraph-hook', 'codegraph-init', 'codegraph-sync', 'codegraph']) {
       assert.equal(commands.has(gone), false, `no /${gone} command`);
@@ -1138,6 +1143,127 @@ describe('the tasks board is its own entry (S4)', () => {
       assert.equal(commands.has('tasks'), false, 'no /tasks command without the entry');
       assert.deepEqual(shortcuts.filter(isBoardKey), [], 'and no board key');
       assert.deepEqual(tasksPositions(hooks), ['tool_result', 'input'],
+        'the positions stay, so the entry lands where the monolith ran it whenever the host loads it');
+    } finally {
+      if (previous === undefined) delete globalThis[SHELL_SLOT];
+      else globalThis[SHELL_SLOT] = previous;
+    }
+  });
+});
+
+// ---- the CodeGraph wiring is its own entry ----
+//
+// S4: what `Codegraph+` wires into a session — the MCP entry, create-or-sync, the compaction sync, the
+// native tools and the proxy behind them, the edit sync and the shutdown — leaves the monolith, with
+// the prompt text and the card that are not the switch's. What the core keeps is the POSITION of the
+// two events the wiring answers (`tool_call` and `tool_result`) and the `Tools` page, because a page
+// of the shell API is not a group's. These cases pin exactly that: the core declares none of the
+// wiring, the package still registers the same tools, card and prompt text, and with the entry out of
+// the load the core registers none of them.
+const CODEGRAPH_ENTRY = path.join(ROOT, 'extensions', 'codegraph.ts');
+const CODEGRAPH_NAMES = [
+  'registerCodegraph',
+  'registerCodegraphCard',
+  'onCodegraphSwitch',
+  'appendCodegraphSection',
+  'applyBashPrompt',
+];
+
+// The observations the core keeps for the wiring's pieces: one per shared event, found by the call the
+// core's own handler makes, never by the name of a function another entry declares.
+const codegraphPositions = (hooks) => hooks
+  .filter(([event, handler]) => (event === 'tool_call' || event === 'tool_result') && handler.toString().includes('runCodegraphPieces'))
+  .map(([event]) => event);
+
+// A chain no card of this package claims, handed to a renderer the way Pi hands it one: the chain's
+// own renderers come back by reference for every tool the resolver does not answer for.
+const UNCLAIMED_CHAIN = Object.freeze({
+  renderShell: 'self',
+  renderCall: () => ({ render: () => [], invalidate() {} }),
+  renderResult: () => ({ render: () => [], invalidate() {} }),
+});
+
+describe('the CodeGraph wiring is its own entry (S4)', () => {
+  test('the core declares none of the wiring, and the entry declares all of it', () => {
+    const core = fs.readFileSync(CORE_ENTRY, 'utf8');
+    const entry = fs.readFileSync(CODEGRAPH_ENTRY, 'utf8');
+    for (const name of CODEGRAPH_NAMES) {
+      assert.equal(core.includes(name), false, `the core declares no ${name}`);
+      assert.ok(entry.includes(name), `extensions/codegraph.ts declares ${name}`);
+    }
+    // The POSITIONS are the core's, and they are the whole of what it keeps: one observation per
+    // shared event, which runs the pieces the entry registers, behind the switch read at registration.
+    assert.ok(core.includes('runCodegraphPieces("tool_call"'), 'the core keeps the tool_call position for the index join');
+    assert.ok(core.includes('runCodegraphPieces("tool_result"'), 'and the tool_result position for the edit and write sync');
+    // The entry registers the two pieces and the two surfaces the switch does not gate, reads its lib
+    // modules at registration, and imports the shell API's published slot so the gate answers the same
+    // way whatever order Pi loaded the entries in.
+    assert.equal(entry.split('registerPiece(`odd-worktree/codegraph/${event}`').length - 1, 1,
+      'the two shared events are pieces of the core\u2019s observations, never registrations of the entry\u2019s own');
+    assert.equal(entry.split('registerPiece("odd-worktree/prompt/codegraph"').length - 1, 1,
+      'and the prompt section is a piece of the block the core asks for at its own position');
+    assert.equal(entry.split('registerPiece("odd-worktree/modules/switch"').length - 1, 1,
+      'the `Tools` page\u2019s flip asks the group that owns the wiring');
+    assert.ok(entry.includes('import "../lib/shell-api/api.ts";'), 'the entry publishes the slot it gates on at module load');
+    assert.equal(entry.split('registerCodegraphCard(').length - 1, 1, 'the card is registered once, and outside the switch');
+  });
+
+  test('the package still registers the same tools, the same card and the same prompt text', async () => {
+    const resolvers = [];
+    const { tools, hooks } = await loadExtension({ registerToolRenderer: (resolver) => resolvers.push(resolver) });
+    assert.deepEqual([...tools.keys()].sort(), AGENT_TOOLS,
+      'the two worktree tools, the image tool and the two video tools, beside the six native ones where the CLI is installed');
+    // The card claims `codegraph` on every answer, and it is the only renderer that does: the file,
+    // jobs, message and image cards hand that row back to the chain.
+    assert.equal(resolvers.filter((resolver) => resolver('codegraph', () => UNCLAIMED_CHAIN) !== UNCLAIMED_CHAIN).length, 1,
+      'exactly one renderer answers for the codegraph tool');
+    // The prompt section is appended once, in a checkout that holds a CodeGraph tool, after the ODD
+    // worktrees block the core still writes itself.
+    const repo = scratch('odd-codegraph-prompt-');
+    fs.mkdirSync(path.join(repo, '.git'));
+    const options: any = { selectedTools: ['explore_code', 'symbol_search', 'callers_of', 'impact_of', 'bash', 'read'] };
+    for (const [event, handler] of hooks) {
+      if (event === 'before_agent_start') await handler({ systemPromptOptions: options }, { cwd: repo });
+    }
+    assert.equal(String(options.appendSystemPrompt).split('## Code exploration').length - 1, 1, 'the section is appended once');
+    assert.ok(String(options.appendSystemPrompt).includes('## ODD worktrees'), 'the worktrees block is still there');
+  });
+
+  // The other half of the same claim: the wiring is the ENTRY's. With the entry out of the load — which
+  // is what Pi does when it is not there — the core still holds the positions a later load lands in, and
+  // registers neither the native tools nor the card. (The prompt text is a piece of a channel the core
+  // asks behind its own gate, which is why the claim there is the source's, pinned above.)
+  test('with the entry absent the core keeps the positions and registers none of the wiring', async () => {
+    process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
+    const previous = globalThis[SHELL_SLOT];
+    installDefaultShellApi();
+    const tools = new Map();
+    const resolvers = [];
+    const hooks = [];
+    const dir = scratch('odd-codegraph-core-only-');
+    try {
+      const copy = path.join(dir, 'core.mjs');
+      fs.writeFileSync(copy, stubbedSource(CORE_ENTRY));
+      const factory = (await import(pathToFileURL(copy).href)).default;
+      factory({
+        registerCommand: () => {},
+        registerShortcut: () => {},
+        registerTool: (tool) => tools.set(tool.name, tool),
+        registerToolRenderer: (resolver) => resolvers.push(resolver),
+        registerMessageRenderer: () => {},
+        registerEntryRenderer: () => {},
+        appendEntry: () => {},
+        sendMessage: () => {},
+        registerProvider: () => {},
+        events: { emit: () => true, on: () => {}, off: () => {} },
+        on: (event, handler) => hooks.push([event, handler]),
+      });
+      assert.deepEqual([...tools.keys()].sort(), ['worktree_create', 'worktree_list'],
+        'no native CodeGraph tool is registered without the entry: the two worktree tools are the core\u2019s own');
+      const cardClaims = resolvers.filter((resolver) => ['codegraph', 'explore_code', 'symbol_search', 'callers_of', 'impact_of', 'changed_tests', 'run_tests']
+        .some((tool) => resolver(tool, () => UNCLAIMED_CHAIN) !== UNCLAIMED_CHAIN));
+      assert.deepEqual(cardClaims, [], 'and no CodeGraph card: that registration is the entry\u2019s, outside the switch');
+      assert.deepEqual(codegraphPositions(hooks), ['tool_call', 'tool_result'],
         'the positions stay, so the entry lands where the monolith ran it whenever the host loads it');
     } finally {
       if (previous === undefined) delete globalThis[SHELL_SLOT];

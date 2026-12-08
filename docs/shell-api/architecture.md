@@ -376,7 +376,7 @@ diagnostics stop reporting `hook`.
 | --- | --- |
 | `lib/shell-api/index.ts` | the plugin-facing API: `registerRows`, `registerSection`, `registerCardStyle`, `registerTransform`, `registerToolDesign`, `resolveToolDesignSelection`, `createStore`, `STORE_SCHEMA_VERSION`, `VERSION`, `shellApi`, `isShellApi`, `onShellApi`, `SHELL_READY_EVENT`, types; importing it also publishes the handshake through `./api.ts` |
 | `lib/shell-api/api.ts` | the runtime handshake: the one `Symbol.for` slot, the frozen published object, the shape gate, `shellApi()`, `onShellApi` and the `odd-worktree:shell-ready` announcement |
-| `lib/shell-api/extension.ts` | the shell API's Pi-side entry, imported by the core extension (`extensions/odd-worktree-tools.ts`): `session_start` arming (rows + sidebar widget), the `Sections` provider, the notice flush, the `odd-worktree:shell-ready` announcement, and the two own-voice notices when `gentle-pi` is missing or the slot is foreign. Each of the other seven entries imports `lib/shell-api/api.ts` alone, which publishes the slot and arms nothing |
+| `lib/shell-api/extension.ts` | the shell API's Pi-side entry, imported by the core extension (`extensions/odd-worktree-tools.ts`): `session_start` arming (rows + sidebar widget), the `Sections` provider, the notice flush, the `odd-worktree:shell-ready` announcement, and the two own-voice notices when `gentle-pi` is missing or the slot is foreign. Each of the other fifteen entries imports `lib/shell-api/api.ts` alone, which publishes the slot and arms nothing |
 | `lib/shell-api/arm.ts` | backend selection and the arm result |
 | `lib/shell-api/capture.ts` | the single `Array.prototype.map` patch, the captured array, and the provisional placement/rollback |
 | `lib/shell-api/hook.ts` | the host-registry probe and the one fan-out provider; it has no host array, so it orders by `order`/`id` and reports that host-relative placement could not be honoured |
@@ -722,7 +722,7 @@ separate on purpose:
    from `announceShellReady` in the core entry's factory (`lib/shell-api/extension.ts`, called from
    `extensions/odd-worktree-tools.ts`) — the first moment that entry has `pi.events` — exactly once
    per process (a `globalThis` flag like every other piece of process state, §7), and never when the
-   slot holds an incompatible payload, because there would be nothing to look at. The seven other
+   slot holds an incompatible payload, because there would be nothing to look at. The fifteen other
    entries publish the slot at import and announce nothing.
 
 A listener never receives the API: it waits for the signal and reads the symbol again, so the gate,

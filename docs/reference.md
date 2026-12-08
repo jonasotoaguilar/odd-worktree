@@ -1216,7 +1216,7 @@ matches nothing paints `No files match "<query>"`.
 **The query matches like fzf, never like a substring search.** A query is a set of
 space-separated terms, and every term must appear in the WHOLE path as a
 SUBSEQUENCE — its characters in order, gaps allowed — so `odd worktrres` finds
-`tests/odd/odd-worktrees-prompt.test.js` and `slu` finds `src/lib/util.ts`. The terms
+`tests/odd/odd-worktrees-prompt.test.ts` and `slu` finds `src/lib/util.ts`. The terms
 are ANDed, each matched on its own, so one matching term is not enough. A term
 carrying an uppercase character is matched case-sensitively and every other term
 case-insensitively — smart case — so `readme` finds `README.md` and `ReAdMe` finds
@@ -1591,9 +1591,9 @@ tool-renderer resolver, builds the host's own card (whatever `Card style` and
 (`default` | `activity`; the shell API stores `default` as `native`) on every render pass, and hands the design the rows the host
 drew. On a shell API that can put several tools on one line (`0.6.0` and later) that is ONE
 `Card tool` row covering `bash`, the three read-only shell tools `grep`, `find`, `ls`, `read`, `write` and
-`edit`, the four background-job tools (`bash_background`, `monitor`, `job_stop` and `job_list`), the five
-CodeGraph tools — the native ones this package registers (`explore_code`,
-`symbol_search`, `callers_of`, `impact_of`) — and the one image tool `image_generate`, which have cards of their own and are declared here so those cards can be
+`edit`, the four background-job tools (`bash_background`, `monitor`, `job_stop` and `job_list`), the
+`codegraph` tool with the six native ones this package registers (`explore_code`,
+`symbol_search`, `callers_of`, `impact_of`, `changed_tests` and `run_tests`) — and the one image tool `image_generate`, which have cards of their own and are declared here so those cards can be
 asked about them; on an older shell API the same design is registered for `bash` alone, the row is
 `Card bash` and the rest are drawn by the host (or, for a read, a write or an edit on a skill or an ODD
 artifact, by the file card). `write` and `edit` are on that line through a SCOPE rather than a bare
@@ -2027,7 +2027,7 @@ headed by its name alone — no invented detail, no empty separator.
   too narrow for one body row (below 6 columns) hands the shell API's own rows straight back instead of
   painting a heading over nothing. The rows the design is handed are never mutated, and every row it
   answers is a string.
-- **Tests.** `tests/cards/message-card.test.js` drives the public surface — the registration on a fake shell API, the
+- **Tests.** `tests/cards/message-card.test.ts` drives the public surface — the registration on a fake shell API, the
   follow it carries, the two designs and the rows `apply` answers for a width — and asserts the exact heading
   bytes of both advisory cards, the whole body at `minimal`, the style flip repainting, the live `Card tool`
   flip on and off, the `0.12.0` gate and the tone roles.
@@ -2145,7 +2145,7 @@ logic replaced rather than double-wrapped on a second evaluation or `/reload`, r
   drawing itself is memoized per component on the width the frame really draws at, the
   resolved paint, the name and the rendered Markdown rows: a steady frame spends those reads and a
   few comparisons, recomposes nothing, and no error on this side ever reaches the host.
-- **Tests.** `tests/cards/user-prompt-card.test.js` drives the public seam — the `Card message` gate and
+- **Tests.** `tests/cards/user-prompt-card.test.ts` drives the public seam — the `Card message` gate and
   its live flip on one mounted instance, the byte-for-byte native answers, the accent cells in
   `float` and `neon`, the zone markers, the wrap-once and uninstall-by-reference claims.
 
@@ -2288,7 +2288,7 @@ the row — `Card file` IS registered and nothing is selected, so the line opens
 
 ## The module switches
 
-`/gentle:customize` gains a `Tools` page when `gentle-shell-bridge` is installed, with four Off/On lines.
+`/gentle:customize` gains a `Tools` page when `gentle-pi` is installed, with four Off/On lines.
 All four are Off by default, and everything not named here (the issues surfaces, `/odd`, `/files`,
 `/identity`, `/image-generation`, `/video-generation`, the image tool, the two video tools, every card,
 the skill-read guard) is transversal and has
@@ -2301,7 +2301,7 @@ page opens at the end instead — everything else works the same.
 
 | Switch | Default | Off leaves out |
 | --- | --- | --- |
-| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (the five native tools, index, daemon, the MCP-entry removal, edit sync), and the native names it had added to the agents' `tools.json` are taken back out. The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
+| `Codegraph+` | **Off** (needs the `codegraph` CLI on `PATH`) | the `## Code exploration` prompt text for every role and the whole CodeGraph session wiring (the six native tools, index, daemon, the MCP-entry removal, edit sync), and the native names it had added to the agents' `tools.json` are taken back out. The CodeGraph CARD is not here: it is a design, so it follows `Card tool` → `activity` |
 | `Worktrees+` | **Off** | the `## ODD worktrees` prompt text, the tools `worktree_create` and `worktree_list`, `/warp` with its card, queue and bookkeeping, the bash and write guards and the active-session guard a removal runs |
 | `Skills+` | **Off** | the skill-read guard — a `bash` reader pointed at a skill file is refused — the whole-read rule that drops `offset` and `limit` from a `read` of a skill's or an ODD's Markdown, and the [skill-trigger reminders](#skill-triggers) |
 | `Comments+` | **Off** | the [`## Code comments` block](#the--code-comments-block-in-the-system-prompt): the two rules that keep a comment to a fact the code cannot say itself. It reaches the primary session and a `gentle-ai-worker` child, and nothing else |
@@ -2333,7 +2333,7 @@ lines this package supplies (`Card tool`, `Card file`, `Card message`). With a h
 present) the same rows keep going to its `/gentle:customize` as well; without one this panel is the
 only place they appear. Nothing is drawn twice there: the `Card style` switch has no host
 provider on purpose, because a provider would put a second line for a choice the host already owns
-in its own Customize. A page is built when the command opens, so a page the core registers on
+in its own Customize. A page is built when the command opens, so a page an entry registers on
 `session_start` is in the very next open, and a provider that throws loses only its own rows.
 
 **The keys.**
@@ -3072,8 +3072,9 @@ CodeGraph, so it belongs with the other cards of the `activity` design: with `ac
 paints, and with `native` (or a line that no longer covers these tools) every row is handed back to
 the chain exactly as it resolved — asked on every paint, inside the component the host already
 mounted, so flipping the line repaints the cards already on screen. The host resolves a tool's
-renderers once and never asks again, so the card claims the `codegraph` tool and the five native tools this
-package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`) on
+renderers once and never asks again, so the card claims the `codegraph` tool and the six native tools this
+package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`,
+`changed_tests` and `run_tests`) on
 every answer and the chain's own renderers, captured when it was built, draw the row while the line
 says anything else — including a renderer that throws, which falls back to the host's own fallback
 row exactly as the host catches it. When the chain resolved none (Pi's own `codegraph` ships a
@@ -3088,8 +3089,8 @@ every answer. `Codegraph+` off removes the CodeGraph wiring and its prompt text
 and leaves this card alone, and a shell API with no such reader at all paints nothing of it.
 
 With the CLI installed the package also draws CodeGraph's tool rows as a card on the same card
-substrate as the worktree tools: the `codegraph` tool, the five native tools this package
-registers — `explore_code`, `symbol_search`, `callers_of` and `impact_of`, whose registered
+substrate as the worktree tools: the `codegraph` tool, the six native tools this package
+registers — `explore_code`, `symbol_search`, `callers_of`, `impact_of`, `changed_tests` and `run_tests`, whose registered
 names are the only spellings this card claims — and a `bash`
 call that runs CodeGraph: any
 command in which `codegraph` is the command word of some segment, with or without a launcher
@@ -3101,11 +3102,11 @@ input after its program word (`codegraph status .` reads `· status .`), on one 
 collapsed and whole when expanded, with no operation label and no knobs: the command
 itself is its field.
 
-The `codegraph` tool and the five native tools share one heading shape. A native call reads
+The `codegraph` tool and the six native tools share one heading shape. A native call reads
 `<mark> <short name> · <field> (knobs)`: the short name the card paints (`explore`, `search`,
-`callers`, `impact`, `affected` — never the registered one), and the argument the call's own definition names — its `query`
-for `explore` and `search`, its `symbol` for `callers` and `impact`, its `files` for `affected` — so a call reads
-`󰆼 search · worktree (kind function · limit 5)` and `󰆼 affected · lib/a.js, lib/b.js`. A `files` field is a list: its
+`callers`, `impact`, `changed`, `run` — never the registered one), and the argument the call's own definition names — its `query`
+for `explore` and `search`, its `symbol` for `callers` and `impact`, its `files` for `changed` and `run` — so a call reads
+`󰆼 search · worktree (kind function · limit 5)` and `󰆼 changed · lib/a.js, lib/b.js`. A `files` field is a list: its
 entries as the card draws them, joined with `, ` in the order the call sent them, and a call that sent none draws
 no field at all rather than an empty one. The `codegraph` tool wears its own name instead and
 names the operation and the query it ran (`codegraph · explore · <query>`). The parenthetical states only
@@ -3196,7 +3197,7 @@ keeps that row alone and its index facts wait for the expansion. A `codegraph �
 
 **A deleted session.** The panel reads the host's session list in the background — once, and only a successful, non-empty answer counts. A done task whose session no longer exists simply loses it (the PR stays). A task still in progress whose session is gone RETURNS TO `Backlog`, with its session and its start cleared, so nothing sits orphaned; a session that has not sent a message yet has no session file, so this waits five minutes after the task was started, and until then the card's session cell reads `ses: ⚠ no session`. Only the exact `{id, sessionId, status, startedAt}` a listing started from is touched, together with the instant that snapshot was read, so a slow answer never releases an owner, a column, or a send another session (or the same one) made meanwhile; the five minutes are judged on the snapshot's own start and instant, so a listing slower than the grace never ages a send it read fresh. A task owned by an ancestor is never re-pointed to the forked session on open, and the fork acts on that card's forward actions only: since S15 it may also move the card by hand (any session may, after the confirmation), but it never becomes its owner, and a paused sender's text is refused when it is consumed because the claim it names is no longer the card's.
 
-A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tests/tasks/tasks-*.test.js` pin them.
+A journal with a line that does not fold is refused with one line and left untouched. Invariant 33 holds the rules and `tests/tasks/tasks-*.test.ts` pin them.
 
 ## The image generation command: `/image-generation`
 
@@ -4287,20 +4288,22 @@ never as a shell string.
 ## Tests
 
 ```bash
-node --test tests/*/*.test.js                     # the whole suite (package.json `test`)
-node --test tests/issues/issues-command.test.js   # one suite while iterating
+npm test                                          # the whole suite (package.json `test`)
+node --test tests/issues/issues-command.test.ts   # one suite while iterating
 npm run test:shell-api                            # the shell API's own suite (tests/shell-api)
 ```
 
 The suite uses Node builtins only — no install step, no lockfile, no network —
 and adding a dependency so a test passes is not an option. Every suite lives under
 `tests/<module>/`, beside the module it covers; `tests/` itself holds only module
-directories, plus `fixtures/` and `_support/`. `engines` declares
+directories, plus `fixtures/` and `_support/`. Every suite is TypeScript: 278
+`*.test.ts` files and nine `*.test.mts` — the ones that load a module twice through
+distinct URLs — and no `.test.js` at all. `engines` declares
 `^22.19.0 || >=23.6.0`, the range that strips TypeScript types, and CI runs 22 and
-24. The shell API's suite is TypeScript (`tests/shell-api/*.test.ts`, and `.mjs`
-test files beside them), so it is its own gate (`npm run test:shell-api`, the same
-two globs CI runs); the plain-JS suites load `.ts` modules too, which is why both
-gates need that same floor. Keep both green at the
+24. `npm test` collects every `tests/**/*.test.ts` and `*.test.mts` except
+`tests/shell-api`, which is its own gate (`npm run test:shell-api`, its `*.test.ts`
+files and the `.test.mjs` ones beside them), because it is the shell API's own suite.
+Keep both green at the
 whole-suite level: run the focused file while iterating, then the full command.
 
 - **Test the public surface.** Assert what a caller observes: the registered
@@ -4309,8 +4312,8 @@ whole-suite level: run the focused file while iterating, then the full command.
 - **Inject the runners.** Every child process sits behind a seam (`runAsync`, an
   injected `runner`, `hasBinary`, the TUI loader). Tests pass fakes; they never
   spawn real `gh`, a package manager, or anything that reaches the network.
-  `tests/fixtures/load-extension.js` copies every entry Pi would load from
-  `extensions/` — one scratch `.mjs` each, with the Pi package imports stubbed —
+  `tests/fixtures/load-extension.ts` copies every entry Pi would load from
+  `extensions/` — one scratch `.mts` each, with the Pi package imports stubbed —
   loads them against one fake host in load order, and points them at this
   package's `lib/` through `GENTLE_WORKTREE_LIB_DIR` — which
   is how the registered commands, tools and manifest are asserted from the
@@ -4356,7 +4359,7 @@ Three facts that sweep settled, and the limits it left standing:
 
 | Workflow | Trigger | What it runs |
 | --- | --- | --- |
-| `ci.yml` | push to `main`, every pull request | `node --test tests/*/*.test.js` on Node 22 and 24 — the range `engines` declares — plus the shell API's TypeScript suite (`node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`, also `npm run test:shell-api`) on the same two; a third job installs the devDependencies with pnpm and runs `pnpm typecheck` (both tsconfigs) on Node 24 |
+| `ci.yml` | push to `main`, every pull request | `npm test` on Node 22 and 24 — the range `engines` declares — plus the shell API's TypeScript suite (`node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`, also `npm run test:shell-api`) on the same two; a third job installs the devDependencies with pnpm and runs `pnpm typecheck` (both tsconfigs) on Node 24 |
 | `pr-check.yml` | pull request opened, edited, reopened or synchronized | the PR title and every non-merge commit subject must follow [Conventional Commits](https://www.conventionalcommits.org/), plus one suite run on Node 22 |
 | `release.yml` | tag `v*` push (a `v*-*` tag is excluded), or a manual dispatch naming an existing tag | tag/`package.json` version parity, the suite, the GitHub Release, then `npm publish`, then verification |
 

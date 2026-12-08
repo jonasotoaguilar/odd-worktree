@@ -788,7 +788,7 @@ async function loadExtensionModule(loader, events = {}, options: any = {}) {
   process.env.GENTLE_WORKTREE_LIB_DIR = fixture.LIB_DIR;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-worktree-upc-'));
   try {
-    const copy = path.join(dir, 'odd-worktree-tools.mjs');
+    const copy = path.join(dir, 'odd-worktree-tools.mts');
     fs.writeFileSync(copy, fixture.stubbedSource());
     const namespace = await import(pathToFileURL(copy).href);
     if (typeof namespace.setUserPromptCardHostLoader !== 'function') {

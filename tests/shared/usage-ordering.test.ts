@@ -123,7 +123,7 @@ async function loadInOrder(order) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-usage-order-'));
   try {
     for (const [index, entryPath] of order.entries()) {
-      const copy = path.join(dir, `${index}.mjs`);
+      const copy = path.join(dir, `${index}.mts`);
       fs.writeFileSync(copy, stubbedSource(entryPath));
       const factory = (await import(pathToFileURL(copy).href)).default;
       assert.equal(typeof factory, 'function', `${path.relative(ROOT, entryPath)} default-exports a factory`);

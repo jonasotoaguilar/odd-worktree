@@ -175,7 +175,7 @@ async function load(modules?: any) {
     process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-panel-ext-'));
     try {
-      const copy = path.join(dir, 'odd-worktree-tools.mjs');
+      const copy = path.join(dir, 'odd-worktree-tools.mts');
       fs.writeFileSync(copy, stubbedSource());
       loads += 1;
       const mod = await import(`${pathToFileURL(copy).href}?load=${loads}`);

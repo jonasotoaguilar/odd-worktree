@@ -217,7 +217,7 @@ describe('S7 identity join through the removal the panel drives', () => {
     process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't5-identity-mod-'));
     try {
-      const copy = path.join(dir, 'odd-worktree-tools.mjs');
+      const copy = path.join(dir, 'odd-worktree-tools.mts');
       fs.writeFileSync(copy, stubbedSource());
       const namespace = await import(pathToFileURL(copy).href);
       // The switches are read while the extension registers, so the copy's own factory has
@@ -379,7 +379,7 @@ describe('the `Worktrees+` switch owns the active-session guard', () => {
     globalThis[SHELL_SLOT] = shellApi.api;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't5-identity-gate-'));
     try {
-      const copy = path.join(dir, 'odd-worktree-tools.mjs');
+      const copy = path.join(dir, 'odd-worktree-tools.mts');
       fs.writeFileSync(copy, stubbedSource());
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory({

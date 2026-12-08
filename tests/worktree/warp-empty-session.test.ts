@@ -58,7 +58,7 @@ let mod;
 
 before(async () => {
   const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-empty-ext-')));
-  const copy = path.join(dir, 'odd-worktree-tools.mjs');
+  const copy = path.join(dir, 'odd-worktree-tools.mts');
   fs.writeFileSync(copy, stubbedSource());
   process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
   process.env.GENTLE_WORKTREE_THREAD = 'thread-1';

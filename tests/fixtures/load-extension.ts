@@ -1,7 +1,7 @@
 'use strict';
-// Shared loader for the extensions: each entry is plain JS under a .ts name, so a test copies it to a
-// scratch .mjs with the Pi package imports stubbed and imports it with a fake `pi` object. The lib
-// override points the copied module at this package's own lib/ directory.
+// Shared loader for the extensions: a test copies an entry to a scratch `.mts` with the Pi package
+// imports stubbed and imports it with a fake `pi` object, so an entry may carry TypeScript syntax and
+// Node strips it. The lib override points the copied module at this package's own lib/ directory.
 //
 // `extensions/` may hold SEVERAL entry points, and Pi discovers every top-level `extensions/*.ts` and
 // every `extensions/*/index.ts` as its own extension loaded on its own. So the loader loads each of
@@ -68,7 +68,7 @@ const TYPE_STUB = [
 // `../lib/shell-api/extension.ts` — odd-worktree's own code, which publishes the API slot at
 // module load and arms the shell surfaces. A plain-JS suite may import neither a `.ts` file nor
 // its TypeScript graph, so that import is stubbed here exactly like the Pi package imports:
-// the scratch `.mjs` gets a no-op factory and the slot is whatever the fixture publishes (see
+// the scratch `.mts` gets a no-op factory and the slot is whatever the fixture publishes (see
 // `installDefaultShellApi`).
 const SHELL_API_IMPORT = 'import shellApiExtension from "../lib/shell-api/extension.ts";';
 const SHELL_API_STUB = 'const shellApiExtension = () => {};';
@@ -217,6 +217,9 @@ function splitEntry(source, index, entryPath) {
   const body = [];
   for (const line of source.replace(match[0], `function ${name}(`).split('\n')) {
     if (line.startsWith('import ') === false) body.push(line);
+    // A type-only import binds nothing at run time and the composer would read it as a default import
+    // named `type`, so it is dropped and the `.mts` copy needs no module behind it.
+    else if (/^import\s+type\b/.test(line)) continue;
     else imports.push(parseImport(line, entryPath));
   }
   return { imports, body: body.join('\n'), name };
@@ -481,7 +484,7 @@ async function loadWithPath(pi) {
     // registration the first entry makes is visible to the second, and the merged maps are what
     // the host would hold after loading the directory.
     for (const [index, entryPath] of entryPoints().entries()) {
-      const copy = path.join(dir, `${String(index).padStart(2, '0')}-${path.basename(entryPath, '.ts')}.mjs`);
+      const copy = path.join(dir, `${String(index).padStart(2, '0')}-${path.basename(entryPath, '.ts')}.mts`);
       fs.writeFileSync(copy, stubbedSource(entryPath));
       const factory = (await import(pathToFileURL(copy).href)).default;
       factory(host);

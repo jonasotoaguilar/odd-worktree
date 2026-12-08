@@ -88,7 +88,7 @@ async function loadModule(options: any = {}) {
   const opts = options !== null && typeof options === 'object' ? options : {};
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-session-wiring-'));
   try {
-    const copy = path.join(dir, 'odd-worktree-tools.mjs');
+    const copy = path.join(dir, 'odd-worktree-tools.mts');
     fs.writeFileSync(copy, stubbedSource());
     process.env.GENTLE_WORKTREE_LIB_DIR = LIB_DIR;
     const mod = await import(pathToFileURL(copy).href);

@@ -54,13 +54,13 @@ function scratch(prefix) {
 }
 
 // One load of the extension against `libDir`, exactly as the host loads it: the stubbed source in a
-// fresh `.mjs`, `GENTLE_WORKTREE_LIB_DIR` pointing at that lib, and a fake `pi` receiving whatever
+// fresh `.mts`, `GENTLE_WORKTREE_LIB_DIR` pointing at that lib, and a fake `pi` receiving whatever
 // the factory registers. The env var stays set after the load, because a hook fired later reaches
 // its lib modules through the same seam.
 async function load(libDir, pi = {}) {
   installDefaultShellApi();
   process.env.GENTLE_WORKTREE_LIB_DIR = libDir;
-  const copy = path.join(scratch('odd-video-wiring-'), 'odd-worktree-tools.mjs');
+  const copy = path.join(scratch('odd-video-wiring-'), 'odd-worktree-tools.mts');
   fs.writeFileSync(copy, stubbedSource());
   const factory = (await import(pathToFileURL(copy).href)).default;
   const commands = new Map();

@@ -93,7 +93,7 @@ function track(dir) {
 // load uses and the extension's test seams.
 async function loadExtension(pi) {
   const dir = track(fs.mkdtempSync(path.join(os.tmpdir(), 'odd-issues-guard-ext-')));
-  const copy = path.join(dir, 'odd-worktree-tools.mjs');
+  const copy = path.join(dir, 'odd-worktree-tools.mts');
   fs.writeFileSync(copy, stubbedSource());
   const commands = new Map();
   const hooks = [];

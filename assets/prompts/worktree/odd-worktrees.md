@@ -4,16 +4,15 @@ Every write goes in a worktree, whatever the size of the task, a one-line fix in
 in the primary checkout or on the default branch. Reading anywhere is fine; a request that stays
 read-only needs no worktree.
 
-Before the first write, yours or an agent's:
-1. `worktree_list`: if the ODD has a worktree, work there.
-2. If not, `worktree_create` (`copy_changes: true` when the current checkout's pending changes belong
-   to that work).
+Before the first task of every ODD, execute `worktree_list`: if the ODD has a worktree,
+`session_worktree_register` it; if not, `worktree_create` one before the first write.
 
-Delegate to where the work lives: `workspace_root` for a worktree of this clone, `repository_root` for
-another repository, neither for the same checkout.
+Every `subagent_run` is delegated to its work area: `workspace_root` with the worktree's path, or
+`repository_root` if the path belongs to another project. Only when the work area is the current
+checkout are both left empty.
 
 One ODD, one worktree: a request and its follow-ups share it, an unrelated request gets its own.
 Independent units run in parallel agents, never two on the same file.
 
 After the merge, `git pull` the default branch in the primary checkout (usually main), then remove the
-worktree (keep its branch) unless its tree is dirty or a session is standing in it.
+worktree (keep its branch).

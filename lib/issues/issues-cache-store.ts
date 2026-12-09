@@ -138,11 +138,23 @@ function createIssuesCacheStore(options: IssuesCacheStoreOptions = {}) {
   const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? opts.limit : DEFAULT_IDENTITY_LIMIT;
   let writes = 0;
 
-  // The directory the document lives in, resolved at CALL time so a host (and a
-  // test) can move it by environment alone. `dir` names the directory itself;
-  // otherwise `$XDG_CACHE_HOME/odd-worktree/`, else `~/.cache/odd-worktree/`.
-  // No home and no XDG means no directory at all — silence, not a guess.
-  function directory() {
+  // The directory the document lives in, resolved ONCE for the life of this store:
+  // a store owns ONE document, and a write is FIRE AND FORGET — the read that
+  // queued it has already answered — so resolving the environment again when the
+  // write lands would put that entry in whichever document the caller (or a test)
+  // had moved to by then, under its own identity as the key. `null` is a resolved
+  // answer too (a machine with no home and no XDG), so only `undefined` means "not
+  // asked yet".
+  let resolvedDir: string | null | undefined;
+  function directory(): string | null {
+    if (resolvedDir === undefined) resolvedDir = resolveDirectory();
+    return resolvedDir;
+  }
+
+  // `dir` names the directory itself; otherwise `$XDG_CACHE_HOME/odd-worktree/`,
+  // else `~/.cache/odd-worktree/`. No home and no XDG means no directory at all —
+  // silence, not a guess.
+  function resolveDirectory(): string | null {
     try {
       if (typeof opts.dir === 'string' && opts.dir.length > 0) return path.resolve(opts.dir);
       const xdg = env ? env.XDG_CACHE_HOME : null;

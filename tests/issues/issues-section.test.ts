@@ -81,7 +81,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const { LIB_DIR, loadExtension, stubbedSource, installDefaultShellApi } = require('../fixtures/load-extension.ts');
+const {
+  LIB_DIR,
+  loadExtension: loadExtensionForTest,
+  stubbedSource,
+  installDefaultShellApi,
+} = require('../fixtures/load-extension.ts');
 const { pathToFileURL } = require('node:url');
 const { createIssuesSection } = require('../../lib/issues/issues-section.ts');
 
@@ -124,7 +129,41 @@ let suiteClockSkewMs = 0;
 const realDateNow = Date.now;
 Date.now = () => realDateNow() + suiteClockSkewMs;
 
+// Every load this file made, so `afterEach` can END its session the way the host
+// does. A test that leaves its section behind leaves its work behind too: the
+// section's refresh is a queued 0 ms callback and its pull-request read is a child
+// process, so on a loaded machine either can land inside the NEXT test's window —
+// where the injected `gh` runner, the `$XDG_CACHE_HOME` above and the session
+// context belong to that test, and the late read counts as ITS second read.
+const loadedExtensions = [];
+
+async function loadExtension(pi, options?: any) {
+  const loaded = await loadExtensionForTest(pi, options);
+  loadedExtensions.push(loaded);
+  return loaded;
+}
+
+// S1 (issues-sidebar-click): ONE `session_shutdown` is what supersedes the rail
+// section — `invalidate()` drops the snapshot, moves the latest-wins tokens on (so
+// an answer already in flight lands nowhere and the read cache's own generation
+// refuses a late write) and clears the floor timer. Ending the session is what
+// makes a test's leftovers inert instead of somebody else's read.
+function endLoadedSessions() {
+  for (const loaded of loadedExtensions.splice(0)) {
+    for (const [event, handler] of loaded.hooks) {
+      if (event !== 'session_shutdown') continue;
+      try {
+        const out = handler({}, {});
+        if (out && typeof out.then === 'function') out.catch(() => {});
+      } catch {
+        // A teardown that throws still ends the session as far as it got.
+      }
+    }
+  }
+}
+
 afterEach(() => {
+  endLoadedSessions();
   delete globalThis[SHELL_SLOT];
   delete globalThis[WARNED_SLOT];
   suiteClockSkewMs += 10 * 60 * 1000;

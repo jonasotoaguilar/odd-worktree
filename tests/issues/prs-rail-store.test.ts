@@ -136,6 +136,31 @@ test('S4: the document lives under $XDG_CACHE_HOME, else under the injected home
   assert.ok(fs.existsSync(path.join(home, '.cache', 'odd-worktree', FILE)));
 });
 
+// S4: ONE store owns ONE directory. A write is FIRE AND FORGET — the read that
+// queued it has already answered — so a directory resolved again when the write
+// lands puts that entry in whichever document the caller had moved to by then: a
+// different document, under a different name, with the entry's own identity as
+// its key.
+test('S4: a store writes only to the directory it was built for, whatever the environment says later', async () => {
+  const first = tempDir('store-fixed-home');
+  const second = tempDir('store-moved-home');
+  const env = { XDG_CACHE_HOME: first };
+  const cache = createPrsRailStore({ env });
+  assert.equal(await cache.save(IDENTITY, snapshot()), true);
+
+  env.XDG_CACHE_HOME = second;
+  assert.equal(cache.directory(), path.join(first, 'odd-worktree'),
+    'the store answers the directory its own document lives in');
+  await cache.save(OTHER, snapshot({ mine: [row(71)] }));
+  assert.equal(fs.existsSync(path.join(second, 'odd-worktree', FILE)), false,
+    'no write lands in a directory this store was not built for');
+  assert.deepEqual(
+    documentAt(path.join(first, 'odd-worktree')).identities.map((entry) => entry.identity).sort(),
+    [IDENTITY, OTHER].sort(),
+    'both entries are in the store\'s own document',
+  );
+});
+
 test('S4: the document is bounded — the oldest identities are dropped past the cap', async () => {
   const dir = tempDir('store-bound');
   const cache = store(dir);

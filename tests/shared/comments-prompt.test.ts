@@ -116,7 +116,7 @@ describe('append-only injection (S3)', () => {
   });
 
   test('the ODD worktrees block, already there, stays the verbatim prefix', () => {
-    const worktrees = '## ODD worktrees\n\nEvery write goes in a worktree.';
+    const worktrees = '## ODD worktrees\n\nEvery ODD is always worked in its own worktree.';
     const options = { appendSystemPrompt: worktrees };
     run(primaryEvent(options), { env: {} });
     assert.ok(options.appendSystemPrompt.startsWith(worktrees), 'the earlier block is untouched');

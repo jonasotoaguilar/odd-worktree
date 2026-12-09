@@ -184,11 +184,12 @@ describe('the section is prose on disk', () => {
 describe('the section states the worktree policy', () => {
   const prose = () => SECTION.replace(/\s+/g, ' ');
 
-  test('the work happens in a worktree, and the rule is the first task of the ODD', () => {
+  test('every ODD works in its own worktree, and the rule is the first task of the ODD', () => {
     const text = prose();
-    assert.match(text, /Every write goes in a worktree, whatever the size of the task, a one-line fix included\. Never write in the primary checkout or on the default branch\./, text);
+    assert.match(text, /Every ODD is always worked in its own worktree\./, text);
+    assert.match(text, /A request may bundle several tasks: each is assigned to the ODD in progress it relates to, or to a new ODD if it relates to none\./, text);
+    assert.match(text, /Never write in the primary checkout or on the default branch\./, text);
     assert.doesNotMatch(text, /An ODD writes/, 'no task size decides whether the rule applies');
-    assert.match(text, /Reading anywhere is fine; a request that stays read-only needs no worktree\./, text);
     // The condition is the first task of the ODD, and the lookup is what settles it.
     assert.match(text, /Before the first task of every ODD, execute `worktree_list`: if the ODD has a worktree, `session_worktree_register` it; if not, `worktree_create` one before the first write/, text);
     assert.doesNotMatch(text, /Before your first `edit` or `write`/, text);
@@ -213,17 +214,16 @@ describe('the section states the worktree policy', () => {
     assert.doesNotMatch(text, /3\. Pass that worktree/, 'delegation is not a step of the write path');
   });
 
-  test('one ODD, one worktree, and the independent units run in parallel agents', () => {
+  test('the independent units that edit different files run in parallel agents', () => {
     const text = prose();
-    assert.match(text, /One ODD, one worktree: a request and its follow-ups share it, an unrelated request gets its own\./, text);
-    assert.match(text, /Independent units run in parallel agents, never two on the same file\./, text);
-    assert.doesNotMatch(text, /area of work/i, 'the unit is a request, never an area of the code');
+    assert.match(text, /Independent units of work that edit different files are always worked with parallel agents\./, text);
+    assert.doesNotMatch(text, /area of work/i, 'the unit is a unit of work, never an area of the code');
     assert.doesNotMatch(text, /same or different worktrees/, 'one ODD has one worktree, so the choice does not exist');
   });
 
-  test('after the merge the pull lands in the primary checkout; only the removal waits for a dirty tree or a session standing there', () => {
+  test('after the merge the pull lands in the primary checkout, then the worktree goes', () => {
     const text = prose();
-    assert.match(text, /After the merge, `git pull` the default branch in the primary checkout \(usually main\), then remove the worktree \(keep its branch\)\./, text);
+    assert.match(text, /After the merge, `git pull` the default branch in the primary checkout, then remove the worktree \(keep its branch\)\./, text);
     // The guards decide whether a worktree may go; the prompt restating them would describe
     // a check the runtime already makes.
     assert.doesNotMatch(text, /unless its tree is dirty or a session is standing in it/, 'the guards own the condition');

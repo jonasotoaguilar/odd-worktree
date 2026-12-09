@@ -38,6 +38,14 @@ const MARKERS = ['## ODD worktrees', '## Code exploration', '## Code comments', 
 // and not this suite's question, so the core registers exactly ONE `before_agent_start`.
 const ALL: any = Object.freeze({ codegraph: true, worktrees: true, comments: true, skills: false });
 
+// The CodeGraph entry answers its three events only where its CLI exists, which is the same condition
+// that puts `## Code exploration` in the prompt. A host without the CLI (a CI runner) would leave the
+// block out and register none of those events, so this suite supplies the CLI it speaks about instead
+// of depending on what the machine happens to have installed.
+const cliDir = fs.mkdtempSync(path.join(os.tmpdir(), 'odd-prompt-order-cli-'));
+fs.writeFileSync(path.join(cliDir, 'codegraph'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+const savedPath = process.env.PATH;
+
 const savedEnv = {
   libDir: process.env.GENTLE_WORKTREE_LIB_DIR,
   shellApi: globalThis[SHELL_SLOT],
@@ -50,7 +58,11 @@ const savedEnv = {
 // environment, and put back when it ends.
 delete process.env.GENTLE_PI_AGENTS_CHILD;
 delete process.env.ODD_WORKTREE_PROMPT;
+process.env.PATH = `${cliDir}${path.delimiter}${savedPath === undefined ? '' : savedPath}`;
 after(() => {
+  fs.rmSync(cliDir, { recursive: true, force: true });
+  if (savedPath === undefined) delete process.env.PATH;
+  else process.env.PATH = savedPath;
   if (savedEnv.libDir === undefined) delete process.env.GENTLE_WORKTREE_LIB_DIR;
   else process.env.GENTLE_WORKTREE_LIB_DIR = savedEnv.libDir;
   if (savedEnv.shellApi === undefined) delete globalThis[SHELL_SLOT];

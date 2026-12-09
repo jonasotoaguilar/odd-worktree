@@ -28,17 +28,16 @@
     "@earendil-works/pi-tui": "*"
   },
   "files": [
+    "dist",
     "assets",
     "docs",
-    "extensions",
-    "lib",
     "skills",
-    "tests",
     "README.md"
   ],
   "pi": {
     "extensions": [
-      "./extensions"
+      "./dist/extensions/*.mjs",
+      "./dist/extensions/*.js"
     ],
     "skills": [
       "./skills"
@@ -47,7 +46,8 @@
   "scripts": {
     "test": "node --test $(find tests \\( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \\) -not -path 'tests/shell-api/*')",
     "test:shell-api": "node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "prepack": "node scripts/build-package.mjs"
   },
   "packageManager": "pnpm@11.1.1",
   "devDependencies": {

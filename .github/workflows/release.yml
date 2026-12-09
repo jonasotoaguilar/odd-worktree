@@ -65,10 +65,22 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
+      - name: Setup pnpm
+        # v4.1.0
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+        with:
+          run_install: false
+
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
+          cache: pnpm
+
+      # `prepack` compiles the package with `typescript`, a devDependency, so the release gate needs
+      # the toolchain installed before it can prove the artifact loads.
+      - name: Install the build toolchain
+        run: pnpm install --frozen-lockfile
 
       - name: Require the tag and package.json version to agree
         run: |
@@ -82,6 +94,12 @@ jobs:
 
       - name: Run the test suite
         run: npm test
+
+      # The artifact is what a person installs, and it is the one thing this suite does not cover by
+      # running the checkout's sources. Published without this, a package that registers nothing
+      # still passes every other gate.
+      - name: Pack, extract and load the artifact
+        run: node --test tests/release/packed-package.test.ts
 
   release:
     name: GitHub Release and npm publication
@@ -114,6 +132,17 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+
+      - name: Setup pnpm
+        # v4.1.0
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+        with:
+          run_install: false
+
+      # `npm publish` runs `prepack`, which compiles the package with `typescript`; without the
+      # toolchain installed the publication fails before it produces anything.
+      - name: Install the build toolchain
+        run: pnpm install --frozen-lockfile
 
       # Trusted publishing requires npm >= 11.5.1, and setup-node's Node 22
       # bundles npm 10, so a current major is installed before publishing.
@@ -215,6 +244,19 @@ jobs:
           done
           echo "::error::registry never reported ${name}@${version}"
           exit 1
+
+      # The install a person runs, against the bytes the registry serves: a published package that
+      # registers nothing is a broken release even when every other gate passes.
+      - name: Install the published package and check its entries
+        run: |
+          set -euo pipefail
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          work=$(mktemp -d)
+          cd "$work"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "${name}@${version}"
+          node "$GITHUB_WORKSPACE/scripts/verify-published-package.mjs" "node_modules/${name}"
 
       - name: Confirm the GitHub Release is published for the tag
         env:

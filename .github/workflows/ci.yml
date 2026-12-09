@@ -54,6 +54,47 @@ jobs:
       - name: Run the shell API's suite
         run: node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs
 
+  # The tarball, not the checkout: this package ships compiled JavaScript because Node refuses to
+  # strip types under `node_modules`, and a published version shipped TypeScript once, loaded
+  # nothing, and left this workflow green. Packing, extracting and loading the artifact here makes
+  # that class of defect a red check instead of a broken install.
+  artifact:
+    name: Packed artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        # v4.1.0
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+        with:
+          run_install: false
+
+      - name: Setup Node
+        # v6.5.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.x
+          cache: pnpm
+
+      - name: Install the build toolchain
+        run: pnpm install --frozen-lockfile
+
+      - name: Build dist
+        run: node scripts/build-package.mjs
+
+      - name: Check what the package ships
+        run: node scripts/verify-published-package.mjs .
+
+      - name: Pack, extract and load the artifact
+        run: node --test tests/release/packed-package.test.ts
+
   typecheck:
     name: Typecheck
     runs-on: ubuntu-24.04

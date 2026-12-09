@@ -4382,6 +4382,20 @@ to the public `repository` `package.json` names, case-sensitively.
 `npm pack --dry-run` is the check that `files[]` still lists every shipped
 surface.
 
+The tarball ships the build's output, never the TypeScript sources: `files[]`
+lists `dist`, `assets`, `docs`, `skills` and `README.md`, and `prepack` runs
+`scripts/build-package.mjs`, which compiles `lib/` and `extensions/` into
+`dist/` — a source file with top-level `import`/`export` syntax becomes `.mjs`,
+every other file becomes `.js`, and every relative `.ts` specifier is rewritten
+to the file its target emitted. The repository stays TypeScript. Node never
+strips types for a file under a `node_modules` directory, and Pi installs this
+package under one (`~/.pi/agent/npm/node_modules/pi-odd-worktree/`), so an entry
+shipped as `.ts` could not load at all; the build exits non-zero, naming the
+file, when an emitted file would still carry a `.ts` specifier. `pi.extensions`
+names the emitted entries as two globs — `./dist/extensions/*.mjs` and
+`./dist/extensions/*.js` — and never the directory, because Pi's own directory
+walk accepts `.ts` and `.js` files only and would find not one `.mjs` entry.
+
 Release notes are generated when the GitHub Release is created and curated
 afterwards by editing the published release
 (`gh release edit v1.0.0 --title … --notes-file …`); no notes file is committed.

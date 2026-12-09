@@ -5,8 +5,14 @@
   "keywords": [
     "pi-package",
     "pi",
+    "pi-coding-agent",
     "worktree",
-    "odd"
+    "odd",
+    "codegraph",
+    "github-issues",
+    "image-generation",
+    "video-generation",
+    "agent-harness"
   ],
   "license": "MIT",
   "repository": {
@@ -14,7 +20,7 @@
     "url": "git+https://github.com/jonasotoaguilar/odd-worktree.git"
   },
   "engines": {
-    "node": ">=18"
+    "node": "^22.19.0 || >=23.6.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
@@ -22,22 +28,30 @@
     "@earendil-works/pi-tui": "*"
   },
   "files": [
+    "assets",
+    "docs",
     "extensions",
     "lib",
     "skills",
-    "tools",
+    "tests",
     "README.md"
   ],
   "pi": {
     "extensions": [
-      "./extensions/odd-worktree-tools.ts"
+      "./extensions"
     ],
     "skills": [
       "./skills"
     ]
   },
   "scripts": {
-    "test": "node --test tools/*.test.js",
-    "test:shell-api": "node --test tools/shell-api/*.test.ts tools/shell-api/*.test.mjs"
+    "test": "node --test $(find tests \\( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \\) -not -path 'tests/shell-api/*')",
+    "test:shell-api": "node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "packageManager": "pnpm@11.1.1",
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
   }
 }

@@ -1,13 +1,13 @@
 name: CI
 
-# Two gates: `node --test tools/*.test.js` (package.json `test`) on every
-# Node the range `engines` declares (>=18), 18.x as its floor, and the shell
-# API's own suite (`node --test tools/shell-api/*.test.ts
-# tools/shell-api/*.test.mjs`, package.json `test:shell-api`) on the two
-# versions that can strip its TypeScript: 22.x (from 22.18) and 24.x. Neither
-# needs an install step or a lockfile — both use Node builtins only. Pushes are
-# covered by branch, PRs by every base: a same-repo branch push runs once,
-# through the PR, instead of twice.
+# Three gates: `npm test`, i.e. `node --test` over every `tests/<module>/*.test.js` and `*.test.ts` except shell-api on every
+# Node the range `engines` declares (^22.19.0 || >=23.6.0), the shell API's own
+# suite (`node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`,
+# package.json `test:shell-api`) on the same versions, and `pnpm typecheck`
+# once, because the package is TypeScript and a type error is a defect the test
+# runner cannot see. The two test gates need no install step — they use Node
+# builtins only. Pushes are covered by branch, PRs by every base: a same-repo
+# branch push runs once, through the PR, instead of twice.
 
 on:
   push:
@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['18.x', '20.x', '22.x', '24.x']
+        node: ['22.x', '24.x']
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,12 +45,42 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - name: Run the test suite
-        run: node --test tools/*.test.js
+        run: npm test
 
       # native shell API T5: the shell API is this package's own code, so its
-      # suite lives with the other tests (`tools/shell-api/`). It is TypeScript,
-      # so it needs type stripping, which is on by default from Node 22.18, and
-      # it is skipped below that rather than failing on a syntax error.
+      # suite lives with the other tests (`tests/shell-api/`). It is TypeScript,
+      # so it needs type stripping, which is on by default from Node 22.18 — the
+      # floor `engines` now declares.
       - name: Run the shell API's suite
-        if: matrix.node == '22.x' || matrix.node == '24.x'
-        run: node --test tools/shell-api/*.test.ts tools/shell-api/*.test.mjs
+        run: node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        # v4.1.0
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+        with:
+          run_install: false
+
+      - name: Setup Node
+        # v6.5.0
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.x
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck

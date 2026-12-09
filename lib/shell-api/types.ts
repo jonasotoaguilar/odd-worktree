@@ -1,5 +1,5 @@
 /**
- * The public row/provider contract, mirroring `docs/contract.md` §2–§3.
+ * The public row/provider contract, mirroring `docs/shell-api/contract.md`.
  *
  * The shell API carries rows through unchanged: it never reads, rewrites or interprets a row, so
  * every field here is a pass-through of what gentle-shell's renderer already understands
@@ -49,7 +49,7 @@ export interface InlineHelpers {
 }
 
 /**
- * A settings row as gentle-shell's renderer understands it. There are exactly two kinds (S16), and
+ * A settings row as gentle-shell's renderer understands it. There are exactly two kinds, and
  * both are first class — neither is an accident of a missing field:
  *
  * - a TOGGLE row carries a `choice`. Consecutive rows sharing `choice.setting` render as one line and
@@ -59,7 +59,7 @@ export interface InlineHelpers {
  *   `lib/visual-customize-view.ts:575-577`). Its whole visible text is its `label`.
  *
  * `category` names the page. The host derives its pages from the rows it holds, but a page it owns
- * differently is not open to plugins: `Keymaps` is REFUSED (S15) — the whole registration when that
+ * differently is not open to plugins: `Keymaps` is REFUSED — the whole registration when that
  * is the provider's own category, and the single row when the row names it, so its siblings still
  * render. Every other value is an ordinary category.
  *
@@ -84,7 +84,7 @@ export interface CustomizeRow {
    * and the capture backend fills it from there (shallow-cloning the row, never mutating it).
    * The host's renderer still requires a category on every row it receives.
    *
-   * `Keymaps` is the one reserved value (S15): the row is refused and reported instead of appearing
+   * `Keymaps` is the one reserved value: the row is refused and reported instead of appearing
    * on the host's key-capture page.
    */
   category?: string;
@@ -125,7 +125,7 @@ export interface CustomizeRow {
 export type SectionContext = RowContext;
 
 /**
- * The semantic roles a section row may paint with (N10). They are the host's own theme roles —
+ * The semantic roles a section row may paint with. They are the host's own theme roles —
  * `lib/shell-bar.ts:98-101` paints `fg(role, text)` for exactly these names, and
  * `lib/shell-sidebar-layout.ts:123-124` signatures a theme with nine of them — so a row says what it
  * MEANS (`error`, `success`, `muted`) and the theme decides the colour. A raw colour, an SGR code or
@@ -146,11 +146,11 @@ export const TONES: readonly Tone[] = [
 ];
 
 /**
- * One body row of a section (N10): what the host's own `AGENTS` rows carry, and nothing more.
+ * One body row of a section: what the host's own `AGENTS` rows carry, and nothing more.
  *
  * `label` is the row's text; `meta` is the right-aligned secondary column (tokens, elapsed time, a
- * value — the field that updates live, N14); `glyph` is a one-character mark before the label;
- * `tone` names a semantic role; `onClick` is what makes the row CLICKABLE (N12). A row without
+ * value — the field that updates live); `glyph` is a one-character mark before the label;
+ * `tone` names a semantic role; `onClick` is what makes the row CLICKABLE. A row without
  * `onClick` is inert: it never highlights under the pointer and never answers a click.
  */
 export interface SectionRow {
@@ -179,15 +179,15 @@ export const RAIL_PARTS = ["todo", "jobs", "agents", "footer"] as const;
 export type RailPart = (typeof RAIL_PARTS)[number];
 
 /**
- * Where a section asks to sit (S1). Absent means `"end"`, the historical behaviour: after every
+ * Where a section asks to sit. Absent means `"end"`, the default: after every
  * native part. It is registration data, like `order` — never persisted, never a setting, and it
  * names a PLACEMENT in the rail, never a rail key the plugin writes.
  */
 export type SectionPlacement = "start" | "end" | { after: string };
 
 /**
- * A plugin's sidebar section: the analogue of `RowProvider` for the rail, mirroring the sidebar
- * spec's S2. The plugin writes content only — it never names a `setting`, a rail key or a card
+ * A plugin's sidebar section: the analogue of `RowProvider` for the rail. The plugin writes
+ * content only — it never names a `setting`, a rail key or a card
  * frame; the shell API frames the section, draws the host's header and contributes the section's
  * visibility and collapse controls.
  */
@@ -209,9 +209,8 @@ export interface SidebarSection {
   /**
    * The body, evaluated per frame, so live state is honest without a redraw API. A throw drops
    * this section's body, and only this section's. A row is a plain string or a `SectionRow`
-   * (N10), and a structured row's `meta` — like the body itself — is read at render time, so a
-   * plugin that changes it is repainted without re-registering (N14). A collapsed section is not
-   * built at all (N13).
+   * , and a structured row's `meta` — like the body itself — is read at render time, so a plugin
+   * that changes it is repainted without re-registering. A collapsed section is not built at all.
    */
   lines(ctx: SectionContext): SectionLine[];
   /** Visible unless the user (or the plugin) says otherwise; defaults to `true`. */
@@ -219,12 +218,12 @@ export interface SidebarSection {
   /**
    * Optional integer, read INSIDE one placement slot: sections with an `order` render first,
    * ascending; sections without one follow. Ties (equal `order`, or both missing) are broken by
-   * `id` — never by load order, so the same registrations in any order draw the same rail (S2).
+   * `id` — never by load order, so the same registrations in any order draw the same rail.
    */
   order?: number;
   /**
-   * Where the card sits in the rail (S1). Absent means `"end"`: after every native part, exactly as
-   * before this field existed. `"start"` sits before the first painted native part; `{ after: id }`
+   * Where the card sits in the rail. Absent means `"end"`: after every native part. `"start"` sits
+   * before the first painted native part; `{ after: id }`
    * sits right after that section, or after one of the native parts `todo`, `jobs`, `agents`,
    * `footer`. An anchor that cannot be honoured (unknown, a cycle, a native part the host does not
    * paint) falls back deterministically, and the diagnostics record reports where the card really went and
@@ -235,15 +234,15 @@ export interface SidebarSection {
 }
 
 /**
- * Where a provider asks its block of rows to sit inside its category (S1). Absent means `"end"`,
- * the historical behaviour: after the host's own rows of that category. It is registration data,
+ * Where a provider asks its block of rows to sit inside its category. Absent means `"end"`,
+ * the default: after the host's own rows of that category. It is registration data,
  * like `order` — never persisted, never a setting, and it names a PLACEMENT in the menu, never a
  * category or a setting the plugin writes.
  */
 export type RowPlacement = "start" | "end" | { after: string };
 
 /**
- * Where the PAGE a provider's block opens sits among the menu's pages (S21). Only a block whose
+ * Where the PAGE a provider's block opens sits among the menu's pages. Only a block whose
  * `category` is a page the host does not already list opens one; a block that joins an existing
  * page is ordered by `placement` instead, inside that page.
  */
@@ -254,7 +253,7 @@ export interface RowProvider {
   /** Unique and stable, e.g. `"loon.banner-source"`; the key for ordering and replacement. */
   id: string;
   /**
-   * The category this provider adds rows to. `Keymaps` is reserved (S15): a registration naming it is
+   * The category this provider adds rows to. `Keymaps` is reserved: a registration naming it is
    * refused with an error that says why, before anything is stored, and the refusal is reported in
    * the plugin's INTEGRATIONS line. Place the rows in one of the host's setting categories instead.
    */
@@ -273,14 +272,12 @@ export interface RowProvider {
   /**
    * Optional finite number, read INSIDE one placement slot: providers with a finite `order` draw
    * first, ascending; providers without one follow. Every tie (equal `order`, or both missing) is
-   * broken by `id` — never by load order, so the same registrations in any order draw the same menu
-   * (S2).
+   * broken by `id` — never by load order, so the same registrations in any order draw the same menu.
    */
   order?: number;
   /**
-   * Where this provider's block sits in its category (S1). Absent means `"end"`: after the host's
-   * own rows of that category, exactly as before this field existed. `"start"` sits before the
-   * category's first row; `{ after: id }` sits right after another row provider's block, where
+   * Where this provider's block sits in its category. Absent means `"end"`: after the host's own
+   * rows of that category. `"start"` sits before the category's first row; `{ after: id }` sits right after another row provider's block, where
    * `id` is a PROVIDER id — a host row's label is not an anchor. An anchor that cannot be honoured
    * (unknown, in another category, a cycle, or a category the host did not build) falls back
    * deterministically, and the diagnostics record reports where the block really went and why. A
@@ -289,8 +286,8 @@ export interface RowProvider {
    */
   placement?: RowPlacement;
   /**
-   * Where the PAGE this block opens sits among the menu's pages (S21). Absent means `"end"`, exactly
-   * as before this field existed. `{ after: name }` sits right after that category's block, so
+   * Where the PAGE this block opens sits among the menu's pages. Absent means `"end"`.
+   * `{ after: name }` sits right after that category's block, so
    * `{ after: "Sections" }` opens the page between `Sections` and the page that follows it. A name
    * that cannot be honoured — unknown, the provider's own category, or a page this build does not
    * produce — falls back to the end deterministically, and the diagnostics record reports the landing and
@@ -302,7 +299,7 @@ export interface RowProvider {
 
 /**
  * What a card style's `top` receives: the measured width, plus the pieces of the host's own frame
- * the shell API extracted once, in one place (S2). A style must never try to parse them back out of a
+ * the shell API extracted once, in one place. A style must never try to parse them back out of a
  * line.
  */
 export interface CardFrameTopContext {
@@ -327,7 +324,7 @@ export interface CardFrameBottomContext {
 }
 
 /**
- * The three functions a style draws with, and the whole of what the shell API calls (S2). The shell API
+ * The three functions a style draws with, and the whole of what the shell API calls. The shell API
  * supplies the width and the text; it never asks the style where anything is.
  */
 export interface CardFrame {
@@ -337,7 +334,7 @@ export interface CardFrame {
 }
 
 /**
- * What a transform reports about its own frame (F1): how many candidate cards it examined, how many
+ * What a transform reports about its own frame: how many candidate cards it examined, how many
  * it recognised, how many it rewrote, and — when its grammar has several shapes — which shape
  * matched, by the transform's own name for it.
  *
@@ -358,7 +355,7 @@ export interface TransformCounts {
 }
 
 /**
- * Which host child produced one drawn row (S1).
+ * Which host child produced one drawn row.
  *
  * The identity comes from the COMPONENT, never from the drawn words: the host heads a bash card
  * with the activity it inferred (`extensions/quiet-tools.ts:672` in `cards-bash-v2`), so a grammar
@@ -383,12 +380,12 @@ export interface RowOrigin {
 
 /**
  * Context handed to a transform on every frame. `width` is the width the host rendered the
- * conversation at, which is also the hard limit on what the transform may return (S4).
+ * conversation at, which is also the hard limit on what the transform may return.
  */
 export interface TransformContext {
   readonly width: number;
   /**
-   * Which host child drew each row, one entry per row of this frame (S1), or an EMPTY array when the
+   * Which host child drew each row, one entry per row of this frame, or an EMPTY array when the
    * origin is unknown — a host render that published no layout, a layout measured at another width,
    * or heights that do not add up to the frame. Unknown is reported as empty, never as a guess and
    * never as an error: a transform that does not need the origin ignores the field and behaves
@@ -400,9 +397,9 @@ export interface TransformContext {
    */
   readonly rows?: readonly RowOrigin[];
   /**
-   * Report this frame's counts (F1). The shell API adds the line count and the outcome itself, records
+   * Report this frame's counts. The shell API adds the line count and the outcome itself, records
    * the result in this frame's entry for the diagnostics record, and never lets it reach the frame: a
-   * throw, or nonsense, costs the counts and nothing else (F4).
+   * throw, or nonsense, costs the counts and nothing else.
    *
    * Optional because a published shell API older than the telemetry has no such member: call it behind
    * `typeof ctx.report === "function"` and the transform keeps working with either.
@@ -411,7 +408,7 @@ export interface TransformContext {
 }
 
 /**
- * A plugin's transcript transform (S1): a function over the conversation's lines.
+ * A plugin's transcript transform: a function over the conversation's lines.
  *
  * Unlike a card style, a transform is not given a detected card — it sees the rows the host (and
  * any earlier transform) produced and returns the rows to draw. That is the layer a rendering
@@ -419,7 +416,7 @@ export interface TransformContext {
  * row is built, while the conversation component renders every frame.
  *
  * The shell API clips whatever comes back to `ctx.width`, skips the transform for the frame if it
- * throws, and never lets a transform into Pi's render loop (S3, S4).
+ * throws, and never lets a transform into Pi's render loop.
  */
 export interface TranscriptTransform {
   /** Unique and stable: the replacement key, the ordering key and the diagnostics record name. */
@@ -428,7 +425,7 @@ export interface TranscriptTransform {
   name?: string;
   /**
    * Optional integer. Transforms with an `order` run first, ascending; the rest follow in
-   * registration order, so several plugins always produce one deterministic pipeline (S2).
+   * registration order, so several plugins always produce one deterministic pipeline.
    */
   order?: number;
   /** The rows, and the width to honour. Return the rows to draw. */
@@ -436,21 +433,21 @@ export interface TranscriptTransform {
 }
 
 /**
- * Context handed to a tool design's `apply` on EVERY render pass of the host's card (S5).
+ * Context handed to a tool design's `apply` on EVERY render pass of the host's card.
  *
  * `width` is the width the host asked its own component to render at, `tool` is the tool name the
  * design was declared for (never anything the card draws), and `theme` is the opaque theme object the
  * host handed that renderer (`renderCall`'s second argument, `renderResult`'s third). The shell API does
  * not depend on the theme's shape, so a design that wants a colour narrows it itself.
  *
- * `part` says WHICH half of the card this pass is drawing (S12). A card has two components — the call
+ * `part` says WHICH half of the card this pass is drawing. A card has two components — the call
  * and the result — and the host draws them with the same chrome, so from rows alone the two are
  * indistinguishable: a float result body row that begins with `$ ` (a script echoing commands) sits
  * exactly where a float heading sits. The shell API wraps the two renderers separately and sets `part`
  * per renderer, so a design can act on the call alone instead of guessing from drawn text. A design
  * that ignores `part` behaves exactly as it did before the field existed.
  *
- * `cardStyle` is the style the USER has selected right now (S22): `native` when the shell API paints
+ * `cardStyle` is the style the USER has selected right now: `native` when the shell API paints
  * nothing, the live registration when a plugin's style is selected, and `missing` for an id nobody
  * owns any more. It is what lets a design honour `float`/`neon` on a card the host never styles
  * itself — a tool another extension registers, like `bash_background`. Resolved on ACCESS and at
@@ -472,7 +469,7 @@ export interface ToolDesignContext {
    */
   readonly render?: ToolDesignRender;
   /**
-   * The style the user has selected, resolved live on access. Absent on a shell API older than S22, and
+   * The style the user has selected, resolved live on access. Absent on an older shell API, and
    * `missing` for a style that was disposed while it was selected (a `/reload`, a plugin unloaded):
    * a design must degrade to its own default in both cases, exactly as the shell API itself does.
    */
@@ -504,7 +501,7 @@ export interface ToolDesignRender {
 }
 
 /**
- * ONE call of a tool, as a scope sees it (S7/S10): the tool name and the arguments Pi holds for that
+ * ONE call of a tool, as a scope sees it: the tool name and the arguments Pi holds for that
  * call, forwarded BY REFERENCE and never cloned or frozen. A scope never sees the card's `part`, so
  * both halves of one card are resolved with the same INPUT — and the same procedure. The arguments
  * are read again on each pass and Pi keeps updating them while a call streams, so a scope that reads
@@ -517,7 +514,7 @@ export interface ToolDesignCall {
 }
 
 /**
- * The narrower-than-a-tool claim a line may declare (S7): the calls of its tools this line OWNS.
+ * The narrower-than-a-tool claim a line may declare: the calls of its tools this line OWNS.
  *
  * A scope is a PREDICATE, never a declarative path rule: path identity ("under `skills/` or `odd/`")
  * is the consumer's own rule, and this shell API is tool-agnostic by construction. It is the same trust
@@ -528,12 +525,12 @@ export interface ToolDesignCall {
 export interface ToolDesignScope {
   /**
    * One short line a preview and the diagnostics record can show, e.g. `paths under skills/ or odd/`. One
-   * line LITERALLY (S18): the shell API renders it INSIDE an existing row, so a CR or LF would add a row
+   * line LITERALLY: the shell API renders it INSIDE an existing row, so a CR or LF would add a row
    * and the registration is refused whole.
    */
   readonly description: string;
   /**
-   * Whether this line owns THIS call, answered SYNCHRONOUSLY with `true` or `false` (S18). A paint
+   * Whether this line owns THIS call, answered SYNCHRONOUSLY with `true` or `false`. A paint
    * cannot await, so any other answer (a Promise, a truthy string, `undefined`) counts as "this line
    * does not own the call" and is reported in the diagnostics record. Cheap and pure; the shell API isolates a
    * throw.
@@ -542,7 +539,7 @@ export interface ToolDesignScope {
 }
 
 /**
- * A plugin's design for ONE tool's card (S4, S5, S7).
+ * A plugin's design for ONE tool's card.
  *
  * A design never owns the frame: the host's own renderer runs first, and the design receives the
  * rows that card produced and returns the rows to draw. Anything it does not deliberately change must
@@ -562,13 +559,13 @@ export interface ToolDesignRegistration {
   /**
    * The line this design joins, for a GROUPED registration. Several registrations naming the same
    * line — from one plugin or two — join ONE `Card <line>` line whose values are its designs in
-   * registration order (S3), and whose tool set is the union of their `tools`.
+   * registration order, and whose tool set is the union of their `tools`.
    */
   line?: string;
   /**
    * The tools a GROUPED design paints. Required with `line`, refused with `tool`. Non-empty,
    * deduplicated, each a valid tool name. A tool's claim is UNSCOPED when neither `scopes[tool]` nor
-   * the `scope` shorthand supplies a scope for it. A tool has at most ONE unscoped claim (S9/D1): a
+   * the `scope` shorthand supplies a scope for it. A tool has at most ONE unscoped claim: a
    * registration whose unscoped claim meets another one on the same tool is refused whole, and
    * reported in the diagnostics record — the other claim may live on a different line, or on the tool's own
    * legacy `Card <tool>` line. A claim that carries a scope claims only the calls its scope matches,
@@ -576,7 +573,7 @@ export interface ToolDesignRegistration {
    */
   tools?: readonly string[];
   /**
-   * Optional. The scope of each TOOL's claim (S19): a key is one of THIS registration's `tools`, and
+   * Optional. The scope of each TOOL's claim: a key is one of THIS registration's `tools`, and
    * the value is the `ToolDesignScope` that line owns of that tool's calls. A tool with no entry
    * claims EVERY call of it, exactly as a registration carrying no scope at all does.
    *
@@ -600,10 +597,9 @@ export interface ToolDesignRegistration {
    */
   name?: string;
   /**
-   * The tool-design switch this design follows instead of having a switch of its own (S1, 0.12.0).
-   * A following design contributes NO value to the customize menu: the value the user already picked on
-   * that tool line is what turns it on. Omit it for a design with its own `Message <line>` line, which
-   * is what every 0.11.0 registration does.
+   * The tool-design switch this design follows instead of having a switch of its own. A following
+   * design contributes NO value to the customize menu: the value the user already picked on that tool
+   * line is what turns it on. Omit it for a design with its own `Card <line>` line.
    */
   follows?: MessageDesignFollow;
   /** The short text shown on the customize line as this design's value. */
@@ -618,10 +614,10 @@ export interface ToolDesignRegistration {
    */
   preview(): RowPreview;
   /**
-   * Optional SHORTHAND for `scopes` (S19): the SAME scope object on every tool of `tools`. Refused
+   * Optional SHORTHAND for `scopes`: the SAME scope object on every tool of `tools`. Refused
    * together with `scopes`, because the two spellings of one claim would disagree.
    *
-   * A claim without a scope claims EVERY call of its tool, exactly as before (S7/S8). A scoped claim
+   * A claim without a scope claims EVERY call of its tool. A scoped claim
    * owns only the calls `matches` answers true for, so another line may name the same tool for the
    * calls this one does not own. A scope is declared on a GROUPED registration ONLY (`line` +
    * `tools`): an ungrouped registration IS the tool's own `Card <tool>` line, which means every call
@@ -641,7 +637,7 @@ export interface ToolDesignRegistration {
 }
 
 /**
- * A plugin's card style: chrome, never a parser (S1). The shell API owns detection and hands this
+ * A plugin's card style: chrome, never a parser. The shell API owns detection and hands this
  * registration's `frame` the card it found; the style owns only what the card looks like.
  */
 export interface CardStyleRegistration {
@@ -666,13 +662,13 @@ export interface CardStyleRegistration {
   preview?(): RowPreview;
   /**
    * Optional integer. Styles with an `order` come first, ascending; the rest follow in registration
-   * order, so several plugins always produce one deterministic value sequence (S12).
+   * order, so several plugins always produce one deterministic value sequence.
    */
   order?: number;
 }
 
 /**
- * What the stored card-style selection means right now (S12, S22).
+ * What the stored card-style selection means right now.
  *
  * `native` is "the shell API paints nothing" and is the default, `style` is the live registration a
  * design should honour, and `missing` is a first-class answer rather than an error: a style that was
@@ -687,7 +683,7 @@ export type CardStyleSelection =
   | { kind: "missing"; id: string };
 
 /**
- * What Pi's render context says about ONE custom message, read on every pass (S1). The message is the
+ * What Pi's render context says about ONE custom message, read on every pass. The message is the
  * HOST's own object, forwarded by reference exactly like `ToolDesignRender.args`: treat it as
  * read-only. `expanded` and `outputPad` are Pi's own render options, so a design can honour the
  * user's collapse choice instead of guessing from drawn text.
@@ -706,11 +702,11 @@ export interface MessageDesignRender {
 }
 
 /**
- * Context handed to a message design's `apply` on EVERY pass of the message's component (S1).
+ * Context handed to a message design's `apply` on EVERY pass of the message's component.
  *
  * It is the tool-design context for a message: `width` is the width the host asked the component to
  * render at, `customType` is the type the design was declared for, `theme` is the host's opaque theme
- * object, and `cardStyle` is the same resolved selection a tool design reads (S22).
+ * object, and `cardStyle` is the same resolved selection a tool design reads.
  *
  * `render` is NOT optional here: Pi hands a message renderer its `{ expanded, outputPad }` options and
  * the message itself at construction, so there is no "context arrived late" state to model. An older
@@ -727,7 +723,7 @@ export interface MessageDesignContext {
 }
 
 /**
- * The tool-design switch a message design FOLLOWS (S1, 0.12.0): while that line answers that design
+ * The tool-design switch a message design FOLLOWS: while that line answers that design
  * id, this design is the one selected for its types; while it answers anything else (including the
  * host's own `native`), the message keeps the host's own output.
  *
@@ -757,7 +753,7 @@ export interface MessageDesignFollowAnswer {
 }
 
 /**
- * A plugin's design for ONE custom message type, or for a line of several (S1).
+ * A plugin's design for ONE custom message type, or for a line of several.
  *
  * A custom message has no frame of the host's own to preserve: Pi draws a default box, or the
  * registering extension's renderer does. So a design works on ROWS, exactly like a tool design, and
@@ -765,16 +761,16 @@ export interface MessageDesignFollowAnswer {
  *
  * - the type HAS a host renderer: those rows, at the width Pi asked for, with the host's chrome
  *   already painted around them. The design returns the rows to draw and everything it does not
- *   deliberately change comes back byte for byte (S3);
+ *   deliberately change comes back byte for byte;
  * - the type has NO host renderer (`gentle-pi.exploration-budget`, `gentle-pi.verifier-settle-reminder`,
  *   or any custom type nobody renders): the message's own body, plainly — its `[customType]` label, a
  *   blank row and its text — never a picture of Pi's styled box. The design owns the frame around a
- *   body it did not have to invent (S2), drawing from `ctx.render.message`, `ctx.width` and
+ *   body it did not have to invent, drawing from `ctx.render.message`, `ctx.width` and
  *   `ctx.cardStyle`, and those same rows are what a FAILING design falls back to, so a message the
  *   agent must read is never lost to a broken design.
  *
  * With NO design selected for a type the shell API does nothing at all: it never touches a message no
- * design claims (S4), so Pi's own output is byte-identical and no pass pays for the surface.
+ * design claims, so Pi's own output is byte-identical and no pass pays for the surface.
  */
 export interface MessageDesignRegistration {
   /**
@@ -801,10 +797,9 @@ export interface MessageDesignRegistration {
   /** Optional display name for the plugin's INTEGRATIONS line; see `RowProvider.name`. */
   name?: string;
   /**
-   * The tool-design switch this design follows instead of having a switch of its own (S1, 0.12.0).
-   * A following design contributes NO value to the customize menu: the value the user already picked on
-   * that tool line is what turns it on. Omit it for a design with its own `Message <line>` line, which
-   * is what every 0.11.0 registration does.
+   * The tool-design switch this design follows instead of having a switch of its own. A following
+   * design contributes NO value to the customize menu: the value the user already picked on that tool
+   * line is what turns it on. Omit it for a design with its own `Message <line>` line.
    */
   follows?: MessageDesignFollow;
   /** The short text shown on the customize line as this design's value. */

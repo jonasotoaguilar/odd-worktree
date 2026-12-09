@@ -1,5 +1,5 @@
 /**
- * Optional namespaced store (S5, S8; docs/state.md).
+ * Optional namespaced store.
  *
  * `<shell API config home>/<pluginId>.json`, one file per plugin, written atomically. The shell API
  * composes rows; it does not own preferences, so this is a convenience for a plugin that has no
@@ -40,7 +40,7 @@ export type StoreProblemKind =
   | "unsupported-schema-version"
   | "unreadable";
 
-/** A store file the shell API could not use, surfaced by `status` (S6). */
+/** A store file the shell API could not use, surfaced by `status`. */
 export interface StoreProblem {
   pluginId: string;
   path: string;
@@ -89,7 +89,7 @@ export function getStoreDiagnostics(): StoreProblem[] {
   return storeState().problems.map((problem) => ({ ...problem }));
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetStoreStateForTests(): void {
   storeState().problems = [];
 }

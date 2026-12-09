@@ -81,7 +81,7 @@ jobs:
           echo "::notice::releasing ${RELEASE_TAG} (package.json ${version})"
 
       - name: Run the test suite
-        run: node --test tools/*.test.js
+        run: npm test
 
   release:
     name: GitHub Release and npm publication

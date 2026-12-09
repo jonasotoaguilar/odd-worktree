@@ -1,5 +1,5 @@
 /**
- * Section rendering (S3, S7, S8; N10–N14): the shell API's half of the sidebar surface, contributed
+ * Section rendering: the shell API's half of the sidebar surface, contributed
  * through the rail backend's `setRailContributor` extension point (`./sidebar.ts`).
  *
  * ## The host draws the frame, we supply the header and the rows
@@ -10,10 +10,10 @@
  * `lib/shell-sidebar-layout.ts:392-410`: a group's `start` is the row that carries the card heading
  * (`▾ TITLE`, plus the count right-aligned) and `end` is one past the last body row, both indices
  * into the part's `render(width)` output, which is also what the group shape in
- * `test/fake-sidebar.ts` models. That is the contract T3 offsets and this module fills; the host
+ * `tests/shell-api/fake-sidebar.ts` models. That is the contract this module fills; the host
  * calls `sectionCardRows(headerParts(lines[start]), lines.slice(start + 1, end))` on it.
  *
- * ## The header and the rows are the host's own drawing (N11)
+ * ## The header and the rows are the host's own drawing
  *
  * The header comes from `./section-panel.ts`'s `renderSectionHeader` — caret from the section's own
  * collapse state, uppercase title, the right-aligned `meta`, the host's hover role — and a
@@ -21,13 +21,13 @@
  * `AGENTS` row. Both use the host's builders when a host publishes them and the byte-identical local
  * port otherwise; the diagnostics record reports which.
  *
- * ## A plain string row is untouched (N10)
+ * ## A plain string row is untouched
  *
  * `lines()` may return a string or a `SectionRow`. A string keeps the exact bytes the author wrote —
  * no indent, no padding, no styling — so no existing plugin's card changes appearance. Only a
  * structured row gets the panel treatment, because only a structured row asked for it.
  *
- * ## Interaction (N12, N13)
+ * ## Interaction
  *
  * The host's own click model is POSITIONAL: it maps a pointer event into the part's frame and calls
  * the part's `handleMouse` (`lib/shell-sidebar-layout.ts:245-259`), so this module records which of
@@ -39,12 +39,12 @@
  * ## What a section costs
  *
  * `lines(ctx)` and `meta(ctx)` run per frame, so a plugin's content is honest without a redraw API.
- * A hidden section is not built at all (S7), a COLLAPSED one is not built either (N13): no rows, and
+ * A hidden section is not built at all, a COLLAPSED one is not built either: no rows, and
  * neither function is called for the body. A throwing function, or a return that is not the
  * documented shape, drops that section's body, records the failure for the diagnostics record and leaves
- * every other section and every native card rendering (S8).
+ * every other section and every native card rendering.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { resolveSectionPlacements, snapshotSections } from "./bus.ts";
@@ -97,7 +97,7 @@ export interface SectionRenderFailure {
 
 /**
  * One physical row of the last contribution, so a pointer event can be mapped to what the user sees
- * (N12). `y` in a part's mouse event counts the PART's rows; `row` counts this contribution's,
+ * `y` in a part's mouse event counts the PART's rows; `row` counts this contribution's,
  * which is why the backend hands us the offset (`RailContributionPosition`).
  */
 export interface SectionRowHit {
@@ -111,14 +111,14 @@ export interface SectionRowHit {
   activate?: () => void;
 }
 
-/** Where the most recent render stood on width (N20): what it was given, and its widest row. */
+/** Where the most recent render stood on width: what it was given, and its widest row. */
 interface SectionFrame {
   width: number;
-  /** The widest row any part produced at this width, measured the way the host measures (N20). */
+  /** The widest row any part produced at this width, measured the way the host measures. */
   widest: number;
 }
 
-/** The rows this contributor drew for ONE part, at the width they were drawn at (S3). */
+/** The rows this contributor drew for ONE part, at the width they were drawn at. */
 interface SectionPartRanges {
   width: number;
   /** One block per side of the part's own rows, so a pointer event can be mapped to what it hit. */
@@ -138,13 +138,13 @@ const SECTION_RENDER_STATE = Symbol.for("odd-worktree.sections.render.v2");
 interface SectionRenderState {
   /** What the most recent frame failed on, so the diagnostics record reports the latest frame. */
   lastFailures: SectionRenderFailure[];
-  /** The most recent render's width and its widest row (N20). */
+  /** The most recent render's width and its widest row. */
   frame?: SectionFrame;
   /**
    * The rows of the most recent contribution of EACH part, for pointer hit-testing. Replaced
    * wholesale when that part renders, so a part re-rendered inside one pass cannot double count and a
    * part that lost every section loses its ranges — and a part re-rendered on its own, which is what
-   * the host's memo does, leaves every other part's ranges alone (S1, S3).
+   * the host's memo does, leaves every other part's ranges alone.
    */
   partRanges?: Map<RailPart, SectionPartRanges>;
   /** The hovered row's key, or absent when the pointer is not on one of ours. */
@@ -172,24 +172,24 @@ function sectionRenderState(): SectionRenderState {
   return created;
 }
 
-/** Sections that failed in the most recent frame, for the diagnostics record (T6). */
+/** Sections that failed in the most recent frame, for the diagnostics record. */
 export function getSectionFailures(): SectionRenderFailure[] {
   return sectionRenderState().lastFailures.map((failure) => ({ ...failure }));
 }
 
 /**
- * The width the last frame was handed and the widest row the shell API produced at it (N20), both in
+ * The width the last frame was handed and the widest row the shell API produced at it, both in
  * the host's own columns. `undefined` until a frame contributed rows, so a report of a session whose
  * rail never painted stays exactly as it was.
  */
 export interface SectionFrameWidth {
   /** The width the host handed this part. */
   given: number;
-  /** The widest contributed row, as the host measures it; always `<= given` when N17 holds. */
+  /** The widest contributed row, as the host measures it; always `<= given`, because both sides measure alike. */
   widest: number;
 }
 
-/** N20: the last render's given width and the widest line the shell API produced, host-measured. */
+/** The last render's given width and the widest line the shell API produced, host-measured. */
 export function getSectionFrameWidth(): SectionFrameWidth | undefined {
   const frame = sectionRenderState().frame;
   if (frame === undefined) return undefined;
@@ -210,7 +210,7 @@ export function resetSectionFailuresForTests(): void {
 
 /**
  * Build one part's contribution: its cards, in the order the placement resolver decided, split into
- * the block ABOVE the host's own rows and the block below them (S1–S3, S5).
+ * the block ABOVE the host's own rows and the block below them.
  *
  * The placement list is recomputed per part from the registry and the painted parts, so no frame
  * state can make one part disagree with another: the same registrations and the same painted set
@@ -255,7 +255,7 @@ export function buildSectionContribution(
 
   // This part's ranges are REPLACED, never merged: a part re-rendered inside the same pass must not
   // be counted twice, a part that lost every section must lose its row ranges too, and a part
-  // re-rendered on its own must leave every other part's ranges untouched (S1, S3).
+  // re-rendered on its own must leave every other part's ranges untouched.
   partRanges(state).set(rail.part, { width, blocks });
   if (contribution.before === undefined && contribution.after === undefined) return undefined;
   return contribution;
@@ -315,16 +315,16 @@ function buildBlock(
   const groups: Array<{ start: number; end: number }> = [];
 
   for (const section of sections) {
-    // Hidden means NOT BUILT (S7): no rows, no `lines()`, no `meta()`. Hiding is a user choice, not
+    // Hidden means NOT BUILT: no rows, no `lines()`, no `meta()`. Hiding is a user choice, not
     // a request to compute something nobody will see — and it does NOT move the sections placed
     // after this one, because their slot was decided from the registration, not from these rows.
     if (!isSectionVisible(frame.visibility, section)) continue;
 
     const collapsed = isSectionCollapsed(frame.collapsedMap, section);
     const meta = readMeta(section, frame.ctx);
-    // A meta failure drops the body too (S8's rule is about the section's BODY), while a body
+    // A meta failure drops the body too (the rule is about the section's BODY), while a body
     // failure keeps the heading so the user can still see that the section exists. A collapsed
-    // section builds no body at all (N13) — folding must not cost the work of drawing.
+    // section builds no body at all — folding must not cost the work of drawing.
     const body = meta.ok && !collapsed ? readBody(section, frame.ctx) : [];
     const start = lines.length;
     const headerKey = `${section.id}#header`;
@@ -344,7 +344,7 @@ function buildBlock(
       key: headerKey,
       activate: () => toggleSectionCollapsed(section),
     });
-    // Isolation is per SECTION, not per frame (S8): one section must never be able to throw away
+    // Isolation is per SECTION, not per frame: one section must never be able to throw away
     // its siblings' rows or its own heading. The validation in `readBody` catches the cases we know
     // about; this guard covers the ones we do not.
     try {
@@ -364,7 +364,7 @@ function buildBlock(
   }
 
   if (lines.length === 0) return undefined;
-  // The frame's widest row, measured the way the host measures (N20).
+  // The frame's widest row, measured the way the host measures.
   const frameState = sectionRenderState().frame;
   if (frameState !== undefined) {
     for (const line of lines) frameState.widest = Math.max(frameState.widest, hostColumns(line));
@@ -387,7 +387,7 @@ function appendBody(
   body.forEach((entry, index) => {
     const row = frame.lines.length;
     if (typeof entry === "string") {
-      // Byte-identical (N10): a plain row is the author's text, clipped to the width and nothing
+      // Byte-identical: a plain row is the author's text, clipped to the width and nothing
       // else — no indent, no padding, no styling, no hit target.
       frame.lines.push(clipRow(entry, frame.width));
       frame.hits.push({ row, sectionId: section.id, kind: "body" });
@@ -408,14 +408,14 @@ function appendBody(
 }
 
 /**
- * The contributor T3 calls once per frame. It resolves the same context a row provider gets — the
- * theme Pi handed the widget factory (so a section can paint with the host's own roles, N11) and the
+ * The contributor the rail calls once per frame. It resolves the same context a row provider gets — the
+ * theme Pi handed the widget factory (so a section can paint with the host's own roles) and the
  * resolved gentle-shell config home — so a section never re-derives a path.
  */
 export const sectionRailContributor: RailContributor = {
   render: (width, rail) =>
     buildSectionContribution(width, createRowContext(getSectionTheme()), rail),
-  // N14: the layout re-renders a part only when its digest moves, so the built rows are what the
+  // The layout re-renders a part only when its digest moves, so the built rows are what the
   // signature is made of. Reading `meta()`/`lines()` here is the same trade the host's own parts
   // make (`extensions/gentle-agents.ts:2255-2260`): a live field has to be read to be noticed.
   digest: (rail) => sectionRailDigest(createRowContext(getSectionTheme()), rail),
@@ -425,7 +425,7 @@ export const sectionRailContributor: RailContributor = {
 /**
  * A cheap signature of everything a frame would draw: the sections, their header counts, their
  * collapse flags, their rows and the hover state. Two frames that would draw the same rows have the
- * same signature, so a change anywhere in it — a `meta` that moved (N14), a collapse, a hover —
+ * same signature, so a change anywhere in it — a `meta` that moved, a collapse, a hover —
  * reaches the host's memo as a new digest and repaints.
  */
 export function sectionRailDigest(ctx: SectionContext, rail: RailContributorContext): string {
@@ -464,7 +464,7 @@ export function sectionRailDigest(ctx: SectionContext, rail: RailContributorCont
   ]);
 }
 
-/** One body row, flattened into a comparable string for the digest (N14). */
+/** One body row, flattened into a comparable string for the digest. */
 function rowSignature(row: AcceptedRow): string {
   if (typeof row === "string") return `s:${row}`;
   const parts = [row.label, row.meta ?? "", row.glyph ?? "", row.tone ?? ""];
@@ -488,15 +488,15 @@ function themeSignature(): string {
 }
 
 /**
- * Answer a pointer event the host mapped into the part's frame (N12). Only our own rows answer, and
+ * Answer a pointer event the host mapped into the part's frame. Only our own rows answer, and
  * only where they act: the header always does (it folds the section), a body row only when it
  * carries `onClick`.
  *
  * The position the backend hands over is the set of ROW RANGES of this part's frame, so a block may
- * sit above the host's rows as well as below them (S7): the event is matched against the block that
+ * sit above the host's rows as well as below them: the event is matched against the block that
  * contains it, and never against "everything after the host's rows".
  *
- * The ranges belong to ONE part and to the width that part was rendered at (S1, S3): the host's memo
+ * The ranges belong to ONE part and to the width that part was rendered at: the host's memo
  * re-renders a single part when its digest moves, and an event mapped at another width has no ranges
  * to be mapped onto, so both mismatches decline instead of guessing an offset.
  */
@@ -538,7 +538,7 @@ export function handleSectionMouse(
   if (pointer.type === "click") {
     if (pointer.button !== "left") return undefined;
     if (hit.activate === undefined) return undefined;
-    // One click, one action (N12): the pointer stops hovering and the row's own work runs once. The
+    // One click, one action: the pointer stops hovering and the row's own work runs once. The
     // drop is silent — the action below asks for the frame, so a click costs one request, not two.
     dropHover();
     runActivate(hit);
@@ -595,7 +595,7 @@ function clearHover(): RailMouseResult {
   return { handled: true, render: true };
 }
 
-/** Fold or unfold one section (N13): persist first, then ask for the frame in the same call. */
+/** Fold or unfold one section: persist first, then ask for the frame in the same call. */
 function toggleSectionCollapsed(section: SidebarSection): void {
   const collapsed = isSectionCollapsed(getSectionCollapsed(), section);
   setSectionCollapsed(section.id, !collapsed);
@@ -649,7 +649,8 @@ function readBody(section: SidebarSection, ctx: SectionContext): AcceptedRow[] {
   // A non-array, a hole or a malformed row is a failure, never coerced: a coerced row would show
   // garbage as if the plugin had meant it. The row rules live in one place (`./section-panel.ts`).
   const checked = checkSectionRows(value);
-  if (!checked.ok) {
+  // A refusal is the verdict that carries the message; testing for it narrows the union.
+  if ("message" in checked) {
     recordFailure(section.id, "lines", new Error(checked.message));
     return [];
   }
@@ -681,10 +682,10 @@ function readPointer(event: unknown): { type: string; button?: string; y: number
 /**
  * Clamp one plain row to the width the host passes, with a visible marker instead of a silent cut.
  *
- * Measured the way the HOST measures a row (N17) — `./section-panel.ts`'s `clipSectionRow`, over
+ * Measured the way the HOST measures a row — `./section-panel.ts`'s `clipSectionRow`, over
  * `hostColumns`: ANSI is zero columns, a TAB is three, and a grapheme cluster is charged as a whole —
  * so a CJK glyph, an emoji or a tab cannot make the row wider than the width it was fitted to. A row
- * that already fits keeps its exact bytes (N10). A STRUCTURED row is drawn by the panel builder,
+ * that already fits keeps its exact bytes. A STRUCTURED row is drawn by the panel builder,
  * which measures the same way.
  */
 function clipRow(row: string, width: number): string {

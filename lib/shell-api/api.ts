@@ -132,7 +132,7 @@ export interface ShellApi {
   readonly registerRows: typeof registerRows;
   readonly registerSection: typeof registerSection;
   /**
-   * Card styles (S1). Absent only on an object published by a copy that predates this surface: the
+   * Card styles. Absent only on an object published by a copy that predates this surface: the
    * slot is first-wins, so a mixed-copy process can hand back the older object. The shape gate does
    * NOT demand it, deliberately — an older object is still a usable shell API for rows, sections and
    * the store, and a plugin that needs card styles checks `typeof api.registerCardStyle ===
@@ -141,14 +141,14 @@ export interface ShellApi {
    */
   readonly registerCardStyle?: typeof registerCardStyle;
   /**
-   * Transcript transforms (S1). Optional for the same reason as `registerCardStyle`: the slot is
+   * Transcript transforms. Optional for the same reason as `registerCardStyle`: the slot is
    * first-wins, so a mixed-copy process can hand back an object published before this surface. A
    * plugin that needs the pipeline checks `typeof api.registerTransform === "function"`; demanding
    * it in the gate would turn a working shell API into "absent" for every row-only plugin.
    */
   readonly registerTransform?: typeof registerTransform;
   /**
-   * A repaint of what the host draws (T4, S13): one DIFFERENTIAL frame, `requestRender()` with no
+   * A repaint of what the host draws: one DIFFERENTIAL frame, `requestRender()` with no
    * argument, after bumping the host's sidebar revision. It does NOT invalidate the component tree and
    * does NOT force a full redraw: measured on a 600-child transcript with real pi components, that cost
    * 753 ms and 6.9 MB per switch against 20 ms for the differential frame, because invalidating clears
@@ -165,7 +165,7 @@ export interface ShellApi {
    */
   readonly requestRepaint?: typeof requestRepaint;
   /**
-   * A card DESIGN for one tool name (S4, S5, S7): the shell API owns the single
+   * A card DESIGN for one tool name: the shell API owns the single
    * `pi.registerToolRenderer` resolver and fans it out to every design a plugin registers here. A
    * design receives the rows the host's own card produced and returns the rows to draw, so the frame
    * stays the host's.
@@ -177,7 +177,7 @@ export interface ShellApi {
    */
   readonly registerToolDesign?: typeof registerToolDesign;
   /**
-   * What a tool's card is drawing RIGHT NOW (S6/D4): `{ kind: "native" }` for the host's own card,
+   * What a tool's card is drawing RIGHT NOW: `{ kind: "native" }` for the host's own card,
    * `{ kind: "design", design }` for the design on screen, `{ kind: "missing", id }` when the design
    * the line names is gone, and `{ kind: "not-covered", id }` when the line's value is a design that
    * does not paint this tool. The same answer the shell API's own card wrapper acts on, so a plugin that
@@ -195,11 +195,11 @@ export interface ShellApi {
    */
   readonly resolveToolDesignSelection?: typeof resolveToolDesignSelection;
   /**
-   * A card DESIGN for one Pi custom message type (S1, S2, S3): the rows of the host's own message
+   * A card DESIGN for one Pi custom message type: the rows of the host's own message
    * renderer in, the rows to draw out. A type with NO host renderer hands the design no rows
    * (`[]`) and the design owns the box; a type that HAS one keeps it, and the design only rewrites
    * its rows, so `float`/`neon` stay the host's. Nothing is installed for a type nobody claimed, so
-   * Pi's own output for it is byte-identical (S4).
+   * Pi's own output for it is byte-identical.
    *
    * The shell API does not register anything into Pi's `registerMessageRenderer` map: that map belongs
    * to the extension that registered, and the runner answers the FIRST renderer in load order with
@@ -380,7 +380,7 @@ export function publishShellApi(): ShellApi {
  * Test-only seam: forget the published object, the once-per-process notice flag and the
  * announcement flag. Clearing the published object is what lets a test model "the shell API is not
  * installed"; clearing the announcement flag is what lets one process prove "once" twice. The
- * extension never calls this. Deliberately not re-exported from `src/index.ts`.
+ * extension never calls this. Deliberately not re-exported from `./index.ts`.
  */
 export function resetShellApiForTests(): void {
   const host = apiHost();
@@ -388,10 +388,6 @@ export function resetShellApiForTests(): void {
   delete host[WARNED_KEY];
   delete host[READY_KEY];
 }
-
-// ---------------------------------------------------------------------------------------------
-// The announcement: how a plugin loaded BEFORE the package learns about it
-// ---------------------------------------------------------------------------------------------
 
 /** The `emit` member of a bus-shaped object, bound to it, or `undefined` when unusable. */
 function busEmitter(events: unknown): ((channel: string, data: unknown) => void) | undefined {

@@ -24,9 +24,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { commandsFor } = require('../../lib/test-run-tests.js');
-const { unitOf } = require('../../lib/test-units.js');
-const { RUNNERS } = require('../../lib/test-runner-detect.js');
+const { commandsFor } = require('../../lib/testrunner/test-run-tests.ts');
+const { unitOf } = require('../../lib/testrunner/test-units.ts');
+const { RUNNERS } = require('../../lib/testrunner/test-runner-detect.ts');
 
 const run = (argv, cwd, env) => new Promise((resolve) => {
   execFile(argv[0], argv.slice(1), { cwd, timeout: 1_800_000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, ...env } }, (error, stdout, stderr) => {

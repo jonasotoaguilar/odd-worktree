@@ -5,13 +5,16 @@ The question this page answers: which rules must every change preserve, and what
 Where a rule below says "the API", it means the shell API this package owns (`lib/shell-api/`,
 invariant 32). The one name it keeps from before is its store directory, spelled as it was so saved choices still load.
 
-1. **One extension entry point.** `package.json` `pi.extensions` is exactly
-   `["./extensions/odd-worktree-tools.ts"]`, and `extensions/` holds no other
-   file. A second entry point changes what the host loads. `lib/shell-api/` has no
-   manifest of its own: it is ordinary package code, reached through the root
-   entry's own import and never loaded as a second package (invariant 32).
-2. **No customize / plugin-tools / Herdr-panel surface, and CodeGraph only as
-   invariants 18 and 19 allow.** No customize COMMAND, no plugin-tools toggles, no
+1. **Every file in `extensions/` is an entry point.** `package.json` `pi.extensions` is
+   exactly `["./extensions"]`, so the host loads each `extensions/*.ts` as an extension
+   and `extensions/` holds nothing else — a helper belongs in `lib/`, which the host
+   never scans. A new entry is one more file there and changes no manifest, while
+   anything else in that directory changes what the host loads. `lib/shell-api/` has no
+   manifest of its own: it is ordinary package code, reached through the entries' own
+   imports and never loaded as a second package (invariant 32).
+2. **No customize surface of its own beyond one command and its own pages, no
+   plugin-tools toggles and no Herdr panel, and CodeGraph only as
+   invariants 18 and 19 allow.** No plugin-tools toggles, no
    Herdr plugin management, no `worktree-mode` file, no perf tracing, and no
    `herdr-gentle:` command name. This package owns exactly SIX preferences, each an
    Off/On row registered through the shell API and stored in its own store:
@@ -24,28 +27,35 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    line on a published object older than 0.6.0, and a `Card file` line on 0.9.0 and later
    (invariant 3). The skill/ODD file cards obey the `activity` design's line
    (invariant 23) and contribute no row of their own, and never the `color` one; neither design is a
-   preference here, because the shell API owns those choices and its store. It registers no customize
-   COMMAND, no settings file of its own and no key of its own beyond the TWO host shortcuts, the file
-   picker's `alt+p` and the issues panel's `alt+i` (invariant 3): its two menu pages (`Tools`, `Alert`)
-   are row providers on the shell API's menu, never a command and never a store of this package's own. CodeGraph
+   preference here, because the shell API owns those choices and its store. Its two menu pages
+   (`Tools`, `Alert`) are row providers on the shell API's menu, and the one customize COMMAND it
+   registers is its OWN: `/odd-settings` draws every page it contributes, plus its `Card style`
+   switch, with or without a host (invariant 3). It keeps no settings store of its own, and it
+   writes no preference document of its own: the one preference file it writes is the host's own
+   strict `<home>/card-style.json`, and only while no live host owns that choice — the
+   `float`/`neon` switch mirrors the host read-only while it runs, and with no host it writes that
+   same document, atomically, leaving `float` the default (invariant 3). Its only keys of its own
+   beyond those pages are the THREE host shortcuts, the file
+   picker's `alt+p`, the issues panel's `alt+i` and the tasks board's `alt+t` (invariant 3). CodeGraph
    adds no command and no model-facing tool: no `/codegraph-*` command, no tool
    named `codegraph`, no override of another extension's tool.
-   `tools/package-surface.test.js` asserts the loaded surface, the one-line
-   registration in the extension, the closed list of `lib/codegraph-*` modules and
-   what each may do.
-3. **The shipped surface is exactly nine commands, five tools, TWO sidebar
+   `tests/skills/package-surface.test.ts` asserts the loaded surface, the entry set
+   the host discovers under `extensions/`, the closed list of
+   `lib/codegraph/codegraph-*` modules and what each may do.
+3. **The shipped surface is exactly ten commands, five tools, TWO sidebar
    sections and two tool designs.** `/warp`, `/odd`,
-   `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs`, `/tasks` — nine, with no diagnostics command among
+   `/files`, `/identity`, `/image-generation`, `/video-generation`, `/issues`, `/prs`, `/tasks` and
+   `/odd-settings` — ten, with no diagnostics command among
    them: what the API reports to a user are the notices of invariant 32 and the ones
    its own surfaces raise, and nothing else; `worktree_create` and `worktree_list`, the
    worktree half `Worktrees+` Off takes away, and `image_generate`, the ONE image tool, which is
-   NOT a worktree surface: `lib/image-generation/tool.js` registers it inside the shell API
+   NOT a worktree surface: `lib/image-generation/tool.ts` registers it inside the shell API
    gate like every other surface (nothing registers without a compatible published object) and
    outside every module switch, so `Worktrees+` Off keeps it. It registers no provider and runs
    no login command of its own, so a host with no `registerProvider` gets it too: the credential
    it uses is the Codex OAuth login Pi already holds, resolved through the host's registry only
    on invocation. It has NO provider and NO model parameter (S16): it dispatches through the ONE
-   provider `/image-generation` selected, resolved once per call by `lib/image-generation/selection.js`
+   provider `/image-generation` selected, resolved once per call by `lib/image-generation/selection.ts`
    — the PROJECT document's provider while it is still ready or installed (a trusted project only),
    else the GLOBAL document's, else the first ready external in roster order (`codex`, `openai`,
    `google`, `openrouter`), else the first installed local model when the runtime binding
@@ -81,12 +91,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    installed` — every entry stating the file's exact byte count and its SHA-256, both taken from
    the publisher's own file metadata rather than measured here, so a shipped install is decided by
    the digest — whose chosen provider and model are written one key at a time into Pi's own
-   settings document through the byte-preserving splice of `lib/image-generation/settings.js`
+   settings document through the byte-preserving splice of `lib/image-generation/settings.ts`
    and never by reserializing it, whose one key besides the selected provider is that provider's model
    — no thinking level is written, read or removed (S10: a `<provider>Effort` is an unknown key) —
    and whose local install states size, estimated memory, format,
    family and licence (and `NON-COMMERCIAL` when the licence is) before anything is downloaded,
-   downloads in ONE `https:` attempt through `lib/image-generation/local/download.js` — resuming
+   downloads in ONE `https:` attempt through `lib/image-generation/local/download.ts` — resuming
    from the `.partial` file it appends to and deleting nothing, bounded by the catalog's size plus
    the store's own 2% window, refusing a non-`https` scheme, a host that is not the catalog entry's
    own `source`, every redirect except the one bounded publisher hop a digest-pinned Hugging Face
@@ -100,14 +110,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    nothing; the one fourth kind of
    surface, a sidebar section — and there are TWO of them, each neither a command nor a
    tool and each registering no name the host or the agent can call: the issues rail
-   (`lib/issues-section.js`, id `odd-worktree.issues`, headed `GITHUB`, `rowLabel`
+   (`lib/issues/issues-section.ts`, id `odd-worktree.issues`, headed `GITHUB`, `rowLabel`
    `github`, mounted only where the `gh` probe found the CLI) and the ODD rail
-   (`lib/odd-rail-section.js` over the row model `lib/odd-rail-model.js`, id
+   (`lib/odd/odd-rail-section.ts` over the row model `lib/odd/odd-rail-model.ts`, id
    `odd-worktree.odd-rail`, headed `ODD`, `rowLabel` `odd`, `placement: { after:
    "agents" }`, scoped to the ODDs the SESSION is associated with inside its
    registered worktrees and therefore independent
    of `Worktrees+`); the two designs
-   (`lib/bash-design.js`, `lib/diff-design.js`) on the two lines the shell API owns, one
+   (`lib/bash/bash-design.ts`, `lib/shared/diff-design.ts`) on the two lines the shell API owns, one
    `Card tool` line over `bash`, `read`, `write`, `edit`, the three
    read-only shell tools `grep`, `find`, `ls`, the four background-job tools and the six native CodeGraph tools
    this package registers (`explore_code`, `symbol_search`, `callers_of`, `impact_of`, 
@@ -118,7 +128,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `edit` through a scope limited to skill and ODD paths so the file card's question is
    answered per call and the second claiming every other call of those two, which is
    neither a command nor a tool either and adds no name to either registry; and
-   ONE more line of its own, `Card message` (`default` | `chat`; `lib/card-message.js`,
+   ONE more line of its own, `Card message` (`default` | `chat`; `lib/cards/card-message.ts`,
    below) — a tool-design line over one coverage-only tool nobody calls, so the design
    count above is three lines (the file cards add no row at all — see
    below).
@@ -130,14 +140,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    removed. Each command and tool keeps its declared name and label.
 
    **The video slice is three more names, and none of them is a worktree surface
-   either.** The two video tools — `video_assets` (`lib/video-generation/assets-tool.js`)
-   and `video_compose` (`lib/video-generation/compose-tool.js`) — register inside the same
+   either.** The two video tools — `video_assets` (`lib/video-generation/assets-tool.ts`)
+   and `video_compose` (`lib/video-generation/compose-tool.ts`) — register inside the same
    shell API gate and outside every module switch, so `Worktrees+`, `Skills+` and
    `Codegraph+` Off keep them, and the command `/video-generation` registers beside them
    like `/image-generation`. No video operation takes a provider, an engine or an option: the
    effective option of a section is the project's stored choice, else the global one, else
-   the first ready one, decided by `lib/video-generation/resolve.js` over the CLOSED
-   catalog of `lib/video-generation/sections.js` (`video`, `tts`, `music`, `engine`), and
+   the first ready one, decided by `lib/video-generation/resolve.ts` over the CLOSED
+   catalog of `lib/video-generation/sections.ts` (`video`, `tts`, `music`, `engine`), and
    `/video-generation` is where a person sets it — `d` for the global default, `s` for this
    project's. The video workspace is seven artifacts (`plan`, `script`, `scene_plan`, `assets`, `timeline`, `render`, `publish`), and `publish` is last: a document written before its phase is not progress. `video_assets` ships exactly thirteen operations, and every one of them that does
    work but `file_import` re-checks only its own section first and answers that section's fixed
@@ -166,11 +176,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    attribution is the FILTER, not an ordering key: the row model draws a name only
    while the association or the live touch record holds it, so a new session draws
    the ONE dim `no ODD associated` line (the `EMPTY_ROW` mirror of
-   `lib/issues-section.js`) instead of the documents the checkout happens to have.
+   `lib/issues/issues-section.ts`) instead of the documents the checkout happens to have.
    The association is rebuilt from the ACTIVE branch (`getBranch()`, never the
    append-only `getEntries()`) and is unioned with the live touch record, which is
    what covers OLD sessions written before the `odd-worktree.odd-touch` entry
-   existed and RESUMED ones. What it reads is `lib/odd-session.js`'s
+   existed and RESUMED ones. What it reads is `lib/odd/odd-session.ts`'s
    `associatedFromHistory`: a successful `write`/`edit` toolCall (its matching
    `toolResult` by `toolCallId`, `isError: false` — a failed or unanswered call
    never counts), the persisted touch entries, the `files_changed:` paths of a
@@ -188,7 +198,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 
    **Four switches are optional, and nothing else is.** All four read Off until the
    human turns them on, and `Codegraph+` turns On only while the `codegraph` CLI is on `PATH`. The `Tools` page of
-   `/gentle:customize` (`lib/modules.js`, a plain `registerRows` provider) holds the
+   `/gentle:customize` (`lib/shared/modules.ts`, a plain `registerRows` provider) holds the
    `Codegraph+`, `Worktrees+`, `Skills+` and `Comments+` Off/On lines. They are read once, when the surface
    registers, from the package's own store; `Worktrees+` Off leaves out `/warp`, its
    card, the two worktree tools, the worktree guards (the active-session guard a removal runs included)
@@ -208,7 +218,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `Card style`, `Card content`, each line's `default` — carries one. No placeholder is ever drawn.
 
    **`Card message` is this package's own line, applied live.** The
-   `Cards` page gains one tool-design line — `lib/card-message.js`, the line `message` (row
+   `Cards` page gains one tool-design line — `lib/cards/card-message.ts`, the line `message` (row
    `Card message`), `default` and `chat`, the one design naming a coverage-only tool —
    whose choice the shell API stores and repaints, and which is read on every paint
    through `api.resolveToolDesignSelection`. It gates the human's prompt card and the
@@ -217,9 +227,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    retired `card-message` Off/On document is neither read nor written.
    `Card tool` keeps the other cards (invariant 23).
 
-   **The peak rows have one switch per provider, applied live.** `lib/alert-rows.js`
+   **The peak rows have one switch per provider, applied live.** `lib/shared/alert-rows.ts`
    contributes the `Alert` page of `/gentle:customize` with one line per entry of
-   `lib/peak-providers.js` — `Deepseek peak`, `Claude peak` — every one of them Off on a
+   `lib/shared/peak-providers.ts` — `Deepseek peak`, `Claude peak` — every one of them Off on a
    first run, placed `categoryPlacement: { after: "Notifications" }` so the page opens
    between `Notifications` and `Layout`. A switch gates ONLY its provider's row above the
    editor: the `opencode-go` usage source, its panel, its status-bar segment and the other
@@ -235,11 +245,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `Symbol.for("odd-worktree/shell-api/v1")` slot after its schema and version
    gate, or the one `odd-worktree:shell-ready` announcement when an API
    publishes later. That API SHIPS IN THIS PACKAGE — this package's own code at
-   `lib/shell-api/`, imported by the entry as `../lib/shell-api/extension.ts`
-   (invariant 32) — so no host installs anything for this package's surface to
-   exist, the slot is published at module load, and the package is reached by
-   RELATIVE import, never by the package name and never through a runtime
-   dependency. An INCOMPATIBLE object on the slot — another plugin published
+   `lib/shell-api/`, imported by the core entry as `../lib/shell-api/extension.ts` and
+   by the group entries as `../lib/shell-api/api.ts` (invariant 32) — so no host installs
+   anything for this package's surface to exist, the slot is published at module load, and
+   the package is reached by RELATIVE import, never by the package name and never through a
+   runtime dependency. An INCOMPATIBLE object on the slot — another plugin published
    first — leaves this package's whole surface unregistered: no command, no
    tool, no section, no design, no row, no second attempt. The package says so ONCE
    in its own words, naming the slot, the schema and version it actually holds, and
@@ -258,10 +268,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    and the API adds this section's `rowLabel` to it itself, shown or left out
    with the row's own hypothetical (`registerSection` has no `preview` field — do
    not add one).
-   `tools/issues-section.test.js` pins the slot gate from the outside — an
+   `tests/issues/issues-section.test.ts` pins the slot gate from the outside — an
    incompatible object registers nothing and says so once, an announcement alone
    registers nothing until it fires —
-   and `tools/package-surface.test.js` pins that the shell API is imported from
+   and `tests/skills/package-surface.test.ts` pins that the shell API is imported from
    `lib/shell-api/` only and never by the package name.
 
    **`/files` is a panel and nothing else.** It mounts its OWN overlay through
@@ -287,7 +297,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    reads Git through the ordinary fixed argv (invariant 9) and paints.
 
    **The cards are a design on the shell API, not a preference here.**
-   `lib/bash-design.js` registers ONE design (id `odd-worktree.bash-activity`, label
+   `lib/bash/bash-design.ts` registers ONE design (id `odd-worktree.bash-activity`, label
    `activity`) through the shell API's published `registerToolDesign`, at most once per
    process, with an idempotent disposer, and does nothing at all when the API is absent or
    older — no throw, no command, no warning beyond the section's own discoverability one.
@@ -296,7 +306,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    later (one `Card tool` row), gaining `edit`, and the scope on `write` and `edit` limited to skill
    and ODD paths, from `0.9.0` on — six tools there, seven here — and the single `tool: "bash"` design on anything older (one
    `Card bash` row) or on a release it cannot read — never a grouped registration an older
-   shell API would refuse. A second design (`lib/diff-design.js`, id `odd-worktree.file`, label
+   shell API would refuse. A second design (`lib/shared/diff-design.ts`, id `odd-worktree.file`, label
    `color`) registers on its own `Card file` line over `write` and `edit`, on `0.9.0` and later
    only, and draws nothing for a skill or an ODD path because those rows are the file card's. The shell API owns Pi's one tool-renderer resolver, builds the host's
    own card, reads the line it is painting (`default` | `activity`, or `default` | `color` on
@@ -320,10 +330,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    key is never written, a failure writes nothing. It reads no other file, has no
    `/card:bash` command and depends on no extension load order.
    The design is pure: `apply(lines, ctx)` swaps the host's `$` on the heading
-   row of a `call` part for the family `lib/bash-activity.js` names (or `$ bash`
+   row of a `call` part for the family `lib/bash/bash-activity.ts` names (or `$ bash`
    when nothing names it), swaps a read-only shell tool's `<glyph> <tool>` for the constant
    `⌕ exploring`, taking the added columns from the row's own fill, and
-   through `lib/bash-frame.js` repaints the frame cells in one theme role and
+   through `lib/bash/bash-frame.ts` repaints the frame cells in one theme role and
    writes a finished call's duration into the closing rule. It changes colour and
    those cells only: no row's width changes, no text of the command, the arguments or the output
    is rewritten, and without a theme, a render context or room every row is
@@ -350,14 +360,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    of the same number run between the click's hint and its dispatched command can
    consume that hint; the open then pins the repository the user just clicked, and
    every write still re-proves the checkout fresh.
-   `tools/issues-open-guard.test.js` pins the guard, its release points, both pins,
+   `tests/issues/issues-open-guard.test.ts` pins the guard, its release points, both pins,
    the generation and the normalization. `/prs` opens through the SAME one-at-a-time
    guard (`dispatchPrsPanel`, its own token, the same ~10 s backstop) and pins its
    own repository with the same function, taking a numbered open's cached scope
    first and the fresh proof for a typed plain `/prs`; a rail click on an issue
    that carries a linked pull request leaves the bucket hint
    (`review` | `mine` | `all`) for that one number, in that generation.
-   `tools/prs-command.test.js` pins it.
+   `tests/issues/prs-command.test.ts` pins it.
 
    **`/prs` is a panel and nothing else, exactly like `/files`.** It mounts its own
    full-screen overlay through `ctx.ui.custom`, and a host that rejects the overlay
@@ -373,7 +383,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    gate itself — its reader, the id it accepts and its fail-open rule — is
    invariant 23.
 4. **Deletion refuses on a live session.** The only surface that removes a checkout
-   is `/warp`'s `ctrl+d`, and it goes through `lib/worktree-session-guard.js`
+   is `/warp`'s `ctrl+d`, and it goes through `lib/worktree/worktree-session-guard.ts`
    before the pending-change question and again immediately before removal. This
    session's own checkout is refused with "warp first"; another session's is
    refused naming its real session id, or the presence hash plus an explicit
@@ -398,9 +408,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    read, every mutation and the `o` browser opener. A checkout whose remote moved
    while the reader is open must refuse the mutation with the scope-drift message
    and keep the displayed repository for reads. Failing closed beats guessing a
-   repository. `lib/gh-prs.js` carries the SAME rule for `/prs` — one pin for every
+   repository. `lib/issues/gh-prs.ts` carries the SAME rule for `/prs` — one pin for every
    page, detail, label and assignee read, the same scope-drift refusal before a
-   write — and `tools/gh-prs.test.js` and `tools/prs-command.test.js` pin both the
+   write — and `tests/issues/gh-prs.test.ts` and `tests/issues/prs-command.test.ts` pin both the
    pin and the refusal. A linked reference is identified by repository AND number
    on every surface that routes it: the rail's read and both issue reads ask for
    the reference's `repository { nameWithOwner }`, and one that names another
@@ -410,19 +420,20 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 7. **`/issues` capabilities fail closed.** Close, labels and assignees need
    `TRIAGE`; creating a label needs `WRITE`; commenting is ungated. Anything but
    a literal `true` capability means no hint, no editor, no mutation. `/prs`
-   reads its own map the same way (`pullRequestPermissions` in `lib/gh-prs.js`, into
+   reads its own map the same way (`pullRequestPermissions` in `lib/issues/gh-prs.ts`, into
    the view's `permissions`): labels and assignees need one of
    `TRIAGE|WRITE|MAINTAIN|ADMIN`, closing, merging and editing the linked issues
    need `WRITE|MAINTAIN|ADMIN` (so does creating a label, `canCreateLabels`, re-checked at the save), commenting stays ungated in every pull request state, every write re-reads the role — with the pull request's own state in that same round trip, so a non-open one keeps only its comment key — and writes under the ONE scope that read resolved, and `canMerge` is only
    true for a pull request that is not a draft in a repository that allows at least
    one merge method, with the merge form's chosen method re-checked against the freshly read `mergeMethods` before the seam. A refused key paints no hint and reaches no seam;
-   `tools/prs-view.test.js` pins every refusal sentence and that no seam is called.
-8. **The package ships `extensions`, `lib`, `skills`, `tools` and `README.md`.** `files[]` is exactly
-   `["extensions", "lib", "skills", "tools", "README.md"]`. Adding a
+   `tests/issues/prs-view.test.ts` pins every refusal sentence and that no seam is called.
+8. **The package ships `assets`, `docs`, `extensions`, `lib`, `skills`, `tests` and
+   `README.md`.** `files[]` is exactly
+   `["assets", "docs", "extensions", "lib", "skills", "tests", "README.md"]`. Adding a
    shipped path means changing `files[]` and the package-surface test together.
-   `docs/` is repo-only — it is not in the tarball — so a plugin author reads
-   `docs/shell-api/` in the repository (the README links those GitHub paths), while
-   the suites ship beside the code they test, under `tools/`. `skills/` ships TWO skills, declared
+   `docs/` ships inside the package too, so a plugin author reads `docs/shell-api/`
+   from an installation as well as from the repository (the README links those paths), while
+   the suites ship beside the code they test, under `tests/`. `skills/` ships TWO skills, declared
    once through `pi.skills` (`./skills`), because two model-facing contracts are reused across
    sessions. `skills/image-generation/` is the image workflow, and it is not a single file: `SKILL.md`
    (the router and the ten gated steps), nine `references/` (the six kind references — game assets,
@@ -440,11 +451,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    `hooks/triggers.json` — DATA the `Skills+` switch parses and never executes. A phase loads its own
    file and the engine file only when that engine runs, and no `scripts/` ships beside either skill:
    the style guide has none, and a script run through `bash` would escape invariant 9's fixed argv.
-   `tools/package-surface.test.js` pins the exact file list of both, so nothing else can ride along, and
+   `tests/skills/package-surface.test.ts` pins the exact file list of both, so nothing else can ride along, and
    the image scripts are skill content, never plugin code: the plugin is TypeScript and JavaScript only.
 9. **Fixed argv, never a shell string.** Every child (`git`, `gh`, package
    managers) gets a binary plus an argument array with a bounded timeout. Both
-   `gh` seams — `lib/gh-issues.js` and `lib/gh-prs.js` — spawn through the same
+   `gh` seams — `lib/issues/gh-issues.ts` and `lib/issues/gh-prs.ts` — spawn through the same
    `execFile`-shaped runner with its argv array and its bound.
    Interactive paths await the async runner; nothing blocks the host event loop
    with `spawnSync`. The API host is part of that fixed argv: `gh api`/GraphQL
@@ -454,7 +465,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    rather than assumed.
 
    **Every npm install this package runs carries `--ignore-scripts`.** The package spec, the
-   prefix and the flags are spelled ONCE, in `lib/sd-binding.js`: `npm` (or `npm.cmd` on
+   prefix and the flags are spelled ONCE, in `lib/shared/sd-binding.ts`: `npm` (or `npm.cmd` on
    Windows) with `install --prefix <agent dir>/npm
    stable-diffusion-cpp-node-api@0.15.0 --no-audit --no-fund --loglevel error
    --ignore-scripts`, plus a manual command that drops only the automation flags. The binding
@@ -465,7 +476,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 
    **That prefix is shared, and this package is not its owner (S24).** `<agent dir>/npm` is the
    agent's own extension directory — its manifest is the agent's `pi-extensions` — so
-   detection (`lib/video-generation/wan/engine.js`'s `detectBinding`) answers `manifest: own |
+   detection (`lib/video-generation/wan/engine.ts`'s `detectBinding`) answers `manifest: own |
    shared | absent | unreadable` and writes NOTHING: a manifest other extensions own is
    reported, never repaired, and a manifest that stops parsing is a fact to state, not a file
    to fix. The confirmation names that directory when the manifest is shared; after an install
@@ -476,13 +487,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    only a real install shows it.
 
    **The video frames cross the runner seam as a temporary file, never as stdin.**
-   `lib/video-generation/runner.js` accepts only a STRING `input`, so `generate.js` writes the
+   `lib/video-generation/runner.ts` accepts only a STRING `input`, so `generate.ts` writes the
    raw RGB frames to ONE temporary file inside the caller's directory and names it as
    ffmpeg's input; the argv stays fixed, the encode is bounded and the directory is removed
    afterwards.
 
    **One formatter builds every install confirmation (S20).**
-   `lib/video-generation/install-confirmation.js` is the one shape the Piper engine, the Piper
+   `lib/video-generation/install-confirmation.ts` is the one shape the Piper engine, the Piper
    voices, the Wan binding and model layers and the `HyperFrames` dialog speak through: one
    line per file with its exact byte count, one total, one licence line or one per licence, one
    line per digest policy with how many files follow it, the already-installed line, the
@@ -492,7 +503,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `<repo-parent>/<repo-name>-worktrees/<odd>`, so the path is the whole record:
     which checkouts this package created and which ODD each one serves. No
     `<git-common-dir>/pi-worktrees.json`, no `records`, no lock file, and no second
-    file in their place. `lib/worktree-registry.js` answers the one question the
+    file in their place. `lib/worktree/worktree-registry.ts` answers the one question the
     path answers — is this checkout ours — and nothing reads or writes stored state.
     Two consequences are limits, not open work: a worktree moved somewhere else by
     hand stops being ours (nothing is rewritten to match), and there is nothing to
@@ -515,11 +526,11 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     by `worktree path already exists` naming the ODD path. Existing checkouts are
     never renamed and no record is rewritten to match.
 13. **A create never waits for its setup.** `worktree_create` and the panel's
-    create both plan the chain in `lib/worktree-setup.js` and start it through
-    `lib/worktree-setup-runner.js` as one tracked task per checkout: the task
+    create both plan the chain in `lib/worktree/worktree-setup.ts` and start it through
+    `lib/worktree/worktree-setup-runner.ts` as one tracked task per checkout: the task
     spawns the planned command with its own log under the system temp directory
     and persists the state through `recordWorktreeSetup` when the child ends.
-    The preparation hooks (`lib/worktree-hooks.js`) run before the answer and the
+    The preparation hooks (`lib/worktree/worktree-hooks.ts`) run before the answer and the
     setup continues behind it; never await the setup in the create path, because
     that is the hang the split removed. Nothing is skipped, and a child that
     never finishes is terminated at its bound. A record a crash left `running`
@@ -531,15 +542,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the model only through `systemPromptOptions.appendSystemPrompt`; no handler
     returns a replacement `systemPrompt` (the API drops it) and no existing
     text is removed. The primary session gets one text
-    (`lib/worktree-prompt/odd-worktrees.md`); a child and a named agent get none. It is
+    (`assets/prompts/worktree/odd-worktrees.md`); a child and a named agent get none. It is
     idempotent by content and `ODD_WORKTREE_PROMPT=0` suppresses it. The `## Code comments`
     block obeys the same append-only rule and the same idempotency, from
-    `lib/comments-prompt/code-comments.md` through `lib/comments-prompt.js`: it reaches the
+    `assets/prompts/comments/code-comments.md` through `lib/shared/comments-prompt.ts`: it reaches the
     primary session and a `gentle-ai-worker` child, no other child, and the `Comments+` switch
     is its only control, so `ODD_WORKTREE_PROMPT=0` never suppresses it.
 15. **A warp waits for this session's own tools, agent tasks AND background
     jobs, and it is queued, never thrown away.** While
-    `lib/worktree-warp-busy.js` reports a tool still executing, a running or
+    `lib/worktree/worktree-warp-busy.ts` reports a tool still executing, a running or
     queued agent task, or an active job, `/warp` keeps the validated handoff
     PENDING instead of switching, and re-dispatches the same `/warp @<token>`
     from a bounded, unref'd poller once all three workloads are idle, and an
@@ -569,7 +580,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     be invisible.
 
     **A refused carry-copy never blocks the move.** A queued handoff's copy
-    (`lib/worktree-changes.js`) refuses whole: its own error says
+    (`lib/worktree/worktree-changes.ts`) refuses whole: its own error says
     `(nothing was copied)` and the destination is untouched. That refusal is
     disclosed, never fatal — the warp proceeds WITHOUT the copy, overwrites
     nothing, and appends ONE line naming the copies it could not carry (`details`:
@@ -621,13 +632,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     answer is UNKNOWN, which blocks nothing and is never reported as "no jobs".
 16. **The card substrate's role tables are the reference's, not a local
     invention.** `TITLE_ROLE`, `FRAME_ROLE` and `BODY_ROLE` in
-    `lib/shell-card.js` mirror `gentle-shell/lib/shell-card.ts`: the label carries
+    `lib/cards/shell-card.ts` mirror `gentle-shell/lib/shell-card.ts`: the label carries
     its tone's role (the accent for INFO, whose plain border cannot carry it), the
     frame carries the same role in both styles (the plain `border` for INFO), and
     a card body is the theme's plain `text`. A change to those tables must be
     diffed against that file before it lands here, and this repo's tests state the
-    REFERENCE's roles (`tools/shell-card.test.js` for all four tones,
-    `tools/worktree-card.test.js` and `tools/worktree-cards.test.js` for the card
+    REFERENCE's roles (`tests/cards/shell-card.test.ts` for all four tones,
+    `tests/worktree/worktree-card.test.ts` and `tests/worktree/worktree-cards.test.ts` for the card
     each draws), never a role this package would prefer.
 17. **This repo paints last; the only painted inputs it measures are the host's
     key hint and Pi's own Markdown rows.** Rows are wrapped, clipped to the inner
@@ -639,19 +650,19 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     rule (a width of zero or less is nothing; an ellipsis too wide for the budget
     is clipped and emitted itself). One painted input it measures is the host's
     `keyHint`, which the host paints before handing it over (`keyHint` returns
-    `fg("dim", …) + fg("muted", …)`): `lib/worktree-cards.js:185` forwards it, it
-    is measured only by `metrics.visibleWidth` at `lib/shell-card.js:218`, `:378`
+    `fg("dim", …) + fg("muted", …)`): `lib/worktree/worktree-cards.ts:185` forwards it, it
+    is measured only by `metrics.visibleWidth` at `lib/cards/shell-card.ts:218`, `:378`
     and `:424`, and the `/warp` path strips that paint at
-    `lib/worktree-card.js:158`. The other is the file card's document body, which
+    `lib/worktree/worktree-card.ts:158`. The other is the file card's document body, which
     Pi's Markdown renderer painted: the card PLACES those rows with the ANSI-aware
-    helpers (`cardPaintedRows`, `lib/shell-card.js:461`) and never paints them
-    again (invariant 23). `tools/warp-fallback-regression.test.js` states
+    helpers (`cardPaintedRows`, `lib/cards/shell-card.ts:461`) and never paints them
+    again (invariant 23). `tests/worktree/warp-fallback-regression.test.ts` states
     both halves: the two seams draw the same text at the same width, and no body
     row ever hands a helper a string THIS REPO painted. The host's key hint is one
     of the two named exceptions above: it arrives already painted, it is measured
     here with the host's ANSI-aware width functions, and this repo then wraps it
     ONCE MORE in
-    `dim` when it draws the tail (`lib/shell-card.js:225`) — a redundant outer
+    `dim` when it draws the tail (`lib/cards/shell-card.ts:225`) — a redundant outer
     layer over the host's own paint, harmless, but it means the hint is both
     measured AND repainted here. Write no assertion that no helper ever receives a
     painted string, and none that a painted string is never painted twice: both
@@ -708,7 +719,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     Only the orchestrator points `projectPath` at another checkout.
 
 19. **CodeGraph runs only with its CLI, in the background, and owns one config
-    file.** `lib/codegraph-session.js` is the single wiring point (the extension
+    file.** `lib/codegraph/codegraph-session.ts` is the single wiring point (the extension
     calls `registerCodegraph(pi)` once, with the module Off too) and registers nothing
     but the `tools.json` check when the `codegraph` CLI is not installed or `Codegraph+`
     is Off; the probe runs once per process, so installing it needs a restart. With the CLI: (a) a primary session takes this package's own entry out of
@@ -720,13 +731,13 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     field is kept, the file is rewritten only when the entry went, atomically and with its
     permission bits, and an invalid file is left untouched. It is the only toucher of
     the user's MCP configuration; the only writer of the agents' `tools.json` is
-    `lib/codegraph-agent-tools.js`, which adds the native names each role text uses — all four in `gentle-ai-explore`
+    `lib/codegraph/codegraph-agent-tools.ts`, which adds the native names each role text uses — all four in `gentle-ai-explore`
     and `gentle-ai-worker`, `explore_code`, `callers_of` and `impact_of` in `gentle-ai-verify`, `jd-fix-agent` and the two
     judges — and takes back the `mcp__codegraph` server name an earlier version wrote in all six CodeGraph
     agents (never a `review-*` one) and the native `ls`, matched exactly, from any of the six that still carries it
     (this package had added it to `gentle-ai-explore` alone), all through the same atomic writer. A `remove` naming one of them keeps
     the user's decision for that name alone, and
-    Off also takes out a `ls` the user had put there themselves, since the file carries no owner marker. `tools/` never touches a real agent
+    Off also takes out a `ls` the user had put there themselves, since the file carries no owner marker. `tests/` never touches a real agent
     directory or config home: the shared fixture points both at scratch directories.
     (b) Session start (not `/reload`) creates, rebuilds, syncs or joins the session's
     index and warms its daemon; a
@@ -758,7 +769,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     coalesced or failed run is never reported as synced. Verify and the judges (a
     command tool and no file-writing tool) never start an index write. (e) A create
     prepares the checkout it produced or claimed, in the background, through
-    `lib/codegraph-worktree.js`: the step starts
+    `lib/codegraph/codegraph-worktree.ts`: the step starts
     once the checkout's hooks and setup chain were started, goes through this same
     init/seed/index/sync decision and never takes a second one, and adds no line and
     no field to the create's answer, because at call time the create knows nothing
@@ -769,14 +780,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     every child is a fixed argv with a bounded timeout (invariant 9).
 
 20. **The design only draws, and it draws what the classifier names.**
-    `lib/bash-design.js` changes nothing but a heading row: it executes, spawns,
+    `lib/bash/bash-design.ts` changes nothing but a heading row: it executes, spawns,
     guards, intercepts and shadows nothing, and the destructive evidence of
-    `lib/bash-destructive.js` is presentation: no permission, guard or execution
+    `lib/bash/bash-destructive.ts` is presentation: no permission, guard or execution
     decision may read it. A shell API that hands over the call's arguments makes them
     the evidence; without them the heading is the only evidence and a call is named
     only when the heading provably shows the WHOLE text — no `…` abbreviation, no
     `… +N lines` fold, no continuation row, nothing after it but the host's fill and
-    hint — and the classifier (`lib/bash-activity.js`) names exactly one family for
+    hint — and the classifier (`lib/bash/bash-activity.ts`) names exactly one family for
     it. The classifier decides by text and by one order: a deletion outranks everything,
     even a segment nothing can name (the heading claims only what the call provably did);
     below it a segment nothing can name keeps the call generic (a call that runs CodeGraph
@@ -785,10 +796,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `implementing` and `exploring` rank in that order. What it reads is text it can follow:
     a quoted heredoc body is data (never a flag, a redirect or a substitution), a redirect
     into a file from a read or from plain text is `implementing`, and an inline script is
-    named only by what its own text proves (`lib/bash-inline-script.js`). The three read-only shell tools the same design paints (`grep`, `find`, `ls`)
+    named only by what its own text proves (`lib/bash/bash-inline-script.ts`). The three read-only shell tools the same design paints (`grep`, `find`, `ls`)
     are headed `exploring` whatever they read, and a read-only heading that cannot be
     proved is returned unchanged: those three have no generic word of their own. The
-    line also declares `read` and `write` (`lib/bash-design.js`) even though the design draws
+    line also declares `read` and `write` (`lib/bash/bash-design.ts`) even though the design draws
     nothing for either: `exploring` names what a SHELL COMMAND does, and a read runs no
     command. The declaration is what lets the file card ask the API about a read or a
     write, and the rows of both come back byte for byte. Any
@@ -799,7 +810,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     this same line, never a module switch;
     this package registers no other tool-renderer resolver for `bash`.
 
-21. **CodeGraph adds no reminder.** `lib/codegraph-prompt/` is the whole of what asks a
+21. **CodeGraph adds no reminder.** `assets/prompts/codegraph/` is the whole of what asks a
     model for the tool: no module appends a text part to a finished tool result, registers a
     lifecycle hook to nudge a session after the fact, or adds a message, a block or a
     notification the model can read. The reminder about a call that landed in another
@@ -810,9 +821,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     (invariant 18), and no test may assert a reminder.
 
 22. **The tool guards read text and paths, fail open and add no surface.** The
-    extension's `tool_call` handlers decide three things — two in
-    `lib/worktree-guard.js`, one in `lib/skill-read-guard.js` — as pure functions, and a
-    call they cannot judge passes.
+    `tool_call` handlers decide three things — two of the worktree entry's, in
+    `lib/worktree/worktree-guard.ts`, and one of the skills entry's, in
+    `lib/skills/skill-read-guard.ts` — as pure functions, and a call they cannot
+    judge passes.
 
     **`bash`** (`decideBashGuard`): a call whose command contains `git … worktree
     add` in any cwd is refused, and, only when the command
@@ -858,7 +870,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the file card's own identity (invariant 23) — is refused whole, naming the first such
     path and the `read` tool. It reads no file and spawns no child; a quoted mention, a
     heredoc body, `grep`, `rg`, a write and a `$VAR` path pass. **And the same rule's other half**
-    (`lib/artifact-read-full.js`): a `read` of a `.md` below a `skills/` or an `odd/` folder has its
+    (`lib/shared/artifact-read-full.ts`): a `read` of a `.md` below a `skills/` or an `odd/` folder has its
     `offset` and `limit` DELETED from the host's `event.input` before the tool runs, so a skill or an
     ODD is delivered whole and never half a procedure. It blocks nothing and answers nothing. Both
     observations follow the `Skills+` module switch — OFF by default — and touch no worktree surface.
@@ -882,12 +894,12 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     against the other.
 
 23. **The file card only draws, and it claims exactly three tools.** `read`, `edit`
-    and `write`, and no fourth: `lib/file-card-resolver.js` registers one resolver
+    and `write`, and no fourth: `lib/files/file-card-resolver.ts` registers one resolver
     through the host's `registerToolRenderer` hook, hands every row of every other
     tool back exactly as the chain resolved it, registers nothing when that hook is
     absent, and leaves a host without a usable measurement seam its own rows. What a
     call heads as comes from its `path` alone, through the pure functions of
-    `lib/skill-odd-card.js`: a skill is anything below a `skills` folder, an ODD
+    `lib/cards/skill-odd-card.ts`: a skill is anything below a `skills` folder, an ODD
     artifact is anything below an `odd` folder, both read as path components with
     both separators, and a path that names both is decided by the marker closest to
     the file. The file's own name decides no identity — a skill's references are part
@@ -916,7 +928,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     component's `render(width)`, which the host does run on every frame, and both
     cards draw the host's own rows for every answer but `activity`:
     `bash_background`, `monitor`, `job_stop` and `job_list` have no renderer of their
-    own, so `lib/file-card.js` reproduces the host's fallback itself —
+    own, so `lib/files/file-card.ts` reproduces the host's fallback itself —
     `formatToolCallWithArgs` for the call, `createResultFallback` for the result
     (read with the host's own `sanitizeBinaryOutput(stripAnsi(...))`), inside the
     same reproduced box, whose ONE closing blank is the call's only while no result
@@ -936,17 +948,17 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     self-framed tool gets the host's separator blank row above it, exactly as the
     file card's forwarded rows already do.
 
-    **The CodeGraph card owns the `codegraph` tool and the five native tools, and heads
-    them all with one combined heading.** `lib/codegraph-card.js` claims `codegraph`
-    and the four tools this package registers — `explore_code`, `symbol_search`,
-    `callers_of`, `impact_of` — by their registered names alone, read from
+    **The CodeGraph card owns the `codegraph` tool and the six native tools, and heads
+    them all with one combined heading.** `lib/codegraph/codegraph-card.ts` claims `codegraph`
+    and the six tools this package registers — `explore_code`, `symbol_search`,
+    `callers_of`, `impact_of`, `changed_tests` and `run_tests` — by their registered names alone, read from
     `CODEGRAPH_NATIVE_TOOL_NAMES` and the one short-name table of
-    `lib/codegraph-card-preview.js`. No other name is claimed: an MCP spelling of them,
+    `lib/codegraph/codegraph-card-preview.ts`. No other name is claimed: an MCP spelling of them,
     another server's tool,
     `codegraph_node` (dropped from the entry), the upstream `codegraph_status` and every
-    ordinary tool keep their own rows. `lib/codegraph-mcp-config.js` keeps its
+    ordinary tool keep their own rows. `lib/codegraph/codegraph-mcp-config.ts` keeps its
     four-tool allowlist as the fingerprint of the entry it takes back out, while
-    `lib/bash-design.js` builds the `Card tool` line's
+    `lib/bash/bash-design.ts` builds the `Card tool` line's
     `CODEGRAPH_TOOLS` from that same list — so the line can never cover fewer tools than
     the card draws, and a name added to the card reaches the line in the same edit. Every one of them, and a `bash` call whose command word is
     `codegraph`, wears the one heading: `<mark> <short> · <field> (knobs)` for a native
@@ -971,10 +983,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     reader answers that this package's activity design draws the tool being
     painted. That reader is `api.resolveToolDesignSelection(tool)`, reached from
     the `Symbol.for("odd-worktree/shell-api/v1")` slot after its schema and version
-    gate (`lib/file-card-resolver.js:51`, `:160`) and never imported, and the
+    gate (`lib/files/file-card-resolver.ts:51`, `:160`) and never imported, and the
     answer that paints is `{ kind: "design", design }` with
     `design.id === "odd-worktree.bash-activity"` (the id at
-    `lib/file-card-resolver.js:54`, the decision at `:78`). `native`, `missing`,
+    `lib/files/file-card-resolver.ts:54`, the decision at `:78`). `native`, `missing`,
     `not-covered` and any other design hand the row back to the host, its box and
     its key hint included. The question is asked per painted tool, on every frame,
     never cached, which is what repaints a card already on screen after a
@@ -983,30 +995,30 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     at all — cannot answer and an answer this build cannot read is unreadable, and
     in both cases the card paints exactly as it did before it joined that line: an
     unavailable gate never hides a row, and nothing here throws. The answer, the
-    card style slot (`lib/card-style.js`) and the content level
-    (`lib/card-content.js`) are read at paint time, inside the component's
+    card style slot (`lib/cards/card-style.ts`) and the content level
+    (`lib/cards/card-content.ts`) are read at paint time, inside the component's
     `render(width)`. The card only draws: it adds no command, no tool and no
     customize row of its own.
 
     **The document body is Pi's own renderer.** An expanded — or previewed —
     Markdown document is drawn by `Markdown` from `@earendil-works/pi-tui`
-    (`markdownRows`, `lib/file-card-markdown.js:116`) with a theme table
+    (`markdownRows`, `lib/files/file-card-markdown.ts:116`) with a theme table
     (`fileCardMarkdownTheme`, `:82`) that gives every Markdown element a theme ROLE
-    (the table is `MARKDOWN_ROLES`, `lib/file-card-markdown.js:26`:
+    (the table is `MARKDOWN_ROLES`, `lib/files/file-card-markdown.ts:26`:
     `heading`→`mdHeading`, `listBullet`→`mdListBullet`,
     `code`→`mdCode`, `codeBlock`→`mdCodeBlock`, `codeBlockBorder`→`mdCodeBlockBorder`,
     `quote`→`mdQuote`, `quoteBorder`→`mdQuoteBorder`, `link`→`mdLink`,
     `linkUrl`→`mdLinkUrl`, `hr`→`mdHr`, and the text attributes from the theme's own
     handlers). Those rows arrive ALREADY PAINTED, so invariant 17's exception is the
     host's own: the substrate PLACES them with the injected ANSI-aware width
-    (`cardPaintedRows`, `lib/shell-card.js:461`) and never re-paints them with a
+    (`cardPaintedRows`, `lib/cards/shell-card.ts:461`) and never re-paints them with a
     body role, while the frame, the background and the padding stay ours. A host
     with no TUI package, a renderer that throws and a document that draws no row
     all fall back to the wrapped plain source, unstyled.
 
     **What document a call draws is its own answer.** A `read` draws the text it
     returned, a `write` the content its call carried, and an `edit` the fragment it
-    leaves behind (`editedFragment`, `lib/skill-odd-card.js`): its `edits[].newText`
+    leaves behind (`editedFragment`, `lib/cards/skill-odd-card.ts`): its `edits[].newText`
     in the call's own array order, joined with one newline, or the legacy top-level
     `newText` when the call states no array, with no non-string entry stringified.
     `oldText` is never read, because the removed text is exactly what that document
@@ -1031,20 +1043,20 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     session's answer was only a non-repository state. In the rail, `lines()` and
     `meta()` keep their synchronous contract: they read ONE in-memory snapshot and
     only schedule the refresh — and the second read (the rail's pull requests,
-    `lib/gh-prs.js` `listRailPullRequests`) is only ever SCHEDULED by a frame:
+    `lib/issues/gh-prs.ts` `listRailPullRequests`) is only ever SCHEDULED by a frame:
     the work itself runs through the extension's async loader, and the persisted
     entry is touched there alone.
-    `tools/issues-command.test.js` pins it with "the
+    `tests/issues/issues-command.test.ts` pins it with "the
     awaited session_start resolves while the injected gh runner is still pending"
     and "a session outside a repository makes no gh call at startup, and stays
-    silent"; `tools/issues-section.test.js` with "a frame never waits" and "without
+    silent"; `tests/issues/issues-section.test.ts` with "a frame never waits" and "without
     the gh CLI the GITHUB section is never added to the rail";
-    `tools/prs-command.test.js` with "a section the host was drawing asks for a
+    `tests/issues/prs-command.test.ts` with "a section the host was drawing asks for a
     read, dispatched and never awaited" and "a hidden section starts no read at
     session start".
 
 25. **A persisted cache entry never defeats the count invariant or the full-read
-    TTL.** The disk half (`lib/issues-cache-store.js`) stores what the plan needs
+    TTL.** The disk half (`lib/issues/issues-cache-store.ts`) stores what the plan needs
     and moves `fullAt` only on a full apply, exactly like the in-memory clock. The
     loader hydrates an entry only for the identity it just proved, only while the
     in-memory cache is cold for it, only when its stored `fullAt` is inside the
@@ -1056,16 +1068,16 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     name. The write is fire-and-forget — one in flight, one latest-wins pending
     slot, offered only by a read that is still the newest one STARTED — so a slow
     disk postpones no read and an older answer never overwrites a newer one.
-    `tools/issues-cache-store.test.js` pins the document (round trip, a delta keeps
+    `tests/issues/issues-cache-store.test.ts` pins the document (round trip, a delta keeps
     `fullAt`, the identity bound, and silence on a malformed, hostile or
-    uncommittable document); `tools/issues-section.test.js` pins "a warm identity
+    uncommittable document); `tests/issues/issues-section.test.ts` pins "a warm identity
     survives a process restart, so its first read is a delta", "a stored entry past
     its full TTL, or inconsistent, is still read whole", "a held save defers no
     read, and the newest entry waits behind it instead of interleaving" and "the
     cache survives a session_shutdown/start pair, so the next read is a delta".
 
     **The rail's pull-request entry cannot fake a number either.**
-    `lib/prs-rail-store.js` persists the two bucket ROWS, each bucket's TOTAL and
+    `lib/issues/prs-rail-store.ts` persists the two bucket ROWS, each bucket's TOTAL and
     when they were read, never the count: the header's `M` is the distinct numbers
     in mine ∪ review plus the remainder of each total, DERIVED on load from what the
     document holds (the count itself is never written), so a stored entry can never
@@ -1086,14 +1098,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     number until some unrelated event produces a frame; a frame itself never asks.
     Keyed exactly as the rail keys its own reads (`<host>/<owner>/<repo>`),
     bounded to the eight most recent identities, written as a temp file plus a
-    rename, and read only from the async loader. `tools/prs-rail-store.test.js`
+    rename, and read only from the async loader. `tests/issues/prs-rail-store.test.ts`
     pins the document, the totals it derives from and its silence;
-    `tools/prs-command.test.js` pins the fallback paint, the totals that survive a
+    `tests/issues/prs-command.test.ts` pins the fallback paint, the totals that survive a
     restart, the invalidation after a mutation, the repaint the settled read asks
     for and that no temp file is left behind.
 
 26. **The rail's timed refresh exists only while the section is drawn.** With a
-    floor named, `lib/issues-section.js` keeps ONE self-scheduled, unref'd timer at
+    floor named, `lib/issues/issues-section.ts` keeps ONE self-scheduled, unref'd timer at
     that floor: a DRAW arms it (`lines()` or `meta()` — a collapsed section is a
     painted frame too), its own fire re-arms the next floor, a read already in
     flight owns that instant, and it stops by itself the moment the section leaves
@@ -1104,7 +1116,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     drawn window, so a fresh issues snapshot never keeps an aged `pr` count on
     screen and a hidden section asks for neither. A section nobody draws keeps no
     timer, spawns nothing and
-    reads nothing. `tools/issues-section.test.js` pins "a drawn section reads on its
+    reads nothing. `tests/issues/issues-section.test.ts` pins "a drawn section reads on its
     own timer at the floor, one read per floor", "the timer never overlaps a read,
     and it stops once the section is not drawn", "invalidate and dispose clear the
     timer, and a queued callback is inert", "a drawn section reads on the
@@ -1113,7 +1125,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 
 27. **A forced refresh happens only after a mutating `bash`, behind its cap.**
     Two conditions are required together: the finished tool is a `bash` call whose
-    command text the pure classifier (`lib/issues-bash-mutation.js`) proves writes
+    command text the pure classifier (`lib/issues/issues-bash-mutation.ts`) proves writes
     an issue or a pull request, and the section is drawn — inside its window, for
     the session this rail belongs to. It bypasses the frame TTL and the activity
     floor, never the caller's anti-storm cap, and never a read already in flight,
@@ -1123,15 +1135,15 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     classifier is text only: no
     child, no file, no clock, no cache, and it never throws; a mutation merely
     MENTIONED in an argument, and a read such as `gh issue list`, names no write.
-    `tools/issues-bash-mutation.test.js` pins the classifier;
-    `tools/issues-section.test.js` pins "a mutating bash result forces one read,
+    `tests/issues/issues-bash-mutation.test.ts` pins the classifier;
+    `tests/issues/issues-section.test.ts` pins "a mutating bash result forces one read,
     capped to one per 5 s", "a mutating bash named under `tool`/`args` forces the
     same read" and "a hidden section forces no read, and a mutating result after
     shutdown does nothing".
 
 28. **A missing `gh` CLI removes the three GitHub surfaces; a non-repository cwd is a
     settled state.** The CLI question is answered ONCE, at registration, by a local
-    `PATH` walk (`lib/which-command.js`) with no child process: absent, `/issues`
+    `PATH` walk (`lib/shared/which-command.ts`) with no child process: absent, `/issues`
     and `/prs` are never registered and the `GITHUB` section is never added to the
     rail, so there
     is no line, notice or refusal to draw for it — nothing appears, because nothing
@@ -1155,19 +1167,19 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     no activity read, no timer and no forced read starts there, and only a session
     boundary supersedes it; a non-repository cwd costs the one local `rev-parse`
     every surface makes and no `gh` call, and the no-remote one costs that plus the
-    `gh repo view` probe the session gate already runs and never a read. `tools/which-command.test.js`
+    `gh repo view` probe the session gate already runs and never a read. `tests/shared/which-command.test.ts`
     pins the lookup;
-    `tools/issues-section.test.js` pins "a non-repository line is a state, so no
+    `tests/issues/issues-section.test.ts` pins "a non-repository line is a state, so no
     frame and no activity read", "a settled (dim) state owns no floor timer" and
     "without the gh CLI the GITHUB section is never added to the rail";
-    `tools/issues-command.test.js` pins "without the CLI neither the command nor the
+    `tests/issues/issues-command.test.ts` pins "without the CLI neither the command nor the
     rail section exists" and "the decision costs no child process, at load or at
     session start".
 29. **One message card, a DRAWING shim gated by this package's own `Card message` line, and it
-    never touches the host's text.** `lib/user-prompt-card.js` wraps
+    never touches the host's text.** `lib/cards/user-prompt-card.ts` wraps
     `UserMessageComponent.prototype.render` — the host class this package patches, because Pi
     publishes no extension seam for a `role: "user"` entry — through
-    `lib/host-render-shim.js` and a `Symbol.for` cell of its own, so `/reload` replaces only the
+    `lib/shared/host-render-shim.ts` and a `Symbol.for` cell of its own, so `/reload` replaces only the
     live logic and a second session never double-wraps. It draws the human's own PROMPT as a
     `✿ Jona · HH:MM` card (a stored name, `You` while none is stored; tone `info`, the frame and
     the title in `accent`, the separator and the clock in `muted`; the component's own `timestamp`
@@ -1187,22 +1199,22 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     restored to the original `render` by reference on `session_shutdown`. Pi's OSC 133 prompt-zone
     markers are re-emitted once on the card's first and last row and never on the native path. It
     adds no row, command or design of its own: the one `Cards` row it follows is the `Card message`
-    line's, which the surface invariant 3 lists once. `tools/user-prompt-card.test.js` pins the gate
+    line's, which the surface invariant 3 lists once. `tests/cards/user-prompt-card.test.ts` pins the gate
     and its live flip on one instance, the byte-for-byte native answers, the accent cells in both
     styles, the zone markers and the wrap-once/uninstall-by-reference claims.
 30. **ODD activity seeds the session name only where there is none.** A `write` or
     an `edit` that lands on an `odd/tasks/<name>.md` document names an UNNAMED session
     after that ODD (`file-card-heading` -> `File card heading`,
-    `lib/odd-auto-identity.js`), and it never does more than that: the name it sets is the
+    `lib/odd/odd-auto-identity.ts`), and it never does more than that: the name it sets is the
     latch every later call reads, so a declared subject and a human rename are left alone
     exactly like its own first answer — session identity still owns the name, and this
     package only answers when nobody has. A `read`, a failed write, a non-ODD path and a
-    host without the accessors name nothing. `tools/odd-auto-identity.test.js` pins the
-    rule and `tools/odd-auto-identity-wiring.test.js` the wiring.
+    host without the accessors name nothing. `tests/odd/odd-auto-identity.test.ts` pins the
+    rule and `tests/odd/odd-auto-identity-wiring.test.ts` the wiring.
 
 31. **The ODD panel is ONE flat listing, with a checkout cell on every row and a
-    count of the rows.** `lib/odd-view.js` hands the caller's elected groups to
-    `lib/odd-listing.js` and draws the entries it answers, in that module's ONE
+    count of the rows.** `lib/odd/odd-view.ts` hands the caller's elected groups to
+    `lib/odd/odd-listing.ts` and draws the entries it answers, in that module's ONE
     comparator — most recently created or modified first, then the name, then the
     checkout, all code units — so a row's label and its place are decided once for the
     panel and the degraded `/odd` menu. Nothing divides the list: no checkout header
@@ -1216,9 +1228,9 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     session's registered worktrees or every worktree Git lists — by having the caller
     reload the model in the scope it names; it folds, adds and removes nothing inside
     the list. The rail's heading answers its own count through `meta()` — `N odd`,
-    `N odd · stale` — and starts no read. `tools/odd-view.test.js` and
-    `tools/odd-panel-wiring.test.js` pin the rows, the checkout cell and the order;
-    `tools/odd-rail-section.test.js` (S7) pins the rail's own shapes.
+    `N odd · stale` — and starts no read. `tests/odd/odd-view.test.ts` and
+    `tests/odd/odd-panel-wiring.test.ts` pin the rows, the checkout cell and the order;
+    `tests/odd/odd-rail-section.test.ts` (S7) pins the rail's own shapes.
 
 32. **The shell API is native.** `lib/shell-api/` is this package's own code — no
     nested package, no manifest of its own, no second copy anywhere, and no
@@ -1232,12 +1244,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     `odd-worktree:shell-ready` event, `shellApi()`/`onShellApi`, and the
     `<config home>/gentle-shell-bridge` store directory — all exactly as they were, so
     a plugin that reads the slot keeps working through this package alone and a user
-    keeps every saved choice. The entry loads it FIRST —
-    `extensions/odd-worktree-tools.ts` imports `../lib/shell-api/extension.ts` and
-    calls that factory before any surface of its own — so the slot is published before
-    anything here looks for its object. There is NO external dependency and NO import
-    by package name anywhere: the root manifest names no `dependencies` at all. An
-    INCOMPATIBLE object already on the slot (another plugin published first) leaves
+    keeps every saved choice. Every entry loads it at module load, before it registers
+    anything — the core entry `extensions/odd-worktree-tools.ts` imports
+    `../lib/shell-api/extension.ts` and calls that factory before any surface of its own,
+    and each group entry imports `../lib/shell-api/api.ts`, which publishes the slot — so
+    the slot is published before anything here looks for its object. There is NO external
+    dependency and NO import by package name anywhere: the root manifest names no
+    `dependencies` at all. An INCOMPATIBLE object already on the slot (another plugin
+    published first) leaves
     this package's whole surface UNREGISTERED — no command, no tool, no section, no
     design, no row of its own, no second attempt (the API's own plumbing rows, such
     as the `Sections` visibility line, still arm for a host that has `gentle-pi`, as
@@ -1250,9 +1264,10 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     notice is silent. The missing-host case leaves the commands and tools working; the
     foreign-object case does not (it takes the whole surface down, as stated above),
     and describing that object can never throw, because it is another plugin's. Its tests are
-    `tools/shell-api/*.test.ts` and `tools/shell-api/*.test.mjs`, run by
-    `npm run test:shell-api` on Node >= 22.18 (the suite is TypeScript) in CI on 22.x
-    and 24.x, while its core never runs in the plain-JS suite at all (the fixture
+    `tests/shell-api/*.test.ts` and `tests/shell-api/*.test.mjs`, run by
+    `npm run test:shell-api` on the `engines` range, `^22.19.0 || >=23.6.0` (the suite is
+    TypeScript), in CI on 22.x
+    and 24.x, while the shell API's core never runs in the package's main suite at all (the fixture
     stubs the one import). A second copy of this API loaded in the same process
     shares the global state ("first wins"), so this package's own surfaces are unaffected;
     the only visible difference is which copy's words a shared notice such as the
@@ -1264,8 +1279,8 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     message-design adoption state, `owner` in the tool-design index and its
     `TOOL_DESIGN_INDEX_SHAPE` stamp) stays, and the plugin-line attribution kind
     stays `shell-api`, because an older copy writes and reads it.
-    `tools/shell-api/message-design-adoption.test.ts` and
-    `tools/shell-api/compatibility-regression.test.mjs` pin the adoption slot, the
+    `tests/shell-api/message-design-adoption.test.ts` and
+    `tests/shell-api/compatibility-regression.test.mjs` pin the adoption slot, the
     attribution kind and a foreign object that throws when described.
 
 33. **The tasks board is ONE append-only journal: its MANUAL moves are any session's and ask first, while its automatic paths stay the owner's.**
@@ -1288,7 +1303,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     does not fold is REFUSED and left byte for byte as it was — never folded into a smaller board, because the
     person would take the missing tasks for their own deletions. Blank lines carry nothing and are skipped
     wherever they sit; a last line with no newline is refused rather than appended onto. Every transition is a pure function of
-    `lib/tasks-board.js`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
+    `lib/tasks/tasks-board.ts`: only a backlog task is edited or sent, and a send takes the FRESH document's word, so
     a task another session already took is never sent twice.
     **The panel's views (S1, S3, S4, S7, S8, S9).** Creating, editing, the PR selection and the issue selection are VIEWS
     of the one panel: the body is replaced — every row between the frame's title rule and the frame's own footer row, at
@@ -1347,7 +1362,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     **Ownership (S14, S15, D12-D14, D22).** Sending a backlog task moves it to In progress under that session, and
     from then on the card belongs to it; the text `agentPrompt` dispatches is the task's TITLE, a blank line and its
     description, or the title alone when there is no description (S6), behind the claim tag and inside the deep brief
-    `lib/tasks-brief.js` wraps around it (tasks-brief S3-S6): the seed stays exactly `agentPrompt`'s own bytes — its
+    `lib/tasks/tasks-brief.ts` wraps around it (tasks-brief S3-S6): the seed stays exactly `agentPrompt`'s own bytes — its
     trim included, which is pre-existing and untouched — the exploration is delegated to the read-only explorer as the
     FIRST action, with Felix Rieseberg's "Depth" four questions, then the questions settle with the person and the ODD
     of the proposal is written and started; the instruction is short and says only what the receiving orchestrator
@@ -1386,7 +1401,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     owner remains the one path the board itself takes.
     **The claim is verified at CONSUMPTION, on a text that STARTS with it.** Every prompt the idle board dispatches
     begins with ONE ASCII tag line (`[tasks #<id> - claim <startedAt>-<first 8 characters of the owner session>]`),
-    a blank line, then the deep brief the card's own words lead (`lib/tasks-claim-tag.js`, `lib/tasks-brief.js`). The host's `input` event fires before a turn starts
+    a blank line, then the deep brief the card's own words lead (`lib/tasks/tasks-claim-tag.ts`, `lib/tasks/tasks-brief.ts`). The host's `input` event fires before a turn starts
     and is awaited, so a handler's `{ action: "handled" }` stops the turn; there the journal is read again and the
     text is allowed only while the card exists, is in progress, is owned by this EXACT session and its `startedAt` is
     the tag's. The hook is MINIMAL: it acts ONLY on a text whose first characters are a claim tag (the tag at
@@ -1449,7 +1464,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     any session may do by hand since S15) never makes the fork the owner (L13).
     The board never sets or
     renames a session (invariant 30), and the label under a card is the session's name when it has one, else
-    the first 8 characters of its id — never its first message. `tools/tasks-*.test.js` pin each rule. Six limits are deliberate: the capture
+    the first 8 characters of its id — never its first message. `tests/tasks/tasks-*.test.ts` pin each rule. Six limits are deliberate: the capture
     answers nothing for a `gh pr create` it cannot prove ran last (a piped create, one behind
     `||`, one in the background, one with `--help`, one followed by another command, and one in a
     command the shell reads as more than one uncommented line: an unquoted shell comment hides the
@@ -1469,7 +1484,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     the host's own turn start, or watching the command's start as well as its result.
 
 34. **A skill's triggers are DATA, and one reminder per skill per session is the whole effect.**
-    `lib/skill-triggers.js` parses and validates `<skill baseDir>/hooks/triggers.json` and nothing under
+    `lib/skills/skill-triggers.ts` parses and validates `<skill baseDir>/hooks/triggers.json` and nothing under
     a skill directory is ever executed: a skill may arrive from an npm or git package, another
     repository or a project, so running discovered code at session start would run third-party code
     with the session's privileges on every start. The manifest is keyed by TOOL and there are five keys,
@@ -1536,7 +1551,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
 
     **All of it follows `Skills+`** (S7, OFF by default): with the module off — or a store that cannot
     be read — no manifest is read, no handler is registered and no message is ever sent, and no
-    worktree surface moves either way. `tools/skill-triggers.test.js` pins each rule through the
+    worktree surface moves either way. `tests/skills/skill-triggers.test.ts` pins each rule through the
     exported functions and the registered handlers.
 
 35. **The `/files` query matches like fzf, and the characters it matched are the ones painted.**
@@ -1562,14 +1577,14 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     The note the panel stores is never elided before its whole content: a comment holds 600
     characters (the draft refuses the character past that, and a stored comment is clipped to the
     same cap) and its box paints at most ten wrapped rows with `…` for what did not fit, so a full
-    note reads whole instead of losing most of itself to that ellipsis. `tools/files-orders.test.js` pins the
+    note reads whole instead of losing most of itself to that ellipsis. `tests/files/files-orders.test.ts` pins the
     matcher (subsequence and gaps, no typo tolerance, ANDed terms, the painted indices as positions in
-    the original path, score order and ties), `tools/files-picker-view.test.js` pins the `directory/file`
+    the original path, score order and ties), `tests/files/files-picker-view.test.ts` pins the `directory/file`
     label, the painted indices, the same roles inside the cursor's focus band and the 600-character
-    draft, and `tools/files-preview.test.js` pins the ten-row cap.
+    draft, and `tests/files/files-preview.test.ts` pins the ten-row cap.
 
 36. **A task relates an issue or creates its own, never both, and a dispatch states the task once.**
-    `lib/tasks-board.js` owns the ONE pair rule (`issuePair`), and a creation, an edit and the issue
+    `lib/tasks/tasks-board.ts` owns the ONE pair rule (`issuePair`), and a creation, an edit and the issue
     capture all read it: the issue wins when both are named, a card that carries the create-issue
     mark relates none, and a journal entry an older build left holding both is normalized by the next
     edit — so no caller can store the two. The mark is the field `createIssue`, `true` and ABSENT
@@ -1609,17 +1624,17 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     card that already holds an issue is left exactly as it was, so a created issue never replaces an
     assigned one, the mark it may carry is dropped by the pair rule, and the card is never completed —
     it keeps working and keeps its owner. Bookkeeping never touches the result it rides on.
-    `tools/tasks-board.test.js` pins the pair rule, the mark an edit sets or clears, and its
+    `tests/tasks/tasks-board.test.ts` pins the pair rule, the mark an edit sets or clears, and its
     normalization;
-    `tools/tasks-view.test.js` pins the detail's row, the toggle, the two chords and the edit a mark is
+    `tests/tasks/tasks-view.test.ts` pins the detail's row, the toggle, the two chords and the edit a mark is
     taken away with;
-    `tools/tasks-brief.test.js` pins the dispatch shape and that an assigned issue adds no clause and
-    no marker; `tools/tasks-command.test.js` pins `/tasks <text>`; `tools/tasks-issue-capture.test.js`
+    `tests/tasks/tasks-brief.test.ts` pins the dispatch shape and that an assigned issue adds no clause and
+    no marker; `tests/tasks/tasks-command.test.ts` pins `/tasks <text>`; `tests/tasks/tasks-issue-capture.test.ts`
     pins the capture, every association it refuses, the other host it never links and the quoted
     `--repo=` that still links.
 
 37. **The brief has ONE language at a time, and it is a persisted document read at the dispatch.**
-    `lib/tasks-language.js` owns it: the shell API's store, plugin id `odd-worktree` → `language` →
+    `lib/tasks/tasks-language.ts` owns it: the shell API's store, plugin id `odd-worktree` → `language` →
     `{ schema: 1, language: 'es' | 'en' }`, beside the `identity` and `modules` documents, read
     synchronously through the published shell API so a paint and a dispatch can ask it at any
     instant. A missing, malformed, wrong-version or unreadable document — and a session with no
@@ -1628,7 +1643,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     next dispatch would not carry. A write sets that one key and keeps every other document and every
     other key as they are, a language that is not one writes nothing and answers `false`, and a
     toggle that could not persist answers the language still in effect instead of a value the next
-    paint would lose. The prose exists ONCE PER LANGUAGE on disk (`lib/tasks-prompt/tasks-brief.es.md`
+    paint would lose. The prose exists ONCE PER LANGUAGE on disk (`assets/prompts/tasks/tasks-brief.es.md`
     as the default and `tasks-brief.md` as English), each read once at load and each stating exactly
     one `{{issue}}`; a file that lost the placeholder is not usable, so that language's own fallback
     speaks instead — a dispatch never crashes and never mixes the two. Which one a send carries is
@@ -1643,7 +1658,7 @@ invariant 32). The one name it keeps from before is its store directory, spelled
     refuse the write (`EISDIR` on a path that is a directory, a volume gone read-only), which no gate can
     predict: the refusal is REMEMBERED against the api that produced it, and the next paint stops offering
     the key while later presses do nothing, so the one case the gate cannot foresee is the case that
-    unoffers it. `tools/tasks-brief.test.js` pins the two
-    languages, the dispatch-time read and the fallbacks; `tools/tasks-view.test.js` pins the third
+    unoffers it. `tests/tasks/tasks-brief.test.ts` pins the two
+    languages, the dispatch-time read and the fallbacks; `tests/tasks/tasks-view.test.ts` pins the third
     segment, `alt+l`, the gate that offers it, the refusal that takes it away and that no other view
     offers it.

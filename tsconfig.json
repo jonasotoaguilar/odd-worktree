@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "lib": ["ESNext"],
+    "types": ["node"]
+  },
+  "include": [
+    "lib/**/*.ts",
+    "extensions/**/*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.mts"
+  ]
+}

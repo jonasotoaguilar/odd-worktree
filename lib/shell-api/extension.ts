@@ -19,7 +19,7 @@
  *    or a rebind all resolve to "already armed". The same event flushes the notices buffered before
  *    any context existed through `ctx.ui.notify` — the in-TUI channel — exactly once per message.
  *    Without `gentle-pi` nothing is armed, one warning names the package and later events stay
- *    quiet while the absence lasts (S9, T12): the check runs before any arming.
+ *    quiet while the absence lasts: the check runs before any arming.
  * 3. install the sidebar surface: the `Sections` rows provider (needs no `tui`) and a
  *    `ui.setWidget` factory whose only job is to be handed the real `tui` (see `armSidebar`).
  *
@@ -110,7 +110,7 @@ export function armSidebar(ui: unknown): SidebarArmResult {
     // The factory's SECOND argument is Pi's theme (`dist/core/extensions/types.d.ts:113`: `(tui:
     // theme) => Component`), the same documented hand-out gentle-shell's own parts take their theme
     // from. The shell API keeps it so a section header and its rows paint in the host's roles instead
-    // of the terminal's defaults (N11); without it the drawing is uncoloured and the recorded
+    // of the terminal's defaults; without it the drawing is uncoloured and the recorded
     // outcome says so.
     setWidget.call(surface, SIDEBAR_WIDGET_KEY, (tui: unknown, theme?: unknown) => {
       captured = isRecord(tui) ? (tui as SidebarTuiLike) : undefined;
@@ -119,11 +119,11 @@ export function armSidebar(ui: unknown): SidebarArmResult {
       // moment a `tui` exists, and the resolver keeps working for a later re-install.
       installSectionRail();
       installSidebarBackend(() => captured);
-      // The same hand-out is the only way to the conversation component (S4) and to the rail
-      // component (R1), so both card-style wrappers arm here too — never at module load, never twice
+      // The same hand-out is the only way to the conversation component and to the rail component,
+      // so both card-style wrappers arm here too — never at module load, never twice
       // (their marker decides), and every absence is a reported outcome instead of a throw inside
       // the host's factory. The captured `tui` is also what a shell API-owned write asks for a frame
-      // through (R3), so it is remembered first: a later rail attach (the fullscreen layout may not
+      // through, so it is remembered first: a later rail attach (the fullscreen layout may not
       // be mounted yet) reads it from there.
       setRepaintHost(captured);
       installCardStyleTransform(captured);
@@ -162,7 +162,7 @@ export interface ShellExtensionApi {
   on(event: "session_start" | "session_shutdown", handler: ShellSessionHandler): void;
   /**
    * Pi's command list (`docs/extensions.md`): the runtime evidence of which extensions are loaded.
-   * The shell API reads it for the REQUIRED host package (S9): an entry named `gentle:customize` means
+   * The shell API reads it for the REQUIRED host package: an entry named `gentle:customize` means
    * `gentle-pi` is there. Optional, because a bare harness may expose no command surface at all —
    * which is MISSING, not an error.
    */
@@ -191,7 +191,7 @@ export default function shellApiExtension(pi: ShellExtensionApi): void {
     // no `notify` to show a buffered notice with: those stay pending for the next UI session.
     if (ctx.hasUI !== true) return;
 
-    // S9/T12 — the REQUIRED host package, checked at RUNTIME and BEFORE anything is armed. Every
+    // The REQUIRED host package, checked at RUNTIME and BEFORE anything is armed. Every
     // extension is loaded before `session_start`, so this answer is real; the check runs again on
     // every later event, which is how a host that appears late is picked up (and how a host that
     // disappears again is reported). `checkGentlePi` records the answer and decides the warning
@@ -202,7 +202,7 @@ export default function shellApiExtension(pi: ShellExtensionApi): void {
     flushNotices(ctx.ui);
     if (!presence.present) {
       // Nothing below this line runs: no capture, no rows, no resolver, no widget, no footer line
-      // (S9). The one warning names the missing package; the reason rides with it.
+      // The one warning names the missing package; the reason rides with it.
       if (presence.warnNow) {
         warnMissingGentlePi(ctx.ui, presence.reason ?? "the host does not advertise gentle-pi");
       }
@@ -217,7 +217,7 @@ export default function shellApiExtension(pi: ShellExtensionApi): void {
     // registered only while the host's own line cannot be extended (the capture decides that, and
     // disposes this provider the moment it extends the host's line instead).
     installCardStyleRows();
-    // The per-tool DESIGN bus (S4, S5, S7), at this same arming point:
+    // The per-tool DESIGN bus, at this same arming point:
     //
     // - the customize rows need no `tui`, so they are installed here like every other row surface;
     // - the ONE `pi.registerToolRenderer` resolver is installed here too, and nowhere else. Pi
@@ -232,15 +232,15 @@ export default function shellApiExtension(pi: ShellExtensionApi): void {
     // a no-op through a process-global marker.
     installMessageDesignRows();
     armSidebar(ctx.ui);
-    // The ONE INTEGRATIONS line each plugin gets (I1–I6). A plugin that registered before any `ui`
+    // The ONE INTEGRATIONS line each plugin gets. A plugin that registered before any `ui`
     // existed is painted here; a plugin that registers later repaints its own key in place. A host
-    // whose `ctx.ui` has no `setStatus` is recorded as unavailable instead of throwing (I6).
+    // whose `ctx.ui` has no `setStatus` is recorded as unavailable instead of throwing.
     installPluginStatus(ctx.ui);
   });
 
   // The footer row is session state, like everything else these surfaces paint: the host is told
   // to drop every key this module set (`undefined`) before the next bind, and the records survive
-  // so the next `session_start` paints the same keys again (I5).
+  // so the next `session_start` paints the same keys again.
   pi.on("session_shutdown", () => {
     clearPluginStatus();
   });

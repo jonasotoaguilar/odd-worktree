@@ -1,6 +1,6 @@
 /**
- * Sidebar rail interception (S4, S9): the backend that lets the shell API contribute to
- * gentle-shell's fullscreen rail.
+ * Sidebar rail interception: the backend that lets the shell API contribute to gentle-shell's
+ * fullscreen rail.
  *
  * ## Why the rail map, and not an API
  *
@@ -13,7 +13,7 @@
  * sections themselves live in a closure (`lib/shell-bar.ts:247,251-316`) we cannot reach — the
  * documented limit, and the reason "after a status section" is not offered.
  *
- * ## Order independence (S4)
+ * ## Order independence
  *
  * The host registers its parts itself (`extensions/gentle-shell.ts:2827` for `footer`, `:2895` for
  * `jobs`, `extensions/gentle-todo.ts:292` for `todo`, `extensions/gentle-agents.ts:2500` for
@@ -45,7 +45,7 @@
  * keys on its value, and a wrapper that recomputed it would defeat the memo. The host's rails are
  * object literals (`extensions/gentle-shell.ts:2827`, `extensions/gentle-agents.ts:2500`), so an
  * own-property spread carries every field; a class instance whose methods live on the prototype
- * would need a prototype-preserving wrapper, which no host rail requires today.
+ * would need a prototype-preserving wrapper, which no host rail requires.
  *
  * `render`/`cardGroups` delegate first and only then add — our rows around the host's own, never
  * instead of them. `handleMouse` delegates every event to the host's own handler with the host's own
@@ -87,7 +87,7 @@
  * detail rather than a rewrite. Whether such an empty component leaves the editor area untouched is
  * UNCONFIRMED: it has not been observed in a running Pi TUI.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { isRecord } from "./rows.ts";
@@ -137,9 +137,8 @@ export interface RailMouseResult {
  * `surface`, `summary`, `open`, `alert` and `invalidate` — but "every field" would be false: a
  * non-enumerable property, a method that lives on the prototype, and a getter (snapshotted once at
  * wrap time) do not survive the spread. Every host rail observed so far is an object literal
- * Every host rail observed so far is an object literal
  * (`extensions/gentle-shell.ts:2827`, `extensions/gentle-agents.ts:2500`), so nothing it carries is
- * lost; `test/sidebar-independent.test.ts` pins the limit rather than leaving it to prose.
+ * lost; `tests/shell-api/sidebar-independent.test.ts` pins the limit rather than leaving it to prose.
  */
 export interface SidebarRailLike {
   render(width: number): string[];
@@ -185,7 +184,7 @@ export interface RailContributorContext {
   /** The rail part currently rendering (`todo`, `jobs`, `agents`, `footer`). */
   part: RailPart;
   /**
-   * The parts the host paints, in paint order — what a placement resolves against (S5). A part that
+   * The parts the host paints, in paint order — what a placement resolves against. A part that
    * is absent from the map, hidden by `state.visibility.todo === false`, or that rendered no rows in
    * the previous frame is not painted, and an anchor on it falls forward to the next painted one.
    */
@@ -193,13 +192,13 @@ export interface RailContributorContext {
 }
 
 /**
- * The extension point the section renderer plugs into (T4). It knows nothing about sections: it
+ * The extension point the section renderer plugs into. It knows nothing about sections: it
  * contributes rows around one part's own, their card groups, and may answer mouse events over them.
  */
 export interface RailContributor {
   render(width: number, context: RailContributorContext): RailPartContribution | undefined;
   /**
-   * A cheap signature of the live state the contributed rows paint (N14). The layout re-renders a
+   * A cheap signature of the live state the contributed rows paint. The layout re-renders a
    * part only when its digest changes, so a row whose `meta` moved between frames must move this
    * value — otherwise the host would keep the cached rows and the field would look frozen.
    */
@@ -220,7 +219,7 @@ export interface RailRowRange {
   end: number;
 }
 
-/** Where a contributor's rows sit inside the part's rendered frame (S7). */
+/** Where a contributor's rows sit inside the part's rendered frame. */
 export interface RailContributionPosition {
   /** The part whose frame the event's `y` counts. */
   part: string;
@@ -374,7 +373,7 @@ interface SidebarBackendState {
   wrapped: WrappedRailRecord[];
   contributor?: RailContributor;
   lastFailures: SidebarFailure[];
-  /** Remembered so the diagnostics record can answer "was the rail ever reached?" (T6). */
+  /** Remembered so the diagnostics record can answer "was the rail ever reached?". */
   lastOutcome?: SidebarRecordedOutcome;
   lastReason?: string;
 }
@@ -407,7 +406,7 @@ function sidebarState(): SidebarBackendState {
   return created;
 }
 
-/** Diagnostics snapshot for `status` (T6) and for this backend's own tests. */
+/** Diagnostics snapshot for `status` and for this backend's own tests. */
 export function getSidebarDiagnostics(): SidebarDiagnostics {
   const state = sidebarState();
   const interception = state.intercepted[0];
@@ -458,7 +457,7 @@ export function noteSidebarUnavailable(reason: string): void {
  */
 export function installSidebarBackend(resolveTui: SidebarTuiResolver): InstallSidebarResult {
   const result = attemptInstall(resolveTui);
-  // Remembered for the diagnostics record: "the rail was never reached" must be answerable (T6).
+  // Remembered for the diagnostics record: "the rail was never reached" must be answerable.
   const state = sidebarState();
   state.lastOutcome = result.outcome;
   if (result.reason === undefined) delete state.lastReason;
@@ -483,7 +482,7 @@ function attemptInstall(resolveTui: SidebarTuiResolver): InstallSidebarResult {
   const parts = resolveParts(resolved);
   if (parts === undefined) return { installed: false, outcome: "no-sidebar-state", rail: "pending" };
   // One of the objects the shell API is handed: if a host ever publishes its panel builders on the
-  // sidebar state, the section renderer uses them and the diagnostics record says so (N11, N15).
+  // sidebar state, the section renderer uses them and the diagnostics record says so.
   const hostState = hostSidebarStateOf(resolved);
   notePanelCandidate("the terminal sidebar state", hostState);
   return intercept(parts, hostState);
@@ -703,13 +702,13 @@ function wrapRail(parts: RailMap, key: string, rail: RailMapValue): RailMapValue
     handleMouse: (event: unknown) => mouseThrough(part, original, generation, memo, event),
   };
 
-  // The host's panel builders are looked for on the part itself (N11, N15): if a host ever publishes
+  // The host's panel builders are looked for on the part itself: if a host ever publishes
   // `renderPanelHeader`/`renderPanelRow` here, the section renderer uses them instead of its local
   // port, and the diagnostics record says so. Looking on every object the shell API is handed is what makes
   // "the host's builders are unreachable" a measurement rather than a claim.
   notePanelCandidate("the rail part", original);
 
-  // The digest is the one field that is not a pass-through (N14): the layout memo re-renders a part
+  // The digest is the one field that is not a pass-through: the layout memo re-renders a part
   // only when its digest VALUE moves, so a live row field (`meta`) would otherwise never repaint.
   // The field therefore stays a function whose value is the host's own digest, unchanged, whenever
   // nothing contributes one — the passthrough tests pin the VALUE, because the memo compares values
@@ -740,7 +739,7 @@ function isRailLike(value: RailMapValue): value is Rail {
 }
 
 /**
- * The parts the host actually paints, in paint order — what a placement resolves against (S5).
+ * The parts the host actually paints, in paint order — what a placement resolves against.
  *
  * Three facts make a part painted: it is in the map (the host registered it and did not dispose it),
  * the host's own visibility switch does not hide it (`state.visibility.todo === false`, the filter
@@ -812,7 +811,7 @@ function renderThrough(
   }
 
   // What the host's own frame is, remembered BEFORE the contribution resolves: whether this part is
-  // painted is part of the answer to "where does a block anchored on it go" (S5).
+  // painted is part of the answer to "where does a block anchored on it go".
   recordNativeRows(parts, key, native.length);
 
   if (native.length === 0) {
@@ -908,21 +907,20 @@ function groupsThrough(
  * (`extensions/gentle-shell.ts:2732-2741`, reached from `lib/native-pointer-region.ts:80-88`) claims
  * or clears the shared pointer and always returns `{ handled: true }` — the layout hands the part
  * every inflated row of its frame (`lib/shell-sidebar-layout.ts:245-259`) and the part answers all of
- * them. So "consult the host first and only then our targets" meant our appended rows never saw a
- * move at all. Our rows are exactly `[startRow, endRow)`, which the host's own targets never cover
- * (they live inside the host's own lines), so asking the contributor first for those rows cannot
- * take the pointer from a host card.
+ * them. Asking the host first would therefore mean our rows never see a move. Our rows are exactly
+ * `[startRow, endRow)`, which the host's own targets never cover (they live inside the host's own
+ * lines), so asking the contributor first for those rows cannot take the pointer from a host card.
  *
  * Every other event keeps the host first: its targets win wherever it has one, and it DECLINES a
  * click or a press on a row it does not own (`extensions/gentle-shell.ts:2747-2757`), which is how a
- * contributed row's click reaches us today. When the contributor declines a move over our rows the
+ * contributed row's click reaches us. When the contributor declines a move over our rows the
  * host still runs, so its own hover is cleared exactly as it would be for any row it does not own.
  *
  * The event's `y` counts the PART's rows. Since a part can now carry our rows ABOVE the host's as
  * well as below, the event is TRANSLATED for the host: `y` minus our before-block, so a host row
- * still reaches the host's handler with the host's own coordinate (S7). An event over one of our own
- * rows is offered to the host at `nativeLength` — one past its last row — which is exactly where an
- * appended row already sat before this feature, so the host still never claims one of our rows.
+ * still reaches the host's handler with the host's own coordinate. An event over one of our own
+ * rows is offered to the host at `nativeLength` — one past its last row — which is where an appended
+ * row sits, so the host still never claims one of our rows.
  */
 function mouseThrough(
   key: RailPart,
@@ -985,8 +983,8 @@ function regionOf(event: unknown, position: RailContributionPosition | undefined
 
 /**
  * The same pointer event's `y` in the HOST's own coordinates: its frame starts after our before-block,
- * and a row it did not draw is reported one past its last row (where an appended row already sat
- * before a before-block existed). `undefined` when there is nothing to translate.
+ * and a row it did not draw is reported one past its last row, where an appended row sits. `undefined`
+ * when there is nothing to translate.
  */
 function hostYFor(
   event: unknown,
@@ -1051,7 +1049,7 @@ function contributionPosition(
 
 /**
  * The part's digest: the host's own value when nothing contributes one, otherwise the host's value
- * with the contributor's signature appended (N14). The signature receives the same context the
+ * with the contributor's signature appended. The signature receives the same context the
  * render did, so a placement change moves it and the host re-frames the part.
  */
 function digestValue(
@@ -1090,7 +1088,7 @@ function contributionFor(
   try {
     contribution = contributor.render(width, { part: key, painted });
   } catch (error) {
-    // A broken renderer loses its own rows and nothing else (S8): record it, draw the host's rows.
+    // A broken renderer loses its own rows and nothing else: record it, draw the host's rows.
     recordFailure(key, "contribute", error);
     return undefined;
   }

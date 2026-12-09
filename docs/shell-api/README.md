@@ -71,7 +71,7 @@ rejected on the spot and nothing is registered.
   card" is not offered; a placement names a section or one of `todo`, `jobs`, `agents`, `footer`.
 - **Card styles and transforms are repaints, not host features.** They depend on the host's frame
   grammar, and a downstream post-processor that re-frames the conversation can still override the result.
-- **Tests run against a fake host.** The suite in `tools/shell-api/` covers the public API against a fake
+- **Tests run against a fake host.** The suite in `tests/shell-api/` covers the public API against a fake
   menu, rail and transcript that model the host's shapes; the real TUI is where a change is finally seen.
 
 ## Compatibility you can rely on

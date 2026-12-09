@@ -1,5 +1,5 @@
 /**
- * Capture backend (docs/architecture.md §2–§5, docs/contract.md §5, §7).
+ * Capture backend.
  *
  * gentle-shell's `ctx.ui.custom` factory returns a plain adapter, not the view, so the rows
  * array is unreachable by duck-typing. The only reachable moment is the view constructor's
@@ -8,7 +8,7 @@
  * call, record every row-like array it is invoked on BY REFERENCE, restore the original in
  * `finally`, then push the providers' rows into that captured array and invalidate the adapter.
  *
- * ## Two moments, because the view fixes its page list in the constructor (S18)
+ * ## Two moments, because the view fixes its page list in the constructor
  *
  * The view derives `categories` ONCE, in the constructor
  * (`this.categories = [...new Set(options.rows.map(row => row.category ?? "Settings"))]`,
@@ -21,7 +21,7 @@
  * BEFORE that array's `map` reads it. The host's `Set` then contains the new pages, in registry
  * order, after the host's own pages.
  *
- * ## The early step is provisional and is reconciled at the end of the factory (S20)
+ * ## The early step is provisional and is reconciled at the end of the factory
  *
  * The early step is a GUESS about which array is the menu, made before the factory finished; the
  * late decision is the one that knows (it holds every candidate, the ambiguity rule and the async
@@ -82,8 +82,8 @@
  *   the menu, for example) the shell API does not guess: the outcome is `uncaptured (ambiguous)` and
  *   nothing is injected. The one exception is the proof above: when exactly ONE of those arrays
  *   derives pages like the menu does, that array is the menu by evidence and is what the late path
- *   takes (S18 needs it, or a brand-new page could never be reached); two proven arrays are
- *   ambiguous, and so are two unproven ones.
+ *   takes, or a brand-new page could never be reached; two proven arrays are ambiguous, and so are
+ *   two unproven ones.
  *
  * Diagnostics never claim an injection into an array that received nothing.
  *
@@ -131,11 +131,9 @@ const CAPTURE_STATE = Symbol.for("odd-worktree.capture.state.v1");
  * Minimum length for a mapped array to count as the host's rows array.
  *
  * There is no type or name to key on, so the shape test is structural: an array of at least
- * three objects that each expose a callable `action`. The threshold comes from the probe that
- * proved this technique in the real TUI, where the customize menu builds far more than three
- * rows; three keeps incidental one- and two-element arrays of objects out of the capture without
- * matching anything smaller. The cost is explicit: a host menu with fewer than three rows is
- * below the threshold and would not be captured.
+ * three objects that each expose a callable `action`. Three keeps incidental one- and two-element
+ * arrays of objects out of the capture without matching anything smaller. The cost is explicit: a
+ * host menu with fewer than three rows is below the threshold and would not be captured.
  */
 const MIN_ROW_ARRAY_LENGTH = 3;
 
@@ -148,7 +146,7 @@ const MIN_ROW_ARRAY_LENGTH = 3;
 const HOST_DEFAULT_CATEGORY = "Settings";
 
 /**
- * The page name no host row can name, used by the proof's second synthetic row (S20). A mapper that
+ * The page name no host row can name, used by the proof's second synthetic row. A mapper that
  * ignores its argument — a constant — cannot return this for one row and `"Settings"` for another,
  * and a mapper that echoes `row.category` cannot return `"Settings"` for the row that has none.
  */
@@ -157,12 +155,22 @@ const SENTINEL_CATEGORY = "shell-api probe sentinel";
 /**
  * The two rows the host never had. They are the whole difference between "this callback derives
  * pages" and "this callback happens to fit these rows": an incidental array mapped with
- * `row => row.category` fits the host's rows perfectly and returns `undefined` for the first one
- * (JD-A-001).
+ * `row => row.category` fits the host's rows perfectly and returns `undefined` for the first one.
  */
 const SYNTHETIC_PROOF_ROWS: readonly CustomizeRow[] = [
-  { label: "Shell API probe without a category", action: () => {} },
-  { category: SENTINEL_CATEGORY, label: "Shell API probe with a sentinel category", action: () => {} },
+  // The mapper only reads `category`; the preview is a placeholder that keeps each row a valid
+  // `CustomizeRow` without adding a third difference to the two these rows exist to prove.
+  {
+    label: "Shell API probe without a category",
+    action: () => {},
+    preview: () => ({ title: "Shell API probe", sample: "no category" }),
+  },
+  {
+    category: SENTINEL_CATEGORY,
+    label: "Shell API probe with a sentinel category",
+    action: () => {},
+    preview: () => ({ title: "Shell API probe", sample: "sentinel category" }),
+  },
 ];
 
 /** A provider that threw while its rows were built; its rows were dropped. */
@@ -177,7 +185,7 @@ export interface CaptureOutcome {
   reason?: "async-factory" | "no-capture" | "ambiguous" | "factory-threw";
 }
 
-/** What diagnostics (`status`, S6) reads from the capture backend. */
+/** What the `status` diagnostics read from the capture backend. */
 export interface CaptureDiagnostics {
   /** Number of UI targets currently wrapped in this process. */
   armedTargets: number;
@@ -231,7 +239,7 @@ type CaptureWrapper = (this: unknown, ...args: unknown[]) => HostCustomResult;
 /** One wrapped `custom` call in flight, with the arrays its factory mapped. */
 interface CaptureSession {
   candidates: CustomizeRow[][];
-  /** The candidates that proved themselves to be the menu's rows at a `map` call (S20). */
+  /** The candidates that proved themselves to be the menu's rows at a `map` call. */
   proven: CustomizeRow[][];
   /**
    * The theme this factory invocation received, so the rows can be built BEFORE the factory
@@ -244,11 +252,11 @@ interface CaptureSession {
   proving: boolean;
   /**
    * True once the host's own `Card style` line was extended in this build. The splice is not
-   * idempotent (`src/card-style-line.ts:94-109`), so exactly one of the two paths may do it — and a
+   * idempotent (`./card-style-line.ts:94`), so exactly one of the two paths may do it — and a
    * rollback clears it again, so the array the late path picks gets its splice.
    */
   extendedCardStyle: boolean;
-  /** What the early path pushed and where, so the late decision can keep or undo it (S20). */
+  /** What the early path pushed and where, so the late decision can keep or undo it. */
   earlyInjection?: EarlyInjection;
 }
 
@@ -260,13 +268,13 @@ interface EarlyInjection {
   /** Every provider row this build added, by identity, for counting and diagnostics. */
   rows: readonly CustomizeRow[];
   /**
-   * S21: the provider rows that went to the TAIL, in order, by identity. `removeInjectedTail` assumes
-   * a tail-shaped write, so it is given this and never `rows`.
+   * The provider rows that went to the TAIL, in order, by identity. `removeInjectedTail` assumes a
+   * tail-shaped write, so it is given this and never `rows`.
    */
   tail: readonly CustomizeRow[];
   /**
-   * S21: the mid-array insertions, each with the index it was made at and the identities it wrote,
-   * in the order they were applied. A rollback removes them in REVERSE, after checking every identity.
+   * The mid-array insertions, each with the index it was made at and the identities it wrote, in the
+   * order they were applied. A rollback removes them in REVERSE, after checking every identity.
    */
   inserts: readonly { index: number; rows: readonly CustomizeRow[] }[];
   /** The plan: where the blocks go once the host's category map has finished. */
@@ -330,7 +338,7 @@ function captureState(): CaptureState {
   return created;
 }
 
-/** Diagnostics snapshot for `status` (S6) and for the backend's own tests. */
+/** Diagnostics snapshot for `status` and for the backend's own tests. */
 export function getCaptureDiagnostics(): CaptureDiagnostics {
   const state = captureState();
   return {
@@ -343,7 +351,7 @@ export function getCaptureDiagnostics(): CaptureDiagnostics {
 
 /**
  * Test-only seam: forget arming counts, the last outcome and the last failures. Deliberately not
- * re-exported from `src/index.ts`. Markers live on host objects and arrays and are not cleared;
+ * re-exported from `./index.ts`. Markers live on host objects and arrays and are not cleared;
  * `disableCaptureBackend()` is the seam that unwraps.
  */
 export function resetCaptureStateForTests(): void {
@@ -370,9 +378,9 @@ const probe = function (this: unknown, callback: unknown, thisArg?: unknown): un
     try {
       if (isRowLikeArray(this)) {
         if (!session.candidates.includes(this)) session.candidates.push(this);
-        // S18: a brand-new page only exists if the rows are already in the array when the host's
-        // own `map` reads it, so the proof and the push happen BEFORE the call is forwarded. S20:
-        // the proof is evaluated on EVERY call, and the push is provisional until the factory ends.
+        // A brand-new page only exists if the rows are already in the array when the host's own
+        // `map` reads it, so the proof and the push happen BEFORE the call is forwarded. The proof is
+        // evaluated on EVERY call, and the push is provisional until the factory ends.
         observeRowMap(session, this, callback, thisArg);
       }
     } catch {
@@ -450,9 +458,8 @@ function wrapCustom(target: MutableTarget, shape: "instance" | "prototype"): Ins
 
   const callHost = current as HostCustom;
   // SAFETY: `current` is verified callable above, and the host's `custom` is documented to
-  // resolve its factory to a component (or a promise of one) — architecture.md §3. The shell API
-  // never inspects the result, it only forwards it, so the return type is not a claim about its
-  // shape.
+  // resolve its factory to a component (or a promise of one). The shell API never inspects the
+  // result, it only forwards it, so the return type is not a claim about its shape.
 
   const generation = captureState().generation;
   const wrapper = function (this: unknown, ...args: unknown[]): HostCustomResult {
@@ -536,10 +543,10 @@ function createCaptureFactory(factory: HostFactory): HostFactory {
       };
       throw error;
     } finally {
-      // A throw leaves no trace (JD-A-004): the early rows and the marker come out of the array in
-      // the SAME `finally` that restores `Array.prototype.map`. Only this session's own array is
-      // touched, so an inner factory's rollback can never reach the outer session's rows.
-      // The stack and the patched `map` are restored FIRST and unconditionally (E10), so nothing the
+      // A throw leaves no trace: the early rows and the marker come out of the array in the SAME
+      // `finally` that restores `Array.prototype.map`. Only this session's own array is touched, so
+      // an inner factory's rollback can never reach the outer session's rows.
+      // The stack and the patched `map` are restored FIRST and unconditionally, so nothing the
       // rollback does can leave either installed. `rollbackEarly` never throws.
       state.sessions.pop();
       state.nestingDepth = state.sessions.length;
@@ -558,16 +565,16 @@ function createCaptureFactory(factory: HostFactory): HostFactory {
  * Decide what this session's candidates mean and inject once. Never injects into an array it did
  * not capture, and never reports `injected` for a menu that received nothing.
  *
- * S20: this is also where the provisional early injection is reconciled. The early step is a guess;
- * this function is the decision, so it either keeps the guess (same array, sync factory) or takes
- * it back before applying the previous behaviour exactly.
+ * This is also where the provisional early injection is reconciled. The early step is a guess; this
+ * function is the decision, so it either keeps the guess (same array, sync factory) or takes it back
+ * before applying the previous behaviour exactly.
  */
 function resolveSession(session: CaptureSession, component: HostCustomResult): void {
   const state = captureState();
 
   // The host may resolve its factory asynchronously (`interactive-mode.ts:3136`). This backend only
   // observes the synchronous shape, so the promise is returned untouched, the early rows are taken
-  // back (JD-A-005: no late decision will ever run for them) and the outcome is the previous one.
+  // back (no late decision will ever run for them) and the outcome is the previous one.
   if (isThenable(component)) {
     rollbackEarly(session);
     state.lastFailures = [];
@@ -587,14 +594,13 @@ function resolveSession(session: CaptureSession, component: HostCustomResult): v
   const captured = picked.array;
   const early = session.earlyInjection;
 
-  // The early path put the rows in before the view read its page list (S18) and the late decision
-  // agrees: report that build and do not build a second time, so the providers run once.
+  // The early path put the rows in before the view read its page list, and the late decision agrees: report that build and do not build a second time, so the providers run once.
   if (early !== undefined && early.array === captured) {
     // The provisional step APPENDED the blocks so the host's `new Set(...)` could see a new page.
     // The factory has returned, so that map is finished; place the blocks at their slots now. This
     // is also why the provisional step must not splice in the middle: the host's own map captured
     // the length it will iterate, and shifting rows under it would make it read the wrong pages.
-    // A frozen/exotic array skips the move; the report then states the landing it really got (S5).
+    // A frozen/exotic array skips the move; the report then states the landing it really got.
     const problem = early.plan.optsIn ? placeEarlyBlocks(early) : undefined;
     recordRowPlacementLandings(
       problem === undefined
@@ -622,7 +628,7 @@ function resolveSession(session: CaptureSession, component: HostCustomResult): v
     configurable: true,
   });
 
-  // S1: the host's own `Card style` line is extended IN PLACE here, before the providers' rows are
+  // The host's own `Card style` line is extended IN PLACE here, before the providers' rows are
   // appended — the one moment the array is reachable, and the only place the two could be confused.
   // It never throws: an unreachable line records the `separate` mode and leaves the fallback
   // provider to draw the shell API's own line on this same build. The early path extends the same line
@@ -632,20 +638,20 @@ function resolveSession(session: CaptureSession, component: HostCustomResult): v
     extendCardStyleLine(captured);
   }
 
-  // S1/S2: the host's own `Sections` rows now preview the shell API's sections too. Patched after the
+  // The host's own `Sections` rows now preview the shell API's sections too. Patched after the
   // splice, so the recorded indices describe the array the providers are about to join, and before
   // the rows are built: a shell API row's preview reads the patch lazily, at render time.
   patchSharedSections(captured);
 
   const built = buildRows(createRowContext(session.theme));
   state.lastFailures = built.failures;
-  // S4/S5: place each provider's block at the slot the ONE resolver names. The plan is computed
+  // Place each provider's block at the slot the ONE resolver names. The plan is computed
   // against the array as it is now and written in one in-place splice, so no insertion index can
   // drift. A host `choice.setting` pair is never split: every insertion point is a block boundary.
   const plan = planRowPlacement(captured, built.providers, built.blocks);
   recordObservedHostCategories(plan.hostCategories);
   if (!plan.optsIn) {
-    // No provider opted in: the pre-feature tail append, exactly (S6).
+    // No provider opted in: the tail append every build had before placements existed.
     if (built.rows.length > 0) captured.push(...built.rows);
     recordRowPlacementLandings([]);
   } else {
@@ -654,7 +660,7 @@ function resolveSession(session: CaptureSession, component: HostCustomResult): v
       recordRowPlacementLandings(plan.landings);
     } else {
       // The planned splice is refused (a read-only index, a frozen array): change nothing, leave
-      // the rows where the pre-feature path put them, and report the landing that really happened.
+      // the rows where the tail append put them, and report the landing that really happened.
       try {
         if (built.rows.length > 0) captured.push(...built.rows);
       } catch {
@@ -677,11 +683,11 @@ type LatePick =
  * The late decision: which array this factory's rows belong in, if any.
  *
  * The rule is the previous one — one row-like candidate is the menu, none means nothing was
- * captured, several are ambiguous and nothing is injected — with one refinement S18 needs: when
- * exactly ONE candidate proved itself the menu's rows at a `map` call (S20's proof), that array is
- * the menu by evidence, so a merely row-LIKE array mapped beside it does not make the target
- * ambiguous. Two proven arrays are ambiguous, and so are two unproven ones: the shell API still never
- * guesses between two arrays that both look like the menu.
+ * captured, several are ambiguous and nothing is injected — with one refinement: when exactly ONE
+ * candidate proved itself the menu's rows at a `map` call, that array is the menu by evidence, so a
+ * merely row-LIKE array mapped beside it does not make the target ambiguous. Two proven arrays are
+ * ambiguous, and so are two unproven ones: the shell API still never guesses between two arrays
+ * that both look like the menu.
  */
 function pickLateTarget(session: CaptureSession): LatePick {
   if (session.proven.length === 1) {
@@ -748,7 +754,7 @@ function removalReport(
   return detail === undefined ? counts : `${detail}; ${counts}`;
 }
 
-/** Why one index cannot receive a write, decided from its own descriptor (S14). */
+/** Why one index cannot receive a write, decided from its own descriptor. */
 function indexWriteProblem(
   array: readonly CustomizeRow[],
   index: number,
@@ -824,7 +830,7 @@ function removeTailTo(array: CustomizeRow[], start: number): string | undefined 
 }
 
 /**
- * S21: undo the mid-array insertions a rollback must remove, in reverse order.
+ * Undo the mid-array insertions a rollback must remove, in reverse order.
  *
  * Every identity is checked before anything is removed: a region the host has since rearranged is
  * left untouched, because removing a row the host wrote would be worse than leaving a shell API row
@@ -852,7 +858,7 @@ function removeInsertedRows(early: EarlyInjection): string | undefined {
 }
 
 /**
- * Remove exactly the rows this build appended, without writing a retained host index (S10).
+ * Remove exactly the rows this build appended, without writing a retained host index.
  *
  * The normal case is the unchanged array `original + rows`: shrinking `length` removes the tail
  * append and writes no element, so a retained read-only index is never touched and no hole can
@@ -981,7 +987,7 @@ function removeInjectedTail(early: EarlyInjection): string | undefined {
  * Three things were written and all three are undone in place, on the SAME array object the host
  * holds: the appended provider rows (removed from their tail segment, never by filtering identities),
  * the `Card style` values the provisional splice inserted into the host's own line, and the injection
- * marker. A retained index the build never changed is never written (S10); if the host moved the
+ * marker. A retained index the build never changed is never written; if the host moved the
  * appended rows the rollback reports that instead of guessing, but the marker still comes off.
  */
 function rollbackEarly(session: CaptureSession): void {
@@ -990,7 +996,7 @@ function rollbackEarly(session: CaptureSession): void {
   session.earlyInjection = undefined;
   const { array } = early;
 
-  // Every step is best effort and none may throw (E10): the host can freeze, seal or proxy its array
+  // Every step is best effort and none may throw: the host can freeze, seal or proxy its array
   // between our push and this rollback, and a rollback that threw would replace the host's own error
   // and skip the steps after it. An array we cannot restore is left as the host made it.
   const insertProblem = removeInsertedRows(early);
@@ -1031,11 +1037,11 @@ function rollbackEarly(session: CaptureSession): void {
 }
 
 /**
- * Observe one `map` call on a row-like array (S18, S20).
+ * Observe one `map` call on a row-like array.
  *
  * The proof runs on EVERY call — never latched to the first one, because the host may map its rows
- * to labels before the constructor maps them to categories (JD-A-002). An array that proves itself
- * is remembered as such, and the provisional push happens at most once per build.
+ * to labels before the constructor maps them to categories. An array that proves itself is
+ * remembered as such, and the provisional push happens at most once per build.
  */
 function observeRowMap(
   session: CaptureSession,
@@ -1068,8 +1074,8 @@ function endOfCategory(array: CustomizeRow[], category: string): number {
 }
 
 /**
- * S21: put the rows of a page that its provider asked to open where they belong, and return the
- * writes it made.
+ * Put the rows of a page that its provider asked to open where they belong, and return the writes it
+ * made.
  *
  * The order of this array is the order of the menu's pages: the host derives `categories` from
  * `options.rows.map(row => row.category)` (`lib/visual-customize-view.ts:387`), and `new Set(...)`
@@ -1078,9 +1084,9 @@ function endOfCategory(array: CustomizeRow[], category: string): number {
  * after the LAST row of that page, whatever else follows it.
  *
  * Per CATEGORY, never per block: a block's rows may each declare their own `category`
- * (`src/rows.ts:326-338`), and moving a whole block would drag the first appearance of unrelated
+ * (`./rows.ts`), and moving a whole block would drag the first appearance of unrelated
  * pages to the new index. Only the rows of the page being placed move; the block's other rows keep
- * the pre-feature tail order.
+ * the tail order.
  *
  * A page opened by two providers is placed once, by the lowest provider id — the same tiebreak every
  * other tie in the contract uses — so the same registrations in any order draw the same menu. A page
@@ -1126,7 +1132,7 @@ function insertBuiltRows(
 
 
 /**
- * S18: give a brand-new page to the view before it fixes its page list — provisionally (S20).
+ * Give a brand-new page to the view before it fixes its page list — provisionally.
  *
  * The view computes `categories` once, in its constructor, from `options.rows.map(...)`
  * (`lib/visual-customize-view.ts:387`). A row that joins an EXISTING page is visible after a late
@@ -1136,8 +1142,8 @@ function insertBuiltRows(
  *
  * Everything here is recorded so `rollbackEarly` can undo it: the append index, the rows by
  * identity, and the `Card style` splice. The mapper is also run over the rows about to be appended,
- * before they are pushed, so the host's own `map` can never throw because of a shell API row
- * (JD-A-003) — if it would, nothing is appended and the late path behaves exactly as before.
+ * before they are pushed, so the host's own `map` can never throw because of a shell API row — if
+ * it would, nothing is appended and the late path behaves exactly as before.
  */
 function injectProvisionalRows(
   session: CaptureSession,
@@ -1154,18 +1160,18 @@ function injectProvisionalRows(
   let cardStyle: EarlyCardStyleSplice | undefined;
   let sectionPreview: SharedSectionsPatch | undefined;
   try {
-    // S1, same ordering as the late path: the host's own line is extended before the providers'
+    // Same ordering as the late path: the host's own line is extended before the providers'
     // rows are appended (the fallback provider's contribution depends on that order). The splice is
     // NOT idempotent, so it happens once per menu build.
     if (!session.extendedCardStyle) {
       session.extendedCardStyle = true;
       cardStyle = extendCardStyleProvisional(array);
     }
-    // S1/S2: the host's `Sections` rows are patched BEFORE the host's own `map` reads this array,
+    // The host's `Sections` rows are patched BEFORE the host's own `map` reads this array, so the
     // so the list it previews already names the shell API's sections. Undone with everything else.
     sectionPreview = patchSharedSections(array);
     const built = buildRows(createRowContext(session.theme));
-    // S4/S5: the provisional placement uses the same plan as the late path, computed against the
+    // The provisional placement uses the same plan as the late path, computed against the
     // array BEFORE the host's own `map` reads it. A brand-new page is already in the array, so the
     // host's `new Set(...)` sees it; an existing page gets its `start`/`after` slots at the block
     // boundaries the resolver named.
@@ -1177,16 +1183,16 @@ function injectProvisionalRows(
     ) {
       // The host's own `map` would meet a row it cannot derive a page for. Nothing is written: the
       // splice and the preview patch go back too, and the late path handles this array exactly as it
-      // did before S18.
+      // did on its own.
       undoSharedSections(sectionPreview);
       undoCardStyleSplice(array, cardStyle);
       session.extendedCardStyle = false;
       return;
     }
     const original = [...array];
-    // S21: the rows of a page a provider placed go in BEFORE the host's own `map` reads this array,
+    // The rows of a page a provider placed go in BEFORE the host's own `map` reads this array,
     // so its `new Set(...)` derives the page in the requested position; every other row is appended
-    // in the pre-feature tail order. Both writes are recorded, because the rollback below has to undo
+    // in the tail order. Both writes are recorded, because the rollback below has to undo
     // them and a mid-array insert is not a tail.
     const placed = built.rows.length > 0
       ? insertBuiltRows(array, built)
@@ -1243,7 +1249,7 @@ function undoCardStyleSplice(array: CustomizeRow[], splice: EarlyCardStyleSplice
 }
 
 /**
- * The proof that qualifies an array for the early injection (S20).
+ * The proof that qualifies an array for the early injection.
  *
  * The host's own mapper is run exactly as `Array.prototype.map` would run it — same `this`, element,
  * index and array, and nothing else — over:
@@ -1285,7 +1291,7 @@ function provesCategoryMap(
 /**
  * The mapper, run over only the rows this injection inserts — at the index they will have in
  * `planned`, so a mapper that throws on a shell API row (or would put one in the wrong page) never
- * meets one in the host's own `map` call (JD-A-003). The host's own rows are already proved.
+ * meets one in the host's own `map` call. The host's own rows are already proved.
  */
 function provesPlannedRows(
   callback: unknown,
@@ -1308,7 +1314,7 @@ function provesPlannedRows(
   }
 }
 
-/** The page the view would derive for a row: `row.category ?? "Settings"` (`:387`). */
+/** The page the view would derive for a row: `row.category ?? "Settings"`. */
 function expectedCategory(row: CustomizeRow): string {
   return row.category ?? HOST_DEFAULT_CATEGORY;
 }

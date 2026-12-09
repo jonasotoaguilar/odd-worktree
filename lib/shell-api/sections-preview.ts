@@ -1,14 +1,13 @@
 /**
- * The shared `Sections` preview (S1, S2, S4).
+ * The shared `Sections` preview.
  *
  * The host draws ONE preview for every `Sections` row: a title naming that row (`Sections · rdd
  * shown`) and a sample listing the sections active under its hypothetical (`[changes] [rdd]
  * [agents] [todo] [usageCost]`), computed from its own `visual.visibility`
  * (`extensions/gentle-shell.ts:3522-3524`). That list is closed to a shell API section: the host
  * validates `visual-customization.json` against its own key list, so a key the shell API added cannot
- * live there (`./visibility.ts`). Left alone, a section registered through `registerSection`
- * therefore never appeared in the shared list — the shell API's rows drew a picture of the card
- * instead, which is the defect this module fixes.
+ * live there (`./visibility.ts`). Left alone, a section registered through `registerSection` would
+ * therefore never appear in the shared list, and its rows would draw a picture of the card instead.
  *
  * Two halves, one list:
  *
@@ -20,7 +19,7 @@
  *   same merged list, with THIS row's hypothetical applied to its own section (a `shown` row lists
  *   it, a `hidden` row does not) on top of the persisted state of the rest.
  *
- * The base list is the host's, honestly borrowed (L6): the ORIGINAL `preview()` of a host row whose
+ * The base list is the host's, honestly borrowed: the ORIGINAL `preview()` of a host row whose
  * `current()` is `true` renders the persisted state, so its sample IS the base. Nothing here reads
  * or reinterprets `visual.visibility`, and a wrapper is never asked for a base — that would append
  * the shell API's labels twice. With no host `Sections` row in the array the base is the host's own
@@ -29,7 +28,7 @@
  * Nothing here may throw into the menu: a host preview that throws, a row that cannot be copied and
  * a frozen array all leave the host's own drawing in place and lose only the shell API's labels.
  *
- * This module is internal: `src/index.ts` does not re-export it.
+ * This module is internal: `./index.ts` does not re-export it.
  */
 
 import { snapshotSections } from "./bus.ts";
@@ -129,7 +128,7 @@ export function undoSharedSections(patch: SharedSectionsPatch | undefined): void
   if (lastPatch === patch) lastPatch = undefined;
 }
 
-/** Test-only seam; deliberately not re-exported from `src/index.ts`. */
+/** Test-only seam; deliberately not re-exported from `./index.ts`. */
 export function resetSharedSectionsPreviewForTests(): void {
   lastPatch = undefined;
 }
@@ -236,8 +235,8 @@ function safeSectionLabels(): string[] {
 
 /**
  * Run the host's own preview exactly as the host would, and reject anything that is not its shape.
- * There is no "this row has no preview" path to take: every row the shell API builds carries one (S7)
- * and a host `Sections` row is recognised by having a callable one (`isHostSectionsRow`). A preview
+ * There is no "this row has no preview" path to take: every row the shell API builds carries one, and
+ * a host `Sections` row is recognised by having a callable one (`isHostSectionsRow`). A preview
  * that THROWS — or answers something that is not `{ title, sample }` — stays a fallback, because the
  * menu must never break on one row.
  */

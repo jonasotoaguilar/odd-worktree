@@ -1,6 +1,5 @@
 /**
- * The process-global bus: providers (docs/architecture.md §7, docs/contract.md §1, §5), sidebar
- * sections (the sidebar spec's S1, S2) and transcript transforms (this feature's S1).
+ * The process-global bus: providers, sidebar sections and transcript transforms.
  *
  * Pi loads every extension through its own jiti loader with `moduleCache: false`, so module
  * scope is per-copy and cannot hold shared state. The registration lists therefore live on
@@ -14,13 +13,12 @@
  * by a copy that predates it, so a provider list already in flight is kept. The same holds for
  * `cardStyles` and `transforms`.
  *
- * The key is the shell API's own; it is NOT the hook registry key
- * `Symbol.for("gentle-pi.customize-row-providers")`, which belongs to the host (S4/T5), and it
- * is not the host's rail key `Symbol.for("gentle-pi.experimental-sidebar.state")`.
+ * The key is the shell API's own; it is NOT the host's hook-registry key
+ * `Symbol.for("gentle-pi.customize-row-providers")`, and it is not the host's rail key
+ * `Symbol.for("gentle-pi.experimental-sidebar.state")`.
  *
- * This module is internal. `src/index.ts` re-exports `registerRows` and `snapshotProviders`
- * but never `resetBusForTests`; the section equivalents stay internal until the public surface is
- * decided.
+ * This module is internal. `./index.ts` re-exports `registerRows` and `snapshotProviders`
+ * but never `resetBusForTests`; the section, card-style and transform equivalents stay internal.
  */
 
 import { HOST_CARD_STYLE_VALUES, RESERVED_CARD_STYLE_IDS } from "./card-style-line.ts";
@@ -76,9 +74,9 @@ interface BusState {
   placementRejections: SectionPlacementRejection[];
   /** Row providers that asked for a `placement` the shell API cannot honour; one per live `id`. */
   rowPlacementRejections: RowPlacementRejection[];
-  /** The ACTUAL landing each row provider got in the last menu build (S5). */
+  /** The ACTUAL landing each row provider got in the last menu build. */
   rowPlacementLandings: RowPlacementLandingRecord[];
-  /** The host's own category names as the last capture observed them (T2 writes this). */
+  /** The host's own category names as the last capture observed them. */
   observedHostCategories?: string[];
 }
 
@@ -103,7 +101,7 @@ function bus(): BusState {
     // its live providers and gains the section list in place, so two copies always agree.
     if (!Array.isArray(existing.sections)) existing.sections = [];
     // Same for card styles: an older copy's bus gains the list instead of being replaced, so a
-    // style registered through one copy is visible to every other (S12, determinism).
+    // style registered through one copy is visible to every other.
     if (!Array.isArray(existing.cardStyles)) existing.cardStyles = [];
     // And for transforms: a copy that predates the pipeline keeps its live registrations and gains
     // the list, so the wrapper another copy installed sees what this copy registered.
@@ -143,8 +141,8 @@ function bus(): BusState {
  */
 export function registerRows(provider: RowProvider): () => void {
   // Attribution is a wrapper, not part of the store: the plugin gets ONE INTEGRATIONS line from any
-  // number of registrations (`./plugin-lines.ts`, I1), and `registerRowsStored` keeps doing exactly
-  // what it did — including throwing a plugin's invalid id back at it.
+  // number of registrations (`./plugin-lines.ts`), and `registerRowsStored` still does the storing —
+  // including throwing a plugin's invalid id back at it.
   return attributeRegistration("rows", provider, undefined, () => {
     assertProviderIdIsFree(provider);
     return registerRowsStored(provider);
@@ -153,7 +151,7 @@ export function registerRows(provider: RowProvider): () => void {
 
 /**
  * Register one of THIS package's own providers: the same store, the same attribution, without the
- * reservation check below. Internal — `src/index.ts` does not export it, so a plugin cannot reach it.
+ * reservation check below. Internal — `./index.ts` does not export it, so a plugin cannot reach it.
  */
 export function registerShellApiRows(provider: RowProvider): () => void {
   return attributeRegistration("rows", provider, undefined, () => registerRowsStored(provider));
@@ -172,10 +170,12 @@ export function registerShellApiRows(provider: RowProvider): () => void {
  */
 const RESERVED_ROW_PROVIDER_IDS: ReadonlySet<string> = new Set([
   // The literals of `SECTION_ROWS_PROVIDER_ID`, `CARD_STYLE_ROWS_PROVIDER_ID`,
-  // `TOOL_DESIGN_ROWS_PROVIDER_ID` and `MESSAGE_DESIGN_ROWS_PROVIDER_ID`. Spelled here because those
+  // `CARD_STYLE_SWITCH_ROWS_PROVIDER_ID`, `TOOL_DESIGN_ROWS_PROVIDER_ID` and
+  // `MESSAGE_DESIGN_ROWS_PROVIDER_ID`. Spelled here because those
   // modules import THIS one, so importing their constants would close a cycle.
   "shell-api.sections",
   "shell-api.card-styles",
+  "shell-api.card-style-switch",
   "shell-api.tool-designs",
   "shell-api.message-designs",
 ]);
@@ -191,7 +191,7 @@ function assertProviderIdIsFree(provider: RowProvider): void {
 }
 
 /**
- * `Keymaps` is the host's own interaction (S15), not one of its setting pages: its rows capture the
+ * `Keymaps` is the host's own interaction, not one of its setting pages: its rows capture the
  * next key press, write `keymaps.json` and get a category footer that promises `Enter assign`
  * (`lib/keymaps-customize.ts:49-68`, `lib/visual-customize-view.ts:40`). A plugin row there would be
  * advertised as an assignable binding and could never honour it, so the page is reserved and the
@@ -217,8 +217,8 @@ function assertRowProviderCategory(provider: RowProvider): void {
 function registerRowsStored(provider: RowProvider): () => void {
   assertRowProviderCategory(provider);
   // A row `placement` the shell API cannot honour is reported and IGNORED, never thrown: refusing the
-  // whole provider over it would cost the user its rows. It lands at the end, which is the
-  // historical default (S5).
+  // whole provider over it would cost the user its rows. It lands at the end, the place a provider
+  // that names no placement gets.
   const placementFault = rowPlacementProblem(provider.placement);
   if (placementFault === undefined) clearRowPlacementRejection(provider.id);
   else {
@@ -258,7 +258,7 @@ export function snapshotProviders(): RowProvider[] {
 
 /**
  * Test-only seam: empties the process-global bus in place. Deliberately not re-exported from
- * `src/index.ts`, so it is unreachable from the package's public entry.
+ * `./index.ts`, so it is unreachable from the package's public entry.
  */
 export function resetBusForTests(): void {
   const state = bus();
@@ -271,7 +271,7 @@ export function resetBusForTests(): void {
 /**
  * Record the host's own category names as the last capture observed them, so the diagnostics record can
  * resolve a row placement against the pages the host really built. The capture backend is the
- * writer (T2); a caller can pass the set in any order, because `resolveRowPlacements` normalizes it.
+ * writer; a caller can pass the set in any order, because `resolveRowPlacements` normalizes it.
  */
 export function recordObservedHostCategories(categories: readonly string[]): void {
   bus().observedHostCategories = categories.filter(
@@ -284,7 +284,7 @@ export function observedHostCategories(): string[] {
   return [...(bus().observedHostCategories ?? [])];
 }
 
-/** One row provider's block: where it asked to sit and where it really lands (S1–S3, S5). */
+/** One row provider's block: where it asked to sit and where it really lands. */
 export interface RowPlacementResolution {
   provider: RowProvider;
   /** The category whose page carries this block. */
@@ -298,7 +298,7 @@ export interface RowPlacementResolution {
 }
 
 /**
- * A row `placement` the shell API cannot honour, kept verbatim so the author can find it (S5). The
+ * A row `placement` the shell API cannot honour, kept verbatim so the author can find it. The
  * provider still registers — a field the shell API can ignore must never cost the whole block — and
  * it is placed at the end, which is what the diagnostics record says next to this record.
  */
@@ -310,7 +310,7 @@ export interface RowPlacementRejection {
   reason: string;
 }
 
-/** Where one provider block REALLY landed in the last menu build (S5), not where it asked to sit. */
+/** Where one provider block REALLY landed in the last menu build, not where it asked to sit. */
 export interface RowPlacementLandingRecord {
   providerId: string;
   /** The row's actual category, which may differ from the provider's declared one. */
@@ -376,7 +376,7 @@ export function getRowPlacementRejections(): RowPlacementRejection[] {
   return bus().rowPlacementRejections.map((rejection) => ({ ...rejection }));
 }
 
-/** Record the ACTUAL landings of one menu build, so the report never repeats a skipped plan (S5). */
+/** Record the ACTUAL landings of one menu build, so the report never repeats a skipped plan. */
 export function recordRowPlacementLandings(
   landings: readonly RowPlacementLandingRecord[],
 ): void {
@@ -478,7 +478,7 @@ function rowDirectPlacement(
   };
 }
 
-/** A provider id compare: UTF-16 code units, never a locale collation (S2). */
+/** A provider id compare: UTF-16 code units, never a locale collation. */
 function compareProviderIds(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
@@ -491,7 +491,7 @@ function sortableRowOrder(provider: RowProvider): number | undefined {
     : undefined;
 }
 
-/** The S2 order inside one slot: finite `order` first, ascending, then every tie by `id`. */
+/** The order inside one slot: finite `order` first, ascending, then every tie by `id`. */
 function compareRowProviders(a: RowProvider, b: RowProvider): number {
   const orderA = sortableRowOrder(a);
   const orderB = sortableRowOrder(b);
@@ -506,24 +506,24 @@ function compareRowProviders(a: RowProvider, b: RowProvider): number {
 }
 
 /**
- * Every row block's landing, grouped by category and in DRAW order (S1–S3, S5): the answer both the
- * capture backend and the diagnostics record read, so a report and a menu cannot disagree.
+ * Every row block's landing, grouped by category and in DRAW order: the answer both the capture
+ * backend and the diagnostics record read, so a report and a menu cannot disagree.
  *
  * Pure by construction: it takes the registrations and the host's categories, and nothing else.
  * Where a block goes is decided from those two lists alone, never from the order the plugins loaded
  * in:
  *
  * - within one slot, providers with a finite `order` come first, ascending, then the rest, and ties
- *   are broken by `id` compared as UTF-16 code units (S2) — the input order does not matter;
- * - placement is resolved WITHIN the category a block actually belongs to (S4): `categoriesByProvider`
+ *   are broken by `id` compared as UTF-16 code units — the input order does not matter;
+ * - placement is resolved WITHIN the category a block actually belongs to: `categoriesByProvider`
  *   lets the capture pass the rows' real categories (`row.category ?? provider.category`), so a
  *   provider contributing to two categories is one block in each; `start` is before that category's
  *   first row, `end` after its own rows, and every provider id is a slot whose followers draw right
  *   after its block, so chains resolve transitively and several providers asking for the same `X`
- *   form one block (S3);
+ *   form one block;
  * - a cycle, a provider after itself, an unknown id, an anchor in another category, and `start` or
  *   `after` in a category the host did not build all fall back to `"end"` with a reason — never a
- *   throw, never a vanished block (S5);
+ *   throw, never a vanished block;
  * - `hostCategories` is a SET: it is deduplicated and sorted by UTF-16 code units, so a caller
  *   cannot make the answer depend on how it collected the list.
  */
@@ -636,28 +636,13 @@ function rowCycleMembers(
   return [...members];
 }
 
-/**
- * Register a sidebar section and return a disposer that removes exactly that section.
- *
- * Same entry discipline as `registerRows`, because a plugin author should not have to learn two:
- *
- * - A second registration with an existing `id` replaces the previous one *in place*, so the
- *   section keeps the position its registration earned (ordering is computed in
- *   `snapshotSections`, so a replacement that changes `order` moves the section on the next read).
- * - The returned disposer removes only the registration it created: after a same-id replacement the
- *   replaced section's disposer is a no-op instead of removing the replacement, and calling a
- *   disposer twice does nothing the second time.
- *
- * The disposer removes the section from the rail and from `Sections` together, because both surfaces
- * are built from this one registration.
- */
 /** Ids that collide with `Object.prototype` and therefore cannot be used as a plain-object key. */
 const RESERVED_REGISTRATION_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
  * An id is identity: it keys the ordering, the replacement and the persisted value. A bad id is a
  * plugin bug and is rejected with a clear error BEFORE anything is stored, so a rejected
- * registration can never half-register (B2). One rule for every surface, so a plugin author does
+ * registration can never half-register. One rule for every surface, so a plugin author does
  * not have to learn two.
  */
 function registrationIdProblem(id: unknown): string | undefined {
@@ -697,6 +682,21 @@ function assertRowLabel(kind: string, id: string, rowLabel: unknown): void {
   }
 }
 
+/**
+ * Register a sidebar section and return a disposer that removes exactly that section.
+ *
+ * Same entry discipline as `registerRows`, because a plugin author should not have to learn two:
+ *
+ * - A second registration with an existing `id` replaces the previous one *in place*, so the
+ *   section keeps the position its registration earned (ordering is computed in
+ *   `snapshotSections`, so a replacement that changes `order` moves the section on the next read).
+ * - The returned disposer removes only the registration it created: after a same-id replacement the
+ *   replaced section's disposer is a no-op instead of removing the replacement, and calling a
+ *   disposer twice does nothing the second time.
+ *
+ * The disposer removes the section from the rail and from `Sections` together, because both surfaces
+ * are built from this one registration.
+ */
 export function registerSection(section: SidebarSection): () => void {
   return attributeRegistration("section", section, "section", () => registerSectionStored(section));
 }
@@ -704,7 +704,7 @@ export function registerSection(section: SidebarSection): () => void {
 function registerSectionStored(section: SidebarSection): () => void {
   assertSectionId(section.id);
   assertRowLabel("section", section.id, section.rowLabel);
-  // The label is what a user reads, so it obeys the row-name shape before anything is stored (N8):
+  // The label is what a user reads, so it obeys the row-name shape before anything is stored:
   // `Music: now playing` is rejected here, reported by the diagnostics record, and never rewritten. A
   // DERIVED label cannot fail this check — derivation applies the same shape (`./row-labels.ts`).
   if (rejectRowName("section", section.id, "row label", sectionRowLabelText(section))) {
@@ -714,7 +714,7 @@ function registerSectionStored(section: SidebarSection): () => void {
   clearRowNameRejections("section", section.id);
   // A `placement` the shell API cannot honour is reported and IGNORED, never thrown: it names where the
   // card goes, and refusing the whole section over it would cost the user their card. It lands at the
-  // end, which is the historical default (S5).
+  // end, the place a section that names no placement gets.
   const placementFault = placementProblem(section.placement);
   if (placementFault === undefined) clearPlacementRejection(section.id);
   else {
@@ -739,7 +739,7 @@ function registerSectionStored(section: SidebarSection): () => void {
   };
 }
 
-/** One section's landing: where its block of rows hangs in the rail (S1–S3, S5). */
+/** One section's landing: where its block of rows hangs in the rail. */
 export interface SectionPlacementResolution {
   section: SidebarSection;
   /** What the plugin asked for, as a person reads it: `start`, `end`, `after "loon.news"`. */
@@ -755,7 +755,7 @@ export interface SectionPlacementResolution {
 }
 
 /**
- * A `placement` the shell API cannot honour, kept verbatim so the author can find it (S5). The section
+ * A `placement` the shell API cannot honour, kept verbatim so the author can find it. The section
  * still registers — a field the shell API can ignore must never cost the whole card — and it is placed
  * at the end, which is what the diagnostics record says next to this record.
  */
@@ -911,22 +911,21 @@ function directPlacement(section: SidebarSection, ids: ReadonlySet<string>): Dir
 }
 
 /**
- * Every section's landing, in DRAW order (S1–S3, S5): the answer both the renderer and
+ * Every section's landing, in DRAW order: the answer both the renderer and
  * the diagnostics record read, so a report and a frame cannot disagree.
  *
  * Pure by construction: it takes the registrations and the painted parts, and nothing else. Where a
  * block goes is decided from those two lists alone, never from the order the plugins loaded in:
  *
  * - within one slot, sections with a finite `order` come first, ascending, then the rest, and ties
- *   are broken by `id` compared as UTF-16 code units (S2) — the input order does not matter;
+ *   are broken by `id` compared as UTF-16 code units — the input order does not matter;
  * - `"start"` is one slot, each native part is one slot, `"end"` is one slot, and every section id
- *   is one slot: a section asking for `after` X joins X's slot and draws right after X (S3);
- * - a slot is resolved by render, never by registration (S5): an anchor that draws nothing keeps
+ *   is one slot: a section asking for `after` X joins X's slot and draws right after X;
+ * - a slot is resolved by render, never by registration: an anchor that draws nothing keeps
  *   its place, so hiding a section does not move its followers; a native part that is not painted
  *   falls forward to the next painted one, ending at `footer`; a cycle, a section after itself, or
  *   an anchor nobody registered falls back to `"end"` with a reason. `"end"` itself is the `footer`
- *   part, exactly as before this field existed: only `"start"` and a native anchor need to know
- *   which parts the host paints.
+ *   part: only `"start"` and a native anchor need to know which parts the host paints.
  *
  * `painted` is the parts the host actually paints this frame, in any order; it is normalized against
  * `RAIL_PARTS`, so a caller cannot make the rail order depend on how it collected the list.
@@ -979,8 +978,8 @@ export function resolveSectionPlacements(
     }
     if (anchor.kind === "end") {
       // After every native section, which IS the footer part: `{ after: "footer" }` and `"end"` are
-      // the same placement (S4), and a part that paints no frame draws none of our rows — exactly
-      // the rule this surface always had, so a rail whose footer is hidden loses nothing new.
+      // the same placement, and a part that paints no frame draws none of our rows, so a rail whose
+      // footer is hidden loses nothing to it.
       return { part: "footer", side: "after" };
     }
     if (anchor.kind === "section") {
@@ -990,14 +989,14 @@ export function resolveSectionPlacements(
         : landingOf(target.anchor);
     }
     // A native part: after its own rows when it is painted, otherwise the next painted slot after
-    // it, ending at `footer` (S5).
+    // it, ending at `footer`.
     if (paintedParts.includes(anchor.part)) return { part: anchor.part, side: "after" };
     const at = RAIL_PARTS.indexOf(anchor.part);
     const next = paintedParts.find((part) => RAIL_PARTS.indexOf(part) > at);
     return { part: next ?? "footer", side: "after" };
   };
 
-  // The blocks, in the S2 order the input already carries: one list per anchor.
+  // The blocks, in the order the input already carries: one list per anchor.
   const groups = new Map<string, SidebarSection[]>();
   for (const section of sections) {
     const anchor = anchors.get(section.id)?.anchor ?? { kind: "end" };
@@ -1088,7 +1087,7 @@ function cycleMembers(
   return [...members];
 }
 
-/** A section id compare: UTF-16 code units, never a locale collation (S2). */
+/** A section id compare: UTF-16 code units, never a locale collation. */
 function compareSectionIds(a: string, b: string): number {
   if (a === b) return 0;
   return a < b ? -1 : 1;
@@ -1096,7 +1095,7 @@ function compareSectionIds(a: string, b: string): number {
 
 /**
  * The rendering order of every registered section: those with an `order` first, ascending, then the
- * rest, and every tie broken by `id` compared as UTF-16 code units (S2).
+ * rest, and every tie broken by `id` compared as UTF-16 code units.
  *
  * The registration index is deliberately NOT part of the sort. The same set of registrations has to
  * draw the same rail in any load order — a user's sidebar must not depend on which plugin Pi
@@ -1130,7 +1129,7 @@ function sortableSectionOrder(section: SidebarSection): number | undefined {
 /**
  * Test-only seam for the section list only, so a provider test and a section test do not clear
  * each other's registrations. Like `resetBusForTests`, it is deliberately not re-exported from
- * `src/index.ts`. The placement rejections go with it: they describe the same registrations.
+ * `./index.ts`. The placement rejections go with it: they describe the same registrations.
  */
 export function resetSectionsForTests(): void {
   bus().sections.length = 0;
@@ -1157,7 +1156,7 @@ function assertCardFrame(id: string, frame: unknown): void {
     if (typeof (frame as Record<string, unknown>)[member] !== "function") {
       throw new Error(
         `odd-worktree: invalid card style ${JSON.stringify(id)}: frame.${member} must be a ` +
-          "function. A style draws chrome and nothing else (S2).",
+          "function. A style draws chrome and nothing else.",
       );
     }
   }
@@ -1173,7 +1172,7 @@ function assertCardStyleLabel(id: string, label: unknown): void {
 }
 
 /**
- * The label is what the user sees, so two styles showing the same text cannot be told apart (S13).
+ * The label is what the user sees, so two styles showing the same text cannot be told apart.
  *
  * Rejected before anything is stored: an equal label of another REGISTERED style (the same id
  * re-registering keeps its own label, because it replaces itself) and any of the host's own values,
@@ -1202,7 +1201,7 @@ function assertCardStyleLabelIsDistinct(style: CardStyleRegistration): void {
 }
 
 /**
- * Register a card style and return a disposer that removes exactly that style (S1, S12).
+ * Register a card style and return a disposer that removes exactly that style.
  *
  * Same entry discipline as providers and sections, because a plugin author should not have to learn
  * two:
@@ -1213,7 +1212,7 @@ function assertCardStyleLabelIsDistinct(style: CardStyleRegistration): void {
  * - The returned disposer removes only the registration it created: after a same-id replacement the
  *   replaced style's disposer is a no-op instead of removing the replacement, and calling a
  *   disposer twice does nothing the second time.
- * - Validation happens BEFORE anything is stored (id, label, both frames), so a rejected style
+ * - Validation happens BEFORE anything is stored (id, label, frame, row label), so a rejected style
  *   never half-registers and never reaches a menu build.
  */
 export function registerCardStyle(style: CardStyleRegistration): () => void {
@@ -1235,7 +1234,7 @@ function registerCardStyleStored(style: CardStyleRegistration): () => void {
   assertCardStyleLabelIsDistinct(style);
   assertRowLabel("card style", style.id, style.rowLabel);
   // Same rule, same place in the sequence: a row label that breaks the row-name shape is rejected
-  // before the style is stored, and the diagnostics record reports the string and the rule (N8).
+  // before the style is stored, and the diagnostics record reports the string and the rule.
   if (rejectRowName("card style", style.id, "row label", cardStyleRowLabelText(style))) {
     return () => {};
   }
@@ -1258,7 +1257,7 @@ function registerCardStyleStored(style: CardStyleRegistration): () => void {
 }
 
 /**
- * Every registered style, in the order its values appear on the line (S12): styles with an `order`
+ * Every registered style, in the order its values appear on the line: styles with an `order`
  * first, ascending, then those without, in registration order.
  *
  * Both halves are computed from the registration list, never from `Map` iteration: the sort is on
@@ -1284,7 +1283,7 @@ export function snapshotCardStyles(): CardStyleRegistration[] {
 /**
  * Test-only seam for the card style list only, so a style test and a section test do not clear each
  * other's registrations. Like `resetBusForTests`, it is deliberately not re-exported from
- * `src/index.ts`.
+ * `./index.ts`.
  */
 export function resetCardStylesForTests(): void {
   bus().cardStyles.length = 0;
@@ -1309,13 +1308,13 @@ function assertTransformFunction(id: string, transform: unknown): void {
     throw new Error(
       `odd-worktree: invalid transform ${JSON.stringify(id)}: transform must be a function `
         + `of (lines, ctx) that returns the lines to draw. A transform rewrites rows; the shell API `
-        + `clips them, isolates its throw and records it in the diagnostics record (S1).`,
+        + `clips them, isolates its throw and records it in the diagnostics record.`,
     );
   }
 }
 
 /**
- * Register a transcript transform and return a disposer that removes exactly that transform (S1).
+ * Register a transcript transform and return a disposer that removes exactly that transform.
  *
  * Same entry discipline as providers, sections and card styles, because a plugin author should not
  * have to learn two:
@@ -1356,7 +1355,7 @@ function registerTransformStored(transform: TranscriptTransform): () => void {
 }
 
 /**
- * Every registered transform, in pipeline order (S2): transforms with an `order` first, ascending,
+ * Every registered transform, in pipeline order: transforms with an `order` first, ascending,
  * then those without, in registration order.
  *
  * Both halves are computed from the registration list, never from `Map` iteration: the sort is on
@@ -1382,7 +1381,7 @@ export function snapshotTransforms(): TranscriptTransform[] {
 /**
  * Test-only seam for the transform list only, so a transform test and a section test do not clear
  * each other's registrations. Like `resetBusForTests`, it is deliberately not re-exported from
- * `src/index.ts`.
+ * `./index.ts`.
  */
 export function resetTransformsForTests(): void {
   bus().transforms.length = 0;

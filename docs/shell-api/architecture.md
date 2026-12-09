@@ -323,7 +323,7 @@ so a glyph must live inside the text and colour belongs to the host (`lib/shell-
 Because the host has no notion of "a plugin", the shell API owns exactly one key per plugin
 (`lib/shell-api/plugin-lines.ts`). Attribution needs no configuration from the author: every registration in
 `lib/shell-api/bus.ts` goes through `attributeRegistration`, which reads the calling module from the stack
-once per registration (the first frame outside this package's `src/`), walks up from it to the
+once per registration (the first frame outside `lib/shell-api/`), walks up from it to the
 nearest `package.json` with a non-empty `name`, and caches BOTH the answer and the plugin identity it
 implies per module. The identity is the package root — so every module in that package is the same
 plugin — or the registering module when no package owns it. Four outcomes: another package (a
@@ -376,7 +376,7 @@ diagnostics stop reporting `hook`.
 | --- | --- |
 | `lib/shell-api/index.ts` | the plugin-facing API: `registerRows`, `registerSection`, `registerCardStyle`, `registerTransform`, `registerToolDesign`, `resolveToolDesignSelection`, `createStore`, `STORE_SCHEMA_VERSION`, `VERSION`, `shellApi`, `isShellApi`, `onShellApi`, `SHELL_READY_EVENT`, types; importing it also publishes the handshake through `./api.ts` |
 | `lib/shell-api/api.ts` | the runtime handshake: the one `Symbol.for` slot, the frozen published object, the shape gate, `shellApi()`, `onShellApi` and the `odd-worktree:shell-ready` announcement |
-| `lib/shell-api/extension.ts` | the Pi-side entry the package's own extension calls: `session_start` arming (rows + sidebar widget), the `Sections` provider, the notice flush, and the two own-voice notices when `gentle-pi` is missing or the slot is foreign |
+| `lib/shell-api/extension.ts` | the shell API's Pi-side entry, imported by the core extension (`extensions/odd-worktree-tools.ts`): `session_start` arming (rows + sidebar widget), the `Sections` provider, the notice flush, the `odd-worktree:shell-ready` announcement, and the two own-voice notices when `gentle-pi` is missing or the slot is foreign. Each of the other fifteen entries imports `lib/shell-api/api.ts` alone, which publishes the slot and arms nothing |
 | `lib/shell-api/arm.ts` | backend selection and the arm result |
 | `lib/shell-api/capture.ts` | the single `Array.prototype.map` patch, the captured array, and the provisional placement/rollback |
 | `lib/shell-api/hook.ts` | the host-registry probe and the one fan-out provider; it has no host array, so it orders by `order`/`id` and reports that host-relative placement could not be honoured |
@@ -393,8 +393,8 @@ diagnostics stop reporting `hook`.
 | `lib/shell-api/config.ts`, `lib/shell-api/types.ts` | config-home resolution; the row, provider and context types |
 
 The table lists the spine. The families below are described where they are owned: the
-card-style modules (`src/card-style-*.ts`, `lib/shell-api/repaint.ts`) in §14, the transform pipeline
-(`lib/shell-api/transform-pipeline.ts`) in §15, and the tool-design bus (`src/tool-design-*.ts`,
+card-style modules (`lib/shell-api/card-style-*.ts`, `lib/shell-api/repaint.ts`) in §14, the transform pipeline
+(`lib/shell-api/transform-pipeline.ts`) in §15, and the tool-design bus (`lib/shell-api/tool-design-*.ts`,
 `lib/shell-api/plugin-lines.ts`, `lib/shell-api/row-origin.ts`) in §16. The remaining seams are documented against the
 surface they serve: the section preview patch (`lib/shell-api/sections-preview.ts`) in
 [contract.md](contract.md) §11, and the required-host check with its notices (`lib/shell-api/presence.ts`,
@@ -428,7 +428,7 @@ one interception, one place that reports why nothing appeared.
   `parts.get(key).render(inner)` for `todo, jobs, agents, footer` (`SHEET_ORDER`,
   `lib/shell-panel.ts:125-150`). Because the wrapper IS the map's value, the sheet paints the
   shell API's rows with no extra work and no second interception — pinned by
-  `tools/shell-api/section-placement-rail.test.ts`, which renders the map values exactly the way that loop does.
+  `tests/shell-api/section-placement-rail.test.ts`, which renders the map values exactly the way that loop does.
 - A part's cards come from `cardGroups` (`:392-410`) fed into `sectionCardRows` (`:35-44`), which
   is why a wrapped rail can look native: the host draws the frame, we supply rows and ranges.
 - The status sections (`CHANGES`, `STATS`, `INTEGRATIONS`) are built inline in a closure
@@ -496,7 +496,7 @@ LOOKS for them on every object it is handed — the rail part, the Pi theme, the
 state — uses them when they are found, and otherwise draws with the port. `getPanelReport()` keeps what was
 looked for, what was found, and whether a theme had arrived; when the answer is `fallback` it also
 carries the gap, so "the card does not look native" always has
-an answer. `tools/shell-api/section-panel.test.ts` transcribes the host's own functions and compares bytes, which
+an answer. `tests/shell-api/section-panel.test.ts` transcribes the host's own functions and compares bytes, which
 is what makes "byte-identical fallback" a claim a test enforces instead of a comment.
 
 ### Width: the one thing a contributed row can cost (N17–N20)
@@ -515,7 +515,7 @@ clusters charged as a whole (`:255-258`). `lib/shell-api/section-panel.ts` fits,
 `lib/shell-api/sidebar-render.ts` clips an author's plain row with it, so a row fitted to `N` is `N` columns to
 the host — the padded rows the host's own parts return (`renderPanelRow` → `fitPanelLine`,
 `lib/shell-panel.ts:31-40,78-80`) and the shell API's are the same rule, matched rather than chosen.
-`tools/shell-api/rail-width.test.ts` models the rail path and pins both halves; `getSectionFrameWidth()` keeps
+`tests/shell-api/rail-width.test.ts` models the rail path and pins both halves; `getSectionFrameWidth()` keeps
 `section width: <N> columns given, widest row <M>` in the record, so the next width bug is a
 number instead of a screenshot.
 
@@ -548,14 +548,14 @@ wholesale when that part renders (a part re-rendered inside one pass cannot doub
 lost every section loses its ranges), and an event whose width is not the width those ranges were
 drawn at is declined rather than mapped onto a stale offset. The failure list kept in the record
 stays PASS-scoped: it is the one thing a new pass still resets. Pinned by
-`tools/shell-api/rail-part-hits.test.ts` (the partial pass: click, hover, width, and the test seam's reset)
-beside `tools/shell-api/rail-width.test.ts` for the `given`/`widest` numbers.
+`tests/shell-api/rail-part-hits.test.ts` (the partial pass: click, hover, width, and the test seam's reset)
+beside `tests/shell-api/rail-width.test.ts` for the `given`/`widest` numbers.
 
 Because a part's frame now starts with our rows as well as ending with them, the event the HOST sees
 is translated: its own `y` (minus our before-block) for a host row, and `nativeLength` — one past its
 last row, where an appended row already sat before this feature — for one of ours. So a host row keeps
 reaching the host's handler with the host's own coordinate with a card above it, and the host still
-never claims a row it did not draw (S7). Pinned by `tools/shell-api/section-placement-rail.test.ts`.
+never claims a row it did not draw (S7). Pinned by `tests/shell-api/section-placement-rail.test.ts`.
 
 The hover claim uses the host's own published slot rather than a private channel: `SidebarState.hover`
 is declared as "shared across separately loaded extensions" (`lib/shell-sidebar.ts:31`), and
@@ -576,8 +576,8 @@ contributor FIRST, and falls through to the host when the contributor declines (
 `y` above), so the host still clears its own hover on our inert rows. Every other event keeps the
 host first, and the contributor is asked at most once. This cannot steal a host card's pointer: a host
 target only ever lives inside the host's own rows, which our ranges do not cover. Pinned by
-`tools/shell-api/sidebar-hover.test.ts` ("the host's own row keeps the pointer", "one click, one call") and
-`tools/shell-api/section-placement-rail.test.ts` (a host row under a contributed block), (`N12`, S7). Under tmux,
+`tests/shell-api/sidebar-hover.test.ts` ("the host's own row keeps the pointer", "one click, one call") and
+`tests/shell-api/section-placement-rail.test.ts` (a host row under a contributed block), (`N12`, S7). Under tmux,
 zellij or screen the host forwards no plain move events at all (`lib/shell-hover.ts`'s platform note),
 so hover cannot be checked there.
 
@@ -609,9 +609,9 @@ a native anchor the host does not paint falls forward to the next painted native
 footer; `"start"` with nothing painted falls back to the end. A malformed `placement` is refused at
 registration (`placement rejections:` in the report) and the card is placed at the end.
 
-Proven by `tools/shell-api/section-placement.test.ts` (the resolver alone: permutations, cycles, hidden and
+Proven by `tests/shell-api/section-placement.test.ts` (the resolver alone: permutations, cycles, hidden and
 unknown anchors, native anchors, id collisions, malformed values) and
-`tools/shell-api/section-placement-rail.test.ts` (the same answers through the fake host: cards before and after
+`tests/shell-api/section-placement-rail.test.ts` (the same answers through the fake host: cards before and after
 the host's rows, the fallbacks, the pointer, the sheet order, arm/disable on four parts).
 
 ### The `Sections` toggle names
@@ -696,8 +696,10 @@ key and `v1` is never mutated.
 
 ### First wins, and the publication announcement
 
-`lib/shell-api/api.ts` publishes at module load — importing `./extension.ts`, directly or through the package
-root — so the API exists as soon as the package has been loaded. A compatible object already in the
+`lib/shell-api/api.ts` publishes at module load, and every route into the package reaches it: the core
+entry through `./extension.ts`, the seven other entries directly, and a plugin that imports
+`lib/shell-api/index.ts`. Whichever entry Pi loads first therefore publishes the object, so the
+API exists as soon as the package has loaded at all. A compatible object already in the
 slot is kept and returned untouched. An incompatible one is left exactly where it is (never
 overwritten, deleted or reset); this copy's own object still works for registration and operates on
 the same process-global bus (§7).
@@ -717,9 +719,11 @@ separate on purpose:
 
 1. **the symbol** remains the only authority for *which* object to use (`isShellApi`, first wins);
 2. **`odd-worktree:shell-ready`** tells the process *when* a publication happened. It is emitted
-   from `announceShellReady` at the extension factory — the first moment `pi.events` exists —
-   exactly once per process (a `globalThis` flag like every other piece of process state, §7), and
-   never when the slot holds an incompatible payload, because there would be nothing to look at.
+   from `announceShellReady` in the core entry's factory (`lib/shell-api/extension.ts`, called from
+   `extensions/odd-worktree-tools.ts`) — the first moment that entry has `pi.events` — exactly once
+   per process (a `globalThis` flag like every other piece of process state, §7), and never when the
+   slot holds an incompatible payload, because there would be nothing to look at. The fifteen other
+   entries publish the slot at import and announce nothing.
 
 A listener never receives the API: it waits for the signal and reads the symbol again, so the gate,
 the first-wins rule and the "absent is absent" rule are unchanged. `onShellApi(handler, pi.events)`
@@ -904,7 +908,7 @@ T4 originally made `requestRepaint()` a full repaint — `tui.invalidate()` then
 real transcript that is the freeze the user reported: at 600 children the invalidate re-parses 300
 Markdown messages (730 ms for the frame against 21 ms without it) and the forced frame clears the
 screen and scrollback and rewrites the whole buffer (6.9 MB). Numbers and the exact scenario are in
-[contract.md](contract.md) §14, "What a switch costs"; `tools/shell-api/tool-design-cost.test.ts` bounds the
+[contract.md](contract.md) §14, "What a switch costs"; `tests/shell-api/tool-design-cost.test.ts` bounds the
 result by call counts — no tree invalidation, no prose re-parse, one differential frame, at most one
 selection read per card per frame — so the bound cannot flake on a busy machine. Nothing else was
 changed: the persisted selection is still read per card per frame (3.5 µs, measured) and adoption

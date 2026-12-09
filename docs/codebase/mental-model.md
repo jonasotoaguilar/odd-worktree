@@ -194,7 +194,7 @@ for each is in [`invariants.md`](invariants.md).
 | [5](invariants.md) | Deletion is git only: `git worktree remove <absolute path>`, branch kept. |
 | [6](invariants.md) | `/issues` keeps repository identity pinning, and refuses a mutation after the remote moves. |
 | [7](invariants.md) | `/issues` capabilities fail closed: anything but a literal `true` means no mutation. |
-| [8](invariants.md) | The package ships `assets`, `docs`, `extensions`, `lib`, `skills`, `tests` and `README.md` only: two skills, `image-generation` (which may carry its own `references/`, `assets/`, `hooks/` and Pillow-only `scripts/`) and `video-generation` (which carries its `NOTICE.md`, `references/`, `assets/` and `hooks/`, and no `scripts/`). |
+| [8](invariants.md) | The package ships `dist`, `assets`, `docs`, `skills` and `README.md` only — `dist/` being the build's compiled output of `lib/` and `extensions/`, reached by the two entries of `pi.extensions` (`./dist/extensions/*.mjs`, `./dist/extensions/*.js`) because a directory of `.mjs` entries is invisible to Pi's walk: two skills, `image-generation` (which may carry its own `references/`, `assets/`, `hooks/` and Pillow-only `scripts/`) and `video-generation` (which carries its `NOTICE.md`, `references/`, `assets/` and `hooks/`, and no `scripts/`). |
 | [9](invariants.md) | Fixed argv, never a shell string, with a bounded timeout; every npm install carries `--ignore-scripts`, the shared `<agent dir>/npm` prefix is detected and never rewritten, and the video frames reach ffmpeg through a temporary file. |
 | [10](invariants.md) | There is no worktree document: the path is the whole record. |
 | [11](invariants.md) | The listing is read-only and has no state. |

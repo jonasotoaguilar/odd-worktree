@@ -143,9 +143,13 @@ too (Node erases the types).
 | `tests/<module>/*.test.ts`, `tests/<module>/*.test.mts`, `tests/fixtures/`, `tests/_support/` | The test suites, one directory per module, all TypeScript, with their fixtures (`load-extension.ts`, `gh-*.json`, `gh-pr-*.json`) and the helper the image suites share (`redaction.ts`). 278 `*.test.ts` files and nine `*.test.mts` — the ones that load a module twice through distinct URLs — and no `.test.js` left. `npm test` collects every `tests/**/*.test.ts` and `*.test.mts` except `tests/shell-api` (215 files); `tests/shell-api` has its own script. |
 | `tests/shell-api/*.test.ts`, `tests/shell-api/*.test.mjs` | The shell API's own suite, run by `npm run test:shell-api` on the Node range `engines` declares, because it is TypeScript (CI: 22.x and 24.x). The `.mjs` files are tests like the rest, not runtime. |
 
-`package.json` ships `assets`, `docs`, `extensions`, `lib`, `skills`, `tests` and `README.md` and nothing else
-(invariant 8), and declares `pi.extensions: ["./extensions"]`, so a new entry needs no manifest
-change. There are no runtime `dependencies`; the three `@earendil-works/*` packages are peer dependencies the
+`package.json` ships `dist`, `assets`, `docs`, `skills` and `README.md` and nothing else
+(invariant 8): `dist/` is what `prepack` (`scripts/build-package.mjs`) compiles `lib/` and
+`extensions/` into, and the manifest declares
+`pi.extensions: ["./dist/extensions/*.mjs", "./dist/extensions/*.js"]`, so a new entry needs no
+manifest change — the two globs reach the emitted file whatever format its source has. A directory
+entry would not do: Pi's own walk accepts `.ts` and `.js` files only, so the sixteen `.mjs` entries
+would be discovered as nothing. There are no runtime `dependencies`; the three `@earendil-works/*` packages are peer dependencies the
 host provides, and the shell API is this package's own code under `lib/shell-api/`.
 `docs/` ships too — the reference, these pages and the shell API's contract, architecture
 and state — so a plugin author reads it from an installation as well as from the repository.

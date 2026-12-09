@@ -184,24 +184,25 @@ describe('the section is prose on disk', () => {
 describe('the section states the worktree policy', () => {
   const prose = () => SECTION.replace(/\s+/g, ' ');
 
-  test('the work happens in a worktree, and the rule is the first write, the session\'s or an agent\'s', () => {
+  test('the work happens in a worktree, and the rule is the first task of the ODD', () => {
     const text = prose();
     assert.match(text, /Every write goes in a worktree, whatever the size of the task, a one-line fix included\. Never write in the primary checkout or on the default branch\./, text);
     assert.doesNotMatch(text, /An ODD writes/, 'no task size decides whether the rule applies');
     assert.match(text, /Reading anywhere is fine; a request that stays read-only needs no worktree\./, text);
-    // The condition is the first write, whoever makes it: in full delegation the
-    // primary session never calls `edit` or `write` itself.
-    assert.match(text, /Before the first write, yours or an agent's:/, text);
+    // The condition is the first task of the ODD, and the lookup is what settles it.
+    assert.match(text, /Before the first task of every ODD, execute `worktree_list`: if the ODD has a worktree, `session_worktree_register` it; if not, `worktree_create` one before the first write/, text);
     assert.doesNotMatch(text, /Before your first `edit` or `write`/, text);
-    // The rule is the premise: it opens the section, before the steps that apply it.
-    assert.ok(text.indexOf('Never write in the primary checkout') < text.indexOf('Before the first write'), text);
+    // The rule is the premise: it opens the section, before the paragraph that applies it.
+    assert.ok(text.indexOf('Never write in the primary checkout') < text.indexOf('Before the first task of every ODD'), text);
   });
 
-  test('the two steps find the worktree and create it, and delegation names where the work lives', () => {
+  test('the registration and the delegation are prose, never a numbered workflow', () => {
     const text = prose();
-    assert.match(text, /1\. `worktree_list`: if the ODD has a worktree, work there\./, text);
-    assert.match(text, /2\. If not, `worktree_create` \(`copy_changes: true` when the current checkout's pending changes belong to that work\)\./, text);
-    assert.match(text, /Delegate to where the work lives: `workspace_root` for a worktree of this clone, `repository_root` for another repository, neither for the same checkout\./, text);
+    // A numbered list reads as a sequence every request runs; delegation is not one.
+    assert.doesNotMatch(text, /\d\. `worktree_list`/, 'the lookup is not a step of a workflow');
+    assert.doesNotMatch(text, /\d\. If not, `worktree_create`/, 'the create is not a step of a workflow');
+    assert.doesNotMatch(text, /Before the first write, yours or an agent's:/, 'the premise is not a list heading');
+    assert.match(text, /Every `subagent_run` is delegated to its work area: `workspace_root` with the worktree's path, or `repository_root` if the path belongs to another project\. Only when the work area is the current checkout are both left empty\./, text);
     // What each parameter accepts, and the consent `repository_root` needs, are that
     // tool's own declaration and the runtime gate behind it: the block names the choice.
     assert.doesNotMatch(text, /confirmation/, 'the prompt states the choice, not the gate');
@@ -222,7 +223,10 @@ describe('the section states the worktree policy', () => {
 
   test('after the merge the pull lands in the primary checkout; only the removal waits for a dirty tree or a session standing there', () => {
     const text = prose();
-    assert.match(text, /After the merge, `git pull` the default branch in the primary checkout \(usually main\), then remove the worktree \(keep its branch\) unless its tree is dirty or a session is standing in it\./, text);
+    assert.match(text, /After the merge, `git pull` the default branch in the primary checkout \(usually main\), then remove the worktree \(keep its branch\)\./, text);
+    // The guards decide whether a worktree may go; the prompt restating them would describe
+    // a check the runtime already makes.
+    assert.doesNotMatch(text, /unless its tree is dirty or a session is standing in it/, 'the guards own the condition');
     assert.doesNotMatch(text, /never remove/i);
   });
 

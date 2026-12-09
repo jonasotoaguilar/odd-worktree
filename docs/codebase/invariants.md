@@ -427,13 +427,20 @@ invariant 32). The one name it keeps from before is its store directory, spelled
    true for a pull request that is not a draft in a repository that allows at least
    one merge method, with the merge form's chosen method re-checked against the freshly read `mergeMethods` before the seam. A refused key paints no hint and reaches no seam;
    `tests/issues/prs-view.test.ts` pins every refusal sentence and that no seam is called.
-8. **The package ships `assets`, `docs`, `extensions`, `lib`, `skills`, `tests` and
-   `README.md`.** `files[]` is exactly
-   `["assets", "docs", "extensions", "lib", "skills", "tests", "README.md"]`. Adding a
-   shipped path means changing `files[]` and the package-surface test together.
+8. **The package ships `dist`, `assets`, `docs`, `skills` and `README.md`.** `files[]` is exactly
+   `["dist", "assets", "docs", "skills", "README.md"]`. Adding a shipped path means changing `files[]`
+   and the package-surface test together. `dist/` is the BUILD's output, never a hand-edited tree:
+   `prepack` runs `scripts/build-package.mjs`, which compiles `lib/` and `extensions/` into it — an
+   ESM source as `.mjs`, every other file as `.js` — because Node never strips types for a file under
+   a `node_modules` directory and Pi installs this package under one. The repository stays
+   TypeScript, and `lib/`, `extensions/` and the suites under `tests/` ship nowhere. `pi.extensions`
+   therefore reaches the emitted entries as two globs,
+   `["./dist/extensions/*.mjs", "./dist/extensions/*.js"]`, and never as the directory: Pi's own
+   directory walk accepts `.ts` and `.js` files only, so a directory of `.mjs` entries is discovered
+   as nothing at all, silently.
    `docs/` ships inside the package too, so a plugin author reads `docs/shell-api/`
    from an installation as well as from the repository (the README links those paths), while
-   the suites ship beside the code they test, under `tests/`. `skills/` ships TWO skills, declared
+   the suites stay in the repository beside the code they test, under `tests/`. `skills/` ships TWO skills, declared
    once through `pi.skills` (`./skills`), because two model-facing contracts are reused across
    sessions. `skills/image-generation/` is the image workflow, and it is not a single file: `SKILL.md`
    (the router and the ten gated steps), nine `references/` (the six kind references — game assets,

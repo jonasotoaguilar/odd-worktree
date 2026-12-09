@@ -71,17 +71,19 @@ function libFiles(dir = path.join(ROOT, 'lib'), base = dir) {
 const libNames = () => libFiles().map((file) => path.posix.basename(file));
 
 describe('manifest', () => {
-  // S4 (T10): `pi.extensions` names the DIRECTORY now, so a new extension needs no manifest change.
-  // What the host then loads is the tree, found by Pi's own discovery rules — a direct
-  // `extensions/*.ts|*.js`, a subdirectory's `index.ts|index.js`, and a subdirectory's
-  // `package.json` `pi.extensions`; nothing recurses past one level and nothing else counts. So the
-  // pin is the exact set that walk produces (a stray top-level module or a second `index.ts` is a
-  // second extension, not a helper) plus the factory shape every entry has to have.
+  // S4 (T10): `pi.extensions` names the entries through two globs, so a new extension needs no
+  // manifest change. What they reach is the COMPILED tree: `prepack` emits it from `extensions/`,
+  // because Node never strips types for a file under `node_modules` and that is where Pi installs this
+  // package. It is two globs and not the directory because Pi's own discovery walks a directory by
+  // hand and accepts only `.ts` and `.js` files — every emitted entry is `.mjs`. What the host then
+  // loads is what those globs match, so the pin is the exact set Pi's rules produce from the SOURCES
+  // (a stray top-level module or a second `index.ts` is a second extension, not a helper) plus the
+  // factory shape every entry has to have.
   test('declares the extensions directory as its Pi entry point, and only that surface is discoverable (invariant 8)', async () => {
     assert.equal(PKG.name, 'pi-odd-worktree');
     assert.ok(PKG.keywords.includes('pi-package'), 'keywords name the pi-package kind');
-    assert.deepEqual(PKG.pi.extensions, ['./extensions'],
-      'the manifest names the extensions directory, so a new extension needs no manifest change');
+    assert.deepEqual(PKG.pi.extensions, ['./dist/extensions/*.mjs', './dist/extensions/*.js'],
+      'the manifest names the compiled entries as file patterns, never a directory Pi would walk and find no .mjs in');
     const extensionsDir = path.join(ROOT, 'extensions');
     const discovered = [];
     const nestedManifests = [];
@@ -117,8 +119,8 @@ describe('manifest', () => {
     // may hold: its router, its references, its three assets and the Python scripts its workflow
     // runs; T38/T39 (S37, S39) make that router six kind references wide, so the exact file list is
     // pinned below and nothing else can ride along.
-    assert.deepEqual(PKG.files, ['assets', 'docs', 'extensions', 'lib', 'skills', 'tests', 'README.md'],
-      'files ships assets, docs, extensions, lib, skills, tests and README.md');
+    assert.deepEqual(PKG.files, ['dist', 'assets', 'docs', 'skills', 'README.md'],
+      'files ships the compiled dist/, the assets, the docs, the skills and README.md: the TypeScript trees stay in the repository');
     assert.deepEqual(PKG.pi.skills, ['./skills'], 'one skills entry, declared once');
     assert.deepEqual(fs.readdirSync(path.join(ROOT, 'skills')).sort(), ['image-generation', 'video-generation'],
       'exactly two skill directories');

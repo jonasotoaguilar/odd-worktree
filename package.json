@@ -1,6 +1,6 @@
 {
   "name": "pi-odd-worktree",
-  "version": "5.27.2",
+  "version": "5.27.3",
   "description": "Pi package for odd-worktree: the Git worktree tools a Pi session uses (create and list the checkouts the agent works in), the /warp worktree panel, the /odd ODD viewer, the /issues GitHub issue reader, one image tool that uses the ChatGPT subscription login, and video generation that composes stills and free stock pixels with ffmpeg — the /video-generation command, the video_assets and video_compose tools and one skill. Needs Pi and git, plus that login for images and ffmpeg and ffprobe for video: no companion app, no extra service.",
   "keywords": [
     "pi-package",

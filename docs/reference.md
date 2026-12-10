@@ -2093,16 +2093,26 @@ Pi publishes no extension seam for a `role: "user"` transcript entry —
 `UserMessageComponent` is constructed inside interactive mode, and `registerMessageRenderer`
 is for custom types only — so this is one of the two host classes the package patches: its
 `render(width)` is wrapped once per process through `lib/shared/host-render-shim.ts` and this card's
-own `Symbol.for` slot, the class handed in by the extension's lazy host-module read (so nothing
-under `lib/` imports a Pi package, and a host without the export installs nothing), the live
-logic replaced rather than double-wrapped on a second evaluation or `/reload`, re-installed on
-`session_start`, and restored to the original function BY REFERENCE on `session_shutdown`.
+own `Symbol.for` slot, the live logic replaced rather than double-wrapped on a second evaluation or
+`/reload`, re-installed on `session_start`, and restored to the original function BY REFERENCE on
+`session_shutdown`.
 
-That read is the file card's own (`filesAgentModule`, `lib/extension-support/files-seams.ts`), which is
-what makes the card reach a live session at all: a bare `import("@earendil-works/pi-coding-agent")`
-does not resolve from this package's install, so the module is the ONE the running host was launched
-from — found by walking up from `process.argv[1]` to the package that names the specifier — and the
-class it patches is the host's own, not a second copy's.
+The class comes from the LIVE conversation, not from an import. The CLI that runs is the bundle
+(`dist/bundle/cli.js`), which carries its own copy of every component; the package's declared entry
+(`dist/index.js`) exports a DIFFERENT class object (measured on Pi 1.9.0:
+`bundle.UserMessageComponent !== entry.UserMessageComponent`), so a class read from the declared
+entry is a class the running conversation never instantiates — patching it left the selected `chat`
+design invisible. The shell API already captures the one `tui` Pi hands out, and
+`tui.children[0].children[2]` is the chat container (`interactive-mode.js:479-485`); every prompt the
+conversation adds there is built by the running bundle's constructor. `extensions/cards.ts` hooks
+that container's `addChild`, scans the prompts a restored transcript already has, and hands each
+new class to this card, which imports nothing from Pi. The `tui` arrives after the entries'
+`session_start`, so the hook is retried (100 ms, 50 attempts, `unref`, stopped by shutdown) exactly
+like the rail; a prompt typed before the hook lands is picked up by the scan when it binds, and the
+first install asks for one repaint so it is drawn as a card.
+
+A test that injects a loader keeps an SDK-shaped route (`setUserPromptCardHostLoader`) for the cases
+that measure a resolve landing after shutdown; the production answer is the live class.
 
 - **When it draws.** Only while the `Card message` line says `chat`
   ([above](#the-card-message-switch)), asked INSIDE the patched `render` on every paint and never
@@ -2172,13 +2182,21 @@ What `color` draws is the same highlighter `/files` previews with, and never a p
 `agent.highlightCode(code, language)` answers one string per line with the ACTIVE theme's own
 syntax roles already applied, and `agent.getLanguageFromPath(path)` names the language. The
 seam is resolved once at registration and handed to the design, so the design itself imports
-no host package and writes no colour of its own. The module behind that seam is the HOST'S OWN:
-`lib/extension-support/files-seams.ts` walks up from `process.argv[1]` — the launcher Pi runs from,
-inside its own package — to the `package.json` that names `@earendil-works/pi-coding-agent` and
-imports the entry it declares, because a plugin's install carries no Pi packages for the bare
-specifier to resolve against. One module instance, so the live theme is the one that paints; a
-process with no such launcher (a bare `node`, a test runner, a bundled binary) falls back to the
-plain specifier, and with neither the pane is drawn in the theme's `text` role.
+no host package and writes no colour of its own. The highlighter has TWO sources, in order:
+the LIVE conversation's own function (taken from the first prompt's
+`markdownTheme.highlightCode`, which is the running bundle's own `highlightCode` — measured on Pi
+1.9.0: `instance.markdownTheme.highlightCode === bundle.highlightCode`, and the instance's
+constructor IS the bundle class), and then the host's declared entry
+(`lib/extension-support/files-seams.ts` walks up from `process.argv[1]` — the launcher Pi runs
+from, inside its own package — to the `package.json` that names
+`@earendil-works/pi-coding-agent` and imports the entry it declares, because a plugin's install
+carries no Pi packages for the bare specifier to resolve against). The live one is asked on every
+call, so a theme change on that module reaches the next frame with no re-warm; the declared
+entry is the fallback for the frames before the first prompt exists, and the plain specifier when
+no launcher names the package. On a real install both copies read Pi's process-wide theme slot
+(`Symbol.for("@earendil-works/pi-coding-agent:theme")`), so the bytes match — the identity of the
+live function is what removes the second copy from the paint. With neither source the pane is
+drawn in the theme's `text` role.
 
 * A `write` is drawn as an IDE pane: the call's own `content`, behind a line-number gutter, in
 the theme's syntax roles, painted INSIDE the host's own frame. The shell API hands the call half

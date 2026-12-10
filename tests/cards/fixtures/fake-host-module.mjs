@@ -1,7 +1,8 @@
-// The host package, as a test installs it where Pi is running from: the three members these cards
-// read, and nothing else. It is a REAL module file so the seam imports it exactly as it imports Pi's
-// own (`highlightCode`, `getLanguageFromPath`, `UserMessageComponent`), and its answers are marked so
-// a row proves which highlighter painted it.
+// The host package's DECLARED ENTRY (`dist/index.mjs`): the module `package.json` names for
+// `import "@earendil-works/pi-coding-agent"`. It is NOT the module the running CLI instantiates —
+// that is the bundle beside it (`fake-bundle-module.mjs`, `dist/bundle/index.mjs`) — so its
+// `UserMessageComponent` is a DIFFERENT class object, exactly as on Pi 1.9.0. The three members
+// these cards read are here, and their answers are marked so a row proves which copy painted it.
 const ESC = '\u001b';
 
 /**

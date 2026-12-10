@@ -6,10 +6,11 @@
 // the specifier and reading the entry that package declares (Pi's own `exports` carries the `import`
 // condition only, which is why a bare `require.resolve` finds nothing there).
 //
-// The entry itself is `fake-host-module.mjs`, copied in as the package's declared main, so the module
-// a test imports by URL and the module the extension resolves are ONE instance — the property the
-// real resolution has to have, because Pi's highlighter paints with the live theme of the host that
-// loaded it.
+// TWO copies, like the real install: `dist/index.mjs` is the DECLARED entry (the package's own
+// module, `fake-host-module.mjs`), and `dist/bundle/index.mjs` is what the running CLI loads
+// (`fake-bundle-module.mjs`) — a different module with a different class object. On Pi 1.9.0 the
+// live `UserMessageComponent` is the bundle's, so a test can tell which one the extension patched /
+// which highlighter the file card paints with.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -17,6 +18,7 @@ const { pathToFileURL } = require('node:url');
 
 const SPECIFIER = '@earendil-works/pi-coding-agent';
 const MODULE = path.join(__dirname, 'fake-host-module.mjs');
+const BUNDLE_MODULE = path.join(__dirname, 'fake-bundle-module.mjs');
 
 /**
  * Install one fake host package in a fresh temp directory and point the process's launcher at it.
@@ -38,6 +40,11 @@ function installFakeHost() {
   );
   const entry = path.join(root, 'dist', 'index.mjs');
   fs.copyFileSync(MODULE, entry);
+  // The RUNNING bundle: what `dist/bundle/cli.js` loads, with its OWN copy of the classes. Pi's CLI
+  // is the bundle, so this is the class the live conversation instantiates; the declared entry above
+  // is a DIFFERENT module and a different class object (measured on Pi 1.9.0).
+  const bundleEntry = path.join(root, 'dist', 'bundle', 'index.mjs');
+  fs.copyFileSync(BUNDLE_MODULE, bundleEntry);
   // The launch file: what a host's `process.argv[1]` names, one directory deeper than the entry.
   const launcher = path.join(root, 'dist', 'bundle', 'cli.mjs');
   fs.writeFileSync(launcher, '// the host launcher a session starts from\n');
@@ -46,8 +53,10 @@ function installFakeHost() {
   return {
     dir,
     entry,
+    bundleEntry,
     launcher,
     href: pathToFileURL(entry).href,
+    bundleHref: pathToFileURL(bundleEntry).href,
     restore() {
       if (previous === undefined) process.argv.splice(1, 1);
       else process.argv[1] = previous;

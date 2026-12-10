@@ -17,6 +17,7 @@ const { pathToFileURL } = require('node:url');
 
 const { installUserPromptCard, paintPrompt, uninstallUserPromptCard } = require('../../lib/cards/user-prompt-card.ts');
 const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts');
+const { setFilesLiveHighlighter } = require('../../lib/extension-support/files-seams.ts');
 // The extension itself, loaded the way `tools/fixtures/load-extension.js` loads it: the deferred
 // install's guard lives there, so the test has to reach the module's own seam.
 const fixture = require('../fixtures/load-extension.ts');
@@ -24,9 +25,12 @@ const { installFakeHost } = require('./fixtures/fake-host.ts');
 const { setCardMetricsOverride } = require('../../lib/extension-support/card-metrics.ts');
 
 const SHELL_API_SLOT = Symbol.for('odd-worktree/shell-api/v1');
+// The highlighter holder the file card's design reads on every frame.
+const DESIGN_SEAM_SLOT = Symbol.for('odd-worktree/diff-design-seam/v1');
 // Pi's live theme instance, on the process-wide slot the card reads when no theme was injected.
 const PI_THEME_SLOT = Symbol.for('@earendil-works/pi-coding-agent:theme');
 const ACTIVITY = 'odd-worktree.bash-activity';
+const SHELL_API_MODULE = require.resolve('../../lib/shell-api/api.ts');
 
 // ---- the theme: one role per painted cell ----
 //
@@ -315,13 +319,17 @@ beforeEach(() => {
 });
 afterEach(() => {
   uninstallUserPromptCard();
+  setFilesLiveHighlighter(undefined);
   delete globalThis[SHELL_API_SLOT];
   delete globalThis[CARD_STYLE_SLOT];
+  delete globalThis[DESIGN_SEAM_SLOT];
 });
 after(() => {
   uninstallUserPromptCard();
+  setFilesLiveHighlighter(undefined);
   delete globalThis[SHELL_API_SLOT];
   delete globalThis[CARD_STYLE_SLOT];
+  delete globalThis[DESIGN_SEAM_SLOT];
 });
 
 // ---- S1 (card-message): the card follows `Card message`, never again `Card tool` ----
@@ -827,6 +835,37 @@ async function loadExtensionModule(loader, events = {}, options: any = {}) {
 
 /** Every hook the extension registered for one event, emitted the way the host would. */
 const extensionSession = (hooks) => (event) => Promise.all(hooks.filter(([name]) => name === event).map(([, handler]) => handler({}, {})));
+
+/** Emit one host event with the session context its handler reads (`hasUI`, `ui`). */
+const extensionSessionWith = (hooks) => (event, ctx = {}) =>
+  Promise.all(hooks.filter(([name]) => name === event).map(([, handler]) => handler({}, ctx)));
+
+/**
+ * The live `tui`: `children[0]` is the document container and its `children[2]` is the chat
+ * container, exactly the shape `interactive-mode.js:479-485` builds. The extension reaches it
+ * through the shell API's captured `tui` (the process-wide repaint slot), never through an import.
+ */
+function liveConversation() {
+  const chat = {
+    children: [],
+    addChild(child) {
+      this.children.push(child);
+    },
+  };
+  const document = { children: [{}, {}, chat] };
+  const tui = { children: [document], terminal: { rows: 40 }, requestRender() {} };
+  return { tui, chat };
+}
+
+/** The file card's highlighter slot, waited for: registration warms it asynchronously. */
+async function filledSeam() {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const slot = globalThis[DESIGN_SEAM_SLOT];
+    if (slot && typeof slot.current?.highlight === 'function') return slot.current;
+    await drain();
+  }
+  return globalThis[DESIGN_SEAM_SLOT]?.current;
+}
 
 const drain = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -1384,41 +1423,108 @@ test('S2: a second factory call on the same module (a resumed session) registers
   }
 });
 
-// ---- S2: the design the human selected paints on a LIVE session ----
+// ---- S2/S4: the LIVE conversation is the class and the theme that paint ----
 
-test('S2: while Card message says chat, a live session paints the prompt with the host\'s own class', async () => {
-  // The card wraps Pi's `UserMessageComponent`, which the extension receives from its lazy `import()`
-  // of the host package. That specifier does not resolve from this package's install — it carries no Pi
-  // packages — so the class has to be found where Pi is RUNNING from, or no prompt ever becomes a card.
-  // Nothing here injects a loader: the extension resolves the host package on its own, and the class
-  // this test reads is the very module instance the extension imported (same URL, same instance).
+// Pi's CLI is the bundle (`dist/bundle/cli.js`), not the package's declared entry
+// (`dist/index.js`). The two carry their OWN copies: measured on the installed Pi 1.9.0,
+// `bundle.UserMessageComponent !== entry.UserMessageComponent`, and the unbundled theme is on the
+// process-wide slot while the class is not. So a class read from the declared entry is a class the
+// live conversation never instantiates — the one-class fixture could not see that split. `installFakeHost`
+// installs BOTH modules at the real paths, and every case below reads which one was patched.
+
+test('S2: the chat design paints the class the live conversation instantiates, not the package entry', async () => {
   const host = installFakeHost();
   const previousShellApi = globalThis[SHELL_API_SLOT];
   const previousTheme = globalThis[PI_THEME_SLOT];
   globalThis[SHELL_API_SLOT] = fixture.defaultShellApi().api;
   globalThis[PI_THEME_SLOT] = plainTheme;
   setCardMetricsOverride(metrics);
+  const repaint = await import(pathToFileURL(require.resolve('../../lib/shell-api/repaint.ts')).href);
+  const { tui, chat } = liveConversation();
+  repaint.setRepaintHost(tui);
   try {
-    const { UserMessageComponent: Host } = await import(host.href);
-    const native = Host.prototype.render;
+    const bundle = await import(host.bundleHref);
+    const entry = await import(host.href);
+    assert.notEqual(bundle.UserMessageComponent, entry.UserMessageComponent, 'the host carries two copies, as Pi 1.9.0 does');
+    const bundleNative = bundle.UserMessageComponent.prototype.render;
+    const entryNative = entry.UserMessageComponent.prototype.render;
+    const nativeAddChild = chat.addChild;
     const { hooks } = await loadExtensionModule(undefined);
-    const emit = extensionSession(hooks);
+    const emit = extensionSessionWith(hooks);
     try {
-      await emit('session_start');
+      await emit('session_start', { hasUI: true });
       await drain();
-      assert.notEqual(Host.prototype.render, native, 'the session installed the card on the host\'s own class');
-      const rows = new Host('explain the card').render(60);
-      assert.equal(rows.join('\n').includes('native prompt'), false, `the host's own row is replaced: ${JSON.stringify(rows.map(unpaint))}`);
+      // The conversation adds a prompt built by the RUNNING bundle's class, as interactive mode does.
+      const prompt = new bundle.UserMessageComponent('explain the card');
+      chat.addChild(prompt);
+      assert.notEqual(bundle.UserMessageComponent.prototype.render, bundleNative, 'the LIVE class is the one patched');
+      assert.equal(entry.UserMessageComponent.prototype.render, entryNative, 'the package-entry class is not the live one and stays untouched');
+      const rows = prompt.render(60);
+      assert.equal(rows.join('\n').includes('bundle native prompt'), false, `the host's own row is replaced: ${JSON.stringify(rows.map(unpaint))}`);
       assert.ok(rows.some((row) => unpaint(row).includes('✿ You')), `the prompt is the card: ${JSON.stringify(rows.map(unpaint))}`);
     } finally {
-      await emit('session_shutdown');
-      assert.equal(Host.prototype.render, native, 'and the shutdown restores the host render');
+      await emit('session_shutdown', { hasUI: true });
+      assert.equal(bundle.UserMessageComponent.prototype.render, bundleNative, 'and the shutdown restores the live class');
+      assert.equal(chat.addChild, nativeAddChild, 'and hands the chat container its own addChild back');
     }
   } finally {
+    repaint.setRepaintHost(undefined);
     host.restore();
     setCardMetricsOverride(undefined);
     if (previousShellApi === undefined) delete globalThis[SHELL_API_SLOT];
     else globalThis[SHELL_API_SLOT] = previousShellApi;
+    if (previousTheme === undefined) delete globalThis[PI_THEME_SLOT];
+    else globalThis[PI_THEME_SLOT] = previousTheme;
+  }
+});
+
+test('S4: the file pane paints through the highlighter the live conversation draws with', async () => {
+  // The file card's syntax colours come from the SAME holder `/files` opens (`filesAgentSeam`). The
+  // host's declared entry is a second module with its OWN highlighter (tone 36 here); the running
+  // bundle's highlighter (tone 35) is the one the live conversation's Markdown theme carries. Only
+  // the LIVE one may paint, and a theme change on that live module must reach the next frame.
+  const api = await import(pathToFileURL(SHELL_API_MODULE).href);
+  api.publishShellApi();
+  const host = installFakeHost();
+  const previousTheme = globalThis[PI_THEME_SLOT];
+  globalThis[PI_THEME_SLOT] = plainTheme;
+  setCardMetricsOverride(metrics);
+  const repaint = await import(pathToFileURL(require.resolve('../../lib/shell-api/repaint.ts')).href);
+  const { tui, chat } = liveConversation();
+  repaint.setRepaintHost(tui);
+  try {
+    const bundle = await import(host.bundleHref);
+    const { hooks } = await loadExtensionModule(undefined);
+    const emit = extensionSessionWith(hooks);
+    try {
+      await emit('session_start', { hasUI: true });
+      await drain();
+      const warm = await filledSeam();
+      assert.equal(
+        warm?.highlight('const a = 1;', 'typescript')?.[0],
+        '\u001b[36mconst a = 1;\u001b[39m',
+        'with no live prompt yet, the file card falls back to the host package entry',
+      );
+      chat.addChild(new bundle.UserMessageComponent('explain the card'));
+      const seam = await filledSeam();
+      assert.equal(
+        seam?.highlight('const a = 1;', 'typescript')?.[0],
+        '\u001b[35mconst a = 1;\u001b[39m',
+        'the pane paints with the LIVE bundle highlighter, never the package entry\'s',
+      );
+      bundle.setSyntax(34);
+      assert.equal(
+        seam?.highlight('const a = 1;', 'typescript')?.[0],
+        '\u001b[34mconst a = 1;\u001b[39m',
+        'and it follows the live theme when that theme changes',
+      );
+    } finally {
+      await emit('session_shutdown', { hasUI: true });
+    }
+  } finally {
+    repaint.setRepaintHost(undefined);
+    host.restore();
+    setCardMetricsOverride(undefined);
     if (previousTheme === undefined) delete globalThis[PI_THEME_SLOT];
     else globalThis[PI_THEME_SLOT] = previousTheme;
   }

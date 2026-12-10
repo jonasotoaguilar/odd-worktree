@@ -24,6 +24,12 @@ import { processSlot } from "./process-slot.ts";
 // module load — this package ships no node_modules, so a static import would break every load. An
 // absent package leaves the preview plain.
 //
+// The highlighter has a LIVE source ahead of that package: the class the running conversation
+// instantiates (`UserMessageComponent` of the CLI's own bundle) carries
+// `markdownTheme.highlightCode`, which is the bundle's own function and so the live theme's. The
+// extension stores it here per process (`setFilesLiveHighlighter`) and the seam reads it on every
+// call; the package reader below is the fallback for the frames before a prompt exists.
+//
 // The specifier is a constant rather than a literal for one reason only: this module is checked
 // under the strict config, and a literal `import("@earendil-works/pi-tui")` of a package this
 // repository does not install (a peer dependency, with no type declarations) is a compile error. The
@@ -35,6 +41,15 @@ const AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 export interface FilesSeams {
   tui: () => Promise<any>;
   agent: () => Promise<any>;
+  /**
+   * The SYNTAX highlighter of the class the running conversation instantiates, once one exists
+   * (`UserMessageComponent.markdownTheme.highlightCode`). Pi's package entry declares its own
+   * module, but the CLI that runs is the bundle, whose copy of the theme is the live one: a
+   * highlighter read off a live component is the bundle's own function, so it can never paint a
+   * second copy's palette. Absent until the first prompt exists; the agent module's own
+   * `highlightCode` is the fallback.
+   */
+  liveHighlight?: (code: any, language: any) => any;
 }
 
 /**
@@ -134,6 +149,15 @@ export function setFilesTuiLoader(loader: () => Promise<any>): void {
 
 export function setFilesAgentLoader(loader: () => Promise<any>): void {
   filesSeams().agent = loader;
+}
+
+/**
+ * Store the highlighter a LIVE conversation instance carries, or `undefined` to fall back to the
+ * agent module's own. It is read on every call, so a highlighter that arrives after the seam was
+ * warmed still paints the next frame — no re-warm is required for correctness.
+ */
+export function setFilesLiveHighlighter(highlight: ((code: any, language: any) => any) | undefined): void {
+  filesSeams().liveHighlight = typeof highlight === "function" ? highlight : undefined;
 }
 
 /** The TUI helpers, or nothing when the host package is not there: the views paint less, never fail. */
@@ -261,25 +285,34 @@ export async function filesAgentSeam(): Promise<any> {
   try {
     agent = await filesAgentModule();
   } catch {
-    return {};
+    agent = undefined;
   }
-  if (agent === null || typeof agent !== 'object') return {};
-  const highlight = typeof agent.highlightCode === 'function'
-    ? (code: any, language: any) => {
-      try {
-        const painted = agent.highlightCode(code, language);
-        if (!Array.isArray(painted)) return undefined;
-        const plain = agent.highlightCode(code);
-        if (Array.isArray(plain) && plain.length === painted.length && plain.every((line, index) => line === painted[index])) {
-          return undefined;
-        }
-        return painted;
-      } catch {
+  if (agent === null || typeof agent !== 'object') agent = undefined;
+  const seams = filesSeams();
+  // The LIVE highlighter wins over the agent module's own: a highlighter read off the class the
+  // running conversation instantiates is the running bundle's function and its own theme. It is
+  // asked per call (never captured) so one that arrives after this seam was warmed still paints.
+  const highlight = (code: any, language: any) => {
+    const live = seams.liveHighlight;
+    const paint = typeof live === 'function'
+      ? live
+      : agent !== undefined && typeof agent.highlightCode === 'function'
+        ? agent.highlightCode
+        : undefined;
+    if (paint === undefined) return undefined;
+    try {
+      const painted = paint(code, language);
+      if (!Array.isArray(painted)) return undefined;
+      const plain = paint(code);
+      if (Array.isArray(plain) && plain.length === painted.length && plain.every((line: any, index: number) => line === painted[index])) {
         return undefined;
       }
+      return painted;
+    } catch {
+      return undefined;
     }
-    : undefined;
-  const languageForPath = typeof agent.getLanguageFromPath === 'function'
+  };
+  const languageForPath = agent !== undefined && typeof agent.getLanguageFromPath === 'function'
     ? (filePath: any) => {
       try {
         const language = agent.getLanguageFromPath(filePath);

@@ -24,7 +24,7 @@
 // (`lib/extension-support/process-slot.ts`) — never by this entry knowing which group that is.
 import { resolveCardMetrics } from "../lib/extension-support/card-metrics.ts";
 import { diffDesignSeam, setDiffDesignSeam } from "../lib/extension-support/diff-design-seam.ts";
-import { filesAgentSeam } from "../lib/extension-support/files-seams.ts";
+import { filesAgentModule, filesAgentSeam } from "../lib/extension-support/files-seams.ts";
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
 import { setPromptRepaint } from "../lib/extension-support/prompt-repaint.ts";
@@ -239,11 +239,17 @@ let userPromptCardLifecycleRegistered = false;
 // injectable seam every other host-package loader here uses (`warpTuiLoader`, `oddTuiLoader`):
 // a plain-node copy of this file cannot resolve it, and a test drives a resolve that lands
 // AFTER the session ended.
+//
+// The DEFAULT loader is the file card's own host-module reader (`filesAgentModule`,
+// `lib/extension-support/files-seams.ts`), not a bare `import()`: a bare specifier does not resolve from
+// this package's install — it carries no Pi packages — so the module has to be the one the RUNNING host
+// was launched from, which is the only route that finds `UserMessageComponent` on a live session. One
+// reader for the package's whole host surface also means one resolution to keep right.
 // What the loader answers: the host module, narrowed to the one class the card wraps, or a stub
 // standing in for it.
 type CardsHostLoader = () => Promise<{ UserMessageComponent?: unknown }>;
 
-let userPromptCardHostLoader: CardsHostLoader = () => import("@earendil-works/pi-coding-agent");
+let userPromptCardHostLoader: CardsHostLoader = () => filesAgentModule();
 
 export function setUserPromptCardHostLoader(loader: CardsHostLoader) {
   userPromptCardHostLoader = loader;

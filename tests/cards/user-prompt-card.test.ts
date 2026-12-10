@@ -20,8 +20,12 @@ const { CARD_STYLE, CARD_STYLE_SLOT } = require('../../lib/cards/card-style.ts')
 // The extension itself, loaded the way `tools/fixtures/load-extension.js` loads it: the deferred
 // install's guard lives there, so the test has to reach the module's own seam.
 const fixture = require('../fixtures/load-extension.ts');
+const { installFakeHost } = require('./fixtures/fake-host.ts');
+const { setCardMetricsOverride } = require('../../lib/extension-support/card-metrics.ts');
 
 const SHELL_API_SLOT = Symbol.for('odd-worktree/shell-api/v1');
+// Pi's live theme instance, on the process-wide slot the card reads when no theme was injected.
+const PI_THEME_SLOT = Symbol.for('@earendil-works/pi-coding-agent:theme');
 const ACTIVITY = 'odd-worktree.bash-activity';
 
 // ---- the theme: one role per painted cell ----
@@ -811,7 +815,9 @@ async function loadExtensionModule(loader, events = {}, options: any = {}) {
       if (options.on === null) delete host.on;
       else host.on = options.on;
     }
-    namespace.setUserPromptCardHostLoader(loader);
+    // `undefined` leaves the extension's OWN host loader in place: that is the only way a test can say
+    // "whatever a live session resolves", which is where the host package has to be found from.
+    if (loader !== undefined) namespace.setUserPromptCardHostLoader(loader);
     namespace.default(host);
     return { namespace, hooks };
   } finally {
@@ -1375,5 +1381,45 @@ test('S2: a second factory call on the same module (a resumed session) registers
   } finally {
     if (previous === undefined) delete globalThis[SHELL_API_SLOT];
     else globalThis[SHELL_API_SLOT] = previous;
+  }
+});
+
+// ---- S2: the design the human selected paints on a LIVE session ----
+
+test('S2: while Card message says chat, a live session paints the prompt with the host\'s own class', async () => {
+  // The card wraps Pi's `UserMessageComponent`, which the extension receives from its lazy `import()`
+  // of the host package. That specifier does not resolve from this package's install — it carries no Pi
+  // packages — so the class has to be found where Pi is RUNNING from, or no prompt ever becomes a card.
+  // Nothing here injects a loader: the extension resolves the host package on its own, and the class
+  // this test reads is the very module instance the extension imported (same URL, same instance).
+  const host = installFakeHost();
+  const previousShellApi = globalThis[SHELL_API_SLOT];
+  const previousTheme = globalThis[PI_THEME_SLOT];
+  globalThis[SHELL_API_SLOT] = fixture.defaultShellApi().api;
+  globalThis[PI_THEME_SLOT] = plainTheme;
+  setCardMetricsOverride(metrics);
+  try {
+    const { UserMessageComponent: Host } = await import(host.href);
+    const native = Host.prototype.render;
+    const { hooks } = await loadExtensionModule(undefined);
+    const emit = extensionSession(hooks);
+    try {
+      await emit('session_start');
+      await drain();
+      assert.notEqual(Host.prototype.render, native, 'the session installed the card on the host\'s own class');
+      const rows = new Host('explain the card').render(60);
+      assert.equal(rows.join('\n').includes('native prompt'), false, `the host's own row is replaced: ${JSON.stringify(rows.map(unpaint))}`);
+      assert.ok(rows.some((row) => unpaint(row).includes('✿ You')), `the prompt is the card: ${JSON.stringify(rows.map(unpaint))}`);
+    } finally {
+      await emit('session_shutdown');
+      assert.equal(Host.prototype.render, native, 'and the shutdown restores the host render');
+    }
+  } finally {
+    host.restore();
+    setCardMetricsOverride(undefined);
+    if (previousShellApi === undefined) delete globalThis[SHELL_API_SLOT];
+    else globalThis[SHELL_API_SLOT] = previousShellApi;
+    if (previousTheme === undefined) delete globalThis[PI_THEME_SLOT];
+    else globalThis[PI_THEME_SLOT] = previousTheme;
   }
 });

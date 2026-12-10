@@ -2093,10 +2093,16 @@ Pi publishes no extension seam for a `role: "user"` transcript entry —
 `UserMessageComponent` is constructed inside interactive mode, and `registerMessageRenderer`
 is for custom types only — so this is one of the two host classes the package patches: its
 `render(width)` is wrapped once per process through `lib/shared/host-render-shim.ts` and this card's
-own `Symbol.for` slot, the class handed in by the extension's lazy `import()` (so nothing
+own `Symbol.for` slot, the class handed in by the extension's lazy host-module read (so nothing
 under `lib/` imports a Pi package, and a host without the export installs nothing), the live
 logic replaced rather than double-wrapped on a second evaluation or `/reload`, re-installed on
 `session_start`, and restored to the original function BY REFERENCE on `session_shutdown`.
+
+That read is the file card's own (`filesAgentModule`, `lib/extension-support/files-seams.ts`), which is
+what makes the card reach a live session at all: a bare `import("@earendil-works/pi-coding-agent")`
+does not resolve from this package's install, so the module is the ONE the running host was launched
+from — found by walking up from `process.argv[1]` to the package that names the specifier — and the
+class it patches is the host's own, not a second copy's.
 
 - **When it draws.** Only while the `Card message` line says `chat`
   ([above](#the-card-message-switch)), asked INSIDE the patched `render` on every paint and never

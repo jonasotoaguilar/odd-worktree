@@ -2166,7 +2166,13 @@ What `color` draws is the same highlighter `/files` previews with, and never a p
 `agent.highlightCode(code, language)` answers one string per line with the ACTIVE theme's own
 syntax roles already applied, and `agent.getLanguageFromPath(path)` names the language. The
 seam is resolved once at registration and handed to the design, so the design itself imports
-no host package and writes no colour of its own.
+no host package and writes no colour of its own. The module behind that seam is the HOST'S OWN:
+`lib/extension-support/files-seams.ts` walks up from `process.argv[1]` — the launcher Pi runs from,
+inside its own package — to the `package.json` that names `@earendil-works/pi-coding-agent` and
+imports the entry it declares, because a plugin's install carries no Pi packages for the bare
+specifier to resolve against. One module instance, so the live theme is the one that paints; a
+process with no such launcher (a bare `node`, a test runner, a bundled binary) falls back to the
+plain specifier, and with neither the pane is drawn in the theme's `text` role.
 
 * A `write` is drawn as an IDE pane: the call's own `content`, behind a line-number gutter, in
 the theme's syntax roles, painted INSIDE the host's own frame. The shell API hands the call half

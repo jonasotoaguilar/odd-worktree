@@ -29,7 +29,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { registerSection, resetBusForTests, resetSectionsForTests } from "../../lib/shell-api/bus.ts";
-import { armSidebar } from "../../lib/shell-api/extension.ts";
+import shellApiExtension, { armSidebar } from "../../lib/shell-api/extension.ts";
 import { resetRepaintForTests, setRepaintHost } from "../../lib/shell-api/repaint.ts";
 import { resetSectionPanelForTests } from "../../lib/shell-api/section-panel.ts";
 import { resetSectionPointerForTests } from "../../lib/shell-api/section-pointer.ts";
@@ -229,4 +229,65 @@ test("a rail map that already exists is wired when the factory runs, as before",
   assert.equal(getSidebarDiagnostics().interceptedMaps, 1);
   assert.equal(getSidebarDiagnostics().lastOutcome, "intercepted", "first attempt, no retry needed");
   assert.deepEqual(cardTitles(), ["AGENTS", "ODD", "FOOTER", "GITHUB"], "painted without any frame");
+});
+
+// ---------------------------------------------------------------------------------------------
+// A retry belongs to the session that armed it: shutdown and a re-arm both end it.
+// ---------------------------------------------------------------------------------------------
+
+/** A tui whose every property read is counted, so a retry still holding it is visible. */
+function countedTui(): { tui: ReturnType<typeof fakeTui>; reads: () => number } {
+  let reads = 0;
+  const tui = new Proxy(fakeTui(), {
+    get(target, key, receiver) {
+      reads += 1;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  return { tui, reads: () => reads };
+}
+
+function mountWith(tui: unknown): void {
+  armSidebar({
+    setWidget(_key: string, factory: (tui: unknown, theme?: unknown) => unknown): void {
+      factory(tui, fakeTheme());
+    },
+  });
+}
+
+test("a session that shut down leaves no retry behind to wire a rail it no longer owns", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const handlers: Record<string, (event: unknown, ctx: unknown) => void> = {};
+  shellApiExtension({
+    on(event: string, handler: (event: unknown, ctx: unknown) => void): void {
+      handlers[event] = handler;
+    },
+  } as never);
+  const old = countedTui();
+  mountWith(old.tui);
+  assert.equal(getSidebarDiagnostics().lastOutcome, "no-sidebar-state");
+
+  handlers.session_shutdown?.({}, {});
+  const readsAtShutdown = old.reads();
+  hostPaintsItsParts();
+  t.mock.timers.tick(5000);
+
+  assert.equal(old.reads(), readsAtShutdown, "the old session's tui is never read again");
+  assert.equal(getSidebarDiagnostics().interceptedMaps, 0, "nothing was wired on behalf of a dead session");
+  assert.equal(getSidebarDiagnostics().lastOutcome, "no-sidebar-state", "and the diagnostics were not rewritten");
+});
+
+test("arming again ends the previous session's retry before it can read its tui", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const old = countedTui();
+  mountWith(old.tui);
+  mountWith(fakeTui());
+  const readsAtReplacement = old.reads();
+
+  hostPaintsItsParts();
+  t.mock.timers.tick(5000);
+
+  assert.equal(old.reads(), readsAtReplacement, "the replaced session's tui is never read again");
+  assert.equal(getSidebarDiagnostics().lastOutcome, "intercepted");
+  assert.equal(getSidebarDiagnostics().interceptedMaps, 1);
 });

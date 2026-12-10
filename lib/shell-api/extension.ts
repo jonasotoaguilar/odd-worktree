@@ -72,6 +72,18 @@ const LATE_RAIL_MAP_CAUSE =
 const RAIL_RETRY_DELAY_MS = 100;
 const RAIL_RETRY_ATTEMPTS = 50;
 
+/**
+ * The retry the CURRENT session armed, if any. It belongs to that session alone: the tui it reads
+ * dies with the session, so shutdown and the next arm both end it before anything else can read a
+ * stale tui or rewrite the diagnostics.
+ */
+let railRetry: ReturnType<typeof setInterval> | undefined;
+
+function stopRailRetry(): void {
+  if (railRetry !== undefined) clearInterval(railRetry);
+  railRetry = undefined;
+}
+
 /** What one sidebar wiring attempt achieved. */
 export type SidebarArmOutcome =
   | "widget-installed"
@@ -107,6 +119,8 @@ interface ShellUiSurface {
  */
 export function armSidebar(ui: unknown): SidebarArmResult {
   let captured: SidebarTuiLike | undefined;
+  // A re-arm replaces the session: the previous session's retry must not outlive its tui.
+  stopRailRetry();
   try {
     // Reading `setWidget` can itself throw (a getter on the host's UI object), so the whole
     // acquisition happens inside this guard: a broken accessor must never escape the session
@@ -157,14 +171,17 @@ export function armSidebar(ui: unknown): SidebarArmResult {
         return true;
       };
       let attempts = wired ? 0 : RAIL_RETRY_ATTEMPTS;
-      const retry: ReturnType<typeof setInterval> | undefined =
-        wired
-          ? undefined
-          : setInterval(() => {
-              if (wire() || --attempts <= 0) clearInterval(retry);
-            }, RAIL_RETRY_DELAY_MS);
-      // Never hold Pi's process open for a host that never publishes a rail map.
-      retry?.unref?.();
+      if (!wired) {
+        const retry = setInterval(() => {
+          if (wire() || --attempts <= 0) {
+            clearInterval(retry);
+            if (railRetry === retry) railRetry = undefined;
+          }
+        }, RAIL_RETRY_DELAY_MS);
+        // Never hold Pi's process open for a host that never publishes a rail map.
+        retry.unref?.();
+        railRetry = retry;
+      }
       return {
         // A frame is the free second trigger: a host that publishes the map between two retries is
         // wired before the rows are drawn, and the retry above stops on its next tick.
@@ -287,6 +304,7 @@ export default function shellApiExtension(pi: ShellExtensionApi): void {
   // to drop every key this module set (`undefined`) before the next bind, and the records survive
   // so the next `session_start` paints the same keys again.
   pi.on("session_shutdown", () => {
+    stopRailRetry();
     clearPluginStatus();
   });
 }

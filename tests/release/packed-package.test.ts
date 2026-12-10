@@ -170,6 +170,43 @@ test('the packed tarball ships JavaScript that loads from node_modules', async (
 // The failure this suite exists to catch: the tarball installed and registered nothing, because the
 // manifest named a directory the host's walk cannot see into. The count is asserted, so a silent zero
 // fails here instead of in a session.
+// The source suites load `.ts`, where every lib stem resolves; the tarball ships `.mjs` for the ESM
+// modules, which the entries' `libRequire` index does not list. A live binding that reaches the
+// captured tui through such a lookup is silently inert in the published package, so this loads the
+// PACKED `cards` entry and shows it binds the conversation the shell API captured.
+test('the packed cards entry binds the captured conversation on session start', async (t) => {
+  if (withoutToolchain !== null) return t.skip(withoutToolchain);
+  const url = (file) => pathToFileURL(path.join(installed, 'dist', file)).href;
+  const { setRepaintHost } = await import(url('lib/shell-api/repaint.mjs'));
+  const { default: loadCards } = await import(url('extensions/cards.mjs'));
+  const handlers = new Map();
+  const original = function (child) { this.children.push(child); };
+  // A prompt the conversation already holds, shaped like Pi's `UserMessageComponent`: a container
+  // with the text it holds and, as its first child, the Markdown it draws (padding and theme).
+  class Markdown {
+    paddingX = 1;
+    theme = {};
+  }
+  class Prompt {
+    text = 'a prompt';
+    children = [new Markdown()];
+    render() { return ['native']; }
+  }
+  const nativeRender = Prompt.prototype.render;
+  const chat = { children: [new Prompt()], addChild: original };
+  setRepaintHost({ children: [{ children: [null, null, chat] }] });
+  try {
+    loadCards({ on: (event, handler) => handlers.set(event, handler) });
+    handlers.get('session_start')?.({}, { hasUI: true, ui: {} });
+    assert.notEqual(chat.addChild, original, 'the packed entry hooked the conversation it was handed');
+    assert.notEqual(Prompt.prototype.render, nativeRender, 'and patched the class of the prompt it already held');
+  } finally {
+    handlers.get('session_shutdown')?.({}, {});
+    setRepaintHost(undefined);
+  }
+  assert.equal(chat.addChild, original, 'and gave it back on shutdown');
+});
+
 test('Pi discovers every entry the tarball ships', async (t) => {
   if (withoutToolchain !== null) return t.skip(withoutToolchain);
   if (withoutHost !== null) return t.skip(withoutHost);

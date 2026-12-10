@@ -24,10 +24,14 @@
 // (`lib/extension-support/process-slot.ts`) — never by this entry knowing which group that is.
 import { resolveCardMetrics } from "../lib/extension-support/card-metrics.ts";
 import { diffDesignSeam, setDiffDesignSeam } from "../lib/extension-support/diff-design-seam.ts";
-import { filesAgentSeam } from "../lib/extension-support/files-seams.ts";
+import { filesAgentSeam, setFilesLiveHighlighter } from "../lib/extension-support/files-seams.ts";
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
 import { setPromptRepaint } from "../lib/extension-support/prompt-repaint.ts";
+// A static import, not `libRequire`: the build emits this ESM module as `.mjs`, which the lib index
+// does not list, so a lookup by stem finds nothing in the published package. The host the shell API
+// captured lives in a process-wide slot, so this instance reads the one `armSidebar` wrote.
+import { getRepaintHost } from "../lib/shell-api/repaint.ts";
 import { sessionContext } from "../lib/extension-support/session-context.ts";
 import { issuesSidebarShellApi, subscribeShellReady } from "../lib/extension-support/shell-api.ts";
 import { syncUsageAlert } from "../lib/extension-support/usage-alert.ts";
@@ -209,11 +213,15 @@ function registerBashDesignRows(api: CardsShellApi) {
 // The user's own prompt, as a card (`lib/cards/user-prompt-card.ts`).
 //
 // The shell API has no surface for a prompt, so this card is a prototype shim: Pi's
-// `UserMessageComponent.prototype.render` is wrapped. The class is resolved through
-// the same lazy dynamic `import()` every other host package here uses, never a
-// static import, and it is HANDED to the lib module, which imports nothing from Pi
-// and stays testable with a stub class. A host without that export installs
-// nothing, and the card's own gate is the shell API line the block above registers.
+// `UserMessageComponent.prototype.render` is wrapped. The CLASS is taken from the live
+// conversation, never from an import: the CLI that runs is the bundle (`dist/bundle/cli.js`),
+// which carries its own copy of every component, and the package's declared entry export is a
+// different class object — patching that one wraps a class nobody instantiates, which is exactly
+// the bug this route replaces. The `tui` the shell API captures reaches the chat container; every
+// prompt the conversation adds there is built by the live bundle's constructor, so the shim
+// patches that constructor's prototype (and scans the prompts a restored transcript already has).
+// The class is HANDED to the lib module, which imports nothing from Pi and stays testable with a
+// stub class; a host whose `tui` or chat container cannot be reached installs nothing.
 // ---------------------------------------------------------------------------
 let bashActivityRegistered = false;
 // The epoch a deferred install belongs to, and the epoch whose import is in flight. Both are
@@ -235,18 +243,210 @@ let userPromptCardSessionLive = false;
 // Pi's own prompt rows forever (`export default` resets it, like the surface registration beside it).
 let userPromptCardLifecycleRegistered = false;
 
-// The host package the shim needs (`UserMessageComponent`), resolved lazily through the same
-// injectable seam every other host-package loader here uses (`warpTuiLoader`, `oddTuiLoader`):
-// a plain-node copy of this file cannot resolve it, and a test drives a resolve that lands
-// AFTER the session ended.
-// What the loader answers: the host module, narrowed to the one class the card wraps, or a stub
-// standing in for it.
+// The host package the shim needs (`UserMessageComponent`), injectable through the same seam every
+// other host-package loader here uses, so a test can hand the class in and drive a resolve that
+// lands AFTER the session ended. There is NO default loader: a bare specifier does not resolve
+// from this package's install (it carries no Pi packages), and the package's declared entry is
+// NOT the class the running CLI instantiates — the bundle (`dist/bundle/cli.js`) carries its own
+// copy of every component. The measured answer is the live conversation itself: the `tui` the
+// shell API captures reaches the chat container, and every component the conversation adds there
+// is the bundle's own constructor, so the shim patches THAT class. A test that injects a loader
+// keeps the old, SDK-shaped route.
 type CardsHostLoader = () => Promise<{ UserMessageComponent?: unknown }>;
 
-let userPromptCardHostLoader: CardsHostLoader = () => import("@earendil-works/pi-coding-agent");
+let userPromptCardHostLoader: CardsHostLoader | undefined;
 
 export function setUserPromptCardHostLoader(loader: CardsHostLoader) {
-  userPromptCardHostLoader = loader;
+  userPromptCardHostLoader = typeof loader === "function" ? loader : undefined;
+}
+
+// The live conversation's chat container this load hooked (`addChild`) and the classes already
+// installed. The hook is an episode: shutdown removes it, and a session that replaces the container
+// replaces the hook. The THREE symbols live on the container itself, so a `/reload` (a NEW module
+// instance) reuses the one hook instead of stacking a second, restores the host's own method, and
+// replaces the dispatch with the newest load's — the wrapper asks the container, never its own
+// module closure, so a prompt added after a reload is bound by the code that is live then.
+const LIVE_PROMPT_BOUND = Symbol.for("odd-worktree/cards/live-prompt-bound/v1");
+const LIVE_PROMPT_ORIGINAL = Symbol.for("odd-worktree/cards/live-prompt-original/v1");
+const LIVE_PROMPT_BIND = Symbol.for("odd-worktree/cards/live-prompt-bind/v1");
+// The `tui` is handed out by the host's widget factory AFTER the entries' `session_start`, so the
+// first attempt usually finds no captured tui yet. The retry mirrors the rail's own bounded wait
+// (`lib/shell-api/extension.ts`, 100 ms, 50 attempts, unref): a session starts within ~5 s of its
+// first frame, and a prompt typed meanwhile is picked up by the container scan the moment it binds.
+const LIVE_PROMPT_RETRY_MS = 100;
+const LIVE_PROMPT_RETRY_ATTEMPTS = 50;
+let livePromptRetry: ReturnType<typeof setInterval> | undefined;
+let livePromptChat: any;
+let livePromptClasses = new WeakSet<object>();
+
+/** The `pi-tui` layout protocol symbol, exactly as the shell API walks it. */
+const CARDS_LAYOUT_NODE: symbol = Symbol.for("@earendil-works/pi-tui/layout-node");
+
+function cardsLayoutNodeOf(value: unknown): any {
+  try {
+    const read = (value as any)?.[CARDS_LAYOUT_NODE];
+    return typeof read === "function" ? read.call(value) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether `value` is a container a conversation can add cards to. */
+function cardsConversationLike(value: unknown): boolean {
+  return value !== null && typeof value === "object"
+    && typeof (value as any).addChild === "function"
+    && Array.isArray((value as any).children);
+}
+
+/**
+ * The chat container behind the `tui` the shell API captured: `children[0]` is the document
+ * container and its `children[2]` is the conversation (`interactive-mode.js:479-485`). The
+ * fullscreen layout's primary `ScrollView` is the fallback the shell API's own walk uses, so a
+ * host whose `children` is not filled yet is still reached.
+ */
+function cardsConversationOf(tui: unknown): any {
+  const document = (tui as any)?.children?.[0];
+  const chat = (document as any)?.children?.[2];
+  if (cardsConversationLike(chat)) return chat;
+  const entries = cardsLayoutNodeOf((tui as any)?.layoutRoot)?.entries;
+  const scroll = Array.isArray(entries) ? entries[0]?.component : undefined;
+  const fromLayout = cardsLayoutNodeOf(scroll)?.component;
+  const fallback = (fromLayout as any)?.children?.[2];
+  return cardsConversationLike(fallback) ? fallback : undefined;
+}
+
+/**
+ * The highlighter a LIVE conversation component draws code with, stored for the file card's seam
+ * so every pane paints the running bundle's own theme. The seam reads it on every call.
+ */
+function adoptLivePromptHighlighter(component: any) {
+  try {
+    const lib = libRequire("user-prompt-card.js");
+    const live = lib && typeof lib.liveHighlighterOf === "function" ? lib.liveHighlighterOf(component) : undefined;
+    if (typeof live !== "function") return;
+    setFilesLiveHighlighter((code: any, language: any) => live(code, language));
+    warmDiffDesignSeam();
+  } catch {
+    // A host without a Markdown theme keeps the module highlighter.
+  }
+}
+
+/** Patch the class of ONE component the live conversation added, or drew already. */
+function bindLivePromptChild(child: any) {
+  try {
+    const lib = libRequire("user-prompt-card.js");
+    if (!lib || typeof lib.recognizesPrompt !== "function" || lib.recognizesPrompt(child) !== true) return;
+    const component = child.constructor;
+    if (typeof component !== "function") return;
+    // The install is idempotent (one wrapper per prototype, logic replaced); only the FIRST sight
+    // of a class asks for the one repaint a restored transcript needs.
+    const first = !livePromptClasses.has(component);
+    const outcome = lib.installUserPromptCard({ component, metrics: () => cardsCardMetrics() });
+    livePromptClasses.add(component);
+    adoptLivePromptHighlighter(child);
+    if (first) requestPromptCardRepaint(outcome);
+  } catch {
+    // A shape this cannot read keeps Pi's own prompt rows.
+  }
+}
+
+/** Hook one chat container: patch every prompt already in it and every one it adds later. */
+function bindLivePromptCards(chat: any): boolean {
+  if (!cardsConversationLike(chat)) return false;
+  if (livePromptChat !== chat) {
+    unbindLivePromptCards();
+    livePromptChat = chat;
+  }
+  if (!Object.hasOwn(chat, LIVE_PROMPT_BOUND)) {
+    const original = chat.addChild;
+    if (typeof original !== "function") return false;
+    const added = function (this: any, child: any) {
+      const answer = original.call(this, child);
+      try {
+        const bind = this === null || this === undefined ? undefined : this[LIVE_PROMPT_BIND];
+        if (typeof bind === "function") bind(child);
+        else bindLivePromptChild(child);
+      } catch {
+        // A card never breaks the host's own add.
+      }
+      return answer;
+    };
+    try {
+      Object.defineProperty(chat, LIVE_PROMPT_ORIGINAL, { value: original, enumerable: false, configurable: true });
+      Object.defineProperty(chat, LIVE_PROMPT_BOUND, { value: added, enumerable: false, configurable: true });
+      chat.addChild = added;
+    } catch {
+      return false;
+    }
+  }
+  // The newest load answers for every prompt, the one a restored transcript already holds and the
+  // ones the host adds after a `/reload`.
+  try {
+    Object.defineProperty(chat, LIVE_PROMPT_BIND, { value: (child: any) => bindLivePromptChild(child), enumerable: false, configurable: true });
+  } catch {
+    // A frozen container still gets the scan below; new prompts keep the previous dispatch.
+  }
+  // A transcript RESTORED from history was built before this hook existed: its prompts are patched
+  // here, and the one repaint the first install asks for gives them the card.
+  for (const child of chat.children.slice()) bindLivePromptChild(child);
+  return true;
+}
+
+/** Remove the hook from the session that is ending; its container dies with that session. */
+function unbindLivePromptCards() {
+  const chat = livePromptChat;
+  if (chat === undefined) return;
+  try {
+    if (Object.hasOwn(chat, LIVE_PROMPT_BOUND)) {
+      const original = (chat as any)[LIVE_PROMPT_ORIGINAL];
+      if (typeof original === "function") chat.addChild = original;
+      delete (chat as any)[LIVE_PROMPT_BOUND];
+      delete (chat as any)[LIVE_PROMPT_ORIGINAL];
+    }
+    delete (chat as any)[LIVE_PROMPT_BIND];
+  } catch {
+    // A container that refuses the restore keeps the hook; the next session binds its own.
+  }
+  livePromptChat = undefined;
+}
+
+/** One attempt at the live route: the captured tui, its chat container, and the hook. */
+function installLiveUserPromptCard(): boolean {
+  try {
+    return bindLivePromptCardsFromTui();
+  } catch {
+    return false;
+  }
+}
+
+function bindLivePromptCardsFromTui(): boolean {
+  const tui = getRepaintHost();
+  if (tui === undefined) return false;
+  const chat = cardsConversationOf(tui);
+  return chat !== undefined && bindLivePromptCards(chat);
+}
+
+function stopLivePromptRetry() {
+  if (livePromptRetry !== undefined) clearInterval(livePromptRetry);
+  livePromptRetry = undefined;
+}
+
+function scheduleLivePromptRetry(epoch: number) {
+  if (livePromptRetry !== undefined) return;
+  let attempts = LIVE_PROMPT_RETRY_ATTEMPTS;
+  const retry = setInterval(() => {
+    if (epoch !== userPromptCardEpoch || !userPromptCardSessionLive || --attempts <= 0) {
+      clearInterval(retry);
+      if (livePromptRetry === retry) livePromptRetry = undefined;
+      return;
+    }
+    if (installLiveUserPromptCard()) {
+      clearInterval(retry);
+      if (livePromptRetry === retry) livePromptRetry = undefined;
+    }
+  }, LIVE_PROMPT_RETRY_MS);
+  retry.unref?.();
+  livePromptRetry = retry;
 }
 
 function installUserPromptCard() {
@@ -256,38 +456,48 @@ function installUserPromptCard() {
   // S7: no install is armed for a session that is gone — whatever woke this path (the design
   // registration, a `ready` announcement, a session start).
   if (!bashActivityRegistered || !userPromptCardSessionLive) return;
-  // S7: this EPOCH's import is in flight already; a claim left by a closed epoch is not ours.
-  if (userPromptCardPendingEpoch === userPromptCardEpoch) return;
-  userPromptCardPendingEpoch = userPromptCardEpoch;
-  // The session this install belongs to, captured before the await: a shutdown that lands
-  // while the import is in flight moves the epoch, and the resolve below then does nothing.
+  // The session this install belongs to, captured now: a shutdown that lands while the live
+  // route waits for the host's `tui` moves the epoch, and the retry above then does nothing.
   const epoch = userPromptCardEpoch;
-  Promise.resolve()
-    .then(() => userPromptCardHostLoader())
-    .then((host) => {
-      // S7: checked AGAIN, immediately before the patch: the epoch that started this work and
-      // the session that owns it must both still be the live ones.
-      if (epoch !== userPromptCardEpoch || !userPromptCardSessionLive) return;
-      const component = host && typeof host === "object" ? host.UserMessageComponent : undefined;
-      if (typeof component !== "function") return;
-      const lib = libRequire("user-prompt-card.js");
-      if (!lib || typeof lib.installUserPromptCard !== "function") return;
-      // The measurement seam is asked on every paint (the TUI package may load late), and
-      // the card reads Pi's own live theme from its process-wide slot, like every other
-      // surface that paints outside a host render call.
-      const outcome = lib.installUserPromptCard({ component, metrics: () => cardsCardMetrics() });
-      // S2 (prompt-card-fix): a transcript RESTORED from history was built before this import
-      // resolved, so the prompts already on screen keep Pi's rows until something unrelated
-      // repaints them. One request per install — never per paint — is what gives them the card.
-      requestPromptCardRepaint(outcome);
-    })
-    .catch(() => {
-      // A host without the class keeps Pi's own prompt rows (S6).
-    })
-    .finally(() => {
-      // Only this epoch's own claim is released: a NEW epoch may already hold the slot.
-      if (userPromptCardPendingEpoch === epoch) userPromptCardPendingEpoch = undefined;
-    });
+  // A test injected the SDK-shaped loader: keep that path (the class and its resolve timing are
+  // what the case measures).
+  if (userPromptCardHostLoader !== undefined) {
+    // S7: this EPOCH's import is in flight already; a claim left by a closed epoch is not ours.
+    if (userPromptCardPendingEpoch === userPromptCardEpoch) return;
+    userPromptCardPendingEpoch = userPromptCardEpoch;
+    Promise.resolve()
+      .then(() => userPromptCardHostLoader!())
+      .then((host) => {
+        // S7: checked AGAIN, immediately before the patch: the epoch that started this work and
+        // the session that owns it must both still be the live ones.
+        if (epoch !== userPromptCardEpoch || !userPromptCardSessionLive) return;
+        const component = host && typeof host === "object" ? host.UserMessageComponent : undefined;
+        if (typeof component !== "function") return;
+        const lib = libRequire("user-prompt-card.js");
+        if (!lib || typeof lib.installUserPromptCard !== "function") return;
+        // The measurement seam is asked on every paint (the TUI package may load late), and
+        // the card reads Pi's own live theme from its process-wide slot, like every other
+        // surface that paints outside a host render call.
+        const outcome = lib.installUserPromptCard({ component, metrics: () => cardsCardMetrics() });
+        // S2 (prompt-card-fix): a transcript RESTORED from history was built before this import
+        // resolved, so the prompts already on screen keep Pi's rows until something unrelated
+        // repaints them. One request per install — never per paint — is what gives them the card.
+        requestPromptCardRepaint(outcome);
+      })
+      .catch(() => {
+        // A host without the class keeps Pi's own prompt rows (S6).
+      })
+      .finally(() => {
+        // Only this epoch's own claim is released: a NEW epoch may already hold the slot.
+        if (userPromptCardPendingEpoch === epoch) userPromptCardPendingEpoch = undefined;
+      });
+    return;
+  }
+  // The live route: the class the running conversation instantiates. The tui usually arrives
+  // after this handler, so a bounded retry waits for it; a prompt typed before then is patched by
+  // the container scan the moment the hook lands, and the first install's one repaint draws it.
+  if (installLiveUserPromptCard()) return;
+  scheduleLivePromptRetry(epoch);
 }
 
 /**
@@ -392,6 +602,9 @@ function uninstallUserPromptCard() {
   // suppressed by it; the wrapper is removed now.
   userPromptCardEpoch += 1;
   userPromptCardPendingEpoch = undefined;
+  stopLivePromptRetry();
+  unbindLivePromptCards();
+  livePromptClasses = new WeakSet();
   try {
     const lib = libRequire("user-prompt-card.js");
     if (lib && typeof lib.uninstallUserPromptCard === "function") lib.uninstallUserPromptCard();
@@ -444,6 +657,20 @@ function cardsDiffDesignSeamFacade() {
 // registration and no seam work at all: the seam is warmed only AFTER a registration
 // the shell API accepted, so nothing is offered for a row the shell API would refuse, no
 // import is started for it, and the host keeps drawing its own card.
+//
+// The warm runs again the moment the live conversation hands over its own highlighter
+// (`adoptLivePromptHighlighter`): the file card's facade reads the process-wide seam on every
+// frame, so the next paint is the bundle's own, and the earlier seam (if it already resolved)
+// paints through the live highlighter too — `filesAgentSeam` reads that slot per call.
+function warmDiffDesignSeam() {
+  Promise.resolve()
+    .then(() => filesAgentSeam())
+    .then((seam) => {
+      setDiffDesignSeam(seam);
+    })
+    .catch(() => {});
+}
+
 function registerDiffDesignRows(api: CardsShellApi) {
   try {
     const design = libRequire("diff-design.js");
@@ -452,15 +679,7 @@ function registerDiffDesignRows(api: CardsShellApi) {
     if (design.shellApiSupportsDiffLine(api) !== true) return;
     const registered = design.registerDiffDesign(api, cardsDiffDesignSeamFacade());
     if (registered === null) return;
-    // Warm the seam once, at registration (a session start), so the first card that
-    // paints already has it. The design paints whatever has resolved by its frame, so
-    // a failed import leaves every frame plain.
-    Promise.resolve()
-      .then(() => filesAgentSeam())
-      .then((seam) => {
-        setDiffDesignSeam(seam);
-      })
-      .catch(() => {});
+    warmDiffDesignSeam();
   } catch {
     // The design is cosmetic; the host keeps drawing its own write and edit cards.
   }

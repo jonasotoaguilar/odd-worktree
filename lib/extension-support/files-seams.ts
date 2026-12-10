@@ -14,11 +14,21 @@
 // graph, so a `libRequire` in here would be a SECOND lib-seam instance — and its first read purges
 // the require cache the entry already bound, handing one load two copies of every lib module. What
 // the helpers need from `lib/` is handed in by the caller instead.
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
+
 import { processSlot } from "./process-slot.ts";
 
 // Pi's OWN highlighter and language mapper, resolved LAZILY at open time and never imported at
 // module load — this package ships no node_modules, so a static import would break every load. An
 // absent package leaves the preview plain.
+//
+// The highlighter has a LIVE source ahead of that package: the class the running conversation
+// instantiates (`UserMessageComponent` of the CLI's own bundle) carries
+// `markdownTheme.highlightCode`, which is the bundle's own function and so the live theme's. The
+// extension stores it here per process (`setFilesLiveHighlighter`) and the seam reads it on every
+// call; the package reader below is the fallback for the frames before a prompt exists.
 //
 // The specifier is a constant rather than a literal for one reason only: this module is checked
 // under the strict config, and a literal `import("@earendil-works/pi-tui")` of a package this
@@ -31,12 +41,106 @@ const AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 export interface FilesSeams {
   tui: () => Promise<any>;
   agent: () => Promise<any>;
+  /**
+   * The SYNTAX highlighter of the class the running conversation instantiates, once one exists
+   * (`UserMessageComponent.markdownTheme.highlightCode`). Pi's package entry declares its own
+   * module, but the CLI that runs is the bundle, whose copy of the theme is the live one: a
+   * highlighter read off a live component is the bundle's own function, so it can never paint a
+   * second copy's palette. Absent until the first prompt exists; the agent module's own
+   * `highlightCode` is the fallback.
+   */
+  liveHighlight?: (code: any, language: any) => any;
+}
+
+/**
+ * One file's `package.json`, parsed, or `undefined` when there is none to read there.
+ */
+function readPackageJson(file: string): any {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The entry one package declares for its own root — the `import` condition of its `exports` map
+ * (Pi's own map carries no `require` condition), a bare `exports` string, or `main` — resolved
+ * against the package's directory.
+ */
+function declaredEntry(pkg: any, specifier: string, dir: string): string | undefined {
+  if (pkg === null || typeof pkg !== "object" || pkg.name !== specifier) return undefined;
+  const exported = pkg.exports;
+  const root = exported !== null && typeof exported === "object" && !Array.isArray(exported) ? exported["."] : exported;
+  const named = root !== null && typeof root === "object" ? (root.import ?? root.default) : root;
+  const relative = typeof named === "string" && named.length > 0
+    ? named
+    : typeof pkg.main === "string" && pkg.main.length > 0 ? pkg.main : undefined;
+  return relative === undefined ? undefined : path.resolve(dir, relative);
+}
+
+/** The file `process.argv[1]` names, and its real file: a bin symlink keeps its own name in argv. */
+function launcherFiles(): string[] {
+  const launcher = process.argv[1];
+  if (typeof launcher !== "string" || launcher.length === 0) return [];
+  const files = [launcher];
+  try {
+    const real = fs.realpathSync(launcher);
+    if (real !== launcher) files.push(real);
+  } catch {
+    // A launcher that cannot be resolved simply has no second spelling.
+  }
+  return files;
+}
+
+/**
+ * The entry of the package named `specifier` that THIS process's host is running from, or `undefined`.
+ *
+ * Pi launches from INSIDE its own package (`node <…>/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js`,
+ * or the real file a `.bin/pi` symlink points at), and a plugin's install carries no Pi packages for a bare
+ * specifier to resolve against. So the package is found the way the host is running it: walk up from the
+ * launcher to the directory whose `package.json` names the specifier, and read the entry that package
+ * declares. Importing that file is the module instance the host itself runs — the theme the host has live is
+ * the theme that paints, never a second copy's default. A bare node process, a test runner and a bundled
+ * binary have no such launcher, and answer `undefined` so the caller keeps its own fallback.
+ */
+function hostPackageEntry(specifier: string): string | undefined {
+  for (const launcher of launcherFiles()) {
+    let dir = path.dirname(launcher);
+    for (;;) {
+      const entry = declaredEntry(readPackageJson(path.join(dir, "package.json")), specifier, dir);
+      if (entry !== undefined) return entry;
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pi's highlighter module as this process's host has it: the host's own install first (one instance, its live
+ * theme), then the bare specifier for a host that does install this package's peers next to it. Throws when
+ * neither resolves, which the caller reports as its own failure.
+ *
+ * Only the AGENT package is routed this way. The TUI helpers beside it keep their bare specifier untouched.
+ */
+async function loadAgentPackage(): Promise<any> {
+  const entry = hostPackageEntry(AGENT_PACKAGE);
+  if (entry !== undefined) {
+    try {
+      return await import(pathToFileURL(entry).href);
+    } catch {
+      // A package it cannot import is no fallback given: the plain specifier below still gets its turn.
+    }
+  }
+  return await import(AGENT_PACKAGE);
 }
 
 const filesSeams = (): FilesSeams =>
   processSlot<FilesSeams>("odd-worktree/files-seams/v1", () => ({
     tui: () => import(TUI_PACKAGE),
-    agent: () => import(AGENT_PACKAGE),
+    agent: loadAgentPackage,
   }));
 
 export function setFilesTuiLoader(loader: () => Promise<any>): void {
@@ -45,6 +149,15 @@ export function setFilesTuiLoader(loader: () => Promise<any>): void {
 
 export function setFilesAgentLoader(loader: () => Promise<any>): void {
   filesSeams().agent = loader;
+}
+
+/**
+ * Store the highlighter a LIVE conversation instance carries, or `undefined` to fall back to the
+ * agent module's own. It is read on every call, so a highlighter that arrives after the seam was
+ * warmed still paints the next frame — no re-warm is required for correctness.
+ */
+export function setFilesLiveHighlighter(highlight: ((code: any, language: any) => any) | undefined): void {
+  filesSeams().liveHighlight = typeof highlight === "function" ? highlight : undefined;
 }
 
 /** The TUI helpers, or nothing when the host package is not there: the views paint less, never fail. */
@@ -172,25 +285,34 @@ export async function filesAgentSeam(): Promise<any> {
   try {
     agent = await filesAgentModule();
   } catch {
-    return {};
+    agent = undefined;
   }
-  if (agent === null || typeof agent !== 'object') return {};
-  const highlight = typeof agent.highlightCode === 'function'
-    ? (code: any, language: any) => {
-      try {
-        const painted = agent.highlightCode(code, language);
-        if (!Array.isArray(painted)) return undefined;
-        const plain = agent.highlightCode(code);
-        if (Array.isArray(plain) && plain.length === painted.length && plain.every((line, index) => line === painted[index])) {
-          return undefined;
-        }
-        return painted;
-      } catch {
+  if (agent === null || typeof agent !== 'object') agent = undefined;
+  const seams = filesSeams();
+  // The LIVE highlighter wins over the agent module's own: a highlighter read off the class the
+  // running conversation instantiates is the running bundle's function and its own theme. It is
+  // asked per call (never captured) so one that arrives after this seam was warmed still paints.
+  const highlight = (code: any, language: any) => {
+    const live = seams.liveHighlight;
+    const paint = typeof live === 'function'
+      ? live
+      : agent !== undefined && typeof agent.highlightCode === 'function'
+        ? agent.highlightCode
+        : undefined;
+    if (paint === undefined) return undefined;
+    try {
+      const painted = paint(code, language);
+      if (!Array.isArray(painted)) return undefined;
+      const plain = paint(code);
+      if (Array.isArray(plain) && plain.length === painted.length && plain.every((line: any, index: number) => line === painted[index])) {
         return undefined;
       }
+      return painted;
+    } catch {
+      return undefined;
     }
-    : undefined;
-  const languageForPath = typeof agent.getLanguageFromPath === 'function'
+  };
+  const languageForPath = agent !== undefined && typeof agent.getLanguageFromPath === 'function'
     ? (filePath: any) => {
       try {
         const language = agent.getLanguageFromPath(filePath);

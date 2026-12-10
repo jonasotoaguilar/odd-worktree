@@ -77,6 +77,30 @@ describe('the heading', () => {
     }
   });
 
+  // The user's report: «se duplico el nombre» — `$ bash bash …`. The generic word is a heading, so it
+  // is never drawn in front of text that already begins with it, whether that text is a heading this
+  // step drew on an earlier pass or a command that is itself `bash …`.
+  test('the generic heading is drawn once, however many times the rows pass through it', () => {
+    for (const command of ['frobnicate --now', 'cd /tmp', 'wc -l lib/a.ts && frobnicate']) {
+      const [once] = applyBashActivityHeading([neon(command)], CALL);
+      const [twice] = applyBashActivityHeading([once], CALL) ?? [once];
+      assert.equal(strip(twice), strip(once), `${command}: a second pass changes nothing`);
+      assert.doesNotMatch(strip(twice), /\$ bash bash /, command);
+    }
+  });
+
+  test('a command that is itself `bash …` is not given a second `bash`', () => {
+    const [out] = applyBashActivityHeading([neon('bash build.sh --fast')], CALL);
+    assert.match(strip(out), /╭─ \$ bash build\.sh --fast /);
+    assert.doesNotMatch(strip(out), /bash bash/);
+  });
+
+  test('a tab after `bash` is the same word, not text to put a second `bash` in front of', () => {
+    const [out] = applyBashActivityHeading([neon('bash\tbuild.sh')], CALL);
+    assert.doesNotMatch(strip(out), /bash bash/);
+    assert.match(strip(out), /\$ bash\tbuild\.sh /u);
+  });
+
   test('a heading that does not prove the whole command is never named', () => {
     const unproven = [
       neon('sed -n 1,40p a.ts … +3 lines'),

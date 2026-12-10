@@ -41,7 +41,7 @@ import { installCardStyleTransform, installRailCardStyleTransform } from "./card
 import { installSectionRows } from "./sections-rows.ts";
 import { setSectionTheme } from "./section-panel.ts";
 import { installSidebarBackend, noteSidebarUnavailable, type SidebarTuiLike } from "./sidebar.ts";
-import { setRepaintHost } from "./repaint.ts";
+import { requestSurfaceRepaint, setRepaintHost } from "./repaint.ts";
 import { clearPluginStatus, installPluginStatus } from "./plugin-lines.ts";
 import { installSectionRail } from "./sidebar-render.ts";
 import { installMessageDesignRows } from "./message-design-rows.ts";
@@ -58,6 +58,35 @@ export type ShellSessionHandler = (event: unknown, ctx: ShellSessionContext) => 
 
 /** Key of the widget whose only purpose is to receive the host's `tui`. */
 export const SIDEBAR_WIDGET_KEY = "odd-worktree.sidebar";
+
+/** Why a rail wired from a retry asks for one frame: the rail must show the sections now. */
+const LATE_RAIL_MAP_CAUSE =
+  "the host published its rail map after Pi mounted the sidebar widget, so the sections were wired late";
+
+/**
+ * How often, and how long, an install that found no rail map is retried. gentle-shell polls its own
+ * layout rebind at the same cadence (`lib/shell-sidebar-layout.ts` `attach`: `setInterval(attach, 100)`
+ * + `timer.unref()`), and the host publishes its rail map within the first frames of a session, so
+ * ~5 s covers a slow start without a timer that outlives its reason.
+ */
+const RAIL_RETRY_DELAY_MS = 100;
+const RAIL_RETRY_ATTEMPTS = 50;
+
+/**
+ * The retry the CURRENT session armed, if any. It belongs to that session alone: the tui it reads
+ * dies with the session, so shutdown and the next arm both end it before anything else can read a
+ * stale tui or rewrite the diagnostics.
+ */
+let railRetry: ReturnType<typeof setInterval> | undefined;
+
+/** Which arm is current. A retry or a widget render from an older arm checks it before it reads a tui. */
+let railGeneration = 0;
+
+function stopRailRetry(): void {
+  railGeneration += 1;
+  if (railRetry !== undefined) clearInterval(railRetry);
+  railRetry = undefined;
+}
 
 /** What one sidebar wiring attempt achieved. */
 export type SidebarArmOutcome =
@@ -94,6 +123,9 @@ interface ShellUiSurface {
  */
 export function armSidebar(ui: unknown): SidebarArmResult {
   let captured: SidebarTuiLike | undefined;
+  // A re-arm replaces the session: the previous session's retry must not outlive its tui.
+  stopRailRetry();
+  const generation = railGeneration;
   try {
     // Reading `setWidget` can itself throw (a getter on the host's UI object), so the whole
     // acquisition happens inside this guard: a broken accessor must never escape the session
@@ -118,7 +150,7 @@ export function armSidebar(ui: unknown): SidebarArmResult {
       // The renderer and the interception are installed from inside the factory: that is the first
       // moment a `tui` exists, and the resolver keeps working for a later re-install.
       installSectionRail();
-      installSidebarBackend(() => captured);
+      let wired = installSidebarBackend(() => captured).installed;
       // The same hand-out is the only way to the conversation component and to the rail component,
       // so both card-style wrappers arm here too — never at module load, never twice
       // (their marker decides), and every absence is a reported outcome instead of a throw inside
@@ -128,7 +160,44 @@ export function armSidebar(ui: unknown): SidebarArmResult {
       setRepaintHost(captured);
       installCardStyleTransform(captured);
       installRailCardStyleTransform(captured);
-      return { render: () => [], invalidate: () => {} };
+      // Pi mounts this widget BEFORE gentle-shell's own rail parts register, so the attempt above
+      // finds no map (`no-sidebar-state`) and the whole session used to stay unwired: the rail painted
+      // AGENTS and INTEGRATIONS with no GITHUB and no ODD. Measured on pi 1.9.0 at 140x45: the map
+      // (agents, footer, jobs, header, statusbar) exists later in the session, while this widget's
+      // `render` is called only during the first frames — so `render` alone is not a reliable trigger.
+      // One bounded retry therefore repeats the attempt until the map appears; the frame it succeeds in
+      // is asked for explicitly, exactly the pair the host's own part owners perform, and the retry
+      // stops for good once wired. Nothing else about the widget changes: it still paints no rows.
+      const wire = (): boolean => {
+        if (wired) return true;
+        // This arm's session is over: its tui is not read again.
+        if (generation !== railGeneration) return false;
+        if (!installSidebarBackend(() => captured).installed) return false;
+        wired = true;
+        requestSurfaceRepaint({ cause: LATE_RAIL_MAP_CAUSE, surfaces: ["rail"] });
+        return true;
+      };
+      let attempts = wired ? 0 : RAIL_RETRY_ATTEMPTS;
+      if (!wired && generation === railGeneration) {
+        const retry = setInterval(() => {
+          if (wire() || --attempts <= 0) {
+            clearInterval(retry);
+            if (railRetry === retry) railRetry = undefined;
+          }
+        }, RAIL_RETRY_DELAY_MS);
+        // Never hold Pi's process open for a host that never publishes a rail map.
+        retry.unref?.();
+        railRetry = retry;
+      }
+      return {
+        // A frame is the free second trigger: a host that publishes the map between two retries is
+        // wired before the rows are drawn, and the retry above stops on its next tick.
+        render: () => {
+          wire();
+          return [];
+        },
+        invalidate: () => {},
+      };
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -242,6 +311,7 @@ export default function shellApiExtension(pi: ShellExtensionApi): void {
   // to drop every key this module set (`undefined`) before the next bind, and the records survive
   // so the next `session_start` paints the same keys again.
   pi.on("session_shutdown", () => {
+    stopRailRetry();
     clearPluginStatus();
   });
 }

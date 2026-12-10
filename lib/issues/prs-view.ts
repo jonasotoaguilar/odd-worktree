@@ -826,6 +826,17 @@ function createPrsView(options: PrsViewOptions = {}) {
   }
 
   const STEP_TOO_SHORT = 'the terminal is too short to confirm this pull request; enlarge it and press the key again';
+  const STEP_TOO_NARROW = 'the terminal is too narrow to show which pull request this confirms; enlarge it and press the key again';
+
+  // Whether the last frame painted the line that names the captured pull
+  // request in full. `undefined` until a frame exists, so a step driven before
+  // any paint is judged by its height alone.
+  let targetShown;
+
+  function stepRefusal() {
+    if (!stepRoomAvailable()) return STEP_TOO_SHORT;
+    return targetShown === false ? STEP_TOO_NARROW : null;
+  }
 
   function searchWidget(room) {
     if (room <= 0) return '';
@@ -1393,20 +1404,37 @@ function createPrsView(options: PrsViewOptions = {}) {
   // The pane line that names the pull request a step captured. It is
   // reserved a body row, because it is the one line that says WHERE the write
   // goes.
-  function anchorLineIndex(lines) {
-    const wanted = state.mode === 'merge' ? 'Confirm merge #'
+  function anchorPrefix() {
+    return state.mode === 'merge' ? 'Confirm merge #'
       : state.mode === 'confirm' ? 'Confirm close #'
         : state.mode === 'comment' ? 'Comment on #' : null;
+  }
+
+  function anchorLineIndex(lines) {
+    const wanted = anchorPrefix();
     if (wanted === null) return -1;
     return lines.findIndex((line) => stripAnsi(line).includes(wanted));
   }
 
+  // The prefix alone is not the target: a clipped `Confirm merge #38…` still
+  // holds it, so the number has to end on a digit the row really drew.
+  function framesNameTarget(frame) {
+    const wanted = anchorPrefix();
+    if (wanted === null) return true;
+    const named = new RegExp(`${wanted}\\d+(?![\\d…])`);
+    return frame.some((line) => named.test(stripAnsi(line)));
+  }
+
   function render(width) {
     const w = typeof width === 'number' && Number.isFinite(width) ? Math.floor(width) : 0;
-    if (w <= 0) return [];
+    if (w <= 0) {
+      targetShown = anchorPrefix() === null;
+      return [];
+    }
     const height = availableRows();
     const title = titleText();
     if (w < MIN_WIDTH || height < 4) {
+      targetShown = anchorPrefix() === null;
       return [pad(helpers, fit(helpers, `${title} — enlarge the terminal`, w), w)];
     }
     if (state.page >= pages.length) state.page = 0;
@@ -1593,7 +1621,9 @@ function createPrsView(options: PrsViewOptions = {}) {
     }
     lines.push(footerCell());
     lines.push(border(`╰${'─'.repeat(Math.max(0, w - 2))}╯`));
-    return lines.map((line) => pad(helpers, line, w));
+    const painted = lines.map((line) => pad(helpers, line, w));
+    targetShown = framesNameTarget(painted);
+    return painted;
   }
 
   // The count a tab names. Row-derived counts are marked inexact exactly
@@ -2329,8 +2359,9 @@ function createPrsView(options: PrsViewOptions = {}) {
     }
     if (state.saving !== null) return;
     // A frame too short to hold `Comment on #N` refuses too.
-    if (!stepRoomAvailable()) {
-      actionError = STEP_TOO_SHORT;
+    const refusal = stepRefusal();
+    if (refusal !== null) {
+      actionError = refusal;
       repaint();
       return;
     }
@@ -2370,8 +2401,9 @@ function createPrsView(options: PrsViewOptions = {}) {
     if (state.saving !== null) return;
     // A frame too short to hold `Confirm close #N` refuses instead of
     // acting on a line the reader cannot see.
-    if (!stepRoomAvailable()) {
-      actionError = STEP_TOO_SHORT;
+    const refusal = stepRefusal();
+    if (refusal !== null) {
+      actionError = refusal;
       repaint();
       return;
     }
@@ -2413,8 +2445,9 @@ function createPrsView(options: PrsViewOptions = {}) {
     }
     if (state.saving !== null) return;
     // The same frame rule as the close confirmation.
-    if (!stepRoomAvailable()) {
-      actionError = STEP_TOO_SHORT;
+    const refusal = stepRefusal();
+    if (refusal !== null) {
+      actionError = refusal;
       repaint();
       return;
     }

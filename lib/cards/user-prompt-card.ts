@@ -10,8 +10,8 @@
 // The shell API has no surface for a user prompt: it owns tool designs, message designs and
 // its rail, and none of them is reached by a prompt. So this card is a PROTOTYPE SHIM —
 // `UserMessageComponent.prototype.render` is wrapped once per process — and the class is
-// handed in by the caller (`extensions/odd-worktree-tools.ts` resolves it with the same
-// lazy dynamic `import()` every other host package here uses). This module imports nothing
+// handed in by the caller (`extensions/cards.ts` takes it from the LIVE conversation's own
+// components, so it is the class the running bundle instantiates). This module imports nothing
 // from Pi, so a stub class is enough to exercise all of it.
 //
 // WHAT IT DRAWS, and what it never touches:
@@ -226,12 +226,19 @@ function undecoratedOptions(options) {
  * prompt already wears the new ones. When the theme changed, the clone is REBUILT (a new
  * instance starts with an empty cache) from the child's own live MarkdownTheme.
  */
-function promptMarkdown(child, paint) {
+function promptChild(child) {
 	if (child === null || typeof child !== 'object') return undefined;
 	if (typeof child.paddingX !== 'number' || !Number.isFinite(child.paddingX)) return undefined;
 	if (child.theme === undefined || child.theme === null) return undefined;
 	const Constructor = child.constructor;
 	if (typeof Constructor !== 'function' || Constructor === Object) return undefined;
+	return { Constructor };
+}
+
+function promptMarkdown(child, paint) {
+	const shape = promptChild(child);
+	if (shape === undefined) return undefined;
+	const { Constructor } = shape;
 	const remembered = cloneMemo.get(child);
 	if (
 		remembered !== undefined
@@ -289,6 +296,39 @@ function componentMarkdown(self, paint) {
 	try {
 		const children = asObject(self).children;
 		return promptMarkdown(Array.isArray(children) ? children[0] : undefined, paint);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Whether `component` is the host's user message, as far as this card reads one: the SAME shape
+ * `promptMarkdown` needs (a `text` string and a Markdown child with a numeric `paddingX` and a
+ * theme). The extension asks this about every component a live conversation adds, so it patches
+ * the LIVE class the conversation instantiates and nothing else — an assistant message, a tool
+ * card or a spacer answers no.
+ */
+function recognizesPrompt(component) {
+	try {
+		const self = asObject(component);
+		if (typeof self.render !== 'function' || typeof self.text !== 'string') return false;
+		const children = self.children;
+		return Array.isArray(children) && promptChild(children[0]) !== undefined;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The syntax highlighter the LIVE host draws code with: the one on the instance's own Markdown
+ * theme (`getMarkdownTheme().highlightCode`). The class the running conversation instantiates is
+ * the running bundle's, so this function is the bundle's own — its theme is the live one, never a
+ * second module copy's. `undefined` when the host carries no such member.
+ */
+function liveHighlighterOf(component) {
+	try {
+		const theme = asObject(asObject(component).markdownTheme);
+		return typeof theme.highlightCode === 'function' ? theme.highlightCode : undefined;
 	} catch {
 		return undefined;
 	}
@@ -492,7 +532,9 @@ module.exports = {
 	IDENTITY,
 	MIN_PAINT_WIDTH,
 	installUserPromptCard,
+	liveHighlighterOf,
 	paintPrompt,
 	promptMarkdown,
+	recognizesPrompt,
 	uninstallUserPromptCard,
 };

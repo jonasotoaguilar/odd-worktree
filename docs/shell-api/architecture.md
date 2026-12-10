@@ -651,6 +651,25 @@ So `lib/shell-api/extension.ts` installs a widget factory that keeps the `tui` i
 component whose `render()` is `[]`. A missing `setWidget`, or a factory the host has not run yet, is
 recorded as `no-widget-surface` and reported as `sidebar: not armed (reason)`.
 
+### The factory runs before the host's rail map exists
+
+The widget factory is the only way in, and Pi runs it BEFORE gentle-shell's own rail parts publish
+`terminal[sidebarState]`. Measured on pi 1.9.0 (140x45, gentle-shell 5.2.1), the first attempt
+returns `no-sidebar-state`: no map to intercept yet. Measured in the same session, the map
+(`agents`, `footer`, `jobs`, `header`, `statusbar`) exists a moment later, and the widget's
+`render()` is called only during the first frames — so a single attempt, or a render-driven retry
+alone, left the whole session unwired: the rail painted `AGENTS` and `INTEGRATIONS` with no `GITHUB`
+and no `ODD`, while both sections were registered and stored as `shown`.
+
+So `armSidebar` retries the install while — and only while — it has not succeeded: once every
+`RAIL_RETRY_DELAY_MS` (`100` ms, the cadence gentle-shell's own layout rebind polls at) for at most
+`RAIL_RETRY_ATTEMPTS` (`50`, ~5 s), on an `unref`'d timer that never holds Pi's process open, plus
+the free frame trigger in the widget's own `render()`. The first attempt that finds the map wires
+the sections and asks for one frame (the host's own part-owner pair), and the retry stops for good.
+`no-sidebar-state` stays the recorded outcome of every attempt before that, so a rail that never
+wires is still explainable. Pinned by `tests/shell-api/section-late-rail-map.test.ts` (the late map
+wires with no frame at all; the old order still wires on the first attempt).
+
 **UNCONFIRMED:** whether a widget component that renders zero rows leaves the editor area visually
 untouched has not been observed in a running Pi TUI. Nothing in the docs says either way; the
 empty component is the minimal guess, and it is listed here rather than claimed.

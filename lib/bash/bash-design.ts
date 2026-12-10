@@ -178,6 +178,15 @@ const FILL_START = / {2,}| ─+/u;
  * `undefined` when it cannot be proved: an abbreviation, a fold, text after it that is not the
  * host's fill or hint, or none at all.
  */
+/** Whether the text drawn from `textStart` opens with `word` as a whole word (any whitespace ends it). */
+function beginsWithWord(chars, textStart, word) {
+  const text = chars
+    .slice(textStart)
+    .map((entry) => entry.char)
+    .join('');
+  return text === word || (text.startsWith(word) && /\s/u.test(text[word.length]));
+}
+
 function drawnText(chars, textStart) {
   const body = chars
     .slice(textStart)
@@ -441,6 +450,9 @@ function applyHeading(lines, ctx, spec) {
     if (drawn === undefined && !spec.generic) return undefined;
     activity = drawn === undefined ? undefined : spec.activity(drawn);
   }
+  // The generic word is a heading, so it is never drawn in front of text that already begins with
+  // it: that text is either a heading an earlier pass drew or a command that is itself `bash …`.
+  if (activity === undefined && beginsWithWord(site.chars, site.at.textStart, GENERIC_WORD)) return undefined;
   const identity = activity === undefined ? GENERIC_IDENTITY : SHELL_ACTIVITY_IDENTITY[activity];
   if (identity === undefined) return undefined;
   const heading = headingText(identity, activity ?? GENERIC_WORD);

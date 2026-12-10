@@ -231,8 +231,7 @@ Work on a branch, never on `main`: an ODD gets its own checkout at
 `<repo-parent>/<repo-name>-worktrees/<odd>`, created with `worktree_create`
 (invariant 12). Verify with `npm test` — every `tests/**/*.test.ts` and `*.test.mts` except
 `tests/shell-api` — or with `node --test tests/issues/issues-command.test.ts` for one suite while iterating; the
-shell API has its own gate under `node --test tests/shell-api/*.test.ts
-tests/shell-api/*.test.mjs` (`npm run test:shell-api`), which needs the `engines` range because
+shell API has its own gate, `npm run test:shell-api`, which needs the `engines` range because
 it is TypeScript.
 
 | Change | Start here |

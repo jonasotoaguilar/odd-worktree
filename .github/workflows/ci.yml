@@ -2,8 +2,7 @@ name: CI
 
 # Three gates: `npm test`, i.e. `node --test` over every `tests/<module>/*.test.js` and `*.test.ts` except shell-api on every
 # Node the range `engines` declares (^22.19.0 || >=23.6.0), the shell API's own
-# suite (`node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`,
-# package.json `test:shell-api`) on the same versions, and `pnpm typecheck`
+# suite (package.json `test:shell-api`) on the same versions, and `pnpm typecheck`
 # once, because the package is TypeScript and a type error is a defect the test
 # runner cannot see. The two test gates need no install step — they use Node
 # builtins only. Pushes are covered by branch, PRs by every base: a same-repo
@@ -52,7 +51,7 @@ jobs:
       # so it needs type stripping, which is on by default from Node 22.18 — the
       # floor `engines` now declares.
       - name: Run the shell API's suite
-        run: node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs
+        run: npm run test:shell-api
 
   # The tarball, not the checkout: this package ships compiled JavaScript because Node refuses to
   # strip types under `node_modules`, and a published version shipped TypeScript once, loaded

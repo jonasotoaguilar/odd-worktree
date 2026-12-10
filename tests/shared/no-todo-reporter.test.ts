@@ -19,10 +19,10 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const REPORTER = path.join(ROOT, 'scripts', 'no-todo-reporter.mjs');
 
 /** One scratch test file, run by a real `node --test` with the reporter, outside this run's context. */
-function runWith(source) {
+function runWith(source, extension = 'js') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-todo-reporter-'));
   try {
-    const file = path.join(dir, 'case.test.js');
+    const file = path.join(dir, `case.test.${extension}`);
     fs.writeFileSync(file, source);
     // Inside `node --test` this variable makes a nested `node --test` act as a child and skip its reporters.
     const env = { ...process.env };
@@ -33,7 +33,7 @@ function runWith(source) {
         `--test-reporter=${REPORTER}`, '--test-reporter-destination=stderr', file],
       { encoding: 'utf8', env },
     );
-    return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, out: `${result.stdout}\n${result.stderr}` };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -66,4 +66,26 @@ test('every spelling of a todo fails the run, because the runner is asked, not t
 test('a suite with no todo, and with a skipped test, still passes', () => {
   const { status, out } = runWith(`${HEAD}test('fine', () => {});\ntest('later', { skip: 'a reason' }, () => {});\n`);
   assert.equal(status, 0, out);
+});
+
+test('the verdict goes to stderr for every file type and nested test, and stdout keeps the runner totals', () => {
+  for (const [extension, body] of [
+    ['mjs', "test.todo.call(test, 'call', () => {});"],
+    ['ts', "describe('suite', () => it.todo('nested it'));"],
+    ['mts', "test('parent', async (t) => { await t.test('child', { todo: true }, () => {}); });"],
+  ]) {
+    const result = runWith(`import { test, describe, it } from 'node:test';\n${body}\n`, extension);
+    assert.equal(result.status, 1, `${extension}\n${result.out}`);
+    assert.match(result.stdout, /\btodo 1\b/);
+    assert.doesNotMatch(result.stdout, /reported as todo/);
+    assert.match(result.stderr, /1 test\(s\) reported as todo/);
+  }
+});
+
+test('an ordinary failing test is still printed by the spec reporter and does not read as a todo', () => {
+  const result = runWith(`${HEAD}test('ordinary', () => { throw new Error('failure sentinel'); });\n`);
+  assert.equal(result.status, 1, result.out);
+  assert.match(result.stdout, /failure sentinel/);
+  assert.match(result.stdout, /\bfail 1\b/);
+  assert.doesNotMatch(result.stderr, /reported as todo/);
 });

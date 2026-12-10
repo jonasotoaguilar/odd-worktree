@@ -4389,7 +4389,7 @@ Three facts that sweep settled, and the limits it left standing:
 
 | Workflow | Trigger | What it runs |
 | --- | --- | --- |
-| `ci.yml` | push to `main`, every pull request | `npm test` on Node 22 and 24 — the range `engines` declares — plus the shell API's TypeScript suite (`node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`, also `npm run test:shell-api`) on the same two; a third job installs the devDependencies with pnpm and runs `pnpm typecheck` (both tsconfigs) on Node 24 |
+| `ci.yml` | push to `main`, every pull request | `npm test` on Node 22 and 24 — the range `engines` declares — plus the shell API's TypeScript suite (`npm run test:shell-api`) on the same two, both through `scripts/no-todo-reporter.mjs`, which fails the run when any test is reported as todo (a todo runs its body and hides a failure behind exit 0; a bare `node --test` does not carry it); a third job installs the devDependencies with pnpm and runs `pnpm typecheck` (both tsconfigs) on Node 24 |
 | `pr-check.yml` | pull request opened, edited, reopened or synchronized | the PR title and every non-merge commit subject must follow [Conventional Commits](https://www.conventionalcommits.org/), plus one suite run on Node 22 |
 | `release.yml` | tag `v*` push (a `v*-*` tag is excluded), or a manual dispatch naming an existing tag | tag/`package.json` version parity, the suite, the GitHub Release, then `npm publish`, then verification |
 

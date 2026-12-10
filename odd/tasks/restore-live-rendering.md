@@ -1,6 +1,6 @@
 # restore-live-rendering — what the TypeScript migration broke on screen
 
-Branch: fix/restore-live-rendering · Delivery: reviewable commits per task, no push · Tests: `node --test $(find tests \( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \) -not -path 'tests/shell-api/*')` and `pnpm test:shell-api`; run with `set -o pipefail` and read the log, never `| tail` alone.
+Branch: fix/restore-live-rendering · Delivery: reviewable commits per task, no push · Tests: `npm test` and `npm run test:shell-api` (both through `scripts/no-todo-reporter.mjs`; a bare `node --test` hides a todo's failure behind exit 0); run with `set -o pipefail` and read the log, never `| tail` alone.
 
 ## Specs
 

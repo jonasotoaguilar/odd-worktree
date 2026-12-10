@@ -95,6 +95,12 @@ describe('the heading', () => {
     assert.doesNotMatch(strip(out), /bash bash/);
   });
 
+  test('a tab after `bash` is the same word, not text to put a second `bash` in front of', () => {
+    const [out] = applyBashActivityHeading([neon('bash\tbuild.sh')], CALL);
+    assert.doesNotMatch(strip(out), /bash bash/);
+    assert.match(strip(out), /\$ bash\tbuild\.sh /u);
+  });
+
   test('a heading that does not prove the whole command is never named', () => {
     const unproven = [
       neon('sed -n 1,40p a.ts … +3 lines'),

@@ -159,8 +159,8 @@ for(const name of ['close','merge','comment']) test(`D22 short frame, removed ta
   assert.deepEqual(writes.map(w=>w.slice(0,2)),[[task.seam,N]]);
   if(name==='merge') assert.deepEqual(writes[0][2],{method:'squash',subject:'Ledger title',body:'Ledger body'});
 });
-// MINOR advisory (T15 verdict): at 24 columns the target line clips, the captured PR is still the one dispatched.
-test.todo('D22 merge: shrink width after opening; no blind confirmation',async()=>{
+// At 24 columns the target line clips: a confirmation that cannot name its target is refused, not dispatched.
+test('D22 merge: shrink width after opening; no blind confirmation',async()=>{
   const {v,writes}=await panel();keys(v,'m');
   assert.match(frame(v),/Confirm merge/);
   const narrow=frame(v,24);assert.doesNotMatch(narrow,/Confirm merge/);

@@ -1,0 +1,78 @@
+'use strict';
+// `test.todo(name, fn)` runs its body on Node 26, and an assertion that fails inside it is printed
+// as a full diff but counted as `todo`: the run reports `fail 0` and exits 0. A deferred check
+// written that way hid a real defect (a merge confirmed blind at 24 columns) behind a green suite.
+//
+// A deferred check is either a real test or `test.skip` (reported as skipped, never as passed or
+// failed). `test.todo(name)` with no body is only a note and stays allowed.
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const TODO_CALL = /\b(?:test|it|describe|suite)\.todo\s*\(/g;
+
+/** Index just past the string literal that starts at `from`, or -1 when the argument is not one. */
+function endOfStringLiteral(source, from) {
+  const quote = source[from];
+  if (quote !== "'" && quote !== '"' && quote !== '`') return -1;
+  for (let at = from + 1; at < source.length; at += 1) {
+    if (source[at] === '\\') {
+      at += 1;
+    } else if (source[at] === quote) {
+      return at + 1;
+    }
+  }
+  return -1;
+}
+
+/** The 1-based lines where a `.todo(` call is given anything after its name. */
+function todoCallsWithBody(source) {
+  const lines = [];
+  for (const call of source.matchAll(TODO_CALL)) {
+    let at = call.index + call[0].length;
+    while (/\s/.test(source[at] ?? '')) at += 1;
+    const end = endOfStringLiteral(source, at);
+    // A name that is not a plain literal cannot be proven body-less, so it is refused too.
+    let after = end === -1 ? at : end;
+    while (/\s/.test(source[after] ?? '')) after += 1;
+    if (end === -1 || source[after] === ',') {
+      lines.push(source.slice(0, call.index).split('\n').length);
+    }
+  }
+  return lines;
+}
+
+function testSources(dir) {
+  const found = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'node_modules') found.push(...testSources(file));
+    } else if (/\.test\.(?:ts|mts|js|mjs)$/.test(entry.name)) {
+      found.push(file);
+    }
+  }
+  return found;
+}
+
+test('the scanner flags a todo that carries a body and lets a bare note through', () => {
+  assert.deepEqual(todoCallsWithBody("test.todo('later', () => { assert.fail(); });"), [1]);
+  assert.deepEqual(todoCallsWithBody('x\nit.todo(\n  "later: it\\"s", async () => {});'), [2]);
+  assert.deepEqual(todoCallsWithBody('test.todo(name, () => {});'), [1], 'an unreadable name is refused');
+  assert.deepEqual(todoCallsWithBody("test.todo('later');"), []);
+  assert.deepEqual(todoCallsWithBody("test('a', () => { const todo = 1; });"), []);
+});
+
+test('no suite carries a test.todo with a body, so a failing check cannot report as green', () => {
+  const offenders = [];
+  for (const file of testSources(path.join(__dirname, '..'))) {
+    // This file's own samples spell `.todo(` inside strings.
+    if (file === __filename) continue;
+    for (const line of todoCallsWithBody(fs.readFileSync(file, 'utf8'))) {
+      offenders.push(`${path.relative(path.join(__dirname, '..', '..'), file)}:${line}`);
+    }
+  }
+  assert.deepEqual(offenders, [], 'turn each into a real test, or into test.skip with the reason');
+});

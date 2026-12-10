@@ -226,11 +226,14 @@ describe('manifest', () => {
     assert.equal(PKG.peerDependencies['@earendil-works/pi-tui'], '*');
     assert.ok(!('dependencies' in PKG), 'no runtime dependencies are installed');
     assert.equal(/herdr/i.test(JSON.stringify(PKG)), false, 'the manifest claims no integration the package does not have');
-    // The gate the package ships and the shell API's own script are the two globs CI runs.
+    // The gate the package ships and the shell API's own script are the two globs CI runs. Both run
+    // beside `scripts/no-todo-reporter.mjs`, which fails the run when any test is reported as todo
+    // (a todo runs its body and hides a failure behind exit 0: see tests/shared/no-todo-reporter.test.ts).
+    const REPORTERS = '--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/no-todo-reporter.mjs --test-reporter-destination=stderr';
     assert.equal(PKG.scripts.test,
-      "node --test $(find tests \\( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \\) -not -path 'tests/shell-api/*')",
+      `node --test ${REPORTERS} $(find tests \\( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \\) -not -path 'tests/shell-api/*')`,
       'the gate runs every suite under tests/ in any of its three extensions, and leaves shell-api to its own script');
-    assert.equal(PKG.scripts['test:shell-api'], 'node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs',
+    assert.equal(PKG.scripts['test:shell-api'], `node --test ${REPORTERS} tests/shell-api/*.test.ts tests/shell-api/*.test.mjs`,
       'the shell API suite has its own script');
   });
 

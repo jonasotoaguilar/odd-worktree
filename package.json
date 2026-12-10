@@ -44,8 +44,8 @@
     ]
   },
   "scripts": {
-    "test": "node --test $(find tests \\( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \\) -not -path 'tests/shell-api/*')",
-    "test:shell-api": "node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs",
+    "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/no-todo-reporter.mjs --test-reporter-destination=stderr $(find tests \\( -name '*.test.js' -o -name '*.test.ts' -o -name '*.test.mts' \\) -not -path 'tests/shell-api/*')",
+    "test:shell-api": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/no-todo-reporter.mjs --test-reporter-destination=stderr tests/shell-api/*.test.ts tests/shell-api/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "prepack": "node scripts/build-package.mjs"
   },

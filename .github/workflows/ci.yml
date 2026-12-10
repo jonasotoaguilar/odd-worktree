@@ -52,7 +52,7 @@ jobs:
       # so it needs type stripping, which is on by default from Node 22.18 — the
       # floor `engines` now declares.
       - name: Run the shell API's suite
-        run: node --test tests/shell-api/*.test.ts tests/shell-api/*.test.mjs
+        run: npm run test:shell-api
 
   # The tarball, not the checkout: this package ships compiled JavaScript because Node refuses to
   # strip types under `node_modules`, and a published version shipped TypeScript once, loaded

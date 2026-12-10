@@ -28,6 +28,10 @@ import { filesAgentSeam, setFilesLiveHighlighter } from "../lib/extension-suppor
 import { libRequire } from "../lib/extension-support/lib-seam.ts";
 import { piecesOf } from "../lib/extension-support/process-slot.ts";
 import { setPromptRepaint } from "../lib/extension-support/prompt-repaint.ts";
+// A static import, not `libRequire`: the build emits this ESM module as `.mjs`, which the lib index
+// does not list, so a lookup by stem finds nothing in the published package. The host the shell API
+// captured lives in a process-wide slot, so this instance reads the one `armSidebar` wrote.
+import { getRepaintHost } from "../lib/shell-api/repaint.ts";
 import { sessionContext } from "../lib/extension-support/session-context.ts";
 import { issuesSidebarShellApi, subscribeShellReady } from "../lib/extension-support/shell-api.ts";
 import { syncUsageAlert } from "../lib/extension-support/usage-alert.ts";
@@ -416,8 +420,7 @@ function installLiveUserPromptCard(): boolean {
 }
 
 function bindLivePromptCardsFromTui(): boolean {
-  const repaint = libRequire("repaint.js");
-  const tui = repaint && typeof repaint.getRepaintHost === "function" ? repaint.getRepaintHost() : undefined;
+  const tui = getRepaintHost();
   if (tui === undefined) return false;
   const chat = cardsConversationOf(tui);
   return chat !== undefined && bindLivePromptCards(chat);

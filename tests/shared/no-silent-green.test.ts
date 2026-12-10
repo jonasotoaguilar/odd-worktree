@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const TODO_CALL = /\b(?:test|it|describe|suite)(?:\.todo|\[\s*['"]todo['"]\s*\])\s*\(/g;
+const TODO_CALL = /\b(?:test|it|describe|suite)(?:\s*\.\s*todo|\s*\[\s*['"]todo['"]\s*\])\s*\(/g;
 
 /** Index just past the string literal that starts at `from`, or -1 when the argument is not one. */
 function endOfStringLiteral(source, from) {
@@ -86,6 +86,7 @@ test('the scanner flags a todo that carries a body and lets a bare note through'
   // Other spellings of the same call, and a name whose end cannot be read reliably, are refused too.
   assert.deepEqual(todoCallsWithBody("test['todo']('x', () => {});"), [1]);
   assert.deepEqual(todoCallsWithBody('test.todo(`name ${`nested`}`, () => {});'), [1]);
+  assert.deepEqual(todoCallsWithBody("test .todo('x', () => { throw Error('hidden'); });"), [1], 'space before the dot');
   assert.deepEqual(todoCallsWithBody("test('a', () => { const todo = 1; });"), []);
 });
 

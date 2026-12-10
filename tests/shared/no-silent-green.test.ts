@@ -11,13 +11,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const TODO_CALL = /\b(?:test|it|describe|suite)\.todo\s*\(/g;
+const TODO_CALL = /\b(?:test|it|describe|suite)(?:\.todo|\[\s*['"]todo['"]\s*\])\s*\(/g;
 
 /** Index just past the string literal that starts at `from`, or -1 when the argument is not one. */
 function endOfStringLiteral(source, from) {
   const quote = source[from];
   if (quote !== "'" && quote !== '"' && quote !== '`') return -1;
   for (let at = from + 1; at < source.length; at += 1) {
+    // An interpolation can hold a quote of its own, so where the name ends cannot be read reliably.
+    if (quote === '`' && source.startsWith('${', at)) return -1;
     if (source[at] === '\\') {
       at += 1;
     } else if (source[at] === quote) {
@@ -81,6 +83,9 @@ test('the scanner flags a todo that carries a body and lets a bare note through'
   assert.deepEqual(todoCallsWithBody("test.todo('x' /* reason */, () => { throw Error('hidden'); });"), [1]);
   assert.deepEqual(todoCallsWithBody("test.todo('x' // reason\n, () => {});"), [1]);
   assert.deepEqual(todoCallsWithBody("test.todo('x' /* just a note */);"), [], 'a comment alone is still only a note');
+  // Other spellings of the same call, and a name whose end cannot be read reliably, are refused too.
+  assert.deepEqual(todoCallsWithBody("test['todo']('x', () => {});"), [1]);
+  assert.deepEqual(todoCallsWithBody('test.todo(`name ${`nested`}`, () => {});'), [1]);
   assert.deepEqual(todoCallsWithBody("test('a', () => { const todo = 1; });"), []);
 });
 

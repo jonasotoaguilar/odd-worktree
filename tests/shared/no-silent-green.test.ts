@@ -46,9 +46,40 @@ function skipTrivia(source, from) {
   }
 }
 
-/** The 1-based lines where a `.todo(` call is given anything after its name. */
-function todoCallsWithBody(source) {
+const TEST_CALL = /\b(?:test|it|describe|suite)\s*\(/g;
+
+/** Index just past the `{ … }` that starts at `from`, matching its braces, or -1 when it is not one. */
+function endOfObjectLiteral(source, from) {
+  if (source[from] !== '{') return -1;
+  let depth = 0;
+  for (let at = from; at < source.length; at += 1) {
+    if (source[at] === '{') depth += 1;
+    else if (source[at] === '}' && --depth === 0) return at + 1;
+  }
+  return -1;
+}
+
+/** The 1-based lines of `test('name', { …, todo: … }, fn)`: the options spelling of the same hazard. */
+function todoOptionCalls(source) {
   const lines = [];
+  for (const call of source.matchAll(TEST_CALL)) {
+    const at = skipTrivia(source, call.index + call[0].length);
+    const nameEnd = endOfStringLiteral(source, at);
+    if (nameEnd === -1) continue;
+    const comma = skipTrivia(source, nameEnd);
+    if (source[comma] !== ',') continue;
+    const options = skipTrivia(source, comma + 1);
+    const end = endOfObjectLiteral(source, options);
+    if (end !== -1 && /\btodo\s*:/.test(source.slice(options, end))) {
+      lines.push(source.slice(0, call.index).split('\n').length);
+    }
+  }
+  return lines;
+}
+
+/** The 1-based lines where a todo is given a body: `.todo(name, fn)` or `{ todo }` in the options. */
+function todoCallsWithBody(source) {
+  const lines = [...todoOptionCalls(source)];
   for (const call of source.matchAll(TODO_CALL)) {
     const at = skipTrivia(source, call.index + call[0].length);
     const end = endOfStringLiteral(source, at);
@@ -58,7 +89,7 @@ function todoCallsWithBody(source) {
       lines.push(source.slice(0, call.index).split('\n').length);
     }
   }
-  return lines;
+  return lines.sort((a, b) => a - b);
 }
 
 function testSources(dir) {
@@ -87,6 +118,11 @@ test('the scanner flags a todo that carries a body and lets a bare note through'
   assert.deepEqual(todoCallsWithBody("test['todo']('x', () => {});"), [1]);
   assert.deepEqual(todoCallsWithBody('test.todo(`name ${`nested`}`, () => {});'), [1]);
   assert.deepEqual(todoCallsWithBody("test .todo('x', () => { throw Error('hidden'); });"), [1], 'space before the dot');
+  // The options-object spelling runs the body and counts its failure as todo, exactly like `.todo(`.
+  assert.deepEqual(todoCallsWithBody("test('options', { todo: true }, () => { throw Error('hidden'); });"), [1]);
+  assert.deepEqual(todoCallsWithBody("it('with a reason', { skip: 'later', todo: 'why' }, async () => {});"), [1]);
+  assert.deepEqual(todoCallsWithBody("test('x', { skip: true }, () => {});"), [], 'other options are fine');
+  assert.deepEqual(todoCallsWithBody("test('x', () => { const options = { todo: 1 }; });"), [], 'a todo key inside a body is data');
   assert.deepEqual(todoCallsWithBody("test('a', () => { const todo = 1; });"), []);
 });
 

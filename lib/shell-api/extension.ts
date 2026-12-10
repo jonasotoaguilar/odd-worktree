@@ -79,7 +79,11 @@ const RAIL_RETRY_ATTEMPTS = 50;
  */
 let railRetry: ReturnType<typeof setInterval> | undefined;
 
+/** Which arm is current. A retry or a widget render from an older arm checks it before it reads a tui. */
+let railGeneration = 0;
+
 function stopRailRetry(): void {
+  railGeneration += 1;
   if (railRetry !== undefined) clearInterval(railRetry);
   railRetry = undefined;
 }
@@ -121,6 +125,7 @@ export function armSidebar(ui: unknown): SidebarArmResult {
   let captured: SidebarTuiLike | undefined;
   // A re-arm replaces the session: the previous session's retry must not outlive its tui.
   stopRailRetry();
+  const generation = railGeneration;
   try {
     // Reading `setWidget` can itself throw (a getter on the host's UI object), so the whole
     // acquisition happens inside this guard: a broken accessor must never escape the session
@@ -165,13 +170,15 @@ export function armSidebar(ui: unknown): SidebarArmResult {
       // stops for good once wired. Nothing else about the widget changes: it still paints no rows.
       const wire = (): boolean => {
         if (wired) return true;
+        // This arm's session is over: its tui is not read again.
+        if (generation !== railGeneration) return false;
         if (!installSidebarBackend(() => captured).installed) return false;
         wired = true;
         requestSurfaceRepaint({ cause: LATE_RAIL_MAP_CAUSE, surfaces: ["rail"] });
         return true;
       };
       let attempts = wired ? 0 : RAIL_RETRY_ATTEMPTS;
-      if (!wired) {
+      if (!wired && generation === railGeneration) {
         const retry = setInterval(() => {
           if (wire() || --attempts <= 0) {
             clearInterval(retry);

@@ -291,3 +291,21 @@ test("arming again ends the previous session's retry before it can read its tui"
   assert.equal(getSidebarDiagnostics().lastOutcome, "intercepted");
   assert.equal(getSidebarDiagnostics().interceptedMaps, 1);
 });
+
+test("a widget the session replaced cannot wire the rail from its own render", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const old = countedTui();
+  const mounted: Array<{ render(width: number): string[] }> = [];
+  armSidebar({
+    setWidget(_key: string, factory: (tui: unknown, theme?: unknown) => unknown): void {
+      mounted.push(factory(old.tui, fakeTheme()) as { render(width: number): string[] });
+    },
+  });
+  mountWith(fakeTui());
+  const readsAtReplacement = old.reads();
+
+  hostPaintsItsParts();
+  mounted[0]?.render(40);
+
+  assert.equal(old.reads(), readsAtReplacement, "the replaced widget never reads its tui again");
+});

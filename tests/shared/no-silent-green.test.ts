@@ -27,16 +27,31 @@ function endOfStringLiteral(source, from) {
   return -1;
 }
 
+/** Index of the first character at or after `from` that is neither whitespace nor part of a comment. */
+function skipTrivia(source, from) {
+  let at = from;
+  for (;;) {
+    while (/\s/.test(source[at] ?? '')) at += 1;
+    if (source.startsWith('//', at)) {
+      const end = source.indexOf('\n', at);
+      at = end === -1 ? source.length : end + 1;
+    } else if (source.startsWith('/*', at)) {
+      const end = source.indexOf('*/', at + 2);
+      at = end === -1 ? source.length : end + 2;
+    } else {
+      return at;
+    }
+  }
+}
+
 /** The 1-based lines where a `.todo(` call is given anything after its name. */
 function todoCallsWithBody(source) {
   const lines = [];
   for (const call of source.matchAll(TODO_CALL)) {
-    let at = call.index + call[0].length;
-    while (/\s/.test(source[at] ?? '')) at += 1;
+    const at = skipTrivia(source, call.index + call[0].length);
     const end = endOfStringLiteral(source, at);
     // A name that is not a plain literal cannot be proven body-less, so it is refused too.
-    let after = end === -1 ? at : end;
-    while (/\s/.test(source[after] ?? '')) after += 1;
+    const after = skipTrivia(source, end === -1 ? at : end);
     if (end === -1 || source[after] === ',') {
       lines.push(source.slice(0, call.index).split('\n').length);
     }
@@ -62,6 +77,10 @@ test('the scanner flags a todo that carries a body and lets a bare note through'
   assert.deepEqual(todoCallsWithBody('x\nit.todo(\n  "later: it\\"s", async () => {});'), [2]);
   assert.deepEqual(todoCallsWithBody('test.todo(name, () => {});'), [1], 'an unreadable name is refused');
   assert.deepEqual(todoCallsWithBody("test.todo('later');"), []);
+  // A comment between the name and the body is not a way past the guard.
+  assert.deepEqual(todoCallsWithBody("test.todo('x' /* reason */, () => { throw Error('hidden'); });"), [1]);
+  assert.deepEqual(todoCallsWithBody("test.todo('x' // reason\n, () => {});"), [1]);
+  assert.deepEqual(todoCallsWithBody("test.todo('x' /* just a note */);"), [], 'a comment alone is still only a note');
   assert.deepEqual(todoCallsWithBody("test('a', () => { const todo = 1; });"), []);
 });
 
